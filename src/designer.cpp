@@ -346,7 +346,7 @@ void Designer::mouseDoubleClickEvent(QMouseEvent *e) {
     select(hit(e->pos()));
     auto c=selected();
     auto kind=c["类型"].toString();
-    if(editEvent) editEvent(current<0?"创建完毕":kind=="编辑框"?"内容被改变":kind=="时钟"?"周期事件":"被单击");
+    if(editEvent) editEvent(Library::primaryEvent(current<0?"窗口":kind));
 }
 void Designer::keyPressEvent(QKeyEvent *e) {
     if(e->key()==Qt::Key_Escape) {setTool({});select(-1);if(toolDone)toolDone();return;}

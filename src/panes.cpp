@@ -47,13 +47,6 @@ QVBoxLayout *dock(QWidget *pane,QAction *action,bool grip=true) {
 const auto baseKeys=Str("名称 备注 左边 顶边 宽度 高度 标记 可视 禁止 鼠标指针").split(' ');
 const auto boolKeys=Str("可视 禁止 选中 允许选择多项 是否允许多行 隐藏选择 控制按钮 最大化按钮 最小化按钮 总在最前 可否移动").split(' ');
 const auto numericKeys=Str("左边 顶边 宽度 高度 时钟周期 位置 最小位置 最大位置 现行选中项 最大允许长度").split(' ');
-Str eventDefault(const Str &type) {
-    if(type=="窗口") return "创建完毕";
-    if(type=="编辑框") return "内容被改变";
-    if(type=="时钟") return "周期事件";
-    if(type=="列表框" || type=="组合框") return "列表项被选择";
-    return "被单击";
-}
 }
 void Workbench::createPanes() {
     auto all=new QSplitter(Qt::Vertical);
@@ -233,10 +226,11 @@ void Workbench::refreshProps() {
     }
     objects->setCurrentIndex(d->selectedIndex()+1);
     procedures->setCurrentIndex(d->selectedIndex()+1);
-    static auto core=Library::load(libraryPath(),"krnln");
-    auto index=core.types.indexOf(type)+1;
+    Library lib;
+    for(const auto &dep:dependencies.items) if(dep.library.types.contains(type)) {lib=dep.library;break;}
+    auto index=lib.types.indexOf(type)+1;
     auto keys=baseKeys;
-    for(auto k:core.props.value(index)) if(!keys.contains(k)) keys<<k;
+    for(auto k:lib.props.value(index)) if(!k.isEmpty() && !keys.contains(k)) keys<<k;
     for(auto k:{"标题","内容","时钟周期"}) if(c.contains(k) && !keys.contains(k)) keys<<k;
     props->clearContents();props->setRowCount(keys.size());
     for(int i=0;i<keys.size();++i) {
@@ -259,8 +253,8 @@ void Workbench::refreshProps() {
     }
     if(row>=0 && row<keys.size()) props->setCurrentCell(row,0);
     props->verticalScrollBar()->setValue(pos);
-    auto names=core.eventNames(index);
-    if(!names.contains(eventDefault(type))) names.prepend(eventDefault(type));
+    auto names=lib.eventNames(index);
+    if(!names.contains(Library::primaryEvent(type))) names.prepend(Library::primaryEvent(type));
     names.removeAll("");names.removeDuplicates();
     events->addItem("选择要编辑的事件…");events->addItems(names);
     props->setProperty("updating",false);

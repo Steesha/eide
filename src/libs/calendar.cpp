@@ -1,4 +1,5 @@
 #include "../rt.hpp"
+#include "datecontrols.hpp"
 #include "calendar_tables.hpp"
 #include <array>
 #include <cmath>
@@ -135,19 +136,21 @@ double e_solar_term(i32 y,i32 index) {
     if(y<1880 || y>2079 || index<1 || index>24) return -657434;
     return termTime(y,index)/86400.;
 }
-Object *e_lunar_term(i32 y,i32 m,i32 d,i32 extra,i32 *index) {
+static QString termForDay(int day,i32 *index) {
     static const auto names=QString("立春 雨水 惊蛰 春分 清明 谷雨 立夏 小满 芒种 夏至 小暑 大暑 "
                                     "立秋 处暑 白露 秋分 寒露 霜降 立冬 小雪 大雪 冬至 小寒 大寒").split(' ');
-    int day=solarDate(y,m,d,extra);
     if(day) {
         int year=epoch.addDays(day).year();
         for(int i=1;i<=24;++i) if(termTime(year,i)/86400==day) {
             if(index) *index=i;
-            return text(names.at(i-1));
+            return names.at(i-1);
         }
     }
     if(index) *index=0;
-    return text("");
+    return {};
+}
+Object *e_lunar_term(i32 y,i32 m,i32 d,i32 extra,i32 *index) {
+    return text(termForDay(solarDate(y,m,d,extra),index));
 }
 Object *e_lunar_format(double serial,Object *pattern) {
     auto date=lunarDate(serial);
@@ -162,3 +165,25 @@ Object *e_lunar_format(double serial,Object *pattern) {
     return text(result);
 }
 } // extern "C"
+
+namespace e::rt {
+CalendarInfo calendarInfo(QDate solar) {
+    int day=int(epoch.daysTo(solar));
+    auto date=lunarDate(day);
+    if(!date.year) return {};
+    auto year=pillars(day).year;
+    return {date.year,date.month,date.day,date.extra,cycle(year),monthName(date),dayName(date.day),
+            animal(year+3),termForDay(day,nullptr),monthDays(date.year,date.month,date.extra),yearDays(date.year)};
+}
+QString CalendarInfo::format(const QDate &date,QString pattern) const {
+    if(!year) return {};
+    if(pattern.isEmpty()) pattern="%Y年(%S)%M%D %y-%m-%d";
+    return pattern.replace("%Y",lunarYear).replace("%S",animal).replace("%M",lunarMonth).replace("%D",lunarDay)
+        .replace("%y",QString::number(date.year())).replace("%m",QString::number(date.month()))
+        .replace("%d",QString::number(date.day()));
+}
+QDate fromLunar(int year,int month,int day,bool extra) {
+    int value=solarDate(year,month,day,extra);
+    return value?epoch.addDays(value):QDate{};
+}
+} // namespace e::rt

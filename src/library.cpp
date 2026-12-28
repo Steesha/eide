@@ -282,6 +282,16 @@ public:
                 int types=address(p+88);
                 for(int i=0;i<x.types.size();++i) {
                     int t=types+56*i;
+                    if(u(t+20)&(1u<<22)) {
+                        auto ne=u(t+48);
+                        int fields=address(t+52);
+                        if(fields>=0 && ne<=65535 && fields+ne*28<=Id(b.size()))
+                            for(Id j=0;j<ne;++j) {
+                                int entry=fields+28*j;
+                                auto item=name(entry+8);
+                                if(!item.isEmpty()) x.enums[i+1].insert(item,qint32(u(entry+24)));
+                            }
+                    }
                     auto props=x.props[i+1]=names(t+36,20);
                     int fields=address(t+40);
                     static const QStringList propertyTypes{"整数型","整数型","双精度小数型","逻辑型","日期时间型","文本型","整数型","文本型","文本型","字节集","字节集","字节集","字节集","字体","整数型","整数型","文本型","整数型"};
@@ -289,8 +299,31 @@ public:
                         x.propTypes[i+1]<<propertyTypes.value(int(u(fields+20*j+12)&0xffff)-1000);
                     int event=address(t+32);
                     for(Id k=0;event>=0 && k<u(t+28) && k<4096 && event<=b.size()-20;++k) {
-                        x.events[i+1].append(name(event));
-                        event+=u(event+8)&0x80000000?24:20;
+                        auto eventName=name(event);
+                        x.events[i+1].append(eventName);
+                        auto state=u(event+8);
+                        auto count=u(event+12);
+                        auto entries=address(event+16);
+                        bool modern=state&0x80000000;
+                        if(modern && event>b.size()-24) break;
+                        int stride=modern?16:12;
+                        Library::Signature prototype;
+                        if(modern) prototype.result=typeName(u(event+20));
+                        else if(state&8) prototype.result="整数型";
+                        else if(state&16) prototype.result="逻辑型";
+                        if(count<=64 && entries>=0 && entries+count*stride<=Id(b.size())) {
+                            for(Id j=0;j<count;++j) {
+                                auto entry=entries+stride*j;
+                                auto flags=u(entry+8);
+                                auto type=modern?typeName(u(entry+12)):Str(flags&1?"逻辑型":"整数型");
+                                auto arg=name(entry);
+                                if(arg.isEmpty()) arg="参数"+Str::number(j+1);
+                                prototype.args<<arg+", "+type+((flags&2)&&modern?", 参考":"");
+                            }
+                        }
+                        if(!prototype.result.isEmpty() || !prototype.args.isEmpty())
+                            x.eventSignatures[i+1][eventName]=prototype;
+                        event+=modern?24:20;
                     }
                     auto count=u(t+12);
                     int list=address(t+16);
@@ -315,6 +348,29 @@ Str Library::property(int type,int index) const {
 const QStringList &Library::commonEvents() {
     static const auto list=Str("鼠标左键被按下 鼠标左键被放开 被双击 鼠标右键被按下 鼠标右键被放开 鼠标位置被移动 获得焦点 失去焦点 按下某键 放开某键 字符输入 滚轮被滚动").split(' ');
     return list;
+}
+Str Library::primaryEvent(const Str &type) {
+    static const QMap<Str,Str> defaults{{"窗口","创建完毕"},{"编辑框","内容被改变"},{"超级编辑框","内容被改变"},
+        {"时钟","周期事件"},{"列表框","列表项被选择"},{"组合框","列表项被选择"},{"日期框","选择日期被改变"},
+        {"月历","选择日期被改变"},{"农历月历","日期被选择"},{"农历日期框","日期被选择"},{"画板","绘画"},
+        {"树型框","项目被选择"},{"超级列表框","当前表项被改变"},{"菜单","被选择"}};
+    return defaults.value(type,"被单击");
+}
+Library::Signature Library::eventSignature(int type,const Str &event) const {
+    auto recorded=eventSignatures.value(type);
+    if(recorded.contains(event)) return recorded[event];
+    auto index=commonEvents().indexOf(event);
+    if(index>=0 && index<=5) return {"逻辑型",{"横向位置, 整数型","纵向位置, 整数型","功能键状态, 整数型"}};
+    if(index==8 || index==9) return {"逻辑型",{"键代码, 整数型","功能键状态, 整数型"}};
+    if(index==10) return {"整数型",{"字符代码, 整数型"}};
+    if(index==11) return {"逻辑型",{"滚动距离, 整数型","功能键状态, 整数型"}};
+    if(event=="可否被关闭" || event=="窗口可否被关闭") return {"逻辑型",{}};
+    if(event=="将改变子夹") return {"逻辑型",{"子夹索引, 整数型"}};
+    if(event=="日期被悬停" || event=="日期被右击")
+        return {"",{"农历年, 整数型","农历月, 整数型","农历日, 整数型","是否闰月, 逻辑型"}};
+    if(event=="绘画") return {"",{"重画区左边, 整数型","重画区上边, 整数型","重画区右边, 整数型","重画区下边, 整数型"}};
+    if(event=="反馈事件") return {"整数型",{"参数一, 整数型","参数二, 整数型"}};
+    return {};
 }
 int Library::eventIndex(int type,const Str &name) const {
     int ix=events.value(type).indexOf(name);
@@ -350,6 +406,14 @@ Json Library::references(const QSet<Str> &used) const {
     record("签名",typespec);
     record("常量",select(constants));
     record("类型",select(types));
+    Json enumeration;
+    for(auto it=enums.cbegin();it!=enums.cend();++it) {
+        if(!used.contains(types.value(it.key()-1))) continue;
+        Json values;
+        for(auto entry=it->cbegin();entry!=it->cend();++entry) values[entry.key()]=entry.value();
+        enumeration[Str::number(it.key())]=values;
+    }
+    record("枚举",enumeration);
     Json properties;
     for(auto it=props.cbegin();it!=props.cend();++it) {
         if(!used.contains(types.value(it.key()-1))) continue;
@@ -398,6 +462,14 @@ void Library::applyReferences(const Json &reference) {
     }
     assign(reference["常量"].toObject(),constants);
     assign(reference["类型"].toObject(),types);
+    auto enumMap=reference["枚举"].toObject();
+    for(auto it=enumMap.begin();it!=enumMap.end();++it) {
+        auto id=it.key().toInt();
+        require(id>0 && id<=types.size(),"支持库枚举类型编号无效");
+        auto entries=it->toObject();
+        if(enums.contains(id)) continue;
+        for(auto e=entries.begin();e!=entries.end();++e) enums[id][e.key()]=e->toInt();
+    }
     auto fields=reference["属性"].toObject();
     for(auto it=fields.begin();it!=fields.end();++it)
         assign(it.value().toObject(),props[it.key().toInt()]);
@@ -431,6 +503,11 @@ Library Library::fromFile(const Str &path) {
     }
     x.name=QFileInfo(path).completeBaseName();
     if(key(x.guid)=="d09f2340818511d396f6aaf844c7e325") coreFallback(x);
+    if(x.commands.isEmpty() && key(x.guid)=="af6ad80aa4244a59afb3d83ecf5173cc" && x.major==2 && x.minor==0) {
+        auto api=nativeLibrary("iext2",x.guid);
+        x.commands=api.commands;x.members=api.members;x.group=api.group;x.signatures=api.signatures;
+        x.categories=api.categories;
+    }
     return x;
 }
 Library Library::load(const Str &folder,const Str &name,const Str &guid) {

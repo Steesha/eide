@@ -874,13 +874,16 @@ void Editor::insertText(const Str &s) {
     sheet->ensureCursorVisible();
 }
 void Editor::appendText(const Str &s) {sheet->moveCursor(QTextCursor::End);insertText(s);}
-void Editor::selectMethod(const Str &name) {
+void Editor::selectMethod(const Str &name,const Library::Signature &prototype) {
     commit();
     for(auto b=sheet->document()->firstBlock();b.isValid();b=b.next()) {
         Line l;
         if(declarationRow(b.text(),l) && l.directive=="子程序" && l.name()==name) {go(b.blockNumber()+1);return;}
     }
-    appendText(".子程序 "+name+"\n");
+    auto declaration=".子程序 "+name;
+    if(!prototype.result.isEmpty()) declaration+=", "+prototype.result;
+    for(const auto &arg:prototype.args) declaration+="\n.参数 "+arg;
+    appendText(declaration+"\n");
 }
 void Editor::undo() {commit();sheet->undo();}
 void Editor::redo() {commit();sheet->redo();}

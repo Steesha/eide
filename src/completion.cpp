@@ -183,6 +183,16 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
         for(int i=0;i<lib.types.size();++i) {
             auto type=lib.types[i];
             if(type.isEmpty()) continue;
+            if(lib.enums.contains(i+1)) {
+                sdk<<make(type,"常量",type);
+                auto values=lib.enums.value(i+1);
+                for(auto e=values.cbegin();e!=values.cend();++e) {
+                    auto item=make(e.key(),"枚举项","整数型",type);
+                    item.help=type+"."+e.key()+" ＝ "+Str::number(e.value());
+                    sdk<<item;
+                }
+                continue;
+            }
             sdk<<make(type,"数据类型");
             auto props=lib.props.value(i+1);
             if(props.contains("左边") && props.contains("顶边")) windowTypes.insert(type);

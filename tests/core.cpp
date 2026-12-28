@@ -256,6 +256,33 @@ void testNativeLibraries() {
     auto invalid=console("取年属相 (2024, 1)");
     invalid.add("源码","库.ecc",".支持库 CnCalendar\n");
     reject([&]{compile(invalid,Output::Check);},"不可赋值");
+    auto dir=Str("installed/e/lib/CnCalendar/samples/");
+    if(QFileInfo::exists(dir+"农历日期查询.e")) {
+        auto date=e::open(dir+"农历日期查询.e");
+        test(date.files[date.paths("源码").last()].contains("#节气.立春"),"读取支持库枚举名称");
+        auto output=run(date,{"--ecc-test","--set=公历日期框.今天=2024-02-10","--read=属相编辑框.内容",
+            "--read=立春编辑框.内容","--read=农历日期框.显示文本"});
+        test(output=="龙\n2024年2月4日16时26分47秒\n甲辰年(龙)正月初一 2024-2-10\n","日期框联动 "+output);
+        date.files[date.paths("源码").last()].replace("#节气.立春","#节气.雨水");
+        auto edited=decodeLegacy(encodeLegacy(date,{}),{});
+        test(edited.files[edited.paths("源码").last()].contains("#节气.雨水"),"修改支持库枚举后导出");
+        auto grid=e::open(dir+"农历月历框.e");
+        output=run(grid,{"--ecc-test","--read=超级按钮2.标题","--set=日期框1.今天=2024-02-10",
+            "--click=按钮3","--click=按钮1","--read=编辑框2.内容","--read=状态条1.栏目1",
+            "--read=状态条1.栏目2","--click=超级按钮2","--read=农历月历1.日期文本"});
+        test(output=="后一月\n甲辰年(龙)正月初一 2024-2-10\n星期六\n农历年天数:354\n甲辰年(龙)二月初一 2024-3-10\n",
+            "无原版 FNE 的月历、状态条与超级按钮 "+output);
+    }
+    auto mouse=Project::create("鼠标");
+    mouse.files[mouse.paths("源码").first()]+=R"ecc(
+.子程序 _标签1_鼠标左键被按下, 逻辑型
+.参数 横向位置, 整数型
+.参数 纵向位置, 整数型
+.参数 功能键状态, 整数型
+标签1.标题 ＝ 到文本 (横向位置) ＋ “,” ＋ 到文本 (纵向位置) ＋ “,” ＋ 到文本 (功能键状态)
+返回 (真)
+)ecc";
+    test(run(mouse,{"--ecc-test","--mouse=标签1,25,9","--read=标签1.标题"})=="25,9,0\n","带参数及返回值的鼠标事件");
     if(previous.isNull()) qunsetenv("ECC_LIB");else qputenv("ECC_LIB",previous);
 }
 void testDependencies() {

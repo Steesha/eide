@@ -310,6 +310,14 @@ struct Decoder {
         case 33:case 34:x=call(false);break;
         case 35:{
             auto t=r.u32(),v=r.u32();
+            int lib=int(t>>16)-1;
+            if(lib>=0 && lib<symbols.libs.size()) {
+                auto item=symbols.libs.at(lib).enums.value(int(t&65535)).key(qint32(v));
+                if(!item.isEmpty()) {
+                    x={Expr::Constant,symbols.type(t)+"."+item};
+                    break;
+                }
+            }
             x={Expr::Constant,"_枚举_"+hex(t)+"_"+hex(v)};break;
         }
         default:fail("未知表达式 "+hex(tag));
@@ -469,6 +477,13 @@ struct Encoder {
         case Expr::Constant:{
             if(x.text.startsWith("_枚举_")) {
                 b+='\x23'+dword(x.text.section('_',2,2).toUInt(nullptr,16))+dword(suffixId(x.text));
+            } else if(x.text.contains('.')) {
+                auto t=s.findType(x.text.section('.',0,0));
+                int lib=int(t>>16)-1;
+                auto name=x.text.section('.',1);
+                require(lib>=0 && lib<s.libs.size() && s.libs[lib].enums.value(t&65535).contains(name),
+                        "未知枚举项 "+x.text);
+                b+='\x23'+dword(t)+dword(s.libs[lib].enums.value(t&65535).value(name));
             } else if(auto n=constantId(x.text)) {
                 mark(code.constants); b+='\x1b'+dword(n);
             } else {

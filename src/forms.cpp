@@ -113,12 +113,13 @@ QVector<Property> fields(Id type) {
     case 0x10001:return {{"边框",1},{"底色",3},{"控制按钮",6,true},{"最大化按钮",7,true},{"最小化按钮",8,true}};
     case 0x10005:return {{"边框",1},{"文本颜色",2},{"背景颜色",3},{"隐藏选择",4,true},{"最大允许长度",5},
         {"是否允许多行",6,true},{"滚动条",7},{"对齐方式",8},{"输入方式",9}};
+    case 0x10007:return {{"背景颜色",1},{"外形",2},{"线条效果",3},{"线型",4},{"线宽",5},{"线条颜色",6},{"填充颜色",7}};
     case 0x10008:return {{"边框",1},{"画板背景色",2},{"画笔颜色",9},{"刷子颜色",11},{"文本颜色",12},{"文本背景颜色",13}};
     case 0x10009:return {{"对齐方式",1},{"文本颜色",2},{"背景颜色",3}};
     case 0x1000a:return {{"效果",1},{"边框",2},{"文本颜色",7},{"背景颜色",8},{"横向对齐方式",14},{"是否自动折行",15,true},{"纵向对齐方式",16}};
     case 0x1000b:return {{"横向对齐方式",2},{"纵向对齐方式",3}};
     case 0x1000c:case 0x1000d:return {{"文本颜色",6},{"背景颜色",7},{"选中",8,true}};
-    case 0x1000e:return {{"文本颜色",7},{"背景颜色",8}};
+    case 0x1000e:return {{"类型值",1},{"文本颜色",7},{"背景颜色",8},{"现行选中项",9}};
     case 0x1000f:return {{"文本颜色",5},{"背景颜色",6},{"现行选中项",8}};
     case 0x10011:case 0x10012:return {{"最小位置",1},{"最大位置",2},{"位置",5}};
     case 0x10013:return {{"最大位置",5},{"位置",6}};
@@ -195,7 +196,22 @@ struct TabNames {
         return data;
     }
 };
-int caption(const Bytes &q,Id type) {
+int caption(const Bytes &q,Id type,const Str &name) {
+    if(q.size()>=8 && (name=="超级按钮" || name=="透明标签" || name=="IP编辑框" || name=="超级编辑框")) {
+        try {
+            Reader r(q);
+            if(name=="超级按钮") {r.skip(80);for(int i=0;i<4;++i) r.blob();}
+            else if(name=="透明标签") {r.skip(24);r.blob();}
+            else if(name=="超级编辑框") {r.skip(44);}
+            else {r.skip(4);r.blob();}
+            int offset=r.pos;
+            auto data=r.blob();
+            if(data.contains('\0') || toGb(gb(data))!=data) return -1;
+            if(name=="超级按钮") r.blob();
+            else if(r.left()) return -1;
+            return offset;
+        } catch(const Error &) {return -1;}
+    }
     if(q.size()<8 || (type>>16)!=1) return -1;
     int kind=type&65535;
     int trail;
@@ -218,6 +234,69 @@ int caption(const Bytes &q,Id type) {
         if(data.contains('\0') || toGb(gb(data))!=data) continue;
         return i;
     }
+    return -1;
+}
+struct Collection {
+    int start=0,end=0;
+    List items;
+    Str content;
+    bool parse(const Bytes &data,const Str &type) {
+        try {
+            Reader r(data);
+            if(type=="状态条") {
+                if(r.u32()!=1) return false;
+                r.skip(12);r.blob();r.blob();
+                start=r.pos;
+                Reader sub(r.blob());
+                auto n=sub.u32();
+                if(n>4096) return false;
+                for(Id i=0;i<n;++i)
+                    items.append(Json{{"宽度",qint32(sub.u32())},{"类型",qint32(sub.u32())},
+                        {"图片",qint32(sub.u32())},{"文本",sub.zstr()},{"提示",sub.zstr()}});
+                sub.done();
+            } else if(type=="组合框" || type=="列表框") {
+                if(r.u32()!=3) return false;
+                r.skip(type=="组合框"?40:32);r.blob();
+                start=r.pos;
+                content=r.text();
+                int count=r.u16();
+                if(count>r.left()/4) return false;
+                for(int i=0;i<count;++i) items.append(r.text());
+            } else return false;
+            end=r.pos;
+            return true;
+        } catch(const Error &) {return false;}
+    }
+    void put(Bytes &data,const Json &c) const {
+        bool status=c["类型"]=="状态条";
+        auto next=c[status?"栏目":"列表项目"].toArray();
+        auto text=c["类型"]=="组合框"?c["内容"].toString():content;
+        if(next==items && text==content) return;
+        require(next.size()<=65535,"栏目或项目过多");
+        Bytes output;
+        if(status) {
+            output=dword(next.size());
+            for(auto v:next) {
+                auto item=v.toObject();
+                output+=dword(item["宽度"].toInt())+dword(item["类型"].toInt())+dword(item["图片"].toInt(-1))+
+                        zstr(item["文本"].toString())+zstr(item["提示"].toString());
+            }
+            output=blob(output);
+        } else {
+            output=string(text)+word(next.size());
+            for(auto v:next) output+=string(v.toString());
+        }
+        data.replace(start,end-start,output);
+    }
+};
+Str textField(const Str &kind) {
+    if(kind=="编辑框" || kind=="超级编辑框") return "内容";
+    if(kind=="IP编辑框") return "地址";
+    return "标题";
+}
+int dateOffset(const Str &kind) {
+    if(kind=="日期框") return 12;
+    if(kind=="农历日期框" || kind=="农历月历") return 4;
     return -1;
 }
 
@@ -258,8 +337,19 @@ Json control(State &st, Project &p, Id id, const Bytes &payload, const Str &wind
                 c["现行子夹"]=qint32(at(q,12));
             }
         }
-        int i=caption(q,type);
-        auto textKey=type==0x10005?"内容":"标题";
+        int date=dateOffset(kind);
+        if(date>=0 && q.size()>=date+8) {
+            Reader field(q);field.skip(date);
+            auto n=field.f64();
+            if(n>=-657434 && n<2958466 && n!=0.) c[kind=="日期框"?"今天":"公历日期"]=n;
+        }
+        Collection list;
+        if(list.parse(q,kind)) {
+            c[kind=="状态条"?"栏目":"列表项目"]=list.items;
+            if(kind=="组合框") c["内容"]=list.content;
+        }
+        int i=caption(q,type,kind);
+        auto textKey=textField(kind);
         if(i>=0) {
             int n=int(at(q,i));
             auto data=q.mid(i+4,n);
@@ -308,7 +398,8 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
         return zstr(s);
     };
     Bytes b=dword(type)+head+getZ("名称原值",rawName)+getZ("备注原值",doc);
-    auto title=c[type==0x10005?"内容":"标题"].toString();
+    auto kind=c["类型"].toString();
+    auto title=c[textField(kind)].toString();
     if(meta.contains("菜单")) {
         Bytes data=bytes(meta["菜单"]);
         int end=data.indexOf('\0',12);
@@ -321,6 +412,13 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
     b+=emitCommon(c,meta,type);
     auto update=[&](Bytes props) {
         if(!meta.isEmpty() && !meta["通用属性"].toBool()) return props;
+        int date=dateOffset(kind);
+        auto value=c[kind=="日期框"?"今天":"公历日期"];
+        if(date>=0 && props.size()>=date+8 && value.isDouble()) props.replace(date,8,real(value.toDouble()));
+        if(c.contains("栏目") || c.contains("列表项目")) {
+            Collection items;
+            if(items.parse(props,kind)) items.put(props,c);
+        }
         if(c.contains("页标题")) {
             TabNames tabs;
             if(tabs.parse(props,c["类型"]=="高级选择夹")) {

@@ -10,11 +10,15 @@
 #include <random>
 #include <vector>
 #ifdef Q_OS_WIN
+#include <qt_windows.h>
 #include <fcntl.h>
 #include <io.h>
 #endif
 
 #include "rt.hpp"
+#include "libs/dates.hpp"
+#include "libs/datecontrols.hpp"
+#include "libs/extra.hpp"
 using namespace e::rt;
 namespace {
 Object *copyObject(Object *o);
@@ -115,7 +119,7 @@ public:
         set(0);
     }
     int value=-1;
-    void (*changed)()=nullptr;
+    std::function<void()> changed;
     void set(int n) {
         if(n==value) return;
         value=n;
@@ -129,8 +133,11 @@ struct Interface {
     QMap<QString,QObject*> items;
     QString start;
     QStringList options;
-    QVector<QPair<QString,void(*)()>> loaded;
+    QVector<QPair<QString,std::function<void()>>> loaded;
+    QMap<QObject*,Events*> events;
     void finish() {
+        for(auto filter:events) delete filter;
+        events.clear();
         qDeleteAll(forms);
         forms.clear();
         items.clear();
@@ -150,6 +157,8 @@ QFileInfo program;
 QElapsedTimer uptime;
 QString Interface::read(const QString &name,const QString &key) {
     auto obj=get(name);
+    if(auto date=readDateControl(obj,key)) return *date;
+    if(auto extra=readExtraControl(obj,key)) return *extra;
     if(auto c=dynamic_cast<ColorButton*>(obj);c && key=="颜色") return QString::number(c->value);
     if(auto c=dynamic_cast<Canvas*>(obj)) {
         if(key=="刷子颜色") return QString::number(c->brush);
@@ -197,6 +206,8 @@ QString Interface::read(const QString &name,const QString &key) {
 }
 void Interface::write(const QString &name,const QString &key,const QString &s) {
     auto obj=get(name);
+    if(writeDateControl(obj,key,s)) return;
+    if(writeExtraControl(obj,key,s)) return;
     if(auto c=dynamic_cast<ColorButton*>(obj);c && key=="颜色") return c->set(s.toInt());
     if(auto c=dynamic_cast<Canvas*>(obj)) {
         if(key=="刷子颜色") {c->brush=s.toInt();return;}
@@ -292,6 +303,38 @@ i32 e_setenv(Object *name,Object *value) {
     return qputenv(k.constData(),str(value).toLocal8Bit());
 }
 i32 e_ticks() {return i32(uptime.elapsed());}
+void e_pump() {if(ui.app) QApplication::processEvents();}
+void e_delay(i32 n) {if(n>0) QThread::msleep(n);}
+i32 e_run_command(Object *command,i32 wait,i32 display) {
+    auto args=QProcess::splitCommand(str(command));
+    if(args.isEmpty()) return 0;
+    auto name=args.takeFirst();
+    QProcess child;
+    child.setProgram(name);
+    child.setArguments(args);
+    child.setProcessChannelMode(QProcess::ForwardedChannels);
+#ifdef Q_OS_WIN
+    if(display) child.setCreateProcessArgumentsModifier([display](QProcess::CreateProcessArguments *p) {
+        p->startupInfo->dwFlags|=1;
+        p->startupInfo->wShowWindow=WORD(display);
+    });
+#else
+    Q_UNUSED(display)
+#endif
+    if(!wait) return child.startDetached();
+    child.start();
+    return child.waitForStarted() && child.waitForFinished(-1);
+}
+Object *e_file_read(Object *path) {
+    QFile f(QDir::fromNativeSeparators(str(path).replace('\\','/')));
+    if(!f.open(QIODevice::ReadOnly) || f.size()>512*1024*1024) return new Text({});
+    return new Text(f.readAll());
+}
+i32 e_file_write(Object *path,Object *data) {
+    QSaveFile f(str(path).replace('\\','/'));
+    auto content=bytes(data);
+    return f.open(QIODevice::WriteOnly) && f.write(content)==content.size() && f.commit();
+}
 Object *e_retain(Object *o) {return retain(o);}
 Object *e_copy(Object *o) {return copyObject(o);}
 Object *e_record(i32 count,const char *kinds,void **table,i32 methods,Record::Destructor destroy) {
@@ -316,10 +359,6 @@ Object *e_cat(Object *a,Object *b) {return new Text(bytes(a)+bytes(b));}
 Object *e_int_text(i64 n) {return text(QString::number(qlonglong(n)));}
 Object *e_real_text(double d) {return text(QString::number(d,'g',15));}
 Object *e_bool_text(i32 b) {return text(b?"真":"假");}
-Object *e_date_text(double d) {
-    auto date=QDateTime(QDate(1899,12,30),QTime(0,0),Qt::UTC).addMSecs(qRound64(d*86400000.0));
-    return text(date.toString("yyyy年M月d日H时m分s秒"));
-}
 i32 e_cmp(Object *a,Object *b) {return ansi(str(a)).compare(ansi(str(b)));}
 i32 e_similar(Object *a,Object *b) {return bytes(a).startsWith(bytes(b));}
 double e_to_number(Object *a) {
@@ -408,14 +447,6 @@ i32 e_code(Object *s,i32 pos) {
 }
 i32 e_compare(Object *s,Object *t,i32 insensitive) {
     return insensitive?ansi(str(s).toUpper()).compare(ansi(str(t).toUpper())):e_cmp(s,t);
-}
-double e_date(Object *s) {
-    auto x=str(s);
-    for(auto f:{"yyyyMMdd","yyyy-M-d","yyyy/M/d","yyyy年M月d日","yyyy年M月d日H时m分s秒"}) {
-        auto date=QDateTime::fromString(x,f);
-        if(date.isValid()) return double(QDate(1899,12,30).daysTo(date.date()))+date.time().msecsSinceStartOfDay()/86400000.;
-    }
-    return 0;
 }
 Object *e_splice(Object *s,i32 pos,i32 n,Object *replacement) {
     auto data=ansi(str(s));
@@ -582,8 +613,17 @@ void e_ui_init(i32 argc,char **argv,const char *forms) {
             else if(kind=="单选框") control=new QRadioButton(title,w);
             else if(kind=="分组框") control=new QGroupBox(title,w);
             else if(kind=="组合框") {
-                auto box=new QComboBox(w); box->setEditable(true);control=box;
-            } else if(kind=="列表框") control=new QListWidget(w);
+                auto box=new QComboBox(w);
+                box->setEditable(c["类型值"].toInt()!=2);
+                for(auto value:c["列表项目"].toArray()) box->addItem(value.toString());
+                box->setCurrentIndex(c["现行选中项"].toInt(-1));
+                if(box->isEditable() && c.contains("内容")) box->setEditText(c["内容"].toString());
+                control=box;
+            } else if(kind=="列表框") {
+                auto box=new QListWidget(w);
+                for(auto value:c["列表项目"].toArray()) box->addItem(value.toString());
+                box->setCurrentRow(c["现行选中项"].toInt(-1));control=box;
+            }
             else if(kind=="进度条") control=new QProgressBar(w);
             else if(kind=="滑块条") control=new QSlider(Qt::Horizontal,w);
             else if(kind=="横向滚动条" || kind=="纵向滚动条")
@@ -605,7 +645,9 @@ void e_ui_init(i32 argc,char **argv,const char *forms) {
                 if(c["时钟周期"].toInt()>0) timer->start(c["时钟周期"].toInt());
                 ui.items[name]=timer;
                 continue;
-            } else error("未知组件类型 "+kind);
+            } else control=makeDateControl(kind,c,w);
+            if(!control) control=makeExtraControl(kind,c,w);
+            if(!control) error("未知组件类型 "+kind);
             if(parent!=w) control->setParent(parent);
             control->setObjectName(c["名称"].toString());
             control->setGeometry(c["左边"].toInt()-shift.x(),c["顶边"].toInt()-shift.y(),
@@ -630,12 +672,15 @@ Object *e_get(const char *name,const char *key) {
 void e_put(const char *name,const char *key,Object *value) {
     ui.write(QString::fromUtf8(name),QString::fromUtf8(key),str(value));
 }
-void e_bind(const char *target,const char *event,void(*func)()) {
+void e_bind(const char *target,const char *event,EventHandler handler) {
+    auto func=[handler]{handler(nullptr);};
     auto name=QString::fromUtf8(target),evt=QString::fromUtf8(event);
     auto obj=ui.get(name);
+    if(bindDateControl(obj,evt,handler)) return;
+    if(bindExtraControl(obj,evt,handler)) return;
     if(auto button=dynamic_cast<ColorButton*>(obj);button && evt=="颜色被改变") {button->changed=func;return;}
     if(evt=="创建完毕") {ui.loaded.append({name,func});return;}
-    if(evt=="将被销毁") {QObject::connect(ui.app.get(),&QCoreApplication::aboutToQuit,func);return;}
+    if(evt=="将被销毁" && !qobject_cast<QWidget*>(obj)) {QObject::connect(ui.app.get(),&QCoreApplication::aboutToQuit,func);return;}
     if(evt=="周期事件") {
         if(auto x=qobject_cast<QTimer*>(obj)) {QObject::connect(x,&QTimer::timeout,func);return;}
     }
@@ -658,6 +703,13 @@ void e_bind(const char *target,const char *event,void(*func)()) {
     if(evt=="子夹被改变") {
         if(auto x=qobject_cast<QTabWidget*>(obj)) {QObject::connect(x,&QTabWidget::currentChanged,func);return;}
     }
+    static const QStringList events=QString("鼠标左键被按下 鼠标左键被放开 被双击 鼠标右键被按下 鼠标右键被放开 鼠标位置被移动 获得焦点 失去焦点 按下某键 放开某键 字符输入 滚轮被滚动 被显示 被隐藏 位置被改变 尺寸被改变 被激活 被取消激活 首次激活 空闲 可否被关闭 窗口可否被关闭 将被销毁 绘画 被单击").split(' ');
+    if(auto w=qobject_cast<QWidget*>(obj);w && events.contains(evt)) {
+        auto &filter=ui.events[obj];
+        if(!filter) filter=new Events(w);
+        filter->bind(evt,handler);
+        return;
+    }
     error("无法绑定事件 "+name+"."+evt);
 }
 void e_draw(const char *target,i32 ellipse,i32 x,i32 y,i32 right,i32 bottom) {
@@ -668,7 +720,7 @@ void e_draw(const char *target,i32 ellipse,i32 x,i32 y,i32 right,i32 bottom) {
     p.setPen(QPen(color(canvas->pen),canvas->penWidth));p.setBrush(color(canvas->brush));
     QRect rect(QPoint(x,y),QPoint(right,bottom));
     if(ellipse) p.drawEllipse(rect);else p.drawRect(rect);
-    canvas->viewport()->update();
+    if(!canvas->property("drawing").toBool()) canvas->viewport()->update();
 }
 void e_draw_text(const char *target,i32 x,i32 y,Object *arg) {
     auto canvas=dynamic_cast<Canvas*>(ui.get(QString::fromUtf8(target)));
@@ -678,7 +730,13 @@ void e_draw_text(const char *target,i32 x,i32 y,Object *arg) {
     p.setPen(color(canvas->fg));
     p.drawText(x,y+p.fontMetrics().ascent(),str(arg));
     canvas->transcript+=str(arg);
-    canvas->viewport()->update();
+    if(!canvas->property("drawing").toBool()) canvas->viewport()->update();
+}
+Object *e_status_cmd(const char *target,i32 op,i32 index,Object *value,i32 width,Object *tip,i32 icon,i32 style) {
+    return text(statusCommand(ui.get(QString::fromUtf8(target)),op,index,str(value),width,str(tip),icon,style));
+}
+i32 e_calendar_cmd(const char *target,i32 command,i32 year,i32 month,i32 day,i32 extra) {
+    return changeDate(ui.get(QString::fromUtf8(target)),command,year,month,day,extra);
 }
 void e_command(const char *target,const char *cmd,Object *arg) {
     auto obj=ui.get(QString::fromUtf8(target));
@@ -712,6 +770,23 @@ void e_command(const char *target,const char *cmd,Object *arg) {
     }
     error("未实现的组件方法 "+name);
 }
+Object *e_input(Object *hint,Object *title,Object *initial,i32 mode) {
+    if(!ui.app) return nullptr;
+    if(ui.options.contains("--ecc-test")) {
+        for(const auto &s:ui.options) if(s.startsWith("--input=")) return text(s.mid(8));
+        return nullptr;
+    }
+    QInputDialog d(ui.forms.value(ui.start));
+    d.setWindowTitle(str(title));d.setLabelText(str(hint));
+    d.setOkButtonText("确认输入");d.setCancelButtonText("取消");
+    if(mode==2) {d.setIntRange(INT_MIN,INT_MAX);d.setIntValue(str(initial).toInt());}
+    else if(mode==3) {d.setDoubleRange(-1.e30,1.e30);d.setDoubleDecimals(8);d.setDoubleValue(str(initial).toDouble());}
+    else {d.setTextValue(str(initial));if(mode==4) d.setTextEchoMode(QLineEdit::Password);}
+    if(!d.exec()) return nullptr;
+    if(mode==2) return text(QString::number(d.intValue()));
+    if(mode==3) return text(QString::number(d.doubleValue(),'g',15));
+    return text(d.textValue());
+}
 i32 e_message(Object *message,i32 buttons,Object *title) {
     if(!ui.app || ui.options.contains("--ecc-test")) {
         e_print(message,1);
@@ -735,6 +810,14 @@ i32 e_ui_run() {
                 auto b=qobject_cast<QAbstractButton*>(ui.get(target));
                 if(!b) error("无法单击 "+target);
                 b->click();
+            } else if(arg.startsWith("--mouse=")) {
+                auto w=qobject_cast<QWidget*>(ui.get(target.section(',',0,0)));
+                if(!w) error("非窗口组件不能接收鼠标事件");
+                QPointF pos(target.section(',',1,1).toInt(),target.section(',',2,2).toInt());
+                QMouseEvent down(QEvent::MouseButtonPress,pos,Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+                QMouseEvent up(QEvent::MouseButtonRelease,pos,Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+                QCoreApplication::sendEvent(w,&down);
+                QCoreApplication::sendEvent(w,&up);
             } else if(arg.startsWith("--pixel=")) {
                 auto canvas=dynamic_cast<Canvas*>(ui.get(target.section(',',0,0)));
                 QPoint point(target.section(',',1,1).toInt(),target.section(',',2,2).toInt());

@@ -337,11 +337,17 @@ void Workbench::goToEvent(const Str &event) {
     auto d=designer();
     if(!d || event.isEmpty()) return;
     auto name="_"+d->selected()["名称"].toString()+"_"+event;
+    auto kind=d->selected()["类型"].toString("窗口");
+    Library::Signature prototype;
+    for(const auto &dep:dependencies.items) {
+        int id=dep.library.types.indexOf(kind)+1;
+        if(id>0) {prototype=dep.library.eventSignature(id,event);break;}
+    }
     auto unit=d->data()["程序集"].toString();
     codeView();
     if(auto e=editor()) {
         require(e->source().contains(".程序集 "+unit),"没有找到窗口对应的程序集 "+unit);
-        e->selectMethod(name);
+        e->selectMethod(name,prototype);
     }
 }
 void Workbench::updateTitle() {

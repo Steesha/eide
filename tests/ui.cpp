@@ -154,6 +154,16 @@ public:
         check(!w.modified,"启动程序不应改动源码");
         w.removePage(w.docs->currentIndex());
         check(w.designer(),"切换回设计页");
+        w.designer()->select(count);
+        w.goToEvent("鼠标左键被按下");flush();
+        check(w.editor()->source().contains("_按钮2_鼠标左键被按下, 逻辑型\n.参数 横向位置, 整数型\n.参数 纵向位置, 整数型\n.参数 功能键状态, 整数型"),
+            "生成事件参数与返回值");
+        check(w.save(false),"保存事件声明");
+        CompletionIndex index;
+        index.reset(saved,{nativeLibrary("CnCalendar"),nativeLibrary("iext2")});
+        Str prefix="取交节气时刻 (2024, #节气.";
+        auto entries=index.lookup(saved.paths("源码").first(),3,prefix,prefix.size(),true);
+        check(entries.entries.size()==24 && entries.signature.contains("节气序号"),"支持库枚举补全和签名");
         w.open(path);
         check(w.editor() && w.editor()->source().contains("点到了"),"重新打开工程");
         auto module=Project::create("测试模块",false);

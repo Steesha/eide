@@ -71,7 +71,11 @@ class Parser {
         }
         if(take("－")) return {Expr::Operator,"负",{parse(6)}};
         if(take("＋")) return parse(6);
-        if(take("#")) return {Expr::Constant,name()};
+        if(take("#")) {
+            auto value=name();
+            if(take(".")) value+="."+name();
+            return {Expr::Constant,value};
+        }
         if(take("&")) return {Expr::Pointer,name()};
         if(take("{")) return {Expr::Array,{},list("}")};
         if(current.kind==K::Date) {

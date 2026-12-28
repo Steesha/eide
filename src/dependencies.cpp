@@ -93,16 +93,17 @@ bool builtin(const Json &ref) {
     if(core(ref)) return true;
     auto port=nativeLibrary(ref["名称"].toString(),ref["标识"].toString());
     if(!port.name.isEmpty()) {
+        if(port.name.startsWith("iext")) {
+            static const QSet<Str> available{"高级选择夹","超级按钮","状态条","透明标签","分隔条","超级编辑框","IP编辑框"};
+            auto types=ref["引用"].toObject()["类型"].toObject();
+            if(types.isEmpty()) return false;
+            for(auto it=types.begin();it!=types.end();++it) if(!available.contains(it.value().toString())) return false;
+        }
         auto v=ref["版本"].toString().split('.');
         int major=v.value(0).toInt();
         return major<port.major || (major==port.major && v.value(1).toInt()<=port.minor);
     }
-    // This particular control has a native implementation in the Qt runtime.
-    if(ref["名称"].toString().compare("iext3",Qt::CaseInsensitive)!=0) return false;
-    auto spec=ref["引用"].toObject();
-    auto types=spec["类型"].toObject();
-    return types.size()==1 && types.begin().value()=="高级选择夹" &&
-        spec["命令"].toObject().isEmpty() && spec["常量"].toObject().isEmpty();
+    return false;
 }
 Library verifyLibrary(const Json &ref,const Str &path) {
     auto lib=Library::fromFile(path);

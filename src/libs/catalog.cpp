@@ -1,6 +1,7 @@
 #include "project.hpp"
 
 namespace e {
+void widgetInterface(Library &lib);
 namespace {
 constexpr Id integer=0x80000301,boolean=0x80000002,date=0x80000003,string=0x80000004,binary=0x80000005;
 constexpr Id optional=2,ref=4;
@@ -37,6 +38,14 @@ Catalog calendar() {
     Catalog c("CnCalendar","{18C0788E-59AE-4112-B452-6BF0C1B727FB}","农历日期支持库",2,0,53);
     c.types=Str("农历日期框 天干 地支 属相 节气      农历月历").split(' ');
     c.constants<<"支持库代号";
+    auto enumeration=[&](int index,QString values) {
+        int n=0;
+        for(auto &value:values.split(' ')) c.enums[index][value]=++n;
+    };
+    enumeration(2,"甲 乙 丙 丁 戊 己 庚 辛 壬 癸");
+    enumeration(3,"子 丑 寅 卯 辰 巳 午 未 申 酉 戌 亥");
+    enumeration(4,"鼠 牛 虎 兔 龙 蛇 马 羊 猴 鸡 狗 猪");
+    enumeration(5,"立春 雨水 惊蛰 春分 清明 谷雨 立夏 小满 芒种 夏至 小暑 大暑 立秋 处暑 白露 秋分 寒露 霜降 立冬 小雪 大雪 冬至 小寒 大寒");
     Parameter y{"农历年",integer},m{"农历月",integer},d{"农历日",integer},leap{"是否闰月",boolean};
     Parameter solar{"公历日期",date},zodiac{"属相序号",integer,optional|ref};
     c.command(0,"农历转公历","e_lunar_to_solar",boolean,{y,m,d,leap,{"转换后公历日期",date,ref}},
@@ -60,13 +69,25 @@ Catalog calendar() {
     c.command(13,"取交节气时刻","e_solar_term",date,{{"公历年份",integer},{"节气序号",integer}},
               "支持 1880 至 2079 年，序号 1 对应立春，23 对应小寒。");
     c.command(14,"取属相","e_solar_animal",string,{solar,zodiac},"以交立春时刻为界取属相。");
+    widgetInterface(c);
     return c;
+}
+Library widgets(int index) {
+    Catalog lib=index==1?Catalog("iext","27bb20fdd3e145e4bee3db39ddd6e64c","扩展界面支持库一",2,0,90):
+                index==2?Catalog("iext2","AF6AD80AA4244A59AFB3D83ECF5173CC","扩展界面支持库二",2,0,118):
+                         Catalog("iext3","{B6F7542F-B8FE-46a8-9605-98856A687097}","扩展界面支持库三",3,1,111);
+    widgetInterface(lib);
+    if(index==2) {
+        lib.categories=QStringList{"文档转换","图片组"};
+        for(int i=23;i<=32;++i) lib.group[i]=i==23 || i==32?1:2;
+    }
+    return lib;
 }
 Str compactGuid(Str s) {return s.remove('-').remove('{').remove('}').toLower();}
 } // namespace
 
 Library nativeLibrary(const Str &name,const Str &guid) {
-    static const QVector<Library> catalog{calendar()};
+    static const QVector<Library> catalog{calendar(),widgets(1),widgets(2),widgets(3)};
     for(const auto &lib:catalog)
         if(!name.compare(lib.name,Qt::CaseInsensitive) && (guid.isEmpty() || compactGuid(guid)==compactGuid(lib.guid)))
             return lib;

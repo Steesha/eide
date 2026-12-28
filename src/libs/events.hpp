@@ -1,0 +1,17 @@
+#pragma once
+#include <QtWidgets>
+#include <functional>
+#include <cstdint>
+namespace e::rt {
+using EventHandler=std::int32_t(*)(const QVariantList*);
+class Events final:public QObject {
+    QMap<QString,EventHandler> handlers;
+    bool first=true,painting=false;
+    QWidget *owner;
+    bool eventFilter(QObject *obj,QEvent *event) override;
+public:
+    explicit Events(QWidget *w);
+    void bind(const QString &key,EventHandler handler);
+    int invoke(const QString &key,QVariantList values={}) const;
+};
+} // namespace e::rt

@@ -83,11 +83,11 @@ void usage() {
        <<Str("  ecc export  <工程.eproj|源码.ecc> <程序.e|模块.ec>\n")
        <<Str("  ecc inspect <工程或源码>\n")
        <<Str("  ecc targets <工程或源码>\n")
-       <<Str("  ecc add     <工程.eproj> <支持库.fne|模块.ec>\n")
+       <<Str("  ecc add     <工程.eproj> <支持库.fne|包装库.npk|模块.ec>\n")
        <<Str("  ecc source  <工程或源码>\n")
        <<Str("  ecc tokens  <工程或源码> [--json]\n")
        <<Str("  ecc verify  <文件或目录> [--disk]\n")
-       <<Str("  ecc library <支持库.fne>\n")
+       <<Str("  ecc library <支持库.fne|包装库.npk> [--types|--json]\n")
        <<Str("  ecc check   <工程或源码>\n")
        <<Str("  ecc ir      <工程或源码> [输出.ll]\n")
        <<Str("  ecc object  <工程或源码> <程序.o>\n")
@@ -101,6 +101,30 @@ int run(QStringList args) {
     if(cmd=="verify") return verify(path,args.contains("--disk"));
     if(cmd=="library") {
         auto lib=Library::fromFile(path);
+        if(args.contains("--json")) {
+            QSet<Str> names;
+            for(auto &list:{lib.commands,lib.constants,lib.types}) for(auto &name:list) names.insert(name);
+            for(auto &list:lib.props) for(auto &name:list) names.insert(name);
+            names.remove("");
+            auto spec=lib.references(names);
+            spec["名称"]=lib.name;
+            spec["标识"]=lib.guid;
+            spec["说明"]=lib.caption;
+            spec["版本"]=Str("%1.%2").arg(lib.major).arg(lib.minor);
+            Json properties,events;
+            for(auto it=lib.propTypes.cbegin();it!=lib.propTypes.cend();++it)
+                properties[Str::number(it.key())]=List::fromStringList(it.value());
+            for(auto it=lib.eventSignatures.cbegin();it!=lib.eventSignatures.cend();++it) {
+                Json types;
+                for(auto s=it->cbegin();s!=it->cend();++s)
+                    types[s.key()]=Json{{"返回",s->result},{"参数",List::fromStringList(s->args)}};
+                events[Str::number(it.key())]=types;
+            }
+            spec["属性类型"]=properties;
+            spec["事件原型"]=events;
+            out<<Str::fromUtf8(dump(spec));
+            return 0;
+        }
         out<<lib.caption<<" "<<lib.major<<"."<<lib.minor<<"  "<<lib.guid<<Qt::endl;
         out<<lib.types.size()<<Str(" 个类型  ")<<lib.commands.size()<<Str(" 个命令  ")<<lib.constants.size()<<Str(" 个常量\n");
         if(args.contains("--types")) {

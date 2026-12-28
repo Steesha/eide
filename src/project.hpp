@@ -91,12 +91,16 @@ struct Library {
     QMap<int, Signature> signatures;
     QMap<int,Str> nativeSymbols;
     QMap<Str,QJsonValue> constantValues;
+    QMap<int,QMap<Str,int>> enums;
     struct Translation {Str name, owner, help;};
     QVector<Translation> completions;
     Str interfaceData;
     QMap<int, QStringList> props, propTypes, events;
+    QMap<int,QMap<Str,Signature>> eventSignatures;
     QMap<int, QVector<int>> members;
     static const QStringList &commonEvents();
+    static Str primaryEvent(const Str &type);
+    Signature eventSignature(int type,const Str &name) const;
     int eventIndex(int type,const Str &name) const;
     QStringList eventNames(int type) const;
     Json references(const QSet<Str> &used) const;

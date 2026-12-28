@@ -17,6 +17,9 @@ void Generator::addLibrary(const Library &lib) {
     }
     for(auto it=port.constantValues.cbegin();it!=port.constantValues.cend();++it)
         libraryConstants[key(it.key())]=it.value();
+    for(auto it=lib.enums.cbegin();it!=lib.enums.cend();++it)
+        for(auto e=it->cbegin();e!=it->cend();++e)
+            libraryConstants[key(lib.types.value(it.key()-1)+"."+e.key())]=e.value();
 }
 
 V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args) {

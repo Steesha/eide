@@ -54,11 +54,11 @@ else()
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-add_library(eproject STATIC src/project.cpp src/dependencies.cpp src/lexer.cpp src/syntax.cpp src/library.cpp src/wrappers.cpp src/corelib.cpp src/libs/catalog.cpp
+add_library(eproject STATIC src/project.cpp src/dependencies.cpp src/lexer.cpp src/syntax.cpp src/library.cpp src/wrappers.cpp src/corelib.cpp src/libs/catalog.cpp src/libs/widgets.cpp
     src/legacy.cpp src/module_io.cpp src/forms.cpp src/bytecode.cpp)
 target_link_libraries(eproject PUBLIC Qt5::Core)
 target_include_directories(eproject PUBLIC src)
-add_library(ert STATIC src/runtime.cpp src/libs/calendar.cpp)
+add_library(ert STATIC src/runtime.cpp src/libs/calendar.cpp src/libs/dates.cpp src/libs/datecontrols.cpp src/libs/events.cpp src/libs/extra.cpp)
 target_link_libraries(ert PRIVATE Qt5::Widgets)
 add_library(efront STATIC src/compiler.cpp src/expressions.cpp src/flow.cpp src/gui.cpp src/records.cpp src/foreign.cpp src/ports.cpp)
 target_include_directories(efront SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})

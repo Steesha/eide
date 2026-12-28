@@ -1,4 +1,5 @@
 #include "frontend.hpp"
+#include "libs/dates.hpp"
 #include <QDateTime>
 #include <cmath>
 #include <limits>
@@ -103,8 +104,7 @@ V Generator::expr(const Expr &x) {
         return {Real,ConstantFP::get(type(Real),d)};
     }
     case Expr::Date:{
-        auto t=QDateTime::fromString(x.text,"yyyy年M月d日H时m分s秒");
-        if(!t.isValid()) t=QDateTime(QDate::fromString(x.text,"yyyy年M月d日"),QTime(0,0),Qt::UTC);
+        auto t=rt::parseDate(x.text);
         require(t.isValid(),"日期格式错误 "+x.text);
         double value=QDate(1899,12,30).daysTo(t.date())+t.time().msecsSinceStartOfDay()/86400000.;
         return {Date,ConstantFP::get(type(Date),value)};
@@ -215,6 +215,20 @@ V Generator::builtin(const Expr &call) {
         return {Bool,b.CreateIsNotNull(v.v)};
     }
     if(name=="取启动时间") {arity(0,0);return {Int,runtime("e_ticks",type(Int))};}
+    if(name=="处理事件") {arity(0,0);runtime("e_pump",type(Void));return {};}
+    if(name=="延时" || name=="延迟") {arity(1,1);runtime("e_delay",type(Void),{n(0)});return {};}
+    if(name=="运行") {
+        arity(1,3);
+        return convert({Int,runtime("e_run_command",type(Int),{s(0),n(1),n(2)})},Bool);
+    }
+    if(name=="读入文件") {arity(1,1);return managedCall("e_file_read",{s(0)},Binary);}
+    if(name=="写到文件") {
+        arity(2,1024);
+        auto path=s(0);
+        auto content=convert(arg(1),Binary);
+        for(int i=2;i<args.size();++i) content=binary("＋",content,convert(arg(i),Binary));
+        return convert({Int,runtime("e_file_write",type(Int),{path,content.v})},Bool);
+    }
     if(name=="取命令行") {
         arity(1,1);
         store(args[0],managedCall("e_arguments",{},Array,Text));
@@ -244,6 +258,16 @@ V Generator::builtin(const Expr &call) {
             runtime("e_print",type(Void),{s(i),b.getInt32(!standard && i+1==args.size())});
         }
         return {};
+    }
+    if(name=="输入框") {
+        arity(4,6);
+        auto dest=address(args[3]);
+        require(dest.t==Text || numeric(dest.t),"输入框第四个参数需要文本或数值变量");
+        auto response=managedCall("e_input",{s(0),s(1),s(2),n(4,1)});
+        auto ok=b.CreateIsNotNull(response.v);
+        auto value=dest.t==Text?response:convert({Real,runtime("e_to_number",type(Real),{response.v})},dest.t);
+        assign(dest,{dest.t,b.CreateSelect(ok,value.v,load(dest).v)});
+        return {Bool,ok};
     }
     if(name=="信息框") {
         arity(1,4);
@@ -310,7 +334,33 @@ V Generator::builtin(const Expr &call) {
         bool count=op==97 || op==98 || op==80;
         return managedCall("e_string",{b.getInt32(op),s(count?1:0),count?n(0):integer(0).v},op==102?Binary:Text);
     }
-    if(name=="到时间") {arity(1,1);return {Date,runtime("e_date",type(Date),{s(0)})};}
+    if(name=="到时间") {
+        arity(1,1);
+        auto x=arg(0);
+        if(x.t==Date || numeric(x.t)) return convert(x,Date);
+        return {Date,runtime("e_date",type(Date),{toText(x).v})};
+    }
+    if(name=="数值到大写") {arity(1,2);return managedCall("e_upper_number",{real(0),n(1)});}
+    if(name=="取现行时间") {arity(0,0);return {Date,runtime("e_now",type(Date))};}
+    if(name=="指定时间") {
+        arity(1,6);
+        return {Date,runtime("e_date_make",type(Date),{n(0),n(1,1),n(2,1),n(3),n(4),n(5)})};
+    }
+    if(name=="时间到文本") {arity(1,2);return managedCall("e_date_part_text",{real(0),n(1,1)});}
+    if(name=="取某月天数") {arity(2,2);return {Int,runtime("e_month_days",type(Int),{n(0),n(1)})};}
+    if(name=="增减时间") {arity(3,3);return {Date,runtime("e_date_add",type(Date),{real(0),n(1),n(2)})};}
+    if(name=="取时间间隔") {arity(3,3);return {Real,runtime("e_date_diff",type(Real),{real(0),real(1),n(2)})};}
+    if(name=="取日期" || name=="取时间") {
+        arity(1,1);
+        return {Date,runtime("e_date_only",type(Date),{real(0),b.getInt32(name=="取时间")})};
+    }
+    static const QMap<Str,int> parts{{"取年份",1},{"取月份",3},{"取日",5},{"取星期几",9},
+        {"取小时",6},{"取分钟",7},{"取秒",8},{"取时间部分",0}};
+    if(parts.contains(name)) {
+        int part=parts[name];
+        arity(part?1:2,part?1:2);
+        return {Int,runtime("e_date_part",type(Int),{real(0),part?b.getInt32(part):n(1)})};
+    }
     if(name=="取代码") {arity(1,2);return {Byte,b.CreateTrunc(runtime("e_code",type(Int),{s(0),n(1,1)}),type(Byte))};}
     if(name=="文本比较") {arity(2,3);return {Int,runtime("e_compare",type(Int),{s(0),s(1),n(2)})};}
     if(name=="寻找文本" || name=="倒找文本") {

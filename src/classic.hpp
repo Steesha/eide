@@ -33,7 +33,7 @@ public:
     void insertText(const Str &s);
     void appendText(const Str &s);
     void go(int line);
-    void selectMethod(const Str &name);
+    void selectMethod(const Str &name,const Library::Signature &prototype={});
     void undo();
     void redo();
     void transfer(int operation);
