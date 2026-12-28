@@ -22,6 +22,7 @@ struct Line {
     Str text, comment;
     Str directive;
     QStringList fields;
+    Str name() const {return fields.value(0);}
     Str location() const;
     Expr parse() const;
     [[noreturn]] void error(const Str &message) const;

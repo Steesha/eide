@@ -155,6 +155,42 @@ void testExamples() {
     test(!compile(imported,Output::IR).contains("@main("),"易模块不含入口");
     test(compile(imported,Output::Object).size()>64,"易模块目标文件");
 }
+void testEditIds() {
+    auto source=Project::read("examples/窗口问候/窗口问候.eproj");
+    auto roundtrip=[](const Project &project) {return decodeLegacy(encodeLegacy(project,{}),{});};
+    auto p=roundtrip(source);
+    auto file=p.paths("源码").first();
+    auto ids=[](const Project &p) {
+        QMap<Str,Id> result;
+        for(auto v:p.index["原格式"].toObject()["程序集"].toArray())
+            for(auto m:v.toObject()["子程序"].toArray()) {
+                auto entry=m.toObject();
+                result[entry["名称"].toString()]=wire::id(entry["编号"]);
+            }
+        return result;
+    };
+    auto old=ids(p);
+    Bytes button="_按钮1_被单击";
+    auto code=p.files[file];
+    code.replace(".子程序 _按钮1_被单击",".子程序 前置\n调试输出 (0)\n.子程序 _按钮1_被单击");
+    p.files[file]=code;
+    p.add("源码","源码/新增.ecc",".版本 2\n.程序集 其它\n.子程序 新增\n调试输出 (1)\n");
+    auto inserted=roundtrip(p);
+    test(inserted.files[file].indexOf(".子程序 前置")<inserted.files[file].indexOf(button),"按界面顺序还原源码");
+    auto updated=ids(inserted);
+    test(updated.size()==old.size()+2 && updated["_按钮1_被单击"]==old["_按钮1_被单击"] &&
+         updated["前置"]!=old["_按钮1_被单击"],"插入子程序保留事件编号");
+    inserted.files[file].replace(".子程序 前置\n输出调试文本 (0)\n","");
+    auto removed=roundtrip(inserted);
+    test(!ids(removed).contains("前置") && ids(removed)["_按钮1_被单击"]==old["_按钮1_被单击"],"删除子程序保留事件编号");
+    test(run(removed,{"--ecc-test","--click=按钮1","--read=标签1.标题"})=="你好，易语言！\n","删除后事件正常运行");
+    removed.files[file].replace(button,"普通子程序");
+    auto renamed=roundtrip(removed);
+    for(auto v:renamed.index["原格式"].toObject()["段序"].toArray()) {
+        auto data=v.toObject();
+        if(data["段"]==10) test(wire::bytes(data["内容"]).isEmpty(),"重命名后移除旧的事件绑定");
+    }
+}
 void testLegacy() {
     auto folder=Str("installed/e/lib/krnln/samples/");
     if(!QFileInfo::exists(folder+"第一个程序.e")) return;
@@ -199,7 +235,7 @@ int main(int argc,char **argv) {
         testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testCode();logOut<<Str("原生编译与运行通过")<<Qt::endl;
-        testExamples();logOut<<Str("示例及模块通过")<<Qt::endl;
+        testExamples();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;
     } catch(const std::exception &ex) {logOut<<Str::fromUtf8(ex.what())<<Qt::endl;return 1;}

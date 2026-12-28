@@ -148,6 +148,27 @@ Bytes writeNote(const Json &m,const Str &v) {
 }
 Id get(const Json &o) {return id(o["编号"]);}
 Json metaAt(const List &list,int index) {return list.at(index).toObject();}
+// Reserve exact matches before considering renames. Inserting a declaration at
+// the start of a file must not shift every object ID or reassign button events.
+template<typename T>
+QVector<Json> alignLayout(const List &previous,const QVector<T> &current) {
+    QVector<Json> records(current.size());
+    QMap<Str,QList<int>> byName;
+    for(int i=0;i<previous.size();++i)
+        byName[metaAt(previous,i)["名称"].toString().toCaseFolded()].append(i);
+    QSet<int> used;
+    for(int i=0;i<current.size();++i) {
+        auto &hits=byName[current[i].name().toCaseFolded()];
+        if(hits.isEmpty()) continue;
+        int j=hits.takeFirst();
+        used.insert(j);
+        records[i]=metaAt(previous,j);
+    }
+    for(int i=0;i<qMin(previous.size(),current.size());++i) {
+        if(records[i].isEmpty() && !used.contains(i)) records[i]=metaAt(previous,i);
+    }
+    return records;
+}
 Json ensure(State &st,Json m,int kind) {
     if(!m.contains("编号")) m["编号"]=double(st.allocate(kind));
     return m;
@@ -192,7 +213,7 @@ List identifiers(const List &fields) {
     List names;
     for(auto f:fields) {
         auto v=f.toObject();
-        for(auto key:{"名称","备注","类型"}) v.remove(key);
+        for(auto key:{"备注","类型"}) v.remove(key);
         names.append(v);
     }
     return names;
@@ -358,7 +379,7 @@ void globalText(State &st,Project &p,const Declarations &d) {
     List layout;
     for(auto item:d.types) {
         auto t=item.toObject();
-        lines<<declaration("数据类型",{t.take("名称").toString(),t["标志"].toInt()&2?"公开":"",t.take("备注").toString()});
+        lines<<declaration("数据类型",{t["名称"].toString(),t["标志"].toInt()&2?"公开":"",t.take("备注").toString()});
         auto fields=t["成员"].toArray();
         for(auto f:fields) lines<<varText(st,f.toObject(),"成员");
         t["成员"]=identifiers(fields);
@@ -369,7 +390,7 @@ void globalText(State &st,Project &p,const Declarations &d) {
     lines.clear();layout=List{};
     for(auto item:d.dlls) {
         auto m=item.toObject();
-        lines<<declaration("DLL命令",{m.take("名称").toString(),st.names.type(id(m.take("类型"))),
+        lines<<declaration("DLL命令",{m["名称"].toString(),st.names.type(id(m.take("类型"))),
             m.take("库").toString(),m.take("入口").toString(),m["标志"].toInt()&2?"公开":"",m.take("备注").toString()});
         auto params=m["参数"].toArray();
         for(auto f:params) lines<<varText(st,f.toObject(),"参数");
@@ -382,7 +403,7 @@ void globalText(State &st,Project &p,const Declarations &d) {
     for(auto item:d.resources) {
         auto v=item.toObject();
         auto tag=(get(v)>>24)==0x18?"常量":(get(v)>>24)==0x28?"图片":"声音";
-        lines<<declaration(tag,{v.take("名称").toString(),v.take("值").toString(),
+        lines<<declaration(tag,{v["名称"].toString(),v.take("值").toString(),
             v["标志"].toInt()&2?"公开":"",v.take("备注").toString()});
         layout.append(v);
     }
@@ -440,6 +461,13 @@ void rememberCode(State &st,Json &m,const Procedure &sub,const QVector<Str> &bod
 }
 void sourceText(State &st,Project &p,const QVector<Module> &mods,const QVector<Procedure> &subs) {
     List units;
+    QMap<Id,const Procedure*> byId;
+    QMap<Id,QVector<Id>> byOwner;
+    for(const auto &sub:subs) {
+        auto n=get(sub.record);
+        byId.insert(n,&sub);
+        byOwner[id(sub.record["所属"])].append(n);
+    }
     for(auto &mod:mods) {
         auto meta=mod.record;
         st.names.unit=get(meta);
@@ -450,12 +478,23 @@ void sourceText(State &st,Project &p,const QVector<Module> &mods,const QVector<P
             {mod.name,base!=0 && base!=0xffffffff?st.names.name(base):Str{},"",mod.doc});
         for(auto item:mod.vars) lines<<varText(st,item.toObject(),"程序集变量");
         meta["变量"]=identifiers(mod.vars);
+        meta["名称"]=mod.name;
         meta["文件"]=file;
         List methods;
-        for(auto &sub:subs) {
+        // The global method directory is storage order. The assembler's own
+        // list is the order users see and edit in the original IDE.
+        auto order=numbers(bytes(meta["方法顺序"]));
+        auto storage=byOwner.value(st.names.unit);
+        QSet<Id> present(storage.begin(),storage.end());
+        if(order.size()!=storage.size() || present!=QSet<Id>(order.begin(),order.end())) {
+            order=storage;
+            meta["顺序缺失"]=true;
+        }
+        for(auto number:order) {
+            const auto &sub=*byId.value(number);
             auto m=sub.record;
-            if(id(m["所属"])!=st.names.unit) continue;
             st.names.method=get(m);
+            m["名称"]=sub.name;
             lines<<declaration("子程序",{sub.name,st.names.type(sub.ret),m["标志"].toInt()&8?"公开":"",sub.doc});
             for(auto item:sub.params) lines<<varText(st,item.toObject(),"参数");
             for(auto item:sub.locals) lines<<varText(st,item.toObject(),"局部变量");
@@ -504,8 +543,9 @@ struct Globals {
 };
 List assignVars(State &st,Id owner,const QVector<Line> &lines,List previous,int kind) {
     List result;
+    auto old=alignLayout(previous,lines);
     for(int i=0;i<lines.size();++i) {
-        auto meta=ensure(st,metaAt(previous,i),kind);
+        auto meta=ensure(st,old[i],kind);
         const auto &f=lines[i].fields;
         auto type=st.names.findType(f.value(1));
         st.names.define(get(meta),f.value(0),owner,type);
@@ -549,11 +589,13 @@ void registerDecls(State &st,const Source &src,const Globals &g,const Project &p
     List units,types,dlls,res;
     QSet<Str> windowUnits;
     for(auto &file:p.paths("窗口")) windowUnits.insert(json(p.files[file])["程序集"].toString().toCaseFolded());
-    auto old=st.layout["程序集"].toArray();
+    auto old=alignLayout(st.layout["程序集"].toArray(),src.units);
+    auto oldTypes=alignLayout(st.layout["数据类型"].toArray(),g.types);
+    auto oldRes=alignLayout(st.layout["常量资源"].toArray(),g.res);
+    auto oldDlls=alignLayout(st.layout["DLL命令"].toArray(),g.dlls);
     for(int i=0;i<src.units.size();++i) {
         auto &u=src.units[i];
-        auto m=metaAt(old,i);
-        for(auto v:old) if(v.toObject()["文件"]==u.head.file) {m=v.toObject();break;}
+        auto m=old[i];
         int kind=u.head.directive=="类"?0x49:0x09;
         if(m.isEmpty() && windowUnits.contains(u.name().toCaseFolded())) kind=0x19;
         m=ensure(st,m,kind);
@@ -561,19 +603,20 @@ void registerDecls(State &st,const Source &src,const Globals &g,const Project &p
         units.append(m);
     }
     for(int i=0;i<g.types.size();++i) {
-        auto t=ensure(st,metaAt(st.layout["数据类型"].toArray(),i),0x41);
+        auto t=ensure(st,oldTypes[i],0x41);
         st.names.define(get(t),g.types[i].fields[0]);
         types.append(t);
     }
     for(int i=0;i<g.res.size();++i) {
         auto &l=g.res[i];
         int k=l.directive=="常量"?0x18:l.directive=="图片"?0x28:0x38;
-        auto r=ensure(st,metaAt(st.layout["常量资源"].toArray(),i),k);
+        auto r=ensure(st,oldRes[i],k);
+        if(int(get(r)>>24)!=k) r=ensure(st,{},k);
         st.names.define(get(r),l.fields[0]);
         res.append(r);
     }
     for(int i=0;i<g.dlls.size();++i) {
-        auto t=ensure(st,metaAt(st.layout["DLL命令"].toArray(),i),10);
+        auto t=ensure(st,oldDlls[i],10);
         st.names.define(get(t),g.dlls[i].fields[0]);
         t["参数"]=assignVars(st,get(t),g.args[i],t["参数"].toArray(),0x45);
         dlls.append(t);
@@ -594,9 +637,10 @@ void registerDecls(State &st,const Source &src,const Globals &g,const Project &p
         if(!parent.isEmpty()) st.names.baseClasses[get(m)]=st.names.find(parent,0,0x49);
         m["变量"]=assignVars(st,get(m),u.fields,m["变量"].toArray(),0x15);
         List subs;
+        auto prev=alignLayout(m["子程序"].toArray(),u.methods);
         for(int j=0;j<u.methods.size();++j) {
             auto &method=u.methods[j];
-            auto sub=ensure(st,metaAt(m["子程序"].toArray(),j),4);
+            auto sub=ensure(st,prev[j],4);
             st.names.define(get(sub),method.name(),get(m),st.names.findType(method.head.fields.value(1)));
             sub["参数"]=assignVars(st,get(sub),method.params,sub["参数"].toArray(),0x25);
             sub["变量"]=assignVars(st,get(sub),method.locals,sub["变量"].toArray(),0x25);
@@ -697,6 +741,7 @@ Bytes emitProgram(State &st,const Source &src,const Project &p,bool module) {
         modules<<get(m);
         auto f=unit.head.fields;
         Id parent=m["基类"].isDouble()?id(m["基类"]):unit.head.directive=="类"?0xffffffff:0;
+        if((parent>>24)==0x49) parent=0xffffffff;
         if(!f.value(1).isEmpty()) {
             parent=st.names.find(f.value(1),0,0x49);
             require(parent,"缺少基类 "+f.value(1));
@@ -718,14 +763,19 @@ Bytes emitProgram(State &st,const Source &src,const Project &p,bool module) {
             subIds<<get(proc);
             methods<<get(proc);
         }
-        auto order=numbers(bytes(m["方法顺序"]));
-        auto old=numbers(bytes(st.layout["子程序顺序"]));
-        for(auto n:subIds) if(!old.contains(n)) order<<n;
+        auto order=subIds;
+        if(m["顺序缺失"].toBool()) {
+            order=numbers(bytes(m["方法顺序"]));
+            auto old=numbers(bytes(st.layout["子程序顺序"]));
+            for(auto n:subIds) if(!old.contains(n)) order<<n;
+        }
         data+=blob(pack(order))+writeVars(unit.fields,m["变量"].toArray(),st);
     }
     auto order=numbers(bytes(st.layout["子程序顺序"]));
-    for(auto n:methods) if(!order.contains(n)) order<<n;
-    require(order.size()==compiled.size(),"删除子程序后仍有旧格式引用，请先清理引用");
+    order.erase(std::remove_if(order.begin(),order.end(),[&](Id n){return !compiled.contains(n);}),order.end());
+    QSet<Id> known(order.begin(),order.end());
+    for(auto n:methods) if(!known.contains(n)) order<<n;
+    require(order.size()==compiled.size(),"子程序编号或顺序无效");
     data+=Directory::write(order,bytes(st.layout["子程序指针"]));
     for(auto n:order) {
         require(compiled.contains(n),"未找到子程序 "+hex(n));
@@ -750,7 +800,7 @@ Bytes initialTabs(const Project &p,const State &st) {
 // Event records refer to the window, control, signed SDK event index and
 // method. Preserve the order of existing records, including third-party
 // events whose support library is currently unavailable.
-Bytes bindings(const Project &p,const State &st,const Bytes &old) {
+Bytes bindings(const Project &p,const State &st,const Bytes &old,List *recognized=nullptr) {
     QMap<Id,Bytes> items;
     QSet<QPair<Id,Id>> existing;
     QMap<Id,QList<Id>> methods;
@@ -780,14 +830,19 @@ Bytes bindings(const Project &p,const State &st,const Bytes &old) {
         }
     }
     Bytes data;
+    QSet<Id> originalBindings;
+    for(auto n:st.layout["已识别事件"].toArray()) originalBindings.insert(id(n));
     Reader in(old);
     while(in.left()>=16) {
         auto start=in.pos;
         auto win=in.u32(),control=in.u32();
         in.skip(4);
         auto method=in.u32();
-        if(items.contains(method)) data+=items.take(method);
-        else if(existing.contains({win,control}) && st.names.items.contains(method)) data+=old.mid(start,16);
+        if(items.contains(method)) {
+            data+=items.take(method);
+            if(recognized) recognized->append(double(method));
+        } else if(!originalBindings.contains(method) && existing.contains({win,control}) && st.names.items.contains(method))
+            data+=old.mid(start,16);
     }
     for(auto &record:items) data+=record;
     return data;
@@ -836,7 +891,9 @@ Project decodeLegacy(const Bytes &data,const Str &libDir,Stats *stats) {
     if(!orphaned.isEmpty()) st.layout["缺失组件类型"]=orphaned;
     if(!p.paths("窗口").isEmpty() && p.index["类型"]!="易模块") {
         auto old=parts.value(10);
-        auto canonical=bindings(p,st,old);
+        List known;
+        auto canonical=bindings(p,st,old,&known);
+        if(!known.isEmpty()) st.layout["已识别事件"]=known;
         if(canonical!=old) st.layout["事件核对"]=token(canonical);
     }
     auto refs=p.paths("支持库");

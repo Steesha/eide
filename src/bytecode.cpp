@@ -161,7 +161,6 @@ QPair<int,Id> Symbols::findCommand(const Str &s,Id receiver) const {
         if(owner) if(auto n=find(s,owner,4)) return {-2,n};
         receiver=0x10001;
     }
-    if(!receiver && s=="调试输出") return {0,197};
     QPair<int,Id> fallback{-1,0};
     for(int i=0;i<libs.size();++i) {
         if(receiver && int(receiver>>16)!=i+1) continue;
@@ -184,6 +183,7 @@ QPair<int,Id> Symbols::findCommand(const Str &s,Id receiver) const {
         for(int cmd:libs[0].members.value(1))
             if(matches(libs[0].commands.value(cmd),s)) return {0,Id(cmd)};
     if(fallback.first>=0) return fallback;
+    if(!receiver && s=="调试输出") return {0,197};
     fail("无法确定命令编号 "+s);
 }
 Str Symbols::constant(int lib,int index) const {
