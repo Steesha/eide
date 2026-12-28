@@ -21,6 +21,7 @@
 #include "libs/extra.hpp"
 #include "libs/lists.hpp"
 #include "libs/items.hpp"
+#include "libs/window.hpp"
 #include "libs/pinyin.hpp"
 using namespace e::rt;
 namespace {
@@ -133,15 +134,20 @@ public:
 };
 struct Interface {
     std::unique_ptr<QApplication> app;
-    QMap<QString,QWidget*> forms;
+    QMap<QString,Window*> forms;
+    QMap<QString,QJsonObject> designs;
+    QMap<QString,QString> parentNames;
+    QMap<QString,QMap<QString,EventHandler>> handlers;
+    QMap<QString,QEventLoop*> loops;
+    bool started=false;
     QMap<QString,QObject*> items;
     QString start;
     QStringList options;
-    QVector<QPair<QString,std::function<void()>>> loaded;
     QMap<QObject*,Events*> events;
     void finish() {
         for(auto filter:events) delete filter;
         events.clear();
+        if(app) QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
         qDeleteAll(forms);
         forms.clear();
         items.clear();
@@ -152,6 +158,20 @@ struct Interface {
         if(!object) error("未知组件 "+name);
         return object;
     }
+    void retire(const QString &name) {
+        auto window=forms.take(name);
+        if(!window) return;
+        for(auto child:parentNames.keys(name)) if(auto w=forms.value(child)) w->close();
+        parentNames.remove(name);
+        for(auto it=items.begin();it!=items.end();) {
+            if(it.key().section('.',0,0)!=name) {++it;continue;}
+            if(auto t=qobject_cast<QTimer*>(it.value())) t->stop();
+            events.remove(it.value());
+            it=items.erase(it);
+        }
+        if(auto loop=loops.take(name)) loop->quit();
+        window->deleteLater();
+    }
     QString read(const QString &name,const QString &key);
     void write(const QString &name,const QString &key,const QString &s);
 };
@@ -161,6 +181,13 @@ QFileInfo program;
 QElapsedTimer uptime;
 QString Interface::read(const QString &name,const QString &key) {
     auto obj=get(name);
+    if(auto menu=qobject_cast<QAction*>(obj)) {
+        if(key=="标题") return menu->text();
+        if(key=="选中") return menu->isChecked()?"真":"假";
+        if(key=="禁止") return menu->isEnabled()?"假":"真";
+        if(key=="可视") return menu->isVisible()?"真":"假";
+        error("菜单属性不可读 "+key);
+    }
     if(auto date=readDateControl(obj,key)) return *date;
     if(auto extra=readExtraControl(obj,key)) return *extra;
     if(auto items=readItems(obj,key)) return *items;
@@ -208,6 +235,16 @@ QString Interface::read(const QString &name,const QString &key) {
 }
 void Interface::write(const QString &name,const QString &key,const QString &s) {
     auto obj=get(name);
+    if(auto menu=qobject_cast<QAction*>(obj)) {
+        bool yes=s=="真" || s.toInt()!=0;
+        if(key=="标题") menu->setText(s);
+        else if(key=="选中") checkMenu(menu,yes);
+        else if(key=="禁止") menu->setDisabled(yes);
+        else if(key=="可视") menu->setVisible(yes);
+        else error("菜单属性不可写 "+key);
+        if(auto owner=dynamic_cast<Window*>(menu->parent())) owner->layoutBody();
+        return;
+    }
     if(writeDateControl(obj,key,s)) return;
     if(writeExtraControl(obj,key,s)) return;
     if(writeItems(obj,key,s)) return;
@@ -598,19 +635,26 @@ void e_ui_init(i32 argc,char **argv,const char *forms) {
     for(auto item:QJsonDocument::fromJson(forms).array()) {
         auto f=item.toObject();
         auto window=f["名称"].toString();
-        auto w=new QWidget;
-        w->setObjectName(window);
-        w->setWindowTitle(f["标题"].toString());
-        w->resize(qBound(1,f["宽度"].toInt(),16384),qBound(1,f["高度"].toInt()-26,16384));
-        ui.forms[window]=w;
-        ui.items[window]=w;
+        ui.designs[window]=f;
         if(ui.start.isEmpty() || window=="_启动窗口") ui.start=window;
+    }
+}
+static void constructWindow(const QString &window) {
+        auto f=ui.designs.value(window);
+        auto shell=new Window(f);
+        shell->retired=[window]{ui.retire(window);};
+        ui.forms[window]=shell;
+        ui.items[window]=shell;
+        auto w=shell->client();
         auto entries=f["组件"].toArray();
+        auto menus=shell->menus(entries);
+        for(auto it=menus.constBegin();it!=menus.constEnd();++it) ui.items[it.key()]=it.value();
         e::Hierarchy hierarchy(entries);
         for(int i:hierarchy.order) {
             auto v=entries.at(i);
             auto c=v.toObject();
             auto kind=c["类型"].toString();
+            if(kind=="菜单") continue;
             auto title=c["标题"].toString();
             auto name=window+"."+c["名称"].toString();
             QWidget *parent=w;
@@ -701,7 +745,6 @@ void e_ui_init(i32 argc,char **argv,const char *forms) {
             if(auto b=qobject_cast<QAbstractButton*>(control)) b->setChecked(c["选中"].toBool(false));
             ui.items[name]=control;
         }
-    }
 }
 Object *e_get_bytes(const char *target,const char *key) {
     return new Text(readItemBytes(ui.get(QString::fromUtf8(target)),QString::fromUtf8(key)));
@@ -716,16 +759,22 @@ void e_put(const char *name,const char *key,Object *value) {
     ui.write(QString::fromUtf8(name),QString::fromUtf8(key),str(value));
 }
 void e_bind(const char *target,const char *event,EventHandler handler) {
+    ui.handlers[QString::fromUtf8(target)][QString::fromUtf8(event)]=handler;
+}
+static void bindEvent(const QString &name,const QString &evt,EventHandler handler) {
     auto func=[handler]{handler(nullptr);};
-    auto name=QString::fromUtf8(target),evt=QString::fromUtf8(event);
     auto obj=ui.get(name);
+    if(auto menu=qobject_cast<QAction*>(obj);menu && evt=="被选择") {
+        QObject::connect(menu,&QAction::triggered,menu,func);
+        return;
+    }
     if(bindDateControl(obj,evt,handler)) return;
     if(bindExtraControl(obj,evt,handler)) return;
     if(bindListControl(obj,evt,handler)) return;
     if(bindItems(obj,evt,handler)) return;
     if(auto button=dynamic_cast<ColorButton*>(obj);button && evt=="颜色被改变") {button->changed=func;return;}
-    if(evt=="创建完毕") {ui.loaded.append({name,func});return;}
-    if(evt=="将被销毁" && !qobject_cast<QWidget*>(obj)) {QObject::connect(ui.app.get(),&QCoreApplication::aboutToQuit,func);return;}
+    if(evt=="创建完毕") return;
+    if(evt=="将被销毁" && !qobject_cast<QWidget*>(obj)) {QObject::connect(ui.app.get(),&QCoreApplication::aboutToQuit,obj,func);return;}
     if(evt=="周期事件") {
         if(auto x=qobject_cast<QTimer*>(obj)) {QObject::connect(x,&QTimer::timeout,func);return;}
     }
@@ -752,6 +801,101 @@ void e_bind(const char *target,const char *event,EventHandler handler) {
         return;
     }
     error("无法绑定事件 "+name+"."+evt);
+}
+i32 e_created(const char *name) {return name && ui.items.contains(QString::fromUtf8(name));}
+i32 e_load_window(const char *target,const char *owner,i32 modal) {
+    if(!target) return 0;
+    auto name=QString::fromUtf8(target);
+    auto parent=QString::fromUtf8(owner?owner:"");
+    if(!ui.designs.contains(name) || ui.forms.contains(name) || (!parent.isEmpty() && !ui.forms.contains(parent))) return 0;
+    constructWindow(name);
+    if(name==ui.start) ui.started=true;
+    auto window=ui.forms.value(name);
+    for(auto it=ui.handlers.constBegin();it!=ui.handlers.constEnd();++it) {
+        if(it.key().section('.',0,0)!=name) continue;
+        for(auto event=it.value().constBegin();event!=it.value().constEnd();++event)
+            bindEvent(it.key(),event.key(),event.value());
+    }
+    if(!parent.isEmpty()) {
+        auto p=ui.forms.value(parent);
+        ui.parentNames[name]=parent;
+        window->winId();p->winId();
+        window->windowHandle()->setTransientParent(p->windowHandle());
+    }
+    bool show=ui.designs[name]["可视"].toBool(true);
+    if(modal && show) window->setWindowModality(Qt::ApplicationModal);
+    if(show) window->show();
+    if(auto handler=ui.handlers.value(name).value("创建完毕")) handler(nullptr);
+    if(show && modal && ui.forms.value(name)==window && !ui.options.contains("--ecc-test")) {
+        QEventLoop loop;
+        ui.loops[name]=&loop;
+        loop.exec();
+        if(ui.loops.value(name)==&loop) ui.loops.remove(name);
+    }
+    return 1;
+}
+void e_popup(const char *target,const char *menuName,i32 x,i32 y) {
+    auto name=QString::fromUtf8(target);
+    auto value=QString::fromUtf8(menuName);
+    auto menu=qobject_cast<QAction*>(ui.get(value));
+    if(!menu || !menu->menu() || value.section('.',0,0)!=name.section('.',0,0)) error("弹出菜单需要同一窗口中有子菜单的菜单项");
+    auto point=QCursor::pos();
+    if(x!=INT_MIN) point.setX(x);
+    if(y!=INT_MIN) point.setY(y);
+    if(!ui.options.contains("--ecc-test")) menu->menu()->exec(point);
+}
+Object *e_tab_text(const char *target,i32 index) {
+    auto tabs=qobject_cast<QTabWidget*>(ui.get(QString::fromUtf8(target)));
+    if(!tabs) error("取子夹名称需要选择夹");
+    return text(tabs->tabText(index));
+}
+i32 e_widget(const char *target,i32 op,i32 x,i32 y,i32 width,i32 height,Object *title) {
+    auto name=QString::fromUtf8(target);
+    auto obj=ui.get(name);
+    auto w=qobject_cast<QWidget*>(obj);
+    if(op==0) {
+        if(auto shell=dynamic_cast<Window*>(w)) {
+            if(x==INT_MIN || x==0) QTimer::singleShot(0,shell,[shell]{shell->close();});
+            else shell->close();
+        } else {
+            ui.items.remove(name);
+            ui.events.remove(obj);
+            if(w) w->hide();
+            if(auto t=qobject_cast<QTimer*>(obj)) t->stop();
+            obj->deleteLater();
+        }
+        return 0;
+    }
+    if(!w) error("该命令需要可视组件 "+name);
+    auto shell=dynamic_cast<Window*>(w);
+    auto body=shell?shell->client():w;
+    switch(op) {
+    case 1:w->setFocus();break;
+    case 2:return w->hasFocus();
+    case 3:return body->contentsRect().width();
+    case 4:return body->contentsRect().height();
+    case 5:w->setUpdatesEnabled(false);break;
+    case 6:w->setUpdatesEnabled(true);break;
+    case 7:w->update();break;
+    case 8:w->update(x,y,width,height);break;
+    case 9:QCoreApplication::removePostedEvents(w,QEvent::UpdateRequest);break;
+    case 10:w->repaint();break;
+    case 11:
+        if(x!=INT_MIN || y!=INT_MIN) w->move(x==INT_MIN?w->x():x,y==INT_MIN?w->y():y);
+        if(width!=INT_MIN || height!=INT_MIN)
+            w->resize(width==INT_MIN?w->width():qBound(0,width,16384),height==INT_MIN?w->height():qBound(0,height,16384));
+        break;
+    case 12:if(x==2) w->lower();else w->raise();break;
+    case 13:w->show();w->raise();w->activateWindow();break;
+    case 14:case 16:{
+        auto tabs=qobject_cast<QTabWidget*>(w);
+        if(!tabs) error("此命令需要选择夹");
+        if(op==14) return tabs->count();
+        if(x<0 || x>=tabs->count()) return 0;
+        tabs->setTabText(x,str(title));return 1;
+    }
+    }
+    return 0;
 }
 void e_draw(const char *target,i32 ellipse,i32 x,i32 y,i32 right,i32 bottom) {
     auto canvas=dynamic_cast<Canvas*>(ui.get(QString::fromUtf8(target)));
@@ -887,12 +1031,19 @@ i32 e_message(Object *message,i32 buttons,Object *title) {
 i32 e_ui_run() {
     struct Cleanup {~Cleanup(){ui.finish();}} cleanup;
     if(ui.start.isEmpty()) return 0;
-    ui.forms[ui.start]->show();
-    for(auto &handler:ui.loaded) if(handler.first==ui.start) handler.second();
+    if(!ui.started) e_load_window(ui.start.toUtf8().constData(),nullptr,0);
     if(ui.options.contains("--ecc-test")) {
         for(auto &arg:ui.options) {
             auto target=arg.section('=',1,1);
-            if(!ui.forms.contains(target.section('.',0,0))) target=ui.start+"."+target;
+            if(!ui.designs.contains(target.section('.',0,0))) target=ui.start+"."+target;
+            if(arg.startsWith("--exists=")) {
+                std::puts(ui.items.contains(target)?"真":"假");continue;
+            }
+            if(arg.startsWith("--menu=")) {
+                auto menu=qobject_cast<QAction*>(ui.get(target));
+                if(!menu) error("不是菜单项 "+target);
+                if(menu->isEnabled()) menu->trigger();
+            } else
             if(arg.startsWith("--click=")) {
                 auto b=qobject_cast<QAbstractButton*>(ui.get(target));
                 if(!b) error("无法单击 "+target);
@@ -921,9 +1072,10 @@ i32 e_ui_run() {
             } else if(arg.startsWith("--set=")) {
                 ui.write(target.section('.',0,-2),target.section('.',-1),arg.section('=',2));
             }
+            QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
         }
         return 0;
     }
-    return ui.app->exec();
+    return ui.forms.isEmpty()?0:ui.app->exec();
 }
 } // extern "C"

@@ -230,7 +230,7 @@ V Generator::builtin(const Expr &call) {
     if(auto f=function(name)) return invoke(*f,args,nullptr,true);
     if(auto it=imports.constFind(key(name));it!=imports.cend()) return invokeExternal(it.value(),args);
     static const QSet<Str> implicitWindow{"销毁","获取焦点","可有焦点","取用户区宽度","取用户区高度","禁止重画",
-        "允许重画","重画","部分重画","取消重画","刷新显示","移动","调整层次","弹出菜单"};
+        "允许重画","重画","部分重画","取消重画","刷新显示","移动","调整层次","弹出菜单","激活"};
     if(proc && implicitWindow.contains(name) && windows.values().contains(proc->unit)) {
         auto member=call;
         member.args[0].kind=Expr::Name;
@@ -248,6 +248,25 @@ V Generator::builtin(const Expr &call) {
     auto n=[&](int i,int def=0){return exists(i)?convert(arg(i),Int).v:integer(def).v;};
     auto s=[&](int i)->Value* {return exists(i)?toText(arg(i)).v:zero(Text);};
     auto real=[&](int i){return convert(arg(i),Real).v;};
+    if(name=="载入") {
+        arity(1,3);
+        auto target=arg(0);
+        require(target.t==Widget && target.widget=="窗口","载入需要窗口");
+        auto parent=zero(Pointer);
+        Value *owner=parent;
+        if(exists(1)) {
+            auto window=arg(1);
+            require(window.t==Widget && window.widget=="窗口","父窗口类型不正确");
+            owner=window.v;
+        }
+        return convert({Int,runtime("e_load_window",type(Int),{target.v,owner,n(2,1)})},Bool);
+    }
+    if(name=="是否已创建") {
+        arity(1,1);
+        auto v=arg(0);
+        require(v.t==Widget,"是否已创建需要窗口或组件");
+        return convert({Int,runtime("e_created",type(Int),{v.v})},Bool);
+    }
     if(name=="是否为空") {
         arity(1,1);
         require(args[0].kind==Expr::Name,"是否为空需要可空参数名");

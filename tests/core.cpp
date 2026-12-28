@@ -219,6 +219,17 @@ void testExamples() {
     auto decoded=decodeLegacy(sample,{});
     test(encodeLegacy(decoded,{})==sample &&
          run(decoded,{"--ecc-test","--click=按钮1","--read=标签1.标题"})=="梨子/4/易语言/35/真\n","原版列表和组合框");
+    auto contacts=Project::read("examples/通讯录/通讯录.eproj");
+    auto book=encodeLegacy(contacts,{});
+    auto reopened=decodeLegacy(book,{});
+    test(encodeLegacy(reopened,{})==book,"多窗口工程及菜单的标识往返");
+    auto pages=reopened.paths("窗口");
+    test(pages.size()==2 && json(reopened.files[pages.first()])["编号"]!=json(reopened.files[pages.last()])["编号"],
+         "各窗口的窗体标识互不冲突");
+    QStringList actions{"--ecc-test","--read=统计标签.标题","--set=分组树.现行选中项=2","--read=统计标签.标题","--exists=名片窗口","--menu=查看菜单","--read=名片窗口.名片内容.标题","--set=名片窗口.备注框.内容=测试","--click=名片窗口.关闭按钮","--exists=名片窗口","--click=全部按钮","--set=联系人列表.现行选中项=1","--click=查看按钮","--read=名片窗口.名片内容.标题","--read=名片窗口.备注框.内容","--menu=退出菜单","--exists=名片窗口"};
+    for(auto &project:{contacts,reopened})
+        test(run(project,actions)=="共 3 位联系人\n共 1 位联系人\n假\n吴悦  设计组\n分机  6201\n假\n方宁  开发组\n分机  6102\n临时备注\n假\n",
+             "菜单、跨窗口引用、关闭重载及父窗口销毁");
     auto sum=Project::read("examples/循环求和/循环求和.eproj");
     test(run(sum)=="合计为 28\n","多文件控制台程序");
     auto module=Project::create("模块",false);module.index["类型"]="易模块";
@@ -592,6 +603,9 @@ void testLegacy() {
     auto flow=e::open(folder+"流程类命令.e");
     auto result=run(flow,{"--ecc-test","--click=按钮1","--read=画板1.内容"});
     test(result.contains("逆向变量循环演示: 1") && result.endsWith("子程序及返回命令演示: 4\n"),"原版流程示例");
+    auto tools=e::open("installed/e/lib/iext/samples/工具及状态条.e");
+    test(tools.paths("资源").filter(".eimg").size()==3,"单独提取工具条、状态条的图片组");
+    test(run(tools,{"--ecc-test","--read=弹出菜单.可视","--tool=工具条1,0","--exists=窗口1","--tool=工具条1,10","--exists=窗口1","--read=窗口1.树型框1.现行选中项","--read=窗口1.可视"})=="假\n假\n真\n0\n真\n","工具条下拉创建树型框窗口");
     auto report=e::open("installed/e/lib/iext/samples/超级列表框演示.e");
     report.files[report.paths("源码").first()]+=R"ecc(
 .子程序 _测试行

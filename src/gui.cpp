@@ -112,6 +112,37 @@ V Generator::command(const Expr &call) {
         {"选择项目",256},{"取焦点项目",257},{"置焦点项目",258},{"是否被选中",276},{"选中项目",277},
         {"是否被允许",278},{"允许",279}};
     auto kind=object.widget;
+    if(name=="弹出菜单") {
+        require(args.size()>=1 && args.size()<=3,"弹出菜单需要菜单和可选的坐标");
+        auto menu=expr(args[0]);
+        require(menu.t==Widget && menu.widget=="菜单","弹出菜单需要菜单组件");
+        auto n=[&](int i)->Value* {
+            return i<args.size() && !args[i].empty()?convert(expr(args[i]),Int).v:b.getInt32(INT_MIN);
+        };
+        runtime("e_popup",type(Void),{object.v,menu.v,n(1),n(2)});
+        return {};
+    }
+    static const QStringList common{"销毁","获取焦点","可有焦点","取用户区宽度","取用户区高度",
+        "禁止重画","允许重画","重画","部分重画","取消重画","刷新显示","移动","调整层次","激活",
+        "取子夹数目","取子夹名称","置子夹名称"};
+    int op=common.indexOf(name);
+    if(op>=0) {
+        int lo=op==8?4:op==15?1:op==16?2:0,hi=op==0 || op==12?1:op==11?4:lo;
+        require(args.size()>=lo && args.size()<=hi,name+" 参数数量不正确");
+        SmallVector<Value*,8> values{object.v,b.getInt32(op)};
+        auto absent=b.getInt32(INT_MIN);
+        for(int i=0;i<4;++i) {
+            if(i<lo) require(!args[i].empty(),name+" 缺少参数");
+            values.push_back(i<args.size() && !args[i].empty() && !(op==16 && i==1)?
+                convert(expr(args[i]),Int).v:absent);
+        }
+        if(op==15) return managedCall("e_tab_text",{object.v,values[2]});
+        values.push_back(op==16?toText(expr(args[1])).v:zero(Text));
+        auto result=runtime("e_widget",type(Int),values);
+        if(op==2 || op==16) return convert({Int,result},Bool);
+        if(op==3 || op==4 || op==14) return {Int,result};
+        return {};
+    }
     if(kind=="树型框" || kind=="工具条" || kind=="超级列表框")
         return itemCommand(object,call);
     if(kind=="列表框" || kind=="组合框" || kind=="选择列表框" || (kind.isEmpty() && name!="清空")) {
@@ -193,7 +224,7 @@ V Generator::command(const Expr &call) {
         runtime("e_draw_text",type(Void),{object.v,x,y,text.v});
         return {};
     }
-    static const QStringList names{"滚动写行","写文本行","写出","滚动写出","加入文本","清空","清除","获取焦点","销毁","关闭","刷新显示","调整层次"};
+    static const QStringList names{"滚动写行","写文本行","写出","滚动写出","加入文本","清空","清除","关闭"};
     require(names.contains(name),"尚未移植组件命令 "+name);
     auto value=literal("");
     for(auto &x:args) {

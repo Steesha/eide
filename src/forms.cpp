@@ -329,7 +329,15 @@ Json control(State &st, Project &p, Id id, const Bytes &payload, const Str &wind
         layout["菜单"]=bin(q);
         if(id>>24==0x26 && q.size()>=13) {
             int end=q.indexOf('\0',12);
-            if(end>=12) c["标题"]=gb(q.mid(12,end-12));
+            if(end>=12) {
+                c["标题"]=gb(q.mid(12,end-12));
+                c["快捷键"]=qint32(at(q,0));
+                c["层次"]=qint32(at(q,4));
+                auto flags=at(q,8);
+                c["可视"]=!(flags&1);
+                c["禁止"]=bool(flags&2);
+                c["选中"]=bool(flags&4);
+            }
         }
     } else {
         layout["句柄"]=bin(q.left(4));
@@ -413,8 +421,17 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
     Bytes b=dword(type)+head+getZ("名称原值",rawName)+getZ("备注原值",doc);
     auto kind=c["类型"].toString();
     auto title=c[textField(kind)].toString();
-    if(meta.contains("菜单")) {
-        Bytes data=bytes(meta["菜单"]);
+    if(meta.contains("菜单") || kind=="菜单") {
+        Bytes data=meta.contains("菜单")?bytes(meta["菜单"]):Bytes(33,0);
+        if(kind=="菜单" && data.size()>=13) {
+            if(c.contains("层次")) data.replace(4,4,dword(c["层次"].toInt()));
+            if(c.contains("快捷键")) data.replace(0,4,dword(c["快捷键"].toInt()));
+            Id flags=at(data,8);
+            if(c.contains("可视")) flags=(flags&~1u)|!c["可视"].toBool();
+            if(c.contains("禁止")) flags=(flags&~2u)|(c["禁止"].toBool()?2u:0u);
+            if(c.contains("选中")) flags=(flags&~4u)|(c["选中"].toBool()?4u:0u);
+            data.replace(8,4,dword(flags));
+        }
         int end=data.indexOf('\0',12);
         if(c.contains("标题") && end>=12 && title!=gb(data.mid(12,end-12)))
             data.replace(12,end-12,toGb(title));
@@ -502,7 +519,7 @@ void registerForms(State &st,Project &p) {
         auto name=f["名称"].toString();
         Id unit=f.contains("程序集编号")?id(f["程序集编号"]):st.names.find(f["程序集"].toString());
         if(!f.contains("窗口编号")) f["窗口编号"]=double(st.allocate(0x52));
-        if(!f.contains("编号")) f["编号"]=double(0x06010000);
+        if(!f.contains("编号")) f["编号"]=double(st.names.formOfUnit.isEmpty()?0x06010000:st.allocate(0x06));
         if(!f.contains("类型")) f["类型"]="窗口";
         f["程序集编号"]=double(unit);
         st.names.define(id(f["窗口编号"]),name,unit,0x10001);
@@ -514,7 +531,7 @@ void registerForms(State &st,Project &p) {
         List controls;
         for(auto value:f["组件"].toArray()) {
             Json c=value.toObject();
-            if(!c.contains("编号")) c["编号"]=double(st.allocate(0x16));
+            if(!c.contains("编号")) c["编号"]=double(st.allocate(c["类型"]=="菜单"?0x26:0x16));
             auto meta=c["原格式"].toObject();
             auto type=meta.contains("类型号")?id(meta["类型号"]):st.names.findType(c["类型"].toString());
             st.names.define(id(c["编号"]),c["名称"].toString(),unit?unit:id(f["窗口编号"]),type);
