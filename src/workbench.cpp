@@ -147,6 +147,10 @@ void Workbench::createActions() {
     sourceView=toggle("纯文本源码", -1,QKeySequence("Ctrl+Shift+T"),[this]{codeView(sourceView->isChecked());},false);
     add(insert,"程序集...",-1,{},[this]{addSource(false);});
     add(insert,"窗口...",-1,{},[this]{addSource(true);});
+    add(insert,"菜单编辑器...",-1,QKeySequence("Ctrl+Shift+E"),[this]{
+        if(!designer()) formView();
+        if(auto d=designer()) d->editCollection("菜单");
+    });
     add(insert,"子程序...",-1,QKeySequence("Ctrl+N, Ctrl+M"),[this]{newProcedure();});
     for(auto key:{"参数","局部变量","程序集变量"}) {
         add(insert,Str(key),-1,{},[this,key]{
@@ -245,6 +249,7 @@ void Workbench::activate(const Str &file,int line) {
         if(form) {
             auto d=new Designer(json(project.files.value(file)));
             designers.insert(file,d);
+            d->resource=[this](const Str &ref){return project.files.value(ref);};
             d->changed=[this,file,d] {
                 project.files[file]=dump(d->data());
                 symbols.updateForms(project);

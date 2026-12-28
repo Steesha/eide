@@ -268,6 +268,48 @@ public:
         auto programData=w.program->topLevelItem(0);
         check(programData && programData->text(0)=="程序数据" &&
               !w.program->findItems("窗口程序集1",Qt::MatchRecursive|Qt::MatchExactly).isEmpty(),"程序数据树");
+        auto book=Project::read("examples/通讯录/通讯录.eproj");
+        auto bookPath=temp.filePath("设计器/通讯录.eproj");
+        book.write(bookPath);
+        w.open(bookPath);
+        w.formView();flush();
+        auto design=w.designer();
+        check(design,"打开多窗口通讯录");
+        auto editGrid=[&](const Str &key,int row,int col,const Str &text) {
+            bool updated=false;
+            QTimer::singleShot(0,&w,[&]{
+                auto dlg=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!dlg) return;
+                auto table=dlg->findChild<QTableWidget*>("collectionTable");
+                if(!table || !table->item(row,col)) {dlg->reject();return;}
+                table->item(row,col)->setText(text);
+                updated=true;
+                auto box=dlg->findChild<QDialogButtonBox*>();
+                for(auto b:box->buttons()) if(box->buttonRole(b)==QDialogButtonBox::AcceptRole) {b->click();return;}
+                dlg->reject();
+            });
+            auto button=w.props->findChild<QPushButton*>("edit_"+key);
+            check(button,"缺少项目编辑入口 "+key);
+            button->click();flush();
+            check(updated,"编辑组件选项 "+key);
+        };
+        design->select(-1);
+        editGrid("菜单",1,0,"显示名片");
+        check(design->data()["组件"].toArray().at(1).toObject()["标题"]=="显示名片","编辑菜单标题");
+        design->select(6);
+        editGrid("项目",2,0,"产品组");
+        check(design->selected()["项目"].toArray().at(2).toObject()["文本"]=="产品组","编辑树型框层次项目");
+        design->undo();design->select(6);
+        check(design->selected()["项目"].toArray().at(2).toObject()["文本"]=="设计组","撤销项目编辑");
+        design->redo();design->select(7);
+        editGrid("报表列",1,1,"124");
+        editGrid("报表列",1,0,"部门");
+        check(w.save(false),"保存扩展控件");
+        auto updated=decodeLegacy(encodeLegacy(Project::read(bookPath),{}),{});
+        auto controls=json(updated.files[updated.paths("窗口").first()])["组件"].toArray();
+        check(controls.at(1).toObject()["标题"]=="显示名片" &&
+            controls.at(6).toObject()["项目"].toArray().at(2).toObject()["文本"]=="产品组" &&
+            controls.at(7).toObject()["报表列"].toArray().at(1).toObject()["标题"]=="部门","菜单和扩展组件保存后回写 .e");
         auto module=Project::create("测试模块",false);
         module.index["类型"]="易模块";
         module.files[module.paths("源码").first()]=".版本 2\n.程序集 库\n.子程序 来自模块, 整数型, 公开\n.参数 测试参数, 整数型\n返回 (测试参数 + 5)\n";

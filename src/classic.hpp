@@ -56,6 +56,8 @@ class Designer:public QAbstractScrollArea {
     Str addType;
     QVector<Json> past,future;
     Json before;
+    mutable QCache<Str,QPixmap> previews{16*1024};
+    int contentTop=26;
     void drawControl(QPainter &,const Json &,const QRect &) const;
     void drawHandles(QPainter &,const QRect &) const;
     QRect frame() const;
@@ -84,6 +86,8 @@ public:
     void setPropertyValue(const Str &name,const QJsonValue &value);
     void setTool(const Str &type);
     void add(const Str &type,QRect r);
+    void editCollection(const Str &key);
+    std::function<Bytes(const Str &)> resource;
     void paste(Json control);
     void removeSelected();
     void undo();

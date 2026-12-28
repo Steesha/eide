@@ -1,4 +1,5 @@
 #include "extra.hpp"
+#include "images.hpp"
 #include "../rt.hpp"
 
 namespace e::rt {
@@ -32,6 +33,7 @@ class Status final:public QFrame {
     QHBoxLayout *layout;
 public:
     QVector<QLabel*> fields;
+    QVector<QPixmap> images;
     explicit Status(QWidget *parent):QFrame(parent),layout(new QHBoxLayout(this)) {
         layout->setSpacing(2);layout->setContentsMargins(1,1,1,1);
         layout->setSizeConstraint(QLayout::SetNoConstraint);
@@ -41,11 +43,26 @@ public:
         label->setProperty("type",style);
         label->setFrameStyle(style==1?int(QFrame::NoFrame):int(QFrame::Panel)|int(style==2?QFrame::Raised:QFrame::Sunken));
     }
+    void setImage(QLabel *label,int index) {
+        label->setProperty("icon",index);
+        auto icon=label->findChild<QLabel*>("picture");
+        auto image=images.value(index);
+        label->setIndent(image.isNull()?0:image.width()+3);
+        if(image.isNull()) {if(icon) icon->hide();return;}
+        if(!icon) {
+            icon=new QLabel(label);
+            icon->setObjectName("picture");
+            icon->setAttribute(Qt::WA_TransparentForMouseEvents);
+        }
+        icon->setPixmap(image);
+        icon->setGeometry(2,1,image.width(),image.height());
+        icon->show();
+    }
     void add(const QString &value,int width,const QString &tip,int icon,int type) {
         auto label=new QLabel(value,this);
         label->setTextFormat(Qt::PlainText);
         label->setMargin(1);label->setToolTip(tip);
-        label->setProperty("icon",icon);
+        setImage(label,icon);
         style(label,type);
         if(width>0) label->setFixedWidth(qMin(width,16384));
         layout->insertWidget(fields.size(),label,width>0?0:1);
@@ -90,6 +107,7 @@ QWidget *makeExtraControl(const QString &kind,const QJsonObject &settings,QWidge
     if(kind=="外形框") return new Shape(settings,parent);
     if(kind=="状态条") {
         auto result=new Status(parent);
+        result->images=imageList(QByteArray::fromBase64(settings["图片组"].toString().toLatin1()));
         for(auto v:settings["栏目"].toArray()) {
             auto item=v.toObject();
             result->add(item["文本"].toString(),item["宽度"].toInt(),item["提示"].toString(),
@@ -190,7 +208,7 @@ QString statusCommand(QObject *obj,int op,int index,const QString &value,int wid
     case 33:item->setToolTip(value);break;
     case 34:item->setFixedWidth(qBound(0,value.toInt(),16384));break;
     case 35:status->style(item,value.toInt());break;
-    case 36:item->setProperty("icon",value.toInt());break;
+    case 36:status->setImage(item,value.toInt());break;
     }
     return {};
 }
