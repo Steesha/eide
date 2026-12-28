@@ -41,6 +41,10 @@ V Generator::binary(const Str &op,V a,V c) {
     require(a.t!=Void && c.t!=Void,"运算符两侧必须有值");
     if((id==38 || id==39) && (a.t>=Named || a.t==Widget || a.t==Pointer)) {
         require(a.t==c.t || derives(a.t,c.t) || derives(c.t,a.t),"对象类型不兼容");
+        if(a.t==Widget) {
+            auto same=runtime("e_same_widget",type(Int),{a.v,c.v});
+            return {Bool,id==38?b.CreateIsNotNull(same):b.CreateIsNull(same)};
+        }
         return {Bool,id==38?b.CreateICmpEQ(a.v,c.v):b.CreateICmpNE(a.v,c.v)};
     }
     if(id==45 || id==46) {
@@ -276,6 +280,25 @@ V Generator::builtin(const Expr &call) {
             owner=window.v;
         }
         return convert({Int,runtime("e_load_window",type(Int),{target.v,owner,n(2,1)})},Bool);
+    }
+    if(name=="取事件组件") {
+        arity(0,0);
+        return {Widget,runtime("e_event_source",type(Widget))};
+    }
+    if(name=="复制窗口组件") {
+        arity(2,2);
+        auto original=arg(0);
+        require(original.t==Widget,"复制窗口组件需要一个窗口组件");
+        auto copy=address(args[1]);
+        require(copy.t==Widget && !copy.widget.isEmpty(),"副本必须保存到组件变量或组件数组成员");
+        return convert({Int,runtime("e_copy_widget",type(Int),{original.v,copy.addr,str(copy.widget)})},Bool);
+    }
+    if(name=="事件转移") {
+        arity(1,2);
+        auto first=arg(0);
+        auto to=exists(1)?arg(1):V{Widget,zero(Widget)};
+        require(first.t==Widget && to.t==Widget,"事件转移参数必须是窗口组件");
+        return convert({Int,runtime("e_transfer",type(Int),{first.v,to.v})},Bool);
     }
     if(name=="是否已创建") {
         arity(1,1);

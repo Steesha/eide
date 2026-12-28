@@ -405,6 +405,118 @@ void testSpecial() {
     test(out=="真 真\n2 应用程序 Group 易语言\n真 没有\n真 已删除\n真\nC 真 测试\n真 你好 真 真\n假\n",
          "配置项、UTF-16、桌面和剪辑板 "+out);
 }
+void testEventTransfer() {
+    auto p=Project::create("事件转移",true);
+    auto path=p.paths("窗口").first();
+    auto form=json(p.files[path]);
+    auto controls=form["组件"].toArray();
+    auto first=controls[0].toObject();
+    first["标题"]="测试";
+    controls[0]=first;
+    for(auto item:QJsonDocument::fromJson(R"json([{"类型":"按钮","名称":"普通","标题":"原始","左边":180,"顶边":60,"宽度":90,"高度":30,"标记":"33"},{"类型":"按钮","名称":"第二个","标题":"按钮2","左边":180,"顶边":100,"宽度":90,"高度":30,"标记":"22"},{"类型":"标签","名称":"标签2","标题":"","左边":20,"顶边":165,"宽度":520,"高度":38}])json").array())
+        controls<<item;
+    form["组件"]=controls;p.files[path]=dump(form);
+    auto unit=p.paths("源码").first();
+    p.files[unit]=R"ecc(.版本 2
+.程序集 窗口程序集1
+.程序集变量 副本, 按钮
+.程序集变量 轨迹, 文本型
+.子程序 _按钮1_被单击
+.局部变量 结果, 逻辑型
+.局部变量 当前, 按钮
+当前 ＝ 取事件组件 ()
+轨迹 ＝ “”
+普通.标题 ＝ “运行时”
+普通.标记 ＝ “88”
+结果 ＝ 复制窗口组件 (普通, 副本)
+标签1.标题 ＝ 到文本 (结果) ＋ “/” ＋ 副本.标题 ＋ “/” ＋ 到文本 (副本.可视) ＋ “/” ＋ 副本.标记 ＋ “/” ＋ 到文本 (副本.顶边)
+副本.标记 ＝ “7”
+副本.可视 ＝ 真
+副本.发送信息 (245, 0, 0)
+轨迹 ＝ 轨迹 ＋ 到文本 (事件转移 (第二个, 普通))
+第二个.发送信息 (245, 0, 0)
+轨迹 ＝ 轨迹 ＋ 到文本 (事件转移 (第二个, ))
+第二个.发送信息 (245, 0, 0)
+副本.销毁 (真)
+标签2.标题 ＝ 轨迹 ＋ “/” ＋ 到文本 (是否已创建 (副本)) ＋ “/” ＋ 当前.标题
+.子程序 _普通_被单击
+.局部变量 按钮, 按钮
+按钮 ＝ 取事件组件 ()
+轨迹 ＝ 轨迹 ＋ “A” ＋ 按钮.标记
+.子程序 _第二个_被单击
+.局部变量 按钮, 按钮
+按钮 ＝ 取事件组件 ()
+轨迹 ＝ 轨迹 ＋ “B” ＋ 按钮.标记
+)ecc";
+    auto execute=[&](QStringList extra) {
+        auto encoded=encodeLegacy(p,{});
+        auto legacy=decodeLegacy(encoded,{});
+        test(encodeLegacy(legacy,{})==encoded,"动态组件往返");
+        return run(legacy,QStringList{"--ecc-test","--click=按钮1","--read=标签1.标题"}+extra);
+    };
+    // Captured on the original Windows IDE with this same .e project.
+    auto result=execute({"--read=标签2.标题"});
+    test(result=="真/原始/假/33/60\nA7真A22真B22/假/测试\n","复制组件与转移及取消 "+result);
+    p.files[unit]=R"ecc(.版本 2
+.程序集 窗口程序集1
+.程序集变量 永久, 按钮
+.程序集变量 临时, 按钮
+.程序集变量 轨迹, 文本型
+.子程序 _按钮1_被单击
+.局部变量 结果, 逻辑型
+.局部变量 来源, 按钮
+来源 ＝ 取事件组件 ()
+结果 ＝ 复制窗口组件 (试验窗口.原键, 永久)
+轨迹 ＝ 到文本 (结果) ＋ 到文本 (是否已创建 (永久))
+载入 (试验窗口, _启动窗口, 假)
+轨迹 ＝ 轨迹 ＋ “/” ＋ 到文本 (是否已创建 (永久)) ＋ 永久.标题
+复制窗口组件 (试验窗口.原键, 临时)
+永久.标题 ＝ “永久”
+临时.标题 ＝ “临时”
+永久.发送信息 (245, 0, 0)
+临时.发送信息 (245, 0, 0)
+轨迹 ＝ 轨迹 ＋ “/” ＋ 试验窗口.标题
+试验窗口.销毁 (真)
+轨迹 ＝ 轨迹 ＋ “/” ＋ 到文本 (是否已创建 (永久)) ＋ 到文本 (是否已创建 (临时))
+载入 (试验窗口, _启动窗口, 假)
+轨迹 ＝ 轨迹 ＋ “/” ＋ 到文本 (是否已创建 (永久)) ＋ 到文本 (是否已创建 (临时)) ＋ 永久.标题
+试验窗口.销毁 (真)
+标签1.标题 ＝ 轨迹 ＋ “/” ＋ 来源.标题
+)ecc";
+    p.add("窗口","窗口/试验窗口.efrm",R"json({"名称":"试验窗口","程序集":"试验窗口程序集","宽度":310,"高度":180,"标题":"试验","组件":[{"名称":"原键","类型":"按钮","标题":"初始","左边":12,"顶边":16,"宽度":85,"高度":30}]})json");
+    p.add("源码","源码/试验窗口.ecc",R"ecc(.版本 2
+.程序集 试验窗口程序集
+.子程序 _原键_被单击
+.局部变量 来源, 按钮
+来源 ＝ 取事件组件 ()
+试验窗口.标题 ＝ 试验窗口.标题 ＋ 来源.标题
+)ecc");
+    result=execute({});
+    test(result=="真假/真初始/试验永久临时/假假/真假初始/测试\n","窗口载入前复制、载入后复制和重开 "+result);
+    p.files[unit]=R"ecc(.版本 2
+.程序集 窗口程序集1
+.程序集变量 轨迹, 文本型
+.子程序 _按钮1_被单击
+.局部变量 当前, 按钮
+.局部变量 按钮组, 按钮, , "2"
+当前 ＝ _启动窗口.取标记组件 (33)
+复制窗口组件 (当前, 按钮组 [2])
+按钮组 [2].标记 ＝ “88”
+按钮组 [2].发送信息 (245, , )
+标签1.标题 ＝ 轨迹 ＋ 到文本 (当前 ＝ 普通) ＋ 到文本 (当前 ≠ 按钮组 [2]) ＋ 到文本 (按钮1 ＝ 取事件组件 ())
+.子程序 _普通_被单击
+.局部变量 当前, 按钮
+当前 ＝ 取事件组件 ()
+第二个.发送信息 (245, 0, 0)
+轨迹 ＝ 轨迹 ＋ 当前.标记 ＋ 到文本 (当前 ＝ 取事件组件 ())
+.子程序 _第二个_被单击
+.局部变量 当前, 按钮
+当前 ＝ 取事件组件 ()
+轨迹 ＝ 轨迹 ＋ 当前.标记
+)ecc";
+    result=execute({});
+    test(result=="2288真真真真\n","组件变量数组、嵌套事件源、取标记组件 "+result);
+}
 void testPictures() {
     auto picture=Bytes::fromHex("424d46000000000000003600000028000000020000000200000001001800000000001000000000000000000000000000000000000000ff0000ffffff00000000ff00ff000000");
     auto runWith=[&](const Bytes &source,const Bytes &widgets,const QStringList &queries) {
@@ -1176,7 +1288,7 @@ int main(int argc,char **argv) {
         testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
-        testExamples();testFiles();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
+        testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;
     } catch(const std::exception &ex) {logOut<<Str::fromUtf8(ex.what())<<Qt::endl;return 1;}

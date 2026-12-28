@@ -146,6 +146,11 @@ V Generator::command(const Expr &call) {
         {"选择项目",256},{"取焦点项目",257},{"置焦点项目",258},{"是否被选中",276},{"选中项目",277},
         {"是否被允许",278},{"允许",279}};
     auto kind=object.widget;
+    if(name=="取标记组件") {
+        require(args.size()==1 && !args.first().empty(),"取标记组件需要一个标记值");
+        auto index=convert(expr(args.first()),Int);
+        return {Widget,runtime("e_find_widget",type(Widget),{object.v,index.v})};
+    }
     if(kind=="超级链接框" && name=="跳转") {
         require(args.isEmpty(),"超级链接框.跳转 不需要参数");
         runtime("e_visit",type(Void),{object.v});

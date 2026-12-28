@@ -4,7 +4,8 @@
 #include <cstdint>
 namespace e::rt {
 int virtualKey(int code);
-using EventHandler=std::int32_t(*)(const QVariantList*);
+using EventFunction=std::int32_t(*)(const QVariantList*);
+using EventHandler=std::function<std::int32_t(const QVariantList*)>;
 class Events final:public QObject {
     QMap<QString,EventHandler> handlers;
     bool first=true,painting=false;
