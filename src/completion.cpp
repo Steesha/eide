@@ -156,11 +156,19 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
     for(auto &lib:libs) {
         auto command=[&](int id,Str owner={}) {
             auto name=lib.commands.value(id);
-            if(name.isEmpty()) return;
+            if(name.isEmpty() || name=="构造函数" || name=="析构函数" || name=="复制构造函数" ||
+               name=="构造" || name=="析构" || name=="复制构造") return;
             libraryCommands.insert(name.toCaseFolded());
             auto sig=lib.signatures.value(id);
             auto s=make(name,"命令",sig.result,owner);
             s.callable=true;s.args=sig.args;s.variadic=sig.variadic;
+            for(auto it=sig.defaults.cbegin();it!=sig.defaults.cend();++it) {
+                if(it.key()<0 || it.key()>=s.args.size()) continue;
+                auto &arg=s.args[it.key()];
+                Str value=it->isString()?quote(it->toString()):it->isBool()?Str(it->toBool()?"真":"假"):
+                          Str::number(it->toDouble());
+                arg.insert(arg.endsWith(']')?arg.size()-1:arg.size()," ＝ "+value);
+            }
             s.help=lib.help.value(id);s.unit=lib.caption;
             sdk<<s;
         };

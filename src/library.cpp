@@ -270,8 +270,15 @@ public:
                     for(Id j=0;j<n;++j) {
                         auto a=params+24*j;
                         Id flags=u(a+20);
-                        sig.abi->parameters.append({u(a+12),flags});
-                        Str text=name(a)+" "+typeName(u(a+12));
+                        auto type=u(a+12);
+                        auto initial=qint32(u(a+16));
+                        sig.abi->parameters.append({type,flags,initial});
+                        if(flags&1) {
+                            if(type==0x80000004) sig.defaults[j]=name(a+16,32768);
+                            else if(type==0x80000002) sig.defaults[j]=bool(initial);
+                            else if((type&0xffff00ff)==0x80000001) sig.defaults[j]=initial;
+                        }
+                        Str text=name(a)+" "+typeName(type);
                         if(flags&12) text+=" 参考";
                         if(flags&40) text+=" 数组";
                         if(flags&3) text="["+text+"]";
@@ -402,6 +409,9 @@ Json Library::references(const QSet<Str> &used) const {
         if(!s.result.isEmpty()) sig["返回"]=s.result;
         if(!s.args.isEmpty()) sig["参数"]=List::fromStringList(s.args);
         if(s.variadic) sig["可变参数"]=true;
+        Json defaults;
+        for(auto d=s.defaults.cbegin();d!=s.defaults.cend();++d) defaults[Str::number(d.key())]=d.value();
+        if(!defaults.isEmpty()) sig["默认值"]=defaults;
         typespec[Str::number(it.key())]=sig;
     }
     record("签名",typespec);
@@ -461,6 +471,14 @@ void Library::applyReferences(const Json &reference) {
         s.result=sig["返回"].toString();
         for(auto arg:sig["参数"].toArray()) s.args<<arg.toString();
         s.variadic=sig["可变参数"].toBool();
+        auto defaults=sig["默认值"].toObject();
+        for(auto d=defaults.begin();d!=defaults.end();++d) {
+            bool valid=false;
+            auto ix=d.key().toInt(&valid);
+            require(valid && ix>=0 && ix<s.args.size() && (d->isDouble() || d->isBool() || d->isString()),
+                    "支持库命令默认参数无效");
+            s.defaults[ix]=d.value();
+        }
         signatures[id]=s;
     }
     assign(reference["常量"].toObject(),constants);

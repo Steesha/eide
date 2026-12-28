@@ -299,7 +299,7 @@ V Generator::builtin(const Expr &call) {
     }
     if(name=="发音比较" || name=="输入字比较") {
         arity(2,4);bool input=name=="输入字比较";
-        return convert({Int,runtime("e_sound_compare",type(Int),{s(0),s(1),n(2),n(3,input?3:0),b.getInt32(input)})},Bool);
+        return convert({Int,runtime("e_sound_compare",type(Int),{s(0),s(1),n(2,1),n(3,input?3:0),b.getInt32(input)})},Bool);
     }
     if(name=="取启动时间") {arity(0,0);return {Int,runtime("e_ticks",type(Int))};}
     if(name=="处理事件") {arity(0,0);runtime("e_pump",type(Void));return {};}
@@ -564,7 +564,7 @@ V Generator::builtin(const Expr &call) {
         return {Int,runtime("e_date_part",type(Int),{real(0),part?b.getInt32(part):n(1)})};
     }
     if(name=="取代码") {arity(1,2);return {Byte,b.CreateTrunc(runtime("e_code",type(Int),{s(0),n(1,1)}),type(Byte))};}
-    if(name=="文本比较") {arity(2,3);return {Int,runtime("e_compare",type(Int),{s(0),s(1),n(2)})};}
+    if(name=="文本比较") {arity(2,3);return {Int,runtime("e_compare",type(Int),{s(0),s(1),n(2,1)})};}
     if(name=="寻找文本" || name=="倒找文本") {
         arity(2,4);return {Int,runtime("e_find",type(Int),{s(0),s(1),n(2),b.getInt32(name=="倒找文本"),n(3)})};
     }
@@ -572,7 +572,7 @@ V Generator::builtin(const Expr &call) {
         arity(4,4);return managedCall("e_splice",{s(0),n(1),n(2),s(3)});
     }
     if(name=="子文本替换") {
-        arity(3,6);return managedCall("e_replace",{s(0),s(1),s(2),n(3,1),n(4,-1),n(5)});
+        arity(2,6);return managedCall("e_replace",{s(0),s(1),s(2),n(3,1),n(4,-1),n(5,1)});
     }
     if(name=="分割文本") {
         arity(2,3);return managedCall("e_split",{s(0),s(1),n(2)},Array,Text);

@@ -29,6 +29,8 @@ struct Catalog : Library {
             auto value=Str(arg.name)+" "+typeName(arg.type);
             if(arg.flags&ref) value+=" 参考";
             if(arg.flags&3) value="["+value+"]";
+            if(arg.flags&1)
+                sig.defaults[sig.args.size()]=arg.type==boolean?QJsonValue(bool(arg.initial)):QJsonValue(arg.initial);
             sig.args<<value;
             sig.abi->parameters.append({arg.type,arg.flags,arg.initial});
         }

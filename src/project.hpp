@@ -76,6 +76,7 @@ struct Library {
         Str result;
         QStringList args;
         bool variadic=false;
+        QMap<int,QJsonValue> defaults;
         // The typed interface is read from the SDK or the native implementation.
         // A project only stores an editing snapshot.
         struct Parameter { Id type,flags; int initial=0; };

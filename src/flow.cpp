@@ -109,23 +109,23 @@ void Generator::controlFlow(const Line &l) {
         flow.append(f);
     } else if(tag=="计次循环首" || tag=="变量循环首") {
         bool count=tag=="计次循环首";
-        auto args=count?arguments(1,2):arguments(4,4);
+        auto args=count?arguments(1,2):arguments(2,4);
         Flow f(l);
         f.body=block("loop.body");
         f.step=block("loop.inc");
         f.end=block("loop.end");
         auto check=block("loop.test");
         f.next=check;
-        auto from=count?integer(1):expr(args[0]);
+        auto from=count || args[0].empty()?integer(1):expr(args[0]);
         auto to=expr(args[count?0:1]);
-        auto delta=count || args[2].empty()?integer(1):expr(args[2]);
+        auto delta=count || args.value(2).empty()?integer(1):expr(args[2]);
         auto index=args.value(count?1:3);
         Slot dest;
         if(!index.empty()) {
             require(index.kind==Expr::Name,"循环变量必须为变量名");
             dest=address(index);
             require(numeric(dest.t),"循环变量必须是数值型");
-        } else require(count,"变量循环需要循环变量");
+        }
         bool floating=!count && (fp(from.t)||fp(to.t)||fp(delta.t)||fp(dest.t));
         T t=floating?Real:Long;
         f.counter={t,alloc(type(t),"index")};

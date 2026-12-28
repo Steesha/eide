@@ -510,8 +510,8 @@ i32 e_code(Object *s,i32 pos) {
     auto data=ansi(str(s));
     return pos<1 || pos>data.size()?0:uchar(data[pos-1]);
 }
-i32 e_compare(Object *s,Object *t,i32 insensitive) {
-    return insensitive?ansi(str(s).toUpper()).compare(ansi(str(t).toUpper())):e_cmp(s,t);
+i32 e_compare(Object *s,Object *t,i32 sensitive) {
+    return sensitive?e_cmp(s,t):ansi(str(s).toUpper()).compare(ansi(str(t).toUpper()));
 }
 Object *e_splice(Object *s,i32 pos,i32 n,Object *replacement) {
     auto data=ansi(str(s));
@@ -524,11 +524,11 @@ i32 e_find(Object *s,Object *sub,i32 pos,i32 reverse,i32 insensitive) {
     int index=reverse?a.lastIndexOf(b,pos>0?pos-1:-1):a.indexOf(b,qMax(pos,1)-1);
     return index<0?-1:index+1;
 }
-Object *e_replace(Object *s,Object *from,Object *to,i32 pos,i32 count,i32 insensitive) {
+Object *e_replace(Object *s,Object *from,Object *to,i32 pos,i32 count,i32 sensitive) {
     auto a=ansi(str(s)),b=ansi(str(from)),c=ansi(str(to));
     int start=qMax(0,pos-1);
     if(!b.isEmpty()) while(count!=0) {
-        auto index=insensitive?a.toLower().indexOf(b.toLower(),start):a.indexOf(b,start);
+        auto index=sensitive?a.indexOf(b,start):a.toLower().indexOf(b.toLower(),start);
         if(index<0) break;
         a.replace(index,b.size(),c);
         start=index+c.size();

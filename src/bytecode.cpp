@@ -555,7 +555,21 @@ struct Encoder {
         else { receiver(object); b+='\x37'; }
         static const QSet<int> optionalSingle{13,36,134,135,136,153,228,296,297,298,324,325,344,362,376,383,386,387,389,402,458,462,464,505,547,568,578,612,613,614,615,616,617,628,642,648};
         if(first==1 && x.args.size()==1 && lib==0 && optionalSingle.contains(index)) b+='\x16';
-        for(int i=first;i<x.args.size();++i) expr(x.args[i]);
+        QMap<int,QJsonValue> defaults;
+        if(first==1 && lib>=0 && lib<s.libs.size()) {
+            auto &signatures=s.libs[lib].signatures;
+            auto found=signatures.constFind(index);
+            if(found!=signatures.cend()) defaults=found->defaults;
+        }
+        const int count=qMax(x.args.size()-first,defaults.isEmpty()?0:defaults.lastKey()+1);
+        for(int i=0;i<count;++i) {
+            if(i+first<x.args.size() && !x.args[i+first].empty()) {expr(x.args[i+first]);continue;}
+            auto initial=defaults.value(i);
+            if(initial.isBool()) expr({Expr::Boolean,initial.toBool()?"真":"假"});
+            else if(initial.isDouble()) expr({Expr::Number,number(initial.toDouble())});
+            else if(initial.isString()) expr({Expr::String,initial.toString()});
+            else expr({});
+        }
         b+='\x01';
     }
     void statement(Line line,int flags) {

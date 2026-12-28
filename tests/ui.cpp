@@ -243,6 +243,15 @@ public:
         Str prefix="取交节气时刻 (2024, #节气.";
         auto entries=index.lookup(saved.paths("源码").first(),3,prefix,prefix.size(),true);
         check(entries.entries.size()==24 && entries.signature.contains("节气序号"),"支持库枚举补全和签名");
+        index.reset(saved,{nativeLibrary("RegEx"),nativeLibrary("DeelxRegEx")});
+        index.update("查找.ecc",".程序集 示例\n.子程序 运行\n.局部变量 模式, 正则表达式DEELX\n.局部变量 正则, 正则表达式\n");
+        auto regexQuery=[&](const Str &s){return index.lookup("查找.ecc",5,s,s.size(),true);};
+        auto resultMethods=regexQuery("模式.搜索全部 (变量, )[1].");
+        check(contains(resultMethods,"取匹配文本") && contains(resultMethods,"获取分组开始位置") &&
+              !contains(resultMethods,"创建") && !contains(resultMethods,"复制构造"),"支持库对象返回数组的链式补全");
+        check(regexQuery("正则.搜索 (文本, ").signature.contains("起始搜索位置 整数型 ＝ 1"),
+              "按原版支持库显示非空默认值");
+        check(contains(regexQuery("模式.创建 (文本, #正则常量.hl"),"忽略大小写"),"非连续枚举值补全");
         w.open(path);
         check(w.editor() && w.editor()->source().contains("点到了"),"重新打开工程");
         w.codeView(true);

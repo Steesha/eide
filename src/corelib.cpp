@@ -878,6 +878,17 @@ void coreSymbols(Library &lib) {
             }
             sig.args=fields;
         }
+        // AS_HAS_DEFAULT_VALUE arguments are written as literal values by
+        // the editor, unlike AS_DEFAULT_VALUE_IS_EMPTY arguments.
+        for(int id:{71,72,73}) lib.signatures[id].defaults[1]=1;
+        for(int id:{74,75,99,200}) lib.signatures[id].defaults[2]=true;
+        for(int id:{82,83}) lib.signatures[id].defaults[3]=false;
+        for(int id:{55,114,115,176}) lib.signatures[id].defaults[1]=false;
+        for(int id:{333,334}) lib.signatures[id].defaults={{1,0},{2,0}};
+        lib.signatures[9].defaults={{0,1},{2,1}};
+        lib.signatures[96].defaults[5]=true;
+        lib.signatures[116].defaults[2]=false;
+        lib.signatures[192].defaults[1]=0;
     }
 }
 const QMap<Str,double> &coreNumbers() {

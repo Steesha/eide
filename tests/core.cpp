@@ -467,7 +467,7 @@ void testRegularExpressions() {
 .局部变量 模型, 匹配器
 文 ＝ “易a12,B4a34Z”
 甲.创建 (“a([0-9]+)”, )
-乙 ＝ 甲.搜索 (文, 1, )
+乙 ＝ 甲.搜索 (文, , )
 结果 ＝ 乙.取匹配文本 (文, 位) ＋ “:” ＋ 到文本 (位) ＋ “,” ＋ 乙.取子匹配文本 (文, 1, 位) ＋ “:” ＋ 到文本 (位) ＋ “,” ＋ 甲.替换 (文, “[$1]”, 3, 5, 真, 真)
 乙 ＝ 甲.搜索 (文, 5, )
 结果 ＝ 结果 ＋ “/” ＋ 乙.取匹配文本 (文, 位) ＋ “:” ＋ 到文本 (位)
@@ -501,6 +501,10 @@ void testRegularExpressions() {
 调试输出 (甲.替换 (“<a>”, “(?1&lt;)(?2&gt;)”, 1, , 真, 真))
 模型.规则.创建 (“(abc)”, 假)
 调试输出 (模型.规则.匹配 (“ABC”), 模型.规则.匹配 (“aBc123”))
+调试输出 (子文本替换 (“xX”, “x”, “a”), 子文本替换 (“xX”, “x”, “a”, , , 假), 文本比较 (“A”, “a”, 假) ＝ 0)
+.变量循环首 (, 2, , )
+    标准输出 (, “循”)
+.变量循环尾 ()
 .禁用 .如果 (假)
     标准输出 (, “真”)
 .否则
@@ -516,10 +520,13 @@ void testRegularExpressions() {
     test(deps.nativeTargets()==allPlatforms(),"两种正则支持库支持本机编译");
     auto raw=encodeLegacy(p,{});
     auto reopened=decodeLegacy(raw,{});
+    bool defaultPresent=false;
+    for(auto &file:reopened.paths("源码")) defaultPresent|=reopened.files[file].contains("甲.搜索 (文, 1, )");
+    test(defaultPresent,"导出时展开支持库的非空默认参数");
     test(encodeLegacy(reopened,{})==raw && raw.contains(Bytes::fromHex("230600030004000000")),
          "枚举按表中序号编码，忽略大小写为第 4 项，运行值为 8");
     const Str expected="a12:2,12:3,[12],B/a34:8/2:12,a:a12/B4/易a-12,B-4a-34Z\n"
-                       "2 34 9\n3 a 4 10\n真 假 2\n2 b\n4 真 真\n1 真\n56 56 1 a12b34c[56]\n&lt;a&gt;\n真 假\n真假次输入\n";
+                       "2 34 9\n3 a 4 10\n真 假 2\n2 b\n4 真 真\n1 真\n56 56 1 a12b34c[56]\n&lt;a&gt;\n真 假\naX aa 真\n循循真假次输入\n";
     for(const auto &project:{p,reopened}) {
         auto output=run(project,{},0,"输入\r\n");
         test(output==expected,"原版正则结果、按值复制、禁用控制语句及标准输入 "+output);
