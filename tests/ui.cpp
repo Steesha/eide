@@ -97,14 +97,34 @@ public:
         check(editor->source()==original,"中文输入法组词不改源码");
         ime("测试");
         check(editor->source().contains(".子程序 _按钮1_被单击测试"),"声明表格输入中文");
+        w.sync();
         editor->undo();flush();
-        check(editor->source()==original,"撤销声明名称");
+        w.sync();
+        check(editor->source()==original && utf8(w.project.files.value(w.currentFile()))==original,"编译同步后撤销声明名称");
         editor->go(3);
         QTest::keyClick(edit,Qt::Key_Tab);
+        editor->complete();flush();
+        auto types=edit->findChild<QTreeWidget*>("completion");
+        auto texts=types->findItems("文本型",Qt::MatchExactly);
+        check(types->isVisible() && !texts.isEmpty() && editor->source()==original,"空声明列的类型补全");
+        types->setCurrentItem(texts.first());
+        QTest::keyClick(edit,Qt::Key_Return);
+        check(editor->source().contains(".子程序 _按钮1_被单击, 文本型"),"选定补全后写入缺失列");
+        editor->undo();flush();editor->go(3);QTest::keyClick(edit,Qt::Key_Tab);
         ime("整数型");
         check(editor->source().contains(".子程序 _按钮1_被单击, 整数型"),"Tab 编辑返回类型 "+editor->source());
-        for(int i=0;i<2 && editor->source()!=original;++i) editor->undo();
-        check(editor->source()==original,"撤销返回类型");
+        editor->undo();
+        check(editor->source()==original,"一次撤销返回类型及自动补入的分隔符");
+        editor->go(3);
+        editor->toggleFold();flush();
+        check(!doc->findBlockByNumber(3).isVisible() && editor->source()==original,"折叠子程序保留源文本");
+        check(editor->search("再问候一次") && doc->findBlockByNumber(4).isVisible(),"查找自动展开");
+        editor->go(3);
+        editor->toggleFold();
+        w.codeView(true);
+        check(doc->findBlockByNumber(3).isVisible(),"源码模式显示所有折叠行");
+        w.codeView(false);
+        editor->unfoldAll();
         editor->go(5);
         QTest::keyClick(edit,Qt::Key_End);
         QTest::keyClick(edit,Qt::Key_Return);
@@ -129,6 +149,9 @@ public:
         check(contains(queries("编辑框1."),"加入文本") && !contains(queries("编辑框1."),"画点"),"对象类型过滤");
         check(contains(queries("编辑框1."),"获取焦点"),"通用窗口命令");
         check(contains(queries("#hs"),"红色"),"常量补全");
+        check(contains(queries("shengchengwenhouyu"),"生成问候语") &&
+              contains(queries("chongdingyishuzu"),"重定义数组") &&
+              contains(queries("zhongdingyi"),"重定义数组"),"全拼及多音字补全");
         check(contains(queries(".局部变量 a, wb"),"文本型") && !contains(queries(".参数 a, "),"按钮1"),"声明类型过滤");
         check(contains(queries(".jc"),"计次循环首"),"流程控制补全");
         check(queries("' 标签1.").entries.isEmpty() && queries("标签1.标题 ＝ “文").entries.isEmpty(),"字符串和注释内不补全");

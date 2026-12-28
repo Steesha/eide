@@ -504,6 +504,15 @@ void testLegacy() {
     test(run(shapes,{"--ecc-test","--click=绘画按钮","--set=填充颜色选择器.颜色=255",
                      "--pixel=画板1,90,60","--pixel=画板1,11,11","--pixel=画板1,211,11"})==
         "255\n16777215\n255\n","原版基类数组、多态绘图及颜色事件");
+    auto py=e::open("installed/e/lib/krnln/samples/拼音类命令.e");
+    test(run(py,{"--ecc-test","--set=输入编辑框.内容=重","--click=查询按钮","--read=列表框1.列表项目",
+                 "--read=标签4.标题","--read=标签5.标题","--read=标签6.标题","--read=标签7.标题"})==
+        "zhong\nchong\n发音数目: 2\n拼音: zhong\n声母: zh\n韵母: ong\n","原版拼音类例程");
+    test(run(console(R"ecc(调试输出 (输入字比较 (“jsj”, “计算机”, 假, ), 输入字比较 (“jisuanji”, “计算机”, 假, ))
+调试输出 (输入字比较 (“:jisrji”, “计算机”, 假, ), 输入字比较 (“jisrji”, “计算机”, 假, #双拼))
+调试输出 (取拼音 (“行”, 3), 取声母 (“张”, 1), 取韵母 (“张”, 1), 取发音数目 (“a”))
+调试输出 (发音比较 (“崇庆”, “重庆”, 假, ), 发音比较 (“是”, “四”, 真, ), 发音比较 (“你”, “你好”, 假, 真))
+返回 (0))ecc"))=="真 真\n真 真\nheng zh ang 0\n真 真 真\n","原生首拼、全拼、双拼和发音比较");
     auto primes=e::open("installed/e/samples/经典数学算法集/001.求素数.e");
     test(run(primes,{"--ecc-test","--set=输入编辑框.内容=100","--click=计算图形按钮",
                      "--read=素数个数编辑框.内容","--read=最大素数编辑框.内容"})=="25\n97\n","求素数例程");

@@ -19,7 +19,7 @@ class CompletionIndex {
     QVector<Symbol> sdk,forms;
     QMap<Str,QVector<Symbol>> sources;
     QMap<Str,Str> windowUnits;
-    QSet<Str> windowTypes;
+    QSet<Str> windowTypes,libraryCommands;
     static QVector<Symbol> parse(const Str &file,const Str &text);
 public:
     void reset(const Project &p,const QVector<Library> &libs);
@@ -27,6 +27,7 @@ public:
     void updateForms(const Project &p);
     void addModule(const Project &p,const Str &module);
     Suggestions lookup(const Str &file,int line,const Str &text,int column,bool force=false,bool definition=false) const;
+    bool isCommand(const Str &name) const {return libraryCommands.contains(name.toCaseFolded());}
     static Str initials(const Str &name);
 };
 } // namespace e::ide

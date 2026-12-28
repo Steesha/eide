@@ -125,6 +125,8 @@ void Workbench::createActions() {
         palettePane->setVisible(showPalette->isChecked() && designer());
     });
     view->addSeparator();
+    add(view,"折叠或展开当前段",-1,QKeySequence("Ctrl+M"),[this]{if(auto e=editor()) e->toggleFold();});
+    add(view,"全部展开",-1,QKeySequence("Ctrl+Shift+M"),[this]{if(auto e=editor()) e->unfoldAll();});
     add(view,"查看程序代码",-1,QKeySequence("F7"),[this]{codeView();});
     add(view,"查看窗口设计",-1,QKeySequence("Shift+F7"),[this]{formView();});
     sourceView=toggle("纯文本源码", -1,QKeySequence("Ctrl+Shift+T"),[this]{codeView(sourceView->isChecked());},false);
@@ -358,7 +360,16 @@ void Workbench::dirty() {modified=true;updateTitle();reindex.start();}
 void Workbench::sync() {
     for(auto it=editors.cbegin();it!=editors.cend();++it) {
         auto e=it.value();e->commit();
-        if(e->textEdit()->document()->isModified()) project.files[it.key()]=e->source().toUtf8();
+        // The document's clean mark belongs to Qt's undo stack. A previous
+        // sync may already have staged an edit which the user has since undone.
+        auto &bytes=project.files[it.key()];
+        auto old=utf8(bytes);
+        bool crlf=old.contains("\r\n");
+        auto text=e->source();
+        if(old.replace("\r\n","\n").replace('\r','\n')!=text) {
+            if(crlf) text.replace("\n","\r\n");
+            bytes=(bytes.startsWith("\xef\xbb\xbf")?Bytes("\xef\xbb\xbf"):Bytes{})+text.toUtf8();
+        }
     }
 }
 void Workbench::setProject(Project p,const Str &file) {

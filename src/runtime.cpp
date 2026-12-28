@@ -20,6 +20,7 @@
 #include "libs/datecontrols.hpp"
 #include "libs/extra.hpp"
 #include "libs/lists.hpp"
+#include "libs/pinyin.hpp"
 using namespace e::rt;
 namespace {
 Object *copyObject(Object *o);
@@ -486,6 +487,21 @@ Object *e_array_bytes(Object *object,i32 width,i32 boolean) {
         result.append(reinterpret_cast<const char*>(&bits),width);
     }
     return new Text(std::move(result));
+}
+Object *e_pronunciations(Object *s) {
+    auto values=e::pinyin::readings(str(s));
+    auto list=new Array(true);
+    list->dims.push_back(values.size());list->data.resize(values.size());
+    for(int i=0;i<values.size();++i) list->data[i].object=text(values.at(i));
+    return list;
+}
+i32 e_pronunciation_count(Object *s) {return e::pinyin::readings(str(s)).size();}
+Object *e_pinyin(Object *s,i32 index,i32 part) {
+    return index<1?nullptr:text(e::pinyin::readings(str(s),part).value(index-1));
+}
+i32 e_sound_compare(Object *a,Object *b,i32 southern,i32 option,i32 input) {
+    if(input) return e::pinyin::inputMatches(str(a),str(b),southern,option);
+    return e::pinyin::sameSound(str(a),str(b),southern,option);
 }
 Object *e_split_bytes(Object *s,Object *sep,i32 limit) {
     auto input=bytes(s);

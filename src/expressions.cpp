@@ -264,6 +264,16 @@ V Generator::builtin(const Expr &call) {
         auto v=convert(arg(0),Pointer);
         return {Bool,b.CreateIsNotNull(v.v)};
     }
+    if(name=="取所有发音") {arity(1,1);return managedCall("e_pronunciations",{s(0)},Array,Text);}
+    if(name=="取发音数目") {arity(1,1);return {Int,runtime("e_pronunciation_count",type(Int),{s(0)})};}
+    if(name=="取拼音" || name=="取声母" || name=="取韵母") {
+        arity(1,2);
+        return managedCall("e_pinyin",{s(0),n(1,1),b.getInt32(name=="取声母"?1:name=="取韵母"?2:0)});
+    }
+    if(name=="发音比较" || name=="输入字比较") {
+        arity(2,4);bool input=name=="输入字比较";
+        return convert({Int,runtime("e_sound_compare",type(Int),{s(0),s(1),n(2),n(3,input?3:0),b.getInt32(input)})},Bool);
+    }
     if(name=="取启动时间") {arity(0,0);return {Int,runtime("e_ticks",type(Int))};}
     if(name=="处理事件") {arity(0,0);runtime("e_pump",type(Void));return {};}
     if(name=="延时" || name=="延迟") {arity(1,1);runtime("e_delay",type(Void),{n(0)});return {};}

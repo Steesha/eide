@@ -25,6 +25,8 @@ public:
     QWidget *currentWidget() const;
     int currentIndex() const;
     void complete();
+    void toggleFold();
+    void unfoldAll();
     void definition();
     std::function<void(const Str &,int)> navigate;
     std::function<void(const Str &)> describe;

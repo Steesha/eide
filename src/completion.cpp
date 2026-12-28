@@ -1,5 +1,5 @@
 #include "completion.hpp"
-#include <QTextCodec>
+#include "libs/pinyin.hpp"
 #include <algorithm>
 
 namespace e::ide {
@@ -35,28 +35,7 @@ Str Symbol::description() const {
     if(!help.isEmpty()) desc+="\n"+help;
     return desc;
 }
-Str CompletionIndex::initials(const Str &name) {
-    // GB 2312 Level 1 characters are ordered by pronunciation. Keep
-    // non-Han names, digits, underscores, and characters outside that table.
-    static constexpr int ranges[]{-20319,-20284,-19776,-19219,-18711,-18527,-18240,-17923,-17418,-16475,
-        -16213,-15641,-15166,-14923,-14915,-14631,-14150,-14091,-13319,-12839,-12557,-11848,-11056};
-    static const char letters[]="abcdefghjklmnopqrstwxyz";
-    static auto codec=QTextCodec::codecForName("GB18030");
-    Str out;
-    for(auto c:name) {
-        if(c.unicode()<128 || !codec) {out+=c.toLower();continue;}
-        auto b=codec->fromUnicode(&c,1);
-        if(b.size()==2) {
-            int key=uchar(b[0])*256+uchar(b[1])-65536;
-            if(key>=ranges[0] && key<=-10247 && uchar(b[1])>=0xa1) {
-                out+=QLatin1Char(letters[std::upper_bound(std::begin(ranges),std::end(ranges),key)-ranges-1]);
-                continue;
-            }
-        }
-        out+=c;
-    }
-    return out;
-}
+Str CompletionIndex::initials(const Str &name) {return pinyin::initials(name);}
 QVector<Symbol> CompletionIndex::parse(const Str &file,const Str &text) {
     QVector<Symbol> result;
     Str unit,owner,record,scope;
@@ -154,7 +133,7 @@ void CompletionIndex::updateForms(const Project &p) {
     }
 }
 void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
-    sources.clear();sdk.clear();windowTypes.clear();
+    sources.clear();sdk.clear();windowTypes.clear();libraryCommands.clear();
     for(auto &file:p.editableSources()) update(file,utf8(p.files.value(file)));
     updateForms(p);
     for(auto &t:primitives) sdk<<make(t,"数据类型");
@@ -169,6 +148,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
         auto command=[&](int id,Str owner={}) {
             auto name=lib.commands.value(id);
             if(name.isEmpty()) return;
+            libraryCommands.insert(name.toCaseFolded());
             auto sig=lib.signatures.value(id);
             auto s=make(name,"命令",sig.result,owner);
             s.callable=true;s.args=sig.args;s.variadic=sig.variadic;
@@ -403,6 +383,7 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
             else if(name.startsWith(prefix)) match=1;
             else if(s.initials==prefix) match=2;
             else if(s.initials.startsWith(prefix)) match=3;
+            else if(prefix.at(0).unicode()<128 && pinyin::completion(prefix,s.name)) match=3;
             else if(name.contains(prefix)) match=4;
             else if(prefix.size()>1 && s.initials.contains(prefix)) match=5;
             else return;
