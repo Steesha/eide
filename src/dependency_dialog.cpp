@@ -74,7 +74,10 @@ bool Workbench::manageDependencies(bool missingOnly) {
         bar->addWidget(b);return b;
     };
     auto browse=button("定位文件(&L)...","locate");
-    auto addLib=button("添加支持库...","addLibrary");
+    auto addNative=button("内置支持库","addNativeLibrary");
+    auto native=new QMenu(addNative);
+    addNative->setMenu(native);
+    auto addLib=button("选择支持库...","addLibrary");
     auto addModule=button("添加易模块...","addModule");
     auto remove=button("移除引用","removeDependency");
     bar->addStretch();
@@ -147,6 +150,20 @@ bool Workbench::manageDependencies(bool missingOnly) {
             refresh();
         } catch(const Error &e) {QMessageBox::warning(&dialog,"依赖配置",e.message);}
     };
+    connect(native,&QMenu::aboutToShow,&dialog,[&]{
+        native->clear();
+        for(auto &name:nativeLibraryNames()) {
+            auto lib=nativeLibrary(name);
+            if(lib.name.isEmpty()) continue;
+            auto action=native->addAction(lib.caption+"    "+name);
+            for(const auto &d:deps.items)
+                if(d.owner.isEmpty() && d.kind==DependencyKind::Library && !d.name.compare(name,Qt::CaseInsensitive))
+                    action->setEnabled(false);
+            connect(action,&QAction::triggered,&dialog,[&,name]{
+                apply([&](Project &next){Dependencies::addNativeLibrary(next,name);});
+            });
+        }
+    });
     auto locate=[&] {
         int i=selected();
         if(i<0 || !browse->isEnabled()) return;

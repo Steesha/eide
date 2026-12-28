@@ -7,6 +7,7 @@
 namespace e::ide {
 class Art {
     QMap<int,QPixmap> ide,core;
+    QMap<Str,QPixmap> extensions;
     static QMap<int,QPixmap> bitmapTable(const Str &path);
 public:
     Art();
@@ -27,6 +28,7 @@ public:
     void complete();
     void toggleFold();
     void unfoldAll();
+    void refreshColors();
     void definition();
     std::function<void(const Str &,int)> navigate;
     std::function<void(const Str &)> describe;

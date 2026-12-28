@@ -28,7 +28,10 @@ struct Dependencies {
     void locate(Project &p,int index,const Str &filename) const;
     static void addModule(Project &p,const Str &filename);
     static void addLibrary(Project &p,const Str &filename);
+    static void addNativeLibrary(Project &p,const Str &name);
     static void materializeLibraries(Project &p);
+    static QStringList availableLibraries(const Project &p);
+    static QStringList sourceLibraries(const Project &p);
     static void rebase(Project &p,const Str &directory);
 };
 Str hostPlatform();

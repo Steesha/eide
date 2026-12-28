@@ -1,4 +1,5 @@
 #include "completion.hpp"
+#include "dependencies.hpp"
 #include "libs/pinyin.hpp"
 #include <algorithm>
 
@@ -134,6 +135,14 @@ void CompletionIndex::updateForms(const Project &p) {
 }
 void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
     sources.clear();sdk.clear();windowTypes.clear();libraryCommands.clear();
+    auto native=nativeLibraryNames();
+    available.clear();
+    for(const auto &name:Dependencies::availableLibraries(p)) {
+        auto item=make(name,native.contains(name,Qt::CaseInsensitive)?"原生支持库":"原版接口");
+        if(item.category=="原生支持库") item.help=name=="krnln"?"系统核心支持库":nativeLibrary(name).caption;
+        else item.help="可读取原版接口用于补全，64 位编译需要原生移植。";
+        available<<item;
+    }
     for(auto &file:p.editableSources()) update(file,utf8(p.files.value(file)));
     updateForms(p);
     for(auto &t:primitives) sdk<<make(t,"数据类型");
@@ -203,6 +212,27 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
     column=qBound(0,column,text.size());
     out.start=out.end=column;
     QVector<Token> before;
+    if(!definition && text.contains("支持库")) {
+        auto first=text.trimmed();
+        if(first.startsWith(".支持库") || first.startsWith("．支持库")) {
+            int start=text.indexOf("支持库")+3;
+            if(start<text.size() && text.at(start).isSpace()) {
+                while(start<text.size() && text.at(start).isSpace()) ++start;
+                if(column>=start) {
+                    int end=start;
+                    while(end<text.size() && !text.at(end).isSpace() && !Str("'＇,，").contains(text.at(end))) ++end;
+                    if(column>end) return out;
+                    out.start=start;out.end=end;out.prefix=text.mid(start,column-start);
+                    auto prefix=out.prefix.toCaseFolded();
+                    for(auto &s:available)
+                        if(s.name.startsWith(prefix,Qt::CaseInsensitive) || s.initials.startsWith(prefix) ||
+                           s.help.contains(prefix,Qt::CaseInsensitive) || pinyin::completion(prefix,s.help))
+                            out.entries<<s;
+                    return out;
+                }
+            }
+        }
+    }
     for(auto &t:Lexer(text).all()) {
         if(t.kind==K::End || t.offset>column) break;
         int last=t.offset+t.length;

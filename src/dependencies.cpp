@@ -55,6 +55,18 @@ Str actualFile(const Str &dir,const Str &name) {
     return {};
 }
 Str installed(const Project &p) {return libraryPath(p.root.isEmpty()?Str{}:QDir(p.root).filePath("工程.eproj"));}
+QStringList searchFolders(const Project &p,bool module) {
+    QStringList folders;
+    if(!p.root.isEmpty())
+        folders<<p.root<<p.root+(module?"/模块":"/支持库")<<p.root+(module?"/ecom":"/lib");
+    if(!module && !p.root.isEmpty()) folders<<p.root+"/NPK"<<p.root+"/npk";
+    auto env=qEnvironmentVariable(module?"ECC_MODULE_PATH":"ECC_LIB_PATH");
+    folders<<env.split(QDir::listSeparator(),Qt::SkipEmptyParts);
+    Str folder=installed(p);
+    if(!folder.isEmpty()) folders<<(module?QDir(folder).absoluteFilePath("../ecom"):folder);
+    folders.removeDuplicates();
+    return folders;
+}
 Str findFile(const Project &p,Str request,const Str &fallback,bool module) {
     if(!request.isEmpty()) {
         auto path=normalized(request);
@@ -67,15 +79,7 @@ Str findFile(const Project &p,Str request,const Str &fallback,bool module) {
             if(QFileInfo(name).isFile()) return QFileInfo(name).canonicalFilePath();
         }
     }
-    QStringList folders;
-    if(!p.root.isEmpty())
-        folders<<p.root<<p.root+(module?"/模块":"/支持库")<<p.root+(module?"/ecom":"/lib");
-    if(!module && !p.root.isEmpty()) folders<<p.root+"/NPK"<<p.root+"/npk";
-    auto env=qEnvironmentVariable(module?"ECC_MODULE_PATH":"ECC_LIB_PATH");
-    folders<<env.split(QDir::listSeparator(),Qt::SkipEmptyParts);
-    Str folder=installed(p);
-    if(!folder.isEmpty()) folders<<(module?QDir(folder).absoluteFilePath("../ecom"):folder);
-    folders.removeDuplicates();
+    auto folders=searchFolders(p,module);
     for(auto &dir:folders) {
         for(auto name:{basename(request),basename(fallback)}) {
             auto path=actualFile(dir,name);
@@ -315,6 +319,20 @@ void externalItems(Dependencies &deps,const Project &p,const Str &owner,QVector<
     for(auto i:groups) intersect(deps.targets,deps.items[i].platforms);
 }
 }
+QStringList Dependencies::availableLibraries(const Project &p) {
+    auto result=nativeLibraryNames();
+    for(auto &folder:searchFolders(p,false))
+        for(auto &file:QDir(folder).entryList({"*.fne","*.npk"},QDir::Files)) {
+            auto name=file.endsWith(".fne",Qt::CaseInsensitive)?QFileInfo(file).completeBaseName():file;
+            if(!result.contains(name,Qt::CaseInsensitive)) result<<name;
+        }
+    return result;
+}
+QStringList Dependencies::sourceLibraries(const Project &p) {
+    QStringList refs;
+    for(auto &l:imports(p)) if(l.directive=="支持库") refs<<unquoted(l.name());
+    return refs;
+}
 Dependencies Dependencies::inspect(const Project &p) {
     Dependencies deps;
     deps.targets=allPlatforms();
@@ -476,6 +494,16 @@ void Dependencies::addLibrary(Project &p,const Str &file) {
     auto full=describeLibrary(lib,relative(p,file));
     p.add("支持库",p.uniquePath("支持库",lib.name,".elib"),dump(full));
 }
+void Dependencies::addNativeLibrary(Project &p,const Str &name) {
+    auto lib=nativeLibrary(name);
+    require(!lib.name.isEmpty(),"没有内置支持库 "+name);
+    for(const auto &path:p.paths("支持库")) {
+        auto ref=json(p.files.value(path));
+        require(ref["名称"].toString().compare(lib.name,Qt::CaseInsensitive) &&
+                guid(ref["标识"].toString())!=guid(lib.guid),"已经引入这个支持库");
+    }
+    p.add("支持库",p.uniquePath("支持库",lib.name,".elib"),dump(describeLibrary(lib,{})));
+}
 void Dependencies::materializeLibraries(Project &p) {
     auto paths=p.paths("支持库");
     QSet<Str> existing;
@@ -500,7 +528,7 @@ void Dependencies::materializeLibraries(Project &p) {
             auto path=findFile(p,{},libraryFile(name),false);
             if(path.isEmpty()) l.error("未找到 "+libraryFile(name));
             addLibrary(p,path);
-        } else p.add("支持库",p.uniquePath("支持库",name,".elib"),dump(describeLibrary(lib,{})));
+        } else addNativeLibrary(p,name);
         existing.insert(name.toCaseFolded());
     }
 }

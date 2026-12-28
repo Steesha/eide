@@ -16,7 +16,7 @@ struct Suggestions {
     bool directive=false;
 };
 class CompletionIndex {
-    QVector<Symbol> sdk,forms;
+    QVector<Symbol> sdk,forms,available;
     QMap<Str,QVector<Symbol>> sources;
     QMap<Str,Str> windowUnits;
     QSet<Str> windowTypes,libraryCommands;

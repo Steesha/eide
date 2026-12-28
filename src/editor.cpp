@@ -867,6 +867,8 @@ public:
     bool raw=false;
     Sheet(Editor *parent,CompletionIndex *index,const Str &text):QPlainTextEdit(parent),owner(parent),symbols(index) {
         setObjectName("source");setLineWrapMode(NoWrap);
+        setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
         auto f=font(); f.setPixelSize(12); setFont(f);
         heightUnit=qMax(21,fontMetrics().height()+3);
         setTabStopDistance(qMax(16,fontMetrics().horizontalAdvance("    ")));
@@ -917,6 +919,11 @@ public:
         rebuild();
         go(1);
         document()->setModified(false);
+    }
+    void refreshColors() {
+        QScopedValueRollback<bool> guard(adjusting,true);
+        highlight->rehighlight();
+        viewport()->update();
     }
     void sourceMode(bool plain) {
         if(raw==plain) return;
@@ -1074,6 +1081,7 @@ void Editor::transfer(int op) {
     else sheet->paste();
 }
 void Editor::complete() {sheet->complete(true);}
+void Editor::refreshColors() {sheet->refreshColors();}
 void Editor::toggleFold() {sheet->toggleFold();}
 void Editor::unfoldAll() {sheet->unfoldAll();}
 void Editor::definition() {sheet->definition();}

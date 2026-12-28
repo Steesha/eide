@@ -83,7 +83,7 @@ void usage() {
        <<Str("  ecc export  <工程.eproj|源码.ecc> <程序.e|模块.ec>\n")
        <<Str("  ecc inspect <工程或源码>\n")
        <<Str("  ecc targets <工程或源码>\n")
-       <<Str("  ecc add     <工程.eproj> <支持库.fne|包装库.npk|模块.ec>\n")
+       <<Str("  ecc add     <工程.eproj> <内置库名|支持库.fne|包装库.npk|模块.ec>\n")
        <<Str("  ecc source  <工程或源码>\n")
        <<Str("  ecc tokens  <工程或源码> [--json]\n")
        <<Str("  ecc verify  <文件或目录> [--disk]\n")
@@ -152,7 +152,7 @@ int run(QStringList args) {
         require(path.endsWith(".eproj",Qt::CaseInsensitive),"请指定 .eproj 工程");
         if(dest.endsWith(".ec",Qt::CaseInsensitive)) Dependencies::addModule(p,dest);
         else if(dest.endsWith(".fne",Qt::CaseInsensitive) || dest.endsWith(".npk",Qt::CaseInsensitive)) Dependencies::addLibrary(p,dest);
-        else fail("需要 .ec 易模块或 .fne、.npk 支持库");
+        else Dependencies::addNativeLibrary(p,dest);
         p.write(path,true);
         out<<Dependencies::inspect(p).summary()<<Qt::endl;
         return 0;

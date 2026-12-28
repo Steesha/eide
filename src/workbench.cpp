@@ -38,7 +38,22 @@ Workbench::Workbench() {
     statusBar()->setSizeGripEnabled(true);
     reindex.setSingleShot(true);
     reindex.setInterval(350);
-    connect(&reindex,&QTimer::timeout,this,[this]{refreshIndex();});
+    connect(&reindex,&QTimer::timeout,this,[this]{
+        try {
+            sync(false);
+            if(Dependencies::sourceLibraries(project)!=declaredLibraries) {
+                fillLibrary();
+                for(auto editor:editors) editor->refreshColors();
+            } else {
+                dependencies=Dependencies::inspect(project);
+                refreshPlatforms();
+            }
+            refreshIndex();
+        } catch(const Error &e) {
+            platforms->setText("依赖声明需要修正");
+            platforms->setToolTip(e.message);
+        }
+    });
     process.setProcessChannelMode(QProcess::MergedChannels);
     connect(&process,&QProcess::readyReadStandardOutput,this,[this]{processOutput();});
     connect(&process,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,&Workbench::processFinished);
@@ -178,14 +193,15 @@ void Workbench::createActions() {
         b->setStyleSheet("QToolBar {border-top: 1px solid white; border-bottom: 1px solid #acacac; spacing: 1px; padding: 0px 4px;} QToolButton {min-width: 19px; min-height: 17px;}");
         return b;
     };
-    auto main=bar("标准",25);
+    auto main=bar("标准",24);
     for(auto group:QList<QList<QAction*>>{{create,openAction,saveAction},{cut,copy,paste},{undo,redo,search},
                 {showLeft,showBottom,showPalette},{runAction,stopAction,checkAction},{about}}) {
         if(!main->actions().isEmpty()) main->addSeparator();
         main->addActions(group);
     }
     addToolBarBreak();
-    auto align=bar("窗口设计",25);
+    auto align=bar("窗口设计",23);
+    align->setObjectName("layoutTools");
     QStringList labels{"选择","左对齐","右对齐","顶边对齐","底边对齐","水平居中","垂直居中","宽度相同","高度相同","大小相同",
                        "水平间距相同","垂直间距相同","水平中心对齐","垂直中心对齐"};
     for(int i=0;i<labels.size();++i) {
@@ -201,7 +217,7 @@ void Workbench::createActions() {
         });
     }
     addToolBarBreak();
-    auto nav=bar("程序导航",25);
+    auto nav=bar("程序导航",23);
     files=new QComboBox;procedures=new QComboBox;
     for(auto *c:{files,procedures}) {
         c->setFixedSize(c==files?205:305,21);
@@ -290,6 +306,7 @@ void Workbench::removePage(int i) {
 }
 void Workbench::activePage() {
     auto d=designer();
+    if(auto bar=findChild<QToolBar*>("layoutTools")) bar->setEnabled(d);
     palettePane->setVisible(d && showPalette->isChecked());
     showPalette->setEnabled(d || !project.paths("窗口").isEmpty());
     if(d) {
@@ -357,9 +374,9 @@ void Workbench::updateTitle() {
                    (currentFile().isEmpty()?"程序":display(currentFile()))+"]");
 }
 void Workbench::dirty() {modified=true;updateTitle();reindex.start();}
-void Workbench::sync() {
+void Workbench::sync(bool commit) {
     for(auto it=editors.cbegin();it!=editors.cend();++it) {
-        auto e=it.value();e->commit();
+        auto e=it.value();if(commit) e->commit();
         // The document's clean mark belongs to Qt's undo stack. A previous
         // sync may already have staged an edit which the user has since undone.
         auto &bytes=project.files[it.key()];

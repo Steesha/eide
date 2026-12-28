@@ -78,6 +78,16 @@ Art::Art() {
     if(!folder.isEmpty()) {
         ide=bitmapTable(folder+"/../e.exe");
         core=bitmapTable(folder+"/krnln.fne");
+        const auto install=[&](const Str &name,const QMap<Str,int> &ids) {
+            auto images=bitmapTable(folder+"/"+name+".fne");
+            for(auto it=ids.cbegin();it!=ids.cend();++it)
+                if(images.contains(it.value())) extensions[it.key()]=images.value(it.value());
+        };
+        install("iext",{{"树型框",1131},{"状态条",2000},{"工具条",2018},{"超级列表框",2019},{"透明标签",1132}});
+        install("iext2",{{"超级按钮",11018},{"高级影像框",11017},{"分隔条",11016},{"超级编辑框",11015},
+                         {"IP编辑框",11014},{"动画框",11012},{"动画物体",11013}});
+        install("iext3",{{"卷帘式菜单",300},{"高级选择夹",303}});
+        install("CnCalendar",{{"农历日期框",102},{"农历月历",105}});
     }
 }
 const Art &art() {
@@ -108,6 +118,7 @@ QIcon Art::widget(const Str &type) const {
         return QIcon(ptr);
     }
     if(core.contains(icon)) return QIcon(core[icon]);
+    if(extensions.contains(type)) return QIcon(extensions.value(type));
     QPixmap fallback(24,24);fallback.fill(Qt::transparent);
     QPainter p(&fallback);
     p.setPen(Qt::black);

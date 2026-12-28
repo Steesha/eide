@@ -149,6 +149,8 @@ public:
         check(contains(queries("编辑框1."),"加入文本") && !contains(queries("编辑框1."),"画点"),"对象类型过滤");
         check(contains(queries("编辑框1."),"获取焦点"),"通用窗口命令");
         check(contains(queries("#hs"),"红色"),"常量补全");
+        check(contains(queries(".支持库 icon"),"iconv") && contains(queries(".支持库 农历"),"CnCalendar"),
+              "支持库按文件名和库名补全");
         check(contains(queries("shengchengwenhouyu"),"生成问候语") &&
               contains(queries("chongdingyishuzu"),"重定义数组") &&
               contains(queries("zhongdingyi"),"重定义数组"),"全拼及多音字补全");
@@ -243,6 +245,29 @@ public:
         check(entries.entries.size()==24 && entries.signature.contains("节气序号"),"支持库枚举补全和签名");
         w.open(path);
         check(w.editor() && w.editor()->source().contains("点到了"),"重新打开工程");
+        w.codeView(true);
+        auto raw=w.editor()->textEdit();
+        auto unchanged=w.editor()->source();
+        auto pos=raw->textCursor();
+        pos.movePosition(QTextCursor::Start);
+        pos.movePosition(QTextCursor::NextBlock);
+        pos.insertText(".支持库 iconv\n");
+        QTest::qWait(475);
+        check(contains(queries("编码转"),"编码转换") && w.dependencies.nativeTargets()==allPlatforms(),"即时加载支持库补全");
+        w.editor()->undo();QTest::qWait(475);
+        check(w.editor()->source()==unchanged && !contains(queries("编码转"),"编码转换"),"撤销支持库声明同步索引");
+        check(w.save(false),"保存恢复后的引用");
+        Dependencies::addNativeLibrary(w.project,"iext2");
+        w.fillLibrary();
+        auto groups=w.componentGroup;
+        int ext=groups->findText("扩展界面支持库二");
+        check(ext>0,"扩展支持库组件箱");
+        groups->setCurrentIndex(ext);
+        check(w.findChild<QToolButton*>("tool_超级按钮") && w.findChild<QToolButton*>("tool_分隔条"),
+              "已移植的扩展组件可用");
+        auto programData=w.program->topLevelItem(0);
+        check(programData && programData->text(0)=="程序数据" &&
+              !w.program->findItems("窗口程序集1",Qt::MatchRecursive|Qt::MatchExactly).isEmpty(),"程序数据树");
         auto module=Project::create("测试模块",false);
         module.index["类型"]="易模块";
         module.files[module.paths("源码").first()]=".版本 2\n.程序集 库\n.子程序 来自模块, 整数型, 公开\n.参数 测试参数, 整数型\n返回 (测试参数 + 5)\n";

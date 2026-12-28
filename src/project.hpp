@@ -110,6 +110,7 @@ struct Library {
     static Library load(const Str &folder, const Str &name, const Str &guid = {});
 };
 Library nativeLibrary(const Str &name,const Str &guid={});
+QStringList nativeLibraryNames();
 const QSet<Str> &nativeWidgets();
 void coreSymbols(Library &lib);
 const QMap<Str,double> &coreNumbers();

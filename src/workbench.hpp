@@ -17,12 +17,16 @@ class Workbench:public QMainWindow {
     QPlainTextEdit *hint=nullptr,*log=nullptr,*searchResult=nullptr;
     QWidget *palettePane=nullptr,*leftPane=nullptr,*outputPane=nullptr;
     QButtonGroup *tools=nullptr;
+    QComboBox *componentGroup=nullptr;
+    QGridLayout *toolGrid=nullptr;
+    void refreshPalette(const QVector<Library> &libs);
+    void showTools(int index);
     QAction *sourceView=nullptr,*showLeft=nullptr,*showBottom=nullptr,*showPalette=nullptr;
     QAction *runAction=nullptr,*stopAction=nullptr,*checkAction=nullptr,*buildAction=nullptr;
     QProcess process;
     std::unique_ptr<BuildDirectory> buildDir;
     Str executable;
-    QStringList runArguments;
+    QStringList runArguments,declaredLibraries;
     bool launching=false,stopping=false;
     QTimer reindex;
     QMap<Str,Editor*> editors;
@@ -42,7 +46,7 @@ class Workbench:public QMainWindow {
     void goToEvent(const Str &event);
     void updateTitle();
     void dirty();
-    void sync();
+    void sync(bool commit=true);
     void removePage(int i);
     void newProject();
     void addSource(bool form);

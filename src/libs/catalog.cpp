@@ -146,9 +146,17 @@ const QSet<Str> &nativeWidgets() {
     return supported;
 }
 
-Library nativeLibrary(const Str &name,const Str &guid) {
+static const QVector<Library> &ports() {
     static const QVector<Library> catalog{calendar(),widgets(1),widgets(2),widgets(3),encodings(),dataProcessing()};
-    for(const auto &lib:catalog)
+    return catalog;
+}
+QStringList nativeLibraryNames() {
+    QStringList result{"krnln"};
+    for(const auto &lib:ports()) result<<lib.name;
+    return result;
+}
+Library nativeLibrary(const Str &name,const Str &guid) {
+    for(const auto &lib:ports())
         if(!name.compare(lib.name,Qt::CaseInsensitive) && (guid.isEmpty() || compactGuid(guid)==compactGuid(lib.guid)))
             return lib;
     return {};

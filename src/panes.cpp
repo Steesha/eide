@@ -63,6 +63,7 @@ void Workbench::createPanes() {
     left->tabBar()->setStyleSheet("QTabBar::tab {padding: 3px 6px 4px;}");
     layout->addWidget(left);
     libraries=tree();program=tree();
+    program->setRootIsDecorated(false);program->setIndentation(18);
     libraries->setObjectName("libraryTree");program->setObjectName("projectTree");
     left->addTab(libraries,art().strip(146,0),"支持库");
     left->addTab(program,art().strip(146,1),"程序");
@@ -131,39 +132,66 @@ void Workbench::createPanes() {
     all->setSizes({510,178});
 }
 void Workbench::setupPalette(QVBoxLayout *layout) {
-    auto header=new QLabel("基本组件");
-    header->setFrameStyle(QFrame::Panel|QFrame::Raised);
-    header->setAlignment(Qt::AlignCenter);
-    header->setFixedHeight(22);
-    layout->addWidget(header);
+    componentGroup=new QComboBox;
+    componentGroup->setObjectName("componentGroup");
+    componentGroup->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    componentGroup->setMinimumContentsLength(4);
+    componentGroup->setFixedHeight(22);
+    layout->addWidget(componentGroup);
     auto area=new QScrollArea;
     auto grid=new QWidget;
-    auto buttons=new QGridLayout(grid);
-    buttons->setSpacing(1);
-    buttons->setContentsMargins(2,2,2,2);
-    buttons->setAlignment(Qt::AlignLeft|Qt::AlignTop);
+    toolGrid=new QGridLayout(grid);
+    toolGrid->setSpacing(1);
+    toolGrid->setContentsMargins(2,2,2,2);
+    toolGrid->setAlignment(Qt::AlignLeft|Qt::AlignTop);
     tools=new QButtonGroup(this);
-    auto names=Str("指针 编辑框 图片框 外形框 画板 分组框 标签 按钮 选择框 单选框 组合框 列表框 选择列表框 横向滚动条 纵向滚动条 进度条 滑块条 选择夹 影像框 日期框 月历 驱动器框 目录框 文件框 颜色选择器 超级链接框 调节器 通用对话框 时钟 打印机 数据报 客户 服务器 端口 表格 数据源 通用提供者 图形按钮 外部数据库 数据库提供者").split(' ');
-    for(int i=0;i<names.size();++i) {
-        auto b=new QToolButton;
-        b->setObjectName("tool_"+names[i]);
-        b->setAccessibleName(names[i]);b->setToolTip(names[i]);
-        b->setIcon(art().widget(names[i]));b->setIconSize({24,24});b->setFixedSize(29,29);
-        b->setAutoRaise(true);b->setCheckable(true);b->setChecked(i==0);
-        tools->addButton(b,i);
-        buttons->addWidget(b,i/4,i%4);
-        connect(b,&QToolButton::clicked,this,[this,b]{
-            if(designer()) designer()->setTool(b->toolTip());
-            showInfo(b->toolTip());
-        });
-    }
-    grid->setMinimumSize(buttons->minimumSize());
+    connect(componentGroup,qOverload<int>(&QComboBox::currentIndexChanged),this,&Workbench::showTools);
+    refreshPalette({});
     area->setFrameShape(QFrame::NoFrame);
     area->setWidget(grid);
     area->setWidgetResizable(true);
     area->setAlignment(Qt::AlignHCenter);
     layout->addWidget(area);
     palettePane->setMinimumWidth(127);
+}
+void Workbench::refreshPalette(const QVector<Library> &libs) {
+    QSignalBlocker block(componentGroup);
+    auto current=componentGroup->currentText();
+    componentGroup->clear();
+    componentGroup->addItem("基本组件",Str("指针 编辑框 图片框 外形框 画板 分组框 标签 按钮 选择框 单选框 组合框 列表框 选择列表框 横向滚动条 纵向滚动条 进度条 滑块条 选择夹 影像框 日期框 月历 驱动器框 目录框 文件框 颜色选择器 超级链接框 调节器 通用对话框 时钟 打印机 数据报 客户 服务器 端口 表格 数据源 通用提供者 图形按钮 外部数据库 数据库提供者").split(' '));
+    for(const auto &lib:libs) {
+        if(!lib.name.compare("krnln",Qt::CaseInsensitive)) continue;
+        QStringList group{"指针"};
+        for(int i=0;i<lib.types.size();++i) {
+            auto props=lib.props.value(i+1);
+            if(props.contains("左边") && props.contains("顶边") && !lib.types.at(i).isEmpty()) group<<lib.types[i];
+        }
+        if(group.size()>1) componentGroup->addItem(lib.caption.isEmpty()?lib.name:lib.caption,group);
+    }
+    componentGroup->setCurrentIndex(qMax(0,componentGroup->findText(current)));
+    showTools(componentGroup->currentIndex());
+}
+void Workbench::showTools(int index) {
+    if(index<0) return;
+    auto names=componentGroup->itemData(index).toStringList();
+    while(auto item=toolGrid->takeAt(0)) {delete item->widget();delete item;}
+    if(auto d=designer()) d->setTool({});
+    for(int i=0;i<names.size();++i) {
+        auto b=new QToolButton;
+        auto type=names.at(i);
+        bool available=!i || nativeWidgets().contains(type);
+        b->setObjectName("tool_"+type);
+        b->setAccessibleName(type);b->setToolTip(type+(available?"":" （待移植）"));
+        b->setIcon(art().widget(type));b->setIconSize({24,24});b->setFixedSize(29,29);
+        b->setAutoRaise(true);b->setCheckable(true);b->setChecked(i==0);
+        tools->addButton(b,i);
+        toolGrid->addWidget(b,i/4,i%4);
+        connect(b,&QToolButton::clicked,this,[this,type,available]{
+            if(designer()) designer()->setTool(type);
+            showInfo(type+(available?"":"    可编辑窗口，尚缺少 64 位原生组件实现。"));
+        });
+    }
+    toolGrid->parentWidget()->setMinimumSize(toolGrid->minimumSize());
 }
 void Workbench::setupProperties() {
     auto panel=new QWidget;
@@ -306,6 +334,7 @@ void Workbench::fillLibrary() {
     libraries->clear();
     QVector<Library> sdk;
     try {
+        declaredLibraries=Dependencies::sourceLibraries(project);
         dependencies=Dependencies::inspect(project);
         refreshPlatforms();
     } catch(const Error &x) {
@@ -363,6 +392,7 @@ void Workbench::fillLibrary() {
         auto constants=node(root,"常量",7);
         for(auto &c:lib.constants) if(!c.isEmpty()) node(constants,c,8)->setData(0,Qt::UserRole+2,"#"+c);
     }
+    refreshPalette(sdk);
     symbols.reset(project,sdk);
     for(auto &m:dependencies.modules) {
         auto name=QFileInfo(m.path).fileName();
@@ -383,62 +413,92 @@ void Workbench::refreshIndex() {
     for(auto it=editors.cbegin();it!=editors.cend();++it) symbols.update(it.key(),it.value()->source());
     QSet<Str> expanded;
     for(QTreeWidgetItemIterator it(program);*it;++it) if((*it)->isExpanded()) expanded.insert((*it)->text(0));
+    QSignalBlocker quiet(program);
+    auto scroll=program->verticalScrollBar()->value();
+    auto previous=program->currentItem()?program->currentItem()->text(0):Str{};
     program->clear();
     files->clear();
-    auto root=program->invisibleRootItem();
-    auto units=node(root,"程序集",0);
+    auto root=node(program->invisibleRootItem(),"程序数据",4);
     auto windows=node(root,"窗口",1);
-    auto classes=node(root,"类模块",2);
-    auto tables=node(root,"程序数据",4);
+    auto constants=node(root,"常量表...",6);
     auto assets=node(root,"资源表",8);
-    auto libs=node(root,"支持库",0);
-    if(!project.index.value("模块").toArray().isEmpty()) {
-        auto modules=node(root,"模块引用表",0);
-        for(auto &d:dependencies.items) if(d.owner.isEmpty() && d.kind==DependencyKind::Module) {
-            auto child=node(modules,d.name,d.missing()?8:2);
-            child->setToolTip(0,d.missing()?d.problem:d.path);
-            child->setData(0,Qt::UserRole+4,true);
-            if(d.missing()) child->setForeground(0,Qt::darkRed);
+    auto modules=node(root,"模块引用表",0);
+    auto external=node(root,"外部文件记录表",6);
+    modules->setData(0,Qt::UserRole+4,true);
+    for(auto &d:dependencies.items) if(d.owner.isEmpty() && d.kind==DependencyKind::Module) {
+        auto child=node(modules,d.name,d.missing()?8:2);
+        child->setToolTip(0,d.missing()?d.problem:d.path);
+        child->setData(0,Qt::UserRole+4,true);
+        if(d.missing()) child->setForeground(0,Qt::darkRed);
+    }
+    int position=0;
+    auto beforeWindows=[&](QTreeWidgetItem *item) {
+        root->takeChild(root->indexOfChild(item));
+        root->insertChild(position++,item);
+    };
+    for(auto &f:project.editableSources()) {
+        auto text=editors.contains(f)?editors[f]->source():utf8(project.files[f]);
+        files->addItem(art().strip(146,1),display(f),f);
+        QTreeWidgetItem *unit=nullptr,*group=nullptr;
+        int n=0;bool found=false;
+        for(auto &line:text.split('\n')) {
+            ++n;
+            auto first=line.trimmed();
+            if(!first.startsWith('.') && !first.startsWith("．")) continue;
+            try {
+                auto l=splitLine(line,n,f);
+                auto &tag=l.directive;
+                if(tag=="子程序" && unit) {
+                    auto proc=node(unit,l.name(),3,f,n);
+                    proc->setData(0,Qt::UserRole+5,true);
+                } else if(tag=="类" || tag=="程序集") {
+                    unit=node(root,l.name(),2,f,n);
+                    beforeWindows(unit);found=true;
+                } else if(tag=="常量" || tag=="外部文件" || tag=="长文本" || tag=="声音" || tag=="图片") {
+                    auto parent=tag=="常量"?constants:tag=="外部文件"?external:assets;
+                    node(parent,l.name(),tag=="常量"?8:7,f,n);found=true;
+                } else if(tag=="DLL命令" || tag=="外部命令" || tag=="全局变量" || tag=="数据类型") {
+                    if(!group) group=node(root,display(f),6,f,n);
+                    node(group,l.name(),tag.endsWith("命令")?3:5,f,n);found=true;
+                }
+            } catch(const Error &) {}
         }
+        if(!found) node(root,display(f),6,f);
     }
     for(auto &f:project.paths("窗口")) {
         auto form=json(project.files[f]);
         auto name=form["名称"].toString();
         files->addItem(art().strip(146,2),name,f);
         auto w=node(windows,name,1,f);
-        for(auto c:form["组件"].toArray()) {
-            auto obj=c.toObject();
-            auto leaf=node(w,obj["名称"].toString(),1,f);
+        auto controls=form["组件"].toArray();
+        Hierarchy hierarchy(controls);
+        QVector<QTreeWidgetItem*> entries(controls.size(),nullptr);
+        for(int i:hierarchy.order) {
+            auto obj=controls.at(i).toObject();
+            int parent=hierarchy.nodes.at(i).parent;
+            auto leaf=node(parent<0 || !entries[parent]?w:entries[parent],obj["名称"].toString(),1,f);
             leaf->setIcon(0,art().widget(obj["类型"].toString()));
-            leaf->setData(0,Qt::UserRole+3,w->childCount()-1);
+            leaf->setData(0,Qt::UserRole+3,i);
+            entries[i]=leaf;
         }
-    }
-    for(auto &f:project.editableSources()) {
-        auto text=editors.contains(f)?editors[f]->source():utf8(project.files[f]);
-        files->addItem(art().strip(146,1),display(f),f);
-        QTreeWidgetItem *unit=nullptr;
-        int n=0;
-        auto lines=text.split('\n');
-        for(auto &line:lines) {
-            ++n;
-            if(!line.contains('.') && !line.contains("．")) continue;
-            try {
-                auto l=splitLine(line,n,f);
-                if(l.directive=="子程序") {
-                    if(unit) node(unit,l.fields.value(0),3,f,n);
-                } else if(l.directive=="类" || l.directive=="程序集") unit=node(l.directive=="类"?classes:units,l.fields.value(0),2,f,n);
-            } catch(const Error &) {}
-        }
-        if(!unit) node(tables,display(f),6,f);
     }
     for(auto &f:project.paths("资源")) node(assets,QFileInfo(f).fileName(),7,f);
-    for(auto &f:project.paths("支持库")) {
-        auto lib=json(project.files[f]);
-        node(libs,lib["说明"].toString(display(f)),0,f);
+    if(project.paths("支持库").size()>1) {
+        auto libs=node(root,"支持库",0);
+        libs->setData(0,Qt::UserRole+4,true);
+        for(auto &f:project.paths("支持库")) {
+            auto lib=json(project.files[f]);
+            node(libs,lib["说明"].toString(display(f)),0,f);
+        }
     }
     files->setCurrentIndex(files->findData(currentFile()));
-    for(QTreeWidgetItemIterator it(program);*it;++it)
-        if(expanded.contains((*it)->text(0)) || (*it)==units || (*it)==windows) (*it)->setExpanded(true);
+    for(QTreeWidgetItemIterator it(program);*it;++it) {
+        if(expanded.contains((*it)->text(0)) || (*it)==root) (*it)->setExpanded(true);
+        if((!previous.isEmpty() && (*it)->text(0)==previous) ||
+           (previous.isEmpty() && (*it)->data(0,Qt::UserRole)==currentFile() && (*it)->parent()==root))
+            program->setCurrentItem(*it);
+    }
+    program->verticalScrollBar()->setValue(scroll);
     if(auto d=designer()) {
         procedures->clear();
         procedures->addItem(d->data()["名称"].toString(),-1);
@@ -449,7 +509,7 @@ void Workbench::refreshIndex() {
         procedures->clear();
         for(QTreeWidgetItemIterator it(program);*it;++it) {
             auto item=*it;
-            if(item->data(0,Qt::UserRole)==currentFile() && item->parent() && item->parent()->parent()) {
+            if(item->data(0,Qt::UserRole)==currentFile() && item->data(0,Qt::UserRole+5).toBool()) {
                 int pos=item->data(0,Qt::UserRole+1).toInt();
                 procedures->addItem(item->text(0),pos);
                 if(pos<=line) procedures->setCurrentIndex(procedures->count()-1);
