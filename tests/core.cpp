@@ -360,6 +360,124 @@ void testFiles() {
     auto result=run(disk);
     test(result=="真 真\n真 真\n真 真 9 9\n真 中文123 真\n真 9 16\n真 真\n中文.txt\n2\n备份.bak\n真 真 假\n","磁盘文件和递归查找 "+result);
 }
+void testAnimation() {
+    auto p=Project::create("动画测试",true);
+    auto window=p.paths("窗口").first();
+    auto form=json(p.files[window]);
+    auto items=form["组件"].toArray();
+    auto extra=QJsonDocument::fromJson(R"json([{"名称":"舞台","类型":"动画框","左边":20,"顶边":52,"宽度":400,"高度":300,"背景颜色":16777215,"刷子颜色":255},
+{"名称":"角色","类型":"动画物体","左边":450,"顶边":100,"宽度":65,"高度":40,"文字":"时间","层次":7,"类型值":8,"角度":90,"允许碰撞":true}])json").array();
+    for(auto item:extra) items.append(item);
+    form["组件"]=items;
+    p.files[window]=dump(form);
+    auto stage=[&](const Bytes &body,QStringList options) {
+        p.files[p.paths("源码").first()]=".版本 2\n.支持库 iext2\n.程序集 窗口程序集1\n"+body+"\n";
+        auto wire=encodeLegacy(p,{});
+        auto restored=decodeLegacy(wire,{});
+        test(encodeLegacy(restored,{})==wire,"动画框和动画物体往返");
+        auto controls=json(restored.files[restored.paths("窗口").first()])["组件"].toArray();
+        test(controls.last().toObject()["文字"]=="时间" && controls.last().toObject()["角度"]==90,"文字、角度属性");
+        return run(restored,QStringList{"--ecc-test"}+options);
+    };
+    // These outputs were produced independently by the Windows controls.
+    auto result=stage(R"ecc(.子程序 _按钮1_被单击
+.局部变量 甲, 整数型
+.局部变量 乙, 整数型
+.局部变量 文, 文本型
+.局部变量 图, 字节集
+舞台.填充矩形 (2, 2, 22, 12)
+图 ＝ 舞台.取区域图片 (2, 2, 20, 10, )
+甲 ＝ 舞台.创建物体 (角色, 14, 16, , “人”)
+乙 ＝ 舞台.创建物体 (, 31, 20, , )
+文 ＝ 到文本 (甲) ＋ “/” ＋ 到文本 (乙) ＋ “/” ＋ 舞台.取文本 (甲) ＋ 到文本 (舞台.取层次 (甲)) ＋ “,” ＋ 到文本 (舞台.取类型 (甲)) ＋ “/” ＋ 到文本 (取字节集长度 (图))
+舞台.置图片 (甲, 图, )
+文 ＝ 文 ＋ “/” ＋ 到文本 (舞台.取物体宽度 (甲)) ＋ “,” ＋ 到文本 (舞台.取物体高度 (甲)) ＋ 舞台.取文本 (甲)
+舞台.置图片 (乙, 图, )
+文 ＝ 文 ＋ “/” ＋ 到文本 (舞台.是否重叠 (甲, 乙)) ＋ 到文本 (舞台.边界检查 (乙, 0, 0)) ＋ “,” ＋ 到文本 (舞台.边界检查 (乙, 380, 290)) ＋ “,” ＋ 到文本 (舞台.边界检查 (乙, -20, 1))
+舞台.前进 (甲, 5)
+文 ＝ 文 ＋ “/” ＋ 到文本 (舞台.取物体左边 (甲)) ＋ “,” ＋ 到文本 (舞台.取物体顶边 (甲))
+文 ＝ 文 ＋ “/” ＋ 到文本 (舞台.置角度 (甲, -90)) ＋ “,” ＋ 到文本 (舞台.取角度 (甲))
+舞台.缩放 (乙, 1500, 2000)
+标签1.标题 ＝ 文 ＋ “/” ＋ 到文本 (舞台.取物体宽度 (乙)) ＋ “,” ＋ 到文本 (舞台.取物体高度 (乙)) ＋ “,” ＋ 到文本 (舞台.取物体左边 (乙))
+)ecc",{"--click=按钮1","--read=标签1.标题","--pixel=舞台,6,4","--pixel=舞台,40,25"});
+    test(result=="1/2/时间7,8/854/20,10时间/真0,0,-1/19,15/0,270/30,20,31\n255\n255\n","动画框命令 "+result);
+    // 3 x 2 picture. Normalize the shared resource token to 1.
+    Str expected=
+        "0200000000000000FFFFFF0000000000010000000C000000000000000000000001000000FF00000000000000000000FF"
+        "00000000000000000100000002000000010000000100000001000000080000000000000000002C400000000000003040"
+        "0100000000000000000000000100000001000000000000000000000000000000FFFFFF00000000000000000000000000"
+        "E8030000E8030000070000005A0000000000000000000000000000000000000001000000000000000000000004000000"
+        "CAB1BCE4020000005353010000000000000001000000000000000200000001000000030000000200000001000000FF00"
+        "0000000000000000FF00FFFFFF00FFFFFF00FFFFFF00FFFFFF0000FF0000";
+    result=stage(R"ecc(.子程序 _按钮1_被单击
+.局部变量 甲, 整数型
+.局部变量 图, 字节集
+.局部变量 计次, 整数型
+.局部变量 内容, 文本型
+舞台.画点 (2, 2, 255)
+舞台.画点 (4, 3, 65280)
+图 ＝ 舞台.取区域图片 (2, 2, 3, 2, )
+甲 ＝ 舞台.创建物体 (角色, 14, 16, , “SS”)
+舞台.置图片 (甲, 图, -2)
+图 ＝ 舞台.取布局 ()
+.计次循环首 (取字节集长度 (图), 计次)
+内容 ＝ 内容 ＋ 取文本右边 (“0” ＋ 取十六进制文本 (图 [计次]), 2)
+.计次循环尾 ()
+标签1.标题 ＝ 内容
+舞台.销毁所有物体 ()
+舞台.置布局 (图)
+图 [1] ＝ 255
+舞台.置布局 (图)
+)ecc",{"--click=按钮1","--read=标签1.标题","--pixel=舞台,14,16","--pixel=舞台,16,17"});
+    test(result==expected+"\n16777215\n65280\n","动画布局、颜色键、拒绝破损数据 "+result);
+    result=stage(R"ecc(.程序集变量 甲, 整数型
+.程序集变量 乙, 整数型
+.程序集变量 轨迹, 文本型
+.子程序 __启动窗口_创建完毕
+.局部变量 图, 字节集
+.局部变量 路线, 整数型, , "3"
+舞台.填充矩形 (0, 0, 6, 6)
+图 ＝ 舞台.取区域图片 (0, 0, 6, 6, )
+甲 ＝ 舞台.创建物体 (角色, 10, 15, 真, “A”)
+舞台.置图片 (甲, 图, )
+舞台.置物体位置 (甲, 99, 0, )
+乙 ＝ 舞台.复制物体 (甲, 20, 15, 假, “B”)
+舞台.置类型 (乙, 2)
+路线 [1] ＝ 0
+路线 [2] ＝ 20
+路线 [3] ＝ 0
+舞台.自动前进 (甲, 2, 5, , , , , , 路线, 1)
+舞台.自动旋转 (乙, 15, 5, 30, )
+舞台.置生存时间 (乙, 60)
+.子程序 _舞台_物体位置将改变, 逻辑型
+.参数 编号, 整数型
+.参数 横坐标, 整数型
+.参数 纵坐标, 整数型
+返回 (横坐标 ≠ 99)
+.子程序 _舞台_碰撞到物体
+.参数 撞, 整数型
+.参数 横坐标, 整数型
+.参数 纵坐标, 整数型
+.参数 被撞, 整数型
+轨迹 ＝ 轨迹 ＋ “碰” ＋ 舞台.取附加文本 (被撞)
+.子程序 _舞台_自动前进停止
+.参数 编号, 整数型
+轨迹 ＝ 轨迹 ＋ “停” ＋ 到文本 (舞台.取物体左边 (编号))
+.子程序 _舞台_自动旋转停止
+.参数 编号, 整数型
+轨迹 ＝ 轨迹 ＋ “转” ＋ 到文本 (舞台.取角度 (编号))
+.子程序 _舞台_物体将销毁
+.参数 编号, 整数型
+轨迹 ＝ 轨迹 ＋ “销” ＋ 到文本 (编号)
+.子程序 _舞台_物体左键被放开
+.参数 编号, 整数型
+.参数 前, 整数型
+轨迹 ＝ 轨迹 ＋ “点” ＋ 到文本 (前)
+.子程序 _按钮1_被单击
+标签1.标题 ＝ 轨迹 ＋ “/” ＋ 到文本 (舞台.取物体数 ())
+)ecc",{"--mouse=舞台,11,16","--tick=舞台,70","--click=按钮1","--read=标签1.标题","--pixel=舞台,33,18"});
+    test(result=="点1转120碰B停30销2/1\n255\n","鼠标、自动旋转、路线、碰撞和生存时间 "+result);
+}
 void testExtendedControls() {
     auto p=Project::create("扩展控件",true);
     auto window=p.paths("窗口").first();
@@ -880,7 +998,7 @@ int main(int argc,char **argv) {
         testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
-        testExamples();testFiles();testExtendedControls();testNativeLibraries();testDependencies();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
+        testExamples();testFiles();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;
     } catch(const std::exception &ex) {logOut<<Str::fromUtf8(ex.what())<<Qt::endl;return 1;}

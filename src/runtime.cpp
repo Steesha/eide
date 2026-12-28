@@ -27,6 +27,7 @@
 #include "libs/window.hpp"
 #include "libs/filecontrols.hpp"
 #include "libs/pinyin.hpp"
+#include "libs/animation.hpp"
 using namespace e::rt;
 namespace {
 Object *copyObject(Object *o);
@@ -150,6 +151,7 @@ QString Interface::read(const QString &name,const QString &key) {
         if(key=="可视") return menu->isVisible()?"真":"假";
         error("菜单属性不可读 "+key);
     }
+    if(auto animation=readAnimation(obj,key)) return *animation;
     if(auto file=readFileControl(obj,key)) return *file;
     if(auto date=readDateControl(obj,key)) return *date;
     if(auto extra=readExtraControl(obj,key)) return *extra;
@@ -208,6 +210,7 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
         if(auto owner=dynamic_cast<Window*>(menu->parent())) owner->layoutBody();
         return;
     }
+    if(writeAnimation(obj,key,s)) return;
     if(writeFileControl(obj,key,s)) return;
     if(writeDateControl(obj,key,s)) return;
     if(writeExtraControl(obj,key,s)) return;
@@ -741,6 +744,7 @@ static void constructWindow(const QString &window) {
             if(!control) control=makeExtraControl(kind,c,w);
             if(!control) control=makeListControl(kind,c,w);
             if(!control) control=makeItems(kind,c,w);
+            if(!control) control=makeAnimation(kind,c,w,ui.options.contains("--ecc-test"));
             if(!control) control=makeFileControl(kind,c,w);
             if(!control) error("未知组件类型 "+kind);
             if(parent!=w) control->setParent(parent);
@@ -754,17 +758,21 @@ static void constructWindow(const QString &window) {
                 canvas->fg=c["文本颜色"].toInt(0);
                 canvas->pen=c["画笔颜色"].toInt(0);
             }
-            control->setHidden(kind=="通用对话框" || !c["可视"].toBool(true));
+            control->setHidden(kind=="通用对话框" || kind=="动画物体" || !c["可视"].toBool(true));
             control->setDisabled(c["禁止"].toBool(false));
             if(auto b=qobject_cast<QAbstractButton*>(control)) b->setChecked(c["选中"].toBool(false));
             ui.items[name]=control;
         }
 }
 Object *e_get_bytes(const char *target,const char *key) {
-    return new Text(readItemBytes(ui.get(QString::fromUtf8(target)),QString::fromUtf8(key)));
+    auto obj=ui.get(QString::fromUtf8(target));
+    if(auto value=animationBytes(obj,QString::fromUtf8(key))) return new Text(*value);
+    return new Text(readItemBytes(obj,QString::fromUtf8(key)));
 }
 void e_put_bytes(const char *target,const char *key,Object *value) {
-    writeItemBytes(ui.get(QString::fromUtf8(target)),QString::fromUtf8(key),bytes(value));
+    auto obj=ui.get(QString::fromUtf8(target));
+    if(writeAnimation(obj,QString::fromUtf8(key),bytes(value))) return;
+    writeItemBytes(obj,QString::fromUtf8(key),bytes(value));
 }
 Object *e_get(const char *name,const char *key) {
     return text(ui.read(QString::fromUtf8(name),QString::fromUtf8(key)));
@@ -786,6 +794,7 @@ static void bindEvent(const QString &name,const QString &evt,EventHandler handle
     if(bindDateControl(obj,evt,handler)) return;
     if(bindExtraControl(obj,evt,handler)) return;
     if(bindListControl(obj,evt,handler)) return;
+    if(bindAnimation(obj,evt,handler)) return;
     if(bindItems(obj,evt,handler)) return;
     if(auto button=dynamic_cast<ColorButton*>(obj);button && evt=="颜色被改变") {button->changed=func;return;}
     if(evt=="创建完毕") return;
@@ -949,16 +958,18 @@ static Object *rowIndices(const QVariantList &rows) {
 Object *e_list_selection(const char *name) {
     return rowIndices(listCommand(ui.get(QString::fromUtf8(name)),254,0,{},0).toList());
 }
-static QVariant callItem(const char *target,i32 op,i32 tags,const i32 *numbers,Object *const *refs) {
+static QVariant callItem(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
     QVariantList args;
-    for(int i=0;tags && i<7;++i,tags>>=2) {
-        switch(tags&3) {
-        case 0:args<<QVariant{};break;
-        case 1:args<<numbers[i];break;
-        case 2:args<<str(refs[i]);break;
-        case 3:{
+    for(int i=0;tags[i];++i) {
+        switch(tags[i]) {
+        case '-':args<<QVariant{};break;
+        case 'i':args<<numbers[i];break;
+        case 's':args<<str(refs[i]);break;
+        case 'b':args<<bytes(refs[i]);break;
+        case 'w':args<<QVariant::fromValue(ui.get(QString::fromUtf8(reinterpret_cast<const char*>(refs[i]))));break;
+        case 'a':{
             auto a=dynamic_cast<Array*>(refs[i]);
-            if(!a || a->dims.size()!=1) error("加入树型框项目需要一维数组");
+            if(!a || a->dims.size()!=1) error("组件方法需要一维数组");
             QVariantList values;
             values.reserve(int(a->data.size()));
             for(auto &item:a->data) {
@@ -970,13 +981,16 @@ static QVariant callItem(const char *target,i32 op,i32 tags,const i32 *numbers,O
         }
         }
     }
-    return itemCommand(ui.get(QString::fromUtf8(target)),op,args);
+    auto obj=ui.get(QString::fromUtf8(target));
+    if(auto result=animationCommand(obj,op,args)) return *result;
+    return itemCommand(obj,op,args);
 }
-i32 e_item_number(const char *target,i32 op,i32 tags,const i32 *numbers,Object *const *refs) {
+i32 e_item_number(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
     return callItem(target,op,tags,numbers,refs).toInt();
 }
-Object *e_item_object(const char *target,i32 op,i32 tags,const i32 *numbers,Object *const *refs) {
+Object *e_item_object(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
     auto value=callItem(target,op,tags,numbers,refs);
+    if(value.type()==QVariant::ByteArray) return new Text(value.toByteArray());
     return op==58?rowIndices(value.toList()):text(value.toString());
 }
 Object *e_status_cmd(const char *target,i32 op,i32 index,Object *value,i32 width,Object *tip,i32 icon,i32 style) {
@@ -1078,10 +1092,14 @@ i32 e_ui_run() {
                 QCoreApplication::sendEvent(w,&down);
                 QCoreApplication::sendEvent(w,&up);
             } else if(arg.startsWith("--pixel=")) {
-                auto canvas=dynamic_cast<Canvas*>(ui.get(target.section(',',0,0)));
+                auto obj=ui.get(target.section(',',0,0));
+                auto canvas=dynamic_cast<Canvas*>(obj);
+                auto pixels=canvas?canvas->pixels:animationPixels(obj);
                 QPoint point(target.section(',',1,1).toInt(),target.section(',',2,2).toInt());
-                if(!canvas || !canvas->pixels.rect().contains(point)) error("画板坐标无效");
-                std::printf("%d\n",colorValue(canvas->pixels.pixelColor(point)));
+                if(!pixels.rect().contains(point)) error("画板坐标无效");
+                std::printf("%d\n",colorValue(pixels.pixelColor(point)));
+            } else if(arg.startsWith("--tick=")) {
+                advanceAnimation(ui.get(target.section(',',0,0)),target.section(',',1,1).toInt());
             } else if(arg.startsWith("--read=")) {
                 auto s=ui.read(target.section('.',0,-2),target.section('.',-1));
                 std::puts(s.toUtf8().constData());

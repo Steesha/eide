@@ -1,5 +1,6 @@
 #include "classic.hpp"
 #include "libs/items.hpp"
+#include "libs/animation.hpp"
 #include "libs/extra.hpp"
 #include "libs/datecontrols.hpp"
 
@@ -347,7 +348,7 @@ void Designer::drawControl(QPainter &p,const Json &c,const QRect &r) const {
     p.save();p.setClipRect(r,Qt::IntersectClip);
     p.setPen(Qt::black);
     p.fillRect(r,QColor("#efefef"));
-    static const auto native=Str("树型框 超级列表框 状态条 工具条 外形框 分隔条 超级编辑框 超级按钮 IP编辑框 透明标签 月历 日期框 农历月历 农历日期框").split(' ');
+    static const auto native=Str("动画物体 动画框 树型框 超级列表框 状态条 工具条 外形框 分隔条 超级编辑框 超级按钮 IP编辑框 透明标签 月历 日期框 农历月历 农历日期框").split(' ');
     if(native.contains(kind) && r.width()<=2048 && r.height()<=2048) {
         Json settings=c;
         for(auto field:{"原格式","左边","顶边","备注"}) settings.remove(field);
@@ -357,11 +358,12 @@ void Designer::drawControl(QPainter &p,const Json &c,const QRect &r) const {
             QWidget parent;
             parent.setFont(font());
             parent.resize(r.size());
-            if(resource) for(auto field:{"图片组","热点图片组","禁止图片组","检查框图片组","表头图片组","状态图片组"}) {
+            if(resource) for(auto field:{"图片","背景图片","图片组","热点图片组","禁止图片组","检查框图片组","表头图片组","状态图片组"}) {
                 auto path=settings[field].toString();
                 if(!path.isEmpty()) settings[field]=Str::fromLatin1(resource(path).toBase64());
             }
             auto w=rt::makeItems(kind,settings,&parent);
+            if(!w) w=rt::makeAnimation(kind,settings,&parent,true);
             if(!w) w=rt::makeExtraControl(kind,settings,&parent);
             if(!w) w=rt::makeDateControl(kind,settings,&parent);
             if(w) {

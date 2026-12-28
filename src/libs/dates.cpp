@@ -42,6 +42,48 @@ QString chineseNumber(double value,bool simple) {
 }
 }
 extern "C" {
+Object *e_radix(i32 value,i32 base) {
+    if(base==16) return text(QString::number(quint32(value),16).toUpper());
+    QString result;
+    do {
+        result.prepend(QChar('0'+value%8));
+        value/=8;
+    } while(value);
+    return text(result);
+}
+i32 e_hex(Object *s) {
+    bool ok=false;
+    auto v=str(s).trimmed().toLongLong(&ok,16);
+    return ok?i32(v):0;
+}
+Object *e_money(double value,i32 simple) {
+    if(!std::isfinite(value) || std::abs(value)>=1.e16) return text("");
+    auto n=qint64(std::round(std::abs(value)*100));
+    if(!n) return text("零");
+    auto digits=QString(simple?"零一二三四五六七八九":"零壹贰叁肆伍陆柒捌玖");
+    QString result=value<0?"负":"";
+    auto whole=n/100;
+    if(whole) result+=chineseNumber(double(whole),simple)+"元";
+    int jiao=int(n/10%10),fen=int(n%10);
+    if(whole && (jiao || fen) && (!jiao || !(whole%10))) result+=digits[0];
+    if(jiao) {result+=digits[jiao];result+="角";}
+    if(fen) {result+=digits[fen];result+="分";}
+    else result+="整";
+    return text(result);
+}
+Object *e_formatted(double value,i32 places,i32 grouped) {
+    auto result=QString::number(value,'f',places<0?10:qMin(places,100));
+    if(places<0) {
+        while(result.endsWith('0')) result.chop(1);
+        if(result.endsWith('.')) result.chop(1);
+    }
+    if(grouped) {
+        int end=result.indexOf('.');
+        if(end<0) end=result.size();
+        for(int i=end-3;i>int(result.startsWith('-'));i-=3) result.insert(i,',');
+    }
+    return text(result);
+}
 Object *e_upper_number(double value,i32 simple) {return text(chineseNumber(value,simple));}
 Object *e_date_text(double d) {return text(dateText(civil(d)));}
 Object *e_date_part_text(double d,i32 part) {return text(dateText(civil(d),part));}

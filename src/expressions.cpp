@@ -542,6 +542,13 @@ V Generator::builtin(const Expr &call) {
         if(x.t==Date || numeric(x.t)) return convert(x,Date);
         return {Date,runtime("e_date",type(Date),{toText(x).v})};
     }
+    if(name=="数值到金额") {arity(1,2);return managedCall("e_money",{real(0),n(1)});}
+    if(name=="数值到格式文本") {arity(1,3);return managedCall("e_formatted",{real(0),n(1,-1),n(2)});}
+    if(name=="取十六进制文本" || name=="取八进制文本") {
+        arity(1,1);
+        return managedCall("e_radix",{n(0),b.getInt32(name=="取十六进制文本"?16:8)});
+    }
+    if(name=="十六进制") {arity(1,1);return {Int,runtime("e_hex",type(Int),{s(0)})};}
     if(name=="数值到大写") {arity(1,2);return managedCall("e_upper_number",{real(0),n(1)});}
     if(name=="取现行时间") {arity(0,0);return {Date,runtime("e_now",type(Date))};}
     if(name=="指定时间") {

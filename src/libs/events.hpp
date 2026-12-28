@@ -3,6 +3,7 @@
 #include <functional>
 #include <cstdint>
 namespace e::rt {
+int virtualKey(int code);
 using EventHandler=std::int32_t(*)(const QVariantList*);
 class Events final:public QObject {
     QMap<QString,EventHandler> handlers;

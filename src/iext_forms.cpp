@@ -10,6 +10,16 @@ struct Format {
     QStringList keys;
     QVector<Id> defaults;
     QStringList blobs;
+    int versions=1;
+    int fields(int version) const {
+        if(versions==3) return version+15;
+        if(versions==2 && version==1) return 3;
+        return keys.size();
+    }
+    QStringList payloads(int version) const {
+        if(versions==2 && version==1) return {"背景图片"};
+        return blobs;
+    }
 };
 const Format *format(const Str &type) {
     static const Format tree{
@@ -28,6 +38,16 @@ const Format *format(const Str &type) {
         {"字体","表头图片组","图片组","报表列","状态图片组","表项"}};
     static const Format status{
         Str("背景颜色 位置 +尺寸调节器").split(' '),{0xff000000,0,1},{"字体","图片组","状态栏数据"}};
+    static const Format stage{
+        Str("边框 背景颜色 显示方式 画笔类型 画出方式 画笔粗细 画笔颜色 刷子类型 刷子颜色 文本颜色 文本背景颜色").split(' '),
+        {0,0xff000000,0,1,12,0,0,1,0xffffff,0,0xff000000},{"字体","背景图片"},2};
+    static const Format sprite{
+        Str("文本颜色 +自动取透明色 透明色 透明度 缩放比 +播放动画 动画间隔时间 动画自动销毁 趋向色 "
+            "趋向程度 亮度 层次 角度 +旋转跟随 生存时间 +允许碰撞 类型值 翻转").split(' '),
+        {0,0,0xff000000,0,1000,0,0,0,0xffffff,0,0,0,0,0,0,0,0,0},
+        {"文字","字体","图片","创建声音","销毁声音","碰撞声音"},3};
+    if(type=="动画框") return &stage;
+    if(type=="动画物体") return &sprite;
     if(type=="树型框") return &tree;
     if(type=="工具条") return &bar;
     if(type=="超级列表框") return &list;
@@ -45,13 +65,15 @@ struct Block {
     bool check=false;
     int states=2;
     bool parse(const Format &spec,const Bytes &data) {
-        if(data.isEmpty()) {values=spec.defaults;return true;}
+        values=spec.defaults;
+        version=spec.versions;
+        if(data.isEmpty()) return true;
         try {
             Reader r(data);
             version=r.u32();
-            if(version!=1 && !(version==0 && spec.blobs.contains("项目"))) return false;
-            for(int i=0;i<spec.keys.size();++i) values.append(r.u32());
-            for(auto &key:spec.blobs) parts[key]=r.blob();
+            if(version>Id(spec.versions) || (!version && !spec.blobs.contains("项目"))) return false;
+            for(int i=0;i<spec.fields(version);++i) values[i]=r.u32();
+            for(auto &key:spec.payloads(version)) parts[key]=r.blob();
             if(version==0) {
                 if(r.u32()!=1) return false;
                 check=r.u32()!=0;
@@ -81,7 +103,9 @@ void readExtended(Json &c,const Bytes &data,const Project &p,const List &refs) {
         if(collection(it.key())) {
             try { c[it.key()]=unpackRows(it.key(),it.value()); }
             catch(const Error &) { /* A different private record layout stays opaque. */ }
-        } else if(it.value().startsWith("MITL")) {
+        } else if(it.key()=="文字") c["文字"]=gb(it.value());
+        else if(it.key()=="字体" && spec->versions>1 && !it.value().isEmpty()) c["字体数据"]=bin(it.value());
+        else if(!it.value().isEmpty() && (it.value().startsWith("MITL") || spec->versions>1)) {
             for(auto ref:refs) {
                 auto name=ref.toObject()["资源"].toString();
                 if(!name.isEmpty() && p.files.value(name)==it.value()) {c[it.key()]=name;break;}
@@ -103,10 +127,20 @@ Bytes writeExtended(const Json &c,const Project &p,const Bytes &data) {
         auto v=c[key];
         if(flag && v.toBool()==bool(n)) continue;
         Id next=flag?Id(v.toBool()):Id(v.toInt());
+        if(n!=next && spec->versions>1)
+            while(i>=spec->fields(block.version)) ++block.version;
         changed|=n!=next;
         n=next;
     }
     auto keys=spec->blobs;
+    if(spec->versions>1 && c.contains("字体数据")) {
+        auto font=bytes(c["字体数据"]);
+        if(font!=block.parts.value("字体")) {
+            if(spec->versions==2) block.version=2;
+            block.parts["字体"]=font;
+            changed=true;
+        }
+    }
     if(keys.contains("项目")) {
         bool check=c["是否有检查框"].toBool(block.check);
         int states=c["检查框状态数"].toInt(block.states);
@@ -124,17 +158,21 @@ Bytes writeExtended(const Json &c,const Project &p,const Bytes &data) {
             if(unpackRows(key,part)==rows) continue;
             part=packRows(key,rows);
             changed=true;
-        } else if(key.endsWith("图片组")) {
+        } else if(key=="文字") {
+            if(gb(part)==c[key].toString()) continue;
+            part=toGb(c[key].toString());
+            changed=true;
+        } else if(key.endsWith("图片组") || key.endsWith("图片") || key.endsWith("声音")) {
             auto ref=c[key].toString();
-            require(ref.isEmpty() || p.files.contains(ref),"缺少组件图片组 "+ref);
+            require(ref.isEmpty() || p.files.contains(ref),"缺少组件资源 "+ref);
             auto value=p.files.value(ref);
             changed|=part!=value;
             part=value;
         }
     }
     if(!changed) return data;
-    Bytes out=dword(block.version)+pack(block.values);
-    for(auto &key:spec->blobs) out+=blob(block.parts[key]);
+    Bytes out=dword(block.version)+pack(block.values.mid(0,spec->fields(block.version)));
+    for(auto &key:spec->payloads(block.version)) out+=blob(block.parts[key]);
     if(!block.version) out+=dword(1)+dword(block.check)+dword(block.states)+blob(block.parts["检查框图片组"]);
     return out+block.extra;
 }

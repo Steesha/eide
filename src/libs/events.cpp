@@ -6,6 +6,7 @@ int state(Qt::KeyboardModifiers keys) {
     return (keys.testFlag(Qt::ControlModifier)?1:0)|(keys.testFlag(Qt::ShiftModifier)?2:0)|
            (keys.testFlag(Qt::AltModifier)?4:0);
 }
+}
 int virtualKey(int code) {
     if(code>=Qt::Key_F1 && code<=Qt::Key_F24) return 112+code-Qt::Key_F1;
     static const QMap<int,int> keys{{Qt::Key_Escape,27},{Qt::Key_Tab,9},{Qt::Key_Backspace,8},
@@ -14,7 +15,6 @@ int virtualKey(int code) {
         {Qt::Key_Down,40},{Qt::Key_PageUp,33},{Qt::Key_PageDown,34},{Qt::Key_Shift,16},
         {Qt::Key_Control,17},{Qt::Key_Alt,18},{Qt::Key_CapsLock,20},{Qt::Key_Pause,19}};
     return keys.value(code,code);
-}
 }
 Events::Events(QWidget *w):QObject(w),owner(w) {
     w->installEventFilter(this);

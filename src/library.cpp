@@ -302,7 +302,7 @@ public:
                     }
                     auto props=x.props[i+1]=names(t+36,20);
                     int fields=address(t+40);
-                    static const QStringList propertyTypes{"整数型","整数型","双精度小数型","逻辑型","日期时间型","文本型","整数型","文本型","文本型","字节集","字节集","字节集","字节集","字体","整数型","整数型","文本型","整数型"};
+                    static const QStringList propertyTypes{"整数型","整数型","双精度小数型","逻辑型","日期时间型","文本型","整数型","文本型","文本型","字节集","字节集","字节集","字节集","字体","整数型","整数型","文本型","整数型","","","","","","","字节集"};
                     for(int j=0;j<props.size();++j)
                         x.propTypes[i+1]<<propertyTypes.value(int(u(fields+20*j+12)&0xffff)-1000);
                     int event=address(t+32);

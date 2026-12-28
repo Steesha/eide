@@ -38,6 +38,14 @@ void Generator::initForms() {
                 require(project.paths("资源").contains(ref),"找不到图片组 "+ref);
                 c[group]=Str::fromLatin1(project.files[ref].toBase64());
             }
+            if(type=="动画框" || type=="动画物体") {
+                for(auto asset:{"背景图片","图片","创建声音","销毁声音","碰撞声音"}) {
+                    auto ref=c[asset].toString();
+                    if(ref.isEmpty()) continue;
+                    require(project.paths("资源").contains(ref),"找不到动画资源 "+ref);
+                    c[asset]=Str::fromLatin1(project.files[ref].toBase64());
+                }
+            }
             c.remove("原格式");
             widgets.append(c);
         }
@@ -73,6 +81,14 @@ V Generator::get(const Expr &x) {
     if(c.t!=Widget) return load(field(c,x.text));
     if(binaryProperty(c.widget,x.text)) return managedCall("e_get_bytes",{c.v,str(x.text)},Binary);
     auto s=managedCall("e_get",{c.v,str(x.text)});
+    if(c.widget=="动画框" || c.widget=="动画物体") {
+        static const auto api=nativeLibrary("iext2");
+        auto index=api.types.indexOf(c.widget)+1;
+        auto kind=api.propTypes[index].value(api.props[index].indexOf(x.text));
+        if(kind=="文本型") return s;
+        if(kind=="逻辑型") return binary("＝",s,literal("真"));
+        if(kind=="整数型") return convert({Real,runtime("e_to_number",type(Real),{s.v})},Int);
+    }
     if(QStringList{"今天","公历日期","首选择日","尾选择日","最小日期","最大日期"}.contains(x.text))
         return {Date,runtime("e_date",type(Date),{s.v})};
     if(QStringList{"农历年份","农历月份","农历日份","属相","节气","格式化文本","显示文本","日期文本"}.contains(x.text)) return s;
@@ -157,7 +173,7 @@ V Generator::command(const Expr &call) {
         if(op==3 || op==4 || op==14) return {Int,result};
         return {};
     }
-    if(kind=="树型框" || kind=="工具条" || kind=="超级列表框")
+    if(kind=="树型框" || kind=="工具条" || kind=="超级列表框" || kind=="动画框" || kind=="动画物体")
         return itemCommand(object,call);
     if(kind=="列表框" || kind=="组合框" || kind=="选择列表框" || (kind.isEmpty() && name!="清空")) {
         auto op=lists.value(name);
