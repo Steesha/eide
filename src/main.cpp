@@ -1,5 +1,6 @@
 #include "project.hpp"
 #include "compiler.hpp"
+#include "dependencies.hpp"
 #include "lexer.hpp"
 #include <QProcess>
 #include <QCoreApplication>
@@ -81,6 +82,8 @@ void usage() {
        <<Str("  ecc import  <程序.e|模块.ec> <工程.eproj>\n")
        <<Str("  ecc export  <工程.eproj|源码.ecc> <程序.e|模块.ec>\n")
        <<Str("  ecc inspect <工程或源码>\n")
+       <<Str("  ecc targets <工程或源码>\n")
+       <<Str("  ecc add     <工程.eproj> <支持库.fne|模块.ec>\n")
        <<Str("  ecc source  <工程或源码>\n")
        <<Str("  ecc tokens  <工程或源码> [--json]\n")
        <<Str("  ecc verify  <文件或目录> [--disk]\n")
@@ -116,6 +119,20 @@ int run(QStringList args) {
     }
     Stats stats;
     auto p=e::open(path,&stats);
+    if(cmd=="targets" || cmd=="deps") {
+        auto deps=Dependencies::inspect(p);
+        out<<deps.summary()<<Qt::endl;
+        return deps.problems().isEmpty() && !deps.targets.isEmpty()?0:1;
+    }
+    if(cmd=="add") {
+        require(path.endsWith(".eproj",Qt::CaseInsensitive),"请指定 .eproj 工程");
+        if(dest.endsWith(".ec",Qt::CaseInsensitive)) Dependencies::addModule(p,dest);
+        else if(dest.endsWith(".fne",Qt::CaseInsensitive)) Dependencies::addLibrary(p,dest);
+        else fail("需要 .ec 易模块或 .fne 支持库");
+        p.write(path,true);
+        out<<Dependencies::inspect(p).summary()<<Qt::endl;
+        return 0;
+    }
     if(cmd=="tokens") {
         bool invalid=false;
         for(auto &file:p.paths("源码")) {

@@ -1,4 +1,5 @@
 #include "compiler.hpp"
+#include "dependencies.hpp"
 #include "syntax.hpp"
 #include "wire.hpp"
 #include <QCoreApplication>
@@ -209,6 +210,68 @@ void testExamples() {
     test(!compile(imported,Output::IR).contains("@main("),"易模块不含入口");
     test(compile(imported,Output::Object).size()>64,"易模块目标文件");
 }
+void testDependencies() {
+    auto cross=Project::read("examples/跨平台外部命令/跨平台外部命令.eproj");
+    auto allowed=Dependencies::inspect(cross);
+    test(allowed.targets==allPlatforms() && !allowed.legacyErrors.isEmpty(),"多平台外部入口");
+    test(run(cross)=="系统函数返回 42\n","本机动态库调用");
+    reject([&]{encodeLegacy(cross,{});},"不能导出");
+    auto windows=console("调试输出 (取正数 (-7))\n返回 (0)");
+    windows.add("源码","系统.ecc",".DLL命令 取正数, 整数型, “msvcrt.dll”, “abs”\n.参数 数, 整数型\n");
+    auto round=decodeLegacy(encodeLegacy(windows,{}),{});
+    auto restrictions=Dependencies::inspect(round);
+    test(restrictions.targets==QStringList{"Windows"} && restrictions.problems("Linux").join(" ").contains("msvcrt.dll"),"DLL 平台限制");
+#ifdef Q_OS_WIN
+    test(run(round)=="7\n","Windows DLL 调用");
+#else
+    reject([&]{compile(round,Output::Check);},"仅支持 Windows");
+#endif
+    auto illegal=cross;
+    illegal.files["源码/系统函数.ecc"].replace("libc.so.6","错误.dll");
+    reject([&]{compile(illegal,Output::Check);},"DLL 文件只适用于 Windows");
+    illegal=cross;
+    illegal.files["源码/系统函数.ecc"].replace("“abs”, Linux\n.参数 数, 整数型","“abs”, Linux\n.参数 数, 字节型");
+    reject([&]{compile(illegal,Output::Check);},"必须一致");
+    auto restricted=console("返回 (0)");
+    restricted.add("支持库","支持库/示例.elib",dump({{"名称","没有这个库"},{"平台","Linux"}}));
+    auto linux=Dependencies::inspect(restricted);
+    test(linux.targets==QStringList{"Linux"} && linux.problems().join(" ").contains("没有这个库.fne"),"支持库目标与缺失诊断");
+    reject([&]{encodeLegacy(restricted,{});},"缺少 Windows");
+    auto module=Project::create("计算",false);module.index["类型"]="易模块";
+    module.files[module.paths("源码").first()]=".版本 2\n.程序集 计算\n.子程序 求平方, 整数型, 公开\n.参数 n, 整数型\n返回 (n × n)\n";
+    QTemporaryDir folder;
+    auto path=folder.filePath("计算.ec");
+    saveFile(path,encodeLegacy(module,{}));
+    auto p=console("调试输出 (求平方 (12))\n返回 (0)");
+    p.root=folder.path();
+    Dependencies::addModule(p,path);
+    test(p.index.value("模块").toArray().first().toObject()["路径"]=="计算.ec","模块相对路径");
+    test(run(p)=="144\n","引入 .ec 并实际调用");
+    auto emitted=encodeLegacy(p,{});
+    auto client=decodeLegacy(emitted,{});
+    client.root=folder.path();
+    test(client.index.value("模块").toArray().size()==1 && client.editableSources().size()==1 &&
+         encodeLegacy(client,{})==emitted && run(client)=="144\n","导出新模块引用并通过旧格式调用");
+    reject([&]{Dependencies::addModule(p,path);},"已存在");
+    auto other=folder.filePath("迁移/例子.eproj");
+    Dependencies::rebase(p,QFileInfo(other).absolutePath());p.write(other);
+    test(run(Project::read(other))=="144\n","迁移工程后模块定位");
+    auto missing=p;
+    missing.index["模块"]=List{"缺失的模块.ec"};
+    auto deps=Dependencies::inspect(missing);
+    test(deps.problems().join("").contains("缺失的模块.ec"),"缺失的模块");
+    reject([&]{compile(missing,Output::Check);},"未找到");
+    deps.locate(missing,deps.items.size()-1,path);
+    test(Dependencies::inspect(missing).problems().isEmpty(),"重新定位模块");
+    auto libDir=libraryPath();
+    if(QFileInfo::exists(libDir+"/iext.fne")) {
+        auto example=console("返回 (0)");
+        Dependencies::addLibrary(example,libDir+"/iext.fne");
+        auto report=Dependencies::inspect(example);
+        test(report.problems().isEmpty() && report.targets==QStringList{"Windows"},"FNE 静态加载和平台限制");
+        reject([&]{report.locate(example,report.items.size()-1,libDir+"/krnln.fne");},"标识不匹配");
+    }
+}
 void testEditIds() {
     auto source=Project::read("examples/窗口问候/窗口问候.eproj");
     auto roundtrip=[](const Project &project) {return decodeLegacy(encodeLegacy(project,{}),{});};
@@ -269,6 +332,14 @@ void testLegacy() {
     test(run(shapes,{"--ecc-test","--click=绘画按钮","--set=填充颜色选择器.颜色=255",
                      "--pixel=画板1,90,60","--pixel=画板1,11,11","--pixel=画板1,211,11"})==
         "255\n16777215\n255\n","原版基类数组、多态绘图及颜色事件");
+    auto strokes=e::open("installed/e/samples/易模块/取汉字笔划_例程.e");
+    test(Dependencies::inspect(strokes).modules.size()==1,"旧式模块引用");
+    test(run(strokes,{"--ecc-test","--set=汉字编辑框.内容=易","--read=笔画编辑框.内容",
+                       "--set=汉字编辑框.内容=语","--read=笔画编辑框.内容",
+                       "--set=汉字编辑框.内容=言","--read=笔画编辑框.内容"})=="8划\n9划\n7划\n","易模块初始化、资源、事件调用");
+    auto modern=e::open("installed/e/samples/易包/使用易包输出类/test.e");
+    auto refs=Dependencies::inspect(modern);
+    test(refs.modules.size()==1 && refs.modules.first().path.endsWith("my_ec20.ec"),"新版易模块记录段与相邻目录");
     auto module=e::open("installed/e/ecom/模块_数制转换.ec");
     auto file=module.paths("源码").first();
     module.files[file].replace("模块_进制转换","模块_新转换");
@@ -293,7 +364,7 @@ int main(int argc,char **argv) {
         testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
-        testExamples();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
+        testExamples();testDependencies();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;
     } catch(const std::exception &ex) {logOut<<Str::fromUtf8(ex.what())<<Qt::endl;return 1;}

@@ -274,6 +274,25 @@ void e_start(i32 argc,char **argv) {
     if(argc) program=QFileInfo(QString::fromLocal8Bit(argv[0]));
     for(int i=1;i<argc;++i) arguments.append(QString::fromLocal8Bit(argv[i]));
 }
+QFunctionPointer e_native_symbol(const char *library,const char *symbol) {
+    static QMap<QPair<QByteArray,QByteArray>,QFunctionPointer> resolved;
+    auto key=qMakePair(QByteArray(library),QByteArray(symbol));
+    if(resolved.contains(key)) return resolved.value(key);
+    auto filename=QString::fromUtf8(library);
+    QLibrary lib(filename);
+    lib.setLoadHints(QLibrary::PreventUnloadHint);
+    auto fn=lib.resolve(symbol);
+    if(!fn) error("无法解析外部命令 "+filename+" · "+QString::fromUtf8(symbol)+"  "+lib.errorString());
+    resolved.insert(key,fn);
+    return fn;
+}
+const char *e_native_bytes(const Object *value) {
+    return value?static_cast<const Text*>(value)->data.constData():"";
+}
+Object *e_native_string(const char *value,i32 ansiText) {
+    if(!value) return new Text({});
+    return ansiText?text(decode(value)):text(value);
+}
 Object *e_arguments() {
     auto a=new Array(true);
     a->dims.push_back(arguments.size());

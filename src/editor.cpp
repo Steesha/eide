@@ -13,6 +13,7 @@ const QMap<Str,QStringList> columnNames{
     {"局部变量",{"局部变量名","类 型","静态","数 组","备 注"}},
     {"参数",{"参数名","类 型","参考","可空","数组","备 注"}},
     {"DLL命令",{"DLL命令名","返回值类型","DLL库文件名","在DLL库中对应命令名","公开","备 注"}},
+    {"外部命令",{"外部命令名","返回值类型","动态库文件名","入口名","平台","公开","备 注"}},
     {"数据类型",{"数据类型名","公开","备 注"}},
     {"成员",{"成员名","类 型","参考","数 组","备 注"}},
     {"常量",{"常量名","常量值","公开","备 注"}},
@@ -103,7 +104,7 @@ bool declarationRow(const Str &text,Line &l) {
     return columnNames.contains(l.directive);
 }
 bool sameTable(const Str &a,const Str &b) {
-    return a==b && a!="子程序" && a!="DLL命令" && a!="数据类型" && a!="程序集" && a!="类";
+    return a==b && a!="子程序" && a!="DLL命令" && a!="外部命令" && a!="数据类型" && a!="程序集" && a!="类";
 }
 Row tableRow(const Line &l,const Str &text,const QFontMetrics &metrics) {
     Row row;

@@ -11,7 +11,7 @@ int main(int argc,char **argv) {
         bool form=args.removeAll("--form");
         bool plain=args.removeAll("--source");
         bool project=args.removeAll("--project");
-        if(!args.isEmpty()) window.open(args.first());
+        if(!args.isEmpty()) window.open(args.first(),!preview);
         else window.loadExample();
         if(form) window.formView();
         if(plain) window.codeView(true);

@@ -156,6 +156,70 @@ public:
         check(w.designer(),"切换回设计页");
         w.open(path);
         check(w.editor() && w.editor()->source().contains("点到了"),"重新打开工程");
+        auto module=Project::create("测试模块",false);
+        module.index["类型"]="易模块";
+        module.files[module.paths("源码").first()]=".版本 2\n.程序集 库\n.子程序 来自模块, 整数型, 公开\n.参数 测试参数, 整数型\n返回 (测试参数 + 5)\n";
+        auto actual=temp.filePath("已找到.ec");
+        saveFile(actual,encodeLegacy(module,{}));
+        auto client=Project::create("调用模块",false);
+        client.files[client.paths("源码").first()]=".版本 2\n.程序集 测试\n.子程序 _启动子程序, 整数型\n调试输出 (来自模块 (8))\n返回 (0)\n";
+        client.index["模块"]=List{"缺失.ec"};
+        auto testPath=temp.filePath("独立程序/调用模块.eproj");client.write(testPath);
+        bool shown=false,chooser=false;
+        QTimer watchdog;
+        watchdog.setInterval(2500);
+        QObject::connect(&watchdog,&QTimer::timeout,&w,[&]{
+            if(auto dlg=qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                qWarning()<<"意外弹窗"<<dlg->windowTitle();
+                if(auto msg=qobject_cast<QMessageBox*>(dlg)) qWarning()<<msg->text();
+                dlg->reject();
+            }
+        });
+        watchdog.start();
+        QTimer::singleShot(0,&w,[&]{
+            auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dialog) return;
+            auto items=dialog->findChild<QTreeWidget*>("references");
+            auto button=dialog->findChild<QPushButton*>("locate");
+            shown=items && items->currentItem() && items->currentItem()->text(3).contains("缺失.ec") && button && button->isEnabled();
+            if(shown) {
+                QTimer::singleShot(30,&w,[&]{
+                    auto modal=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    if(auto picker=qobject_cast<QFileDialog*>(modal)) {
+                        chooser=true;
+                        picker->setDirectory(temp.path());
+                        picker->selectFile(actual);
+                        if(auto edit=picker->findChild<QLineEdit*>("fileNameEdit")) edit->setText(actual);
+                        modal->accept();
+                    } else if(modal) modal->reject();
+                });
+                button->click();
+            }
+            dialog->accept();
+        });
+        w.open(testPath);flush();
+        check(shown && chooser && w.dependencies.problems().isEmpty() && w.modified,Str("缺失模块定位对话框 %1 %2 %3 ").arg(shown).arg(chooser).arg(w.modified)+w.dependencies.problems().join(" "));
+        check(contains(queries("来自"),"来自模块"),"已定位的模块导出命令参与补全");
+        check(w.save(false),"保存模块路径");
+        w.open(testPath);flush();
+        check(!w.modified && w.dependencies.problems().isEmpty(),"重新打开后记住模块位置");
+        w.runAction->trigger();timer.restart();
+        while(w.stopAction->isEnabled() && timer.elapsed()<30000) QTest::qWait(15);
+        log=w.log->toPlainText();
+        check(log.contains("13") && log.contains("退出码 0"),"IDE 编译时保留相对模块路径\n"+log);
+        auto broken=Project::read(testPath);
+        broken.add("支持库","支持库/依赖.elib",dump({{"名称","缺少的支持库"}}));
+        broken.write(testPath,true);
+        bool libPrompt=false;
+        QTimer::singleShot(0,&w,[&]{
+            auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dialog) return;
+            auto items=dialog->findChild<QTreeWidget*>("references");
+            libPrompt=items && items->currentItem() && items->currentItem()->text(3).contains("缺少的支持库.fne");
+            dialog->reject();
+        });
+        w.open(testPath);flush();
+        check(libPrompt && w.editor() && !w.modified && !w.dependencies.problems().isEmpty(),"缺少支持库时允许继续编辑");
         w.close();
     }
 };

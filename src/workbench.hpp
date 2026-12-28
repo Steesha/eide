@@ -1,10 +1,13 @@
 #pragma once
 #include "classic.hpp"
+#include "dependencies.hpp"
 
 namespace e::ide {
 class Workbench:public QMainWindow {
     Project project;
     CompletionIndex symbols;
+    Dependencies dependencies;
+    QLabel *platforms=nullptr;
     Str path;
     bool modified=false;
     QTabWidget *left=nullptr,*docs=nullptr,*bottom=nullptr;
@@ -45,6 +48,9 @@ class Workbench:public QMainWindow {
     void addSource(bool form);
     void addResource();
     void addLibrary();
+    void addModule();
+    bool manageDependencies(bool missingOnly=false);
+    void refreshPlatforms();
     void newProcedure();
     void findText(bool all);
     void exportOriginal();
@@ -63,7 +69,7 @@ class Workbench:public QMainWindow {
 public:
     Workbench();
     ~Workbench() override;
-    void open(const Str &file);
+    void open(const Str &file,bool prompt=true);
     void activate(const Str &file,int line=0);
     void codeView(bool plain=false);
     void formView();

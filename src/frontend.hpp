@@ -43,6 +43,10 @@ struct Proc {
     int dispatch=-1;
     QVector<Parameter> params;
 };
+struct Foreign {
+    Line head;
+    QVector<Line> parameters;
+};
 struct Aggregate {
     Str name;
     Line head;
@@ -72,6 +76,7 @@ struct Generator {
     const Project &project;
     Source source;
     QMap<Str,Proc> methods;
+    QMap<Str,Foreign> imports;
     QMap<Str,T> userTypes;
     QMap<T,Aggregate> aggregates;
     QSet<Str> widgetTypes;
@@ -119,6 +124,8 @@ struct Generator {
     Slot field(V object,const Str &name);
     V copyValue(V x);
     void declarations();
+    void declareImports();
+    V invokeExternal(const Foreign &target,const QVector<Expr> &args);
     void body(Proc &f);
     void mainFunction();
     void generate();

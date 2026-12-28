@@ -1,0 +1,586 @@
+#include "dependencies.hpp"
+#include "wire.hpp"
+#include <QRegularExpression>
+#include <functional>
+
+namespace e {
+Str hostPlatform() {
+#ifdef Q_OS_WIN
+    return "Windows";
+#elif defined(Q_OS_MACOS)
+    return "macOS";
+#else
+    return "Linux";
+#endif
+}
+QStringList allPlatforms() {return {"Windows","Linux","macOS"};}
+namespace {
+Str cleanPlatform(const Str &s) {
+    for(auto &target:allPlatforms()) if(!target.compare(s.trimmed(),Qt::CaseInsensitive)) return target;
+    return {};
+}
+Str unquoted(const Str &s) {return (s.startsWith('"') || s.startsWith("“"))?unquote(s):s;}
+Str guid(Str g) {return g.remove(QRegularExpression("[-{}]")).toLower();}
+Str normalized(Str s) {return s.replace('\\','/').normalized(Str::NormalizationForm_C);}
+Str basename(Str path) {
+    path=normalized(path).section('/',-1);
+    if(path.startsWith('$')) path.remove(0,1);
+    return path;
+}
+Json moduleRef(QJsonValue value) {
+    Json ref=value.isString()?Json{{"路径",value}}:value.toObject();
+    auto path=ref["路径"].toString();
+    require(!path.isEmpty() && path.endsWith(".ec",Qt::CaseInsensitive),"易模块引用需要指定 .ec 路径");
+    if(ref["名称"].toString().isEmpty()) ref["名称"]=QFileInfo(basename(path)).completeBaseName();
+    return ref;
+}
+Str relative(const Project &p,const Str &filename) {
+    auto path=QFileInfo(filename).absoluteFilePath();
+    return p.root.isEmpty()?path:QDir(p.root).relativeFilePath(path);
+}
+void intersect(QStringList &available,const QStringList &wanted) {
+    for(int i=available.size()-1;i>=0;--i) if(!wanted.contains(available[i])) available.removeAt(i);
+}
+Str actualFile(const Str &dir,const Str &name) {
+    if(dir.isEmpty() || name.isEmpty()) return {};
+    QDir folder(dir);
+    auto path=folder.filePath(name);
+    if(QFileInfo(path).isFile()) return QFileInfo(path).canonicalFilePath();
+    if(!folder.exists()) return {};
+    for(auto &entry:folder.entryList(QDir::Files))
+        if(!normalized(entry).compare(normalized(name),Qt::CaseInsensitive)) return QFileInfo(folder.filePath(entry)).canonicalFilePath();
+    return {};
+}
+Str installed(const Project &p) {return libraryPath(p.root.isEmpty()?Str{}:QDir(p.root).filePath("工程.eproj"));}
+Str findFile(const Project &p,Str request,const Str &fallback,bool module) {
+    if(!request.isEmpty()) {
+        auto path=normalized(request);
+        if(path.startsWith('$')) path.remove(0,1);
+        // Old projects can contain absolute DOS paths from another machine.
+        // Never follow a UNC server as part of automatic discovery.
+        if(!path.startsWith("//") && !path.contains(QChar::Null) &&
+           (!path.contains(':') || QDir::isAbsolutePath(path))) {
+            auto name=QDir(p.root).absoluteFilePath(path);
+            if(QFileInfo(name).isFile()) return QFileInfo(name).canonicalFilePath();
+        }
+    }
+    QStringList folders;
+    if(!p.root.isEmpty())
+        folders<<p.root<<p.root+(module?"/模块":"/支持库")<<p.root+(module?"/ecom":"/lib");
+    auto env=qEnvironmentVariable(module?"ECC_MODULE_PATH":"ECC_LIB_PATH");
+    folders<<env.split(QDir::listSeparator(),Qt::SkipEmptyParts);
+    Str folder=installed(p);
+    if(!folder.isEmpty()) folders<<(module?QDir(folder).absoluteFilePath("../ecom"):folder);
+    folders.removeDuplicates();
+    for(auto &dir:folders) {
+        for(auto name:{basename(request),basename(fallback)}) {
+            auto path=actualFile(dir,name);
+            if(!path.isEmpty()) return path;
+        }
+    }
+    return {};
+}
+bool core(const Json &ref) {
+    auto g=guid(ref["标识"].toString());
+    return ref["名称"].toString().compare("krnln",Qt::CaseInsensitive)==0 &&
+           (g.isEmpty() || g=="d09f2340818511d396f6aaf844c7e325");
+}
+bool builtin(const Json &ref) {
+    if(core(ref)) return true;
+    // This particular control has a native implementation in the Qt runtime.
+    if(ref["名称"].toString().compare("iext3",Qt::CaseInsensitive)!=0) return false;
+    auto spec=ref["引用"].toObject();
+    auto types=spec["类型"].toObject();
+    return types.size()==1 && types.begin().value()=="高级选择夹" &&
+        spec["命令"].toObject().isEmpty() && spec["常量"].toObject().isEmpty();
+}
+Library verifyLibrary(const Json &ref,const Str &path) {
+    auto lib=Library::fromFile(path);
+    auto id=guid(ref["标识"].toString());
+    if(!id.isEmpty()) require(guid(lib.guid)==id,"支持库标识不匹配，期望 "+id+"，实际 "+lib.guid);
+    else require(!lib.name.compare(ref["名称"].toString(),Qt::CaseInsensitive),"支持库名称不匹配，实际 "+lib.name);
+    auto version=ref["版本"].toString().split('.');
+    if(version.value(0).toInt()>0)
+        require(lib.major==version.value(0).toInt() && lib.minor>=version.value(1).toInt(),
+            Str("支持库版本不兼容，需要 %1，实际 %2.%3").arg(ref["版本"].toString()).arg(lib.major).arg(lib.minor));
+    return lib;
+}
+Json describeLibrary(const Library &lib,const Str &path) {
+    Json ref{{"名称",lib.name},{"说明",lib.caption},{"标识",lib.guid},{"版本",Str("%1.%2").arg(lib.major).arg(lib.minor)}};
+    if(!path.isEmpty()) ref["路径"]=path;
+    QSet<Str> all;
+    for(auto &list:{lib.commands,lib.constants,lib.types}) for(auto &s:list) if(!s.isEmpty()) all.insert(s);
+    for(auto &props:lib.props) for(auto &s:props) if(!s.isEmpty()) all.insert(s);
+    ref["引用"]=lib.references(all);
+    return ref;
+}
+}
+QStringList libraryTargets(const Json &ref) {
+    if(builtin(ref)) return allPlatforms();
+    if(!ref.contains("平台")) return {"Windows"};
+    QStringList targets;
+    auto data=ref["平台"];
+    auto list=data.isArray()?data.toArray():List{data};
+    for(auto t:list) {
+        auto target=cleanPlatform(t.toString());
+        require(!target.isEmpty(),"未知支持库平台 "+t.toString());
+        if(!targets.contains(target)) targets<<target;
+    }
+    require(!targets.isEmpty(),"支持库平台不能为空");
+    return targets;
+}
+Str externalPlatform(const Line &l) {
+    if(l.directive=="DLL命令") return "Windows";
+    auto name=cleanPlatform(unquoted(l.fields.value(4)));
+    if(name.isEmpty()) l.error("外部命令的第五列需要指定 Windows、Linux 或 macOS");
+    return name;
+}
+Str Dependency::label() const {
+    return kind==DependencyKind::Library?"支持库":kind==DependencyKind::Module?"易模块":"外部命令";
+}
+
+
+// E 5 stores ranges of imported object IDs in section 12. Earlier releases
+// leave forwarding declarations in an assembly whose note names the .ec.
+void readModuleReferences(Project &p,const Json &layout,const Bytes &data) {
+    using namespace wire;
+    List refs;
+    auto units=layout["程序集"].toArray();
+    auto types=layout["数据类型"].toArray();
+    if(!data.isEmpty()) {
+        try {
+            Reader r(data);
+            auto count=r.u32();
+            require(count<=4096,"易模块引用数无效");
+            for(Id i=0;i<count;++i) {
+                auto version=r.u32();
+                require(version==2,"未知易模块记录版本");
+                r.skip(16);
+                auto name=r.text();
+                auto path=r.text();
+                auto first=numbers(r.blob());
+                auto sizes=numbers(r.blob());
+                require(first.size()==sizes.size(),"易模块引用范围无效");
+                Json ref{{"名称",name},{"路径",basename(path)},{"原路径",path},{"记录",int(i)}};
+                auto matching=[&](const List &table,const Str &field) {
+                    List names;
+                    for(auto item:table) {
+                        auto obj=item.toObject();
+                        auto number=id(obj["编号"]);
+                        for(int j=0;j<first.size();++j) if(number>=first[j] && number-first[j]<sizes[j]) {
+                            names.append(obj[field]);break;
+                        }
+                    }
+                    return names;
+                };
+                auto files=matching(units,"文件");
+                if(!files.isEmpty()) ref["接口源码"]=files;
+                auto items=matching(types,"名称");
+                if(!items.isEmpty()) ref["接口类型"]=items;
+                refs.append(ref);
+            }
+            r.done();
+        } catch(const Error &) {
+            // Preserve unknown records verbatim for round trips. The compiler
+            // must not silently substitute the forwarding declarations.
+            refs=List{};
+            p.index["模块记录未识别"]=true;
+        }
+    }
+    for(auto item:units) {
+        auto unit=item.toObject();
+        auto name=unit["名称"].toString();
+        if(!name.startsWith("_模块_")) continue;
+        auto file=unit["文件"].toString();
+        auto line=utf8(p.files[file]).section('\n',1,1);
+        auto note=unquoted(splitLine(line,2,file).fields.value(3));
+        Str marker="** 不要更改此处 ";
+        if(!note.startsWith(marker) || !note.endsWith(".ec",Qt::CaseInsensitive)) continue;
+        auto path=note.mid(marker.size());
+        Json ref{{"名称",name.mid(4)},{"路径",basename(path)},{"原路径",path},{"占位程序集",name},{"接口源码",List{file}}};
+        refs.append(ref);
+    }
+    if(!refs.isEmpty()) p.index["模块"]=refs;
+    if(p.index["类型"]=="易模块") {
+        auto cfg=bytes(layout["程序配置"]);
+        if(cfg.size()<8) return;
+        Reader r(cfg);r.skip(4);auto entry=r.u32();
+        if(!entry) return;
+        for(auto unit:units) for(auto proc:unit.toObject()["子程序"].toArray()) {
+            auto s=proc.toObject();
+            if(id(s["编号"])==entry) p.index["初始化子程序"]=s["名称"];
+        }
+    }
+}
+namespace {
+QVector<Line> imports(const Project &p) {
+    QVector<Line> result;
+    for(auto &file:p.paths("源码")) {
+        auto lines=utf8(p.files.value(file)).split('\n');
+        int number=0;
+        for(auto &str:lines) {
+            ++number;
+            auto s=str.trimmed();
+            if(!s.startsWith('.') && !s.startsWith("．")) continue;
+            auto initial=Lexer(s).next().spelling;
+            if(initial==".DLL命令" || initial==".外部命令" || initial==".支持库")
+                result.append(splitLine(str,number,file));
+        }
+    }
+    return result;
+}
+void externalItems(Dependencies &deps,const Project &p,const Str &owner,QVector<Line> &libraries) {
+    QMap<Str,int> groups;
+    for(auto &l:imports(p)) {
+        if(l.directive=="支持库") {libraries<<l;continue;}
+        auto name=l.name().toCaseFolded();
+        auto target=externalPlatform(l);
+        if(l.directive=="外部命令") deps.legacyErrors<<l.location()+"  .外部命令 "+l.name()+" 无法写入传统 .e 或 .ec";
+        if(!groups.contains(name)) {
+            deps.items.append(Dependency{});
+            auto &d=deps.items.last();
+            d.kind=DependencyKind::External;d.owner=owner;d.name=l.name();d.key=l.location();
+            groups[name]=deps.items.size()-1;
+        }
+        auto &d=deps.items[groups[name]];
+        if(d.platforms.contains(target)) l.error("同一目标平台重复声明外部命令 "+l.name()+"  "+target);
+        d.platforms<<target;
+        auto lib=unquoted(l.fields.value(2));
+        auto entry=unquoted(l.fields.value(3));
+        if(entry.isEmpty()) entry=l.name();
+        if(!d.description.isEmpty()) d.description+="  ";
+        d.description+=target+"  "+lib+" · "+entry;
+        d.requested=lib;
+    }
+    for(auto i:groups) intersect(deps.targets,deps.items[i].platforms);
+}
+}
+Dependencies Dependencies::inspect(const Project &p) {
+    Dependencies deps;
+    deps.targets=allPlatforms();
+    QSet<Str> done,active;
+    auto overrides=p.index.value("依赖位置").toObject();
+    auto overridePath=[&](const Str &key) {
+        auto s=overrides[key].toString();
+        return s.isEmpty()?Str{}:QDir(p.root).absoluteFilePath(s);
+    };
+    std::function<void(const Project &,const Str &)> visit=[&](const Project &project,const Str &owner) {
+        require(active.size()<32 && done.size()<512,"易模块嵌套或引用数量过多");
+        auto folder=installed(project);
+        if(project.index["模块记录未识别"].toBool()) {
+            Dependency d;d.kind=DependencyKind::Module;d.owner=owner;d.name=project.index["名称"].toString();
+            d.problem="尚未识别易模块记录，无法解析接口";
+            deps.items<<d;
+        }
+        QVector<Line> declared;
+        externalItems(deps,project,owner,declared);
+        auto paths=project.paths("支持库");
+        QSet<Str> seen;
+        auto addLib=[&](Json ref,Str key) {
+            Dependency d;
+            d.owner=owner;d.key=key;d.kind=DependencyKind::Library;
+            d.name=ref["名称"].toString();
+            seen.insert(d.name.toCaseFolded());
+            d.description=ref["说明"].toString();
+            d.requested=ref["路径"].toString();
+            d.builtin=builtin(ref);
+            d.platforms=libraryTargets(ref);
+            intersect(deps.targets,d.platforms);
+            if(!d.platforms.contains("Windows")) deps.legacyErrors<<"支持库 "+d.name+" 缺少 Windows 版本";
+            if(d.builtin) d.library=Library::load(folder,d.name,ref["标识"].toString());
+            else {
+                try {
+                    if(!owner.isEmpty()) d.path=overridePath(d.name+".fne");
+                    if(d.path.isEmpty()) d.path=findFile(project,d.requested,d.name+".fne",false);
+                    require(!d.path.isEmpty(),"未找到 "+d.name+".fne");
+                    d.library=verifyLibrary(ref,d.path);
+                } catch(const Error &error) {d.problem=error.message;d.library.name=d.name;}
+            }
+            d.library.applyReferences(ref["引用"].toObject());
+            deps.items<<d;
+        };
+        bool hasCore=false;
+        for(auto &file:paths) if(core(json(project.files[file]))) hasCore=true;
+        if(!hasCore) addLib(Json{{"名称","krnln"}},{});
+        for(auto &file:paths) addLib(json(project.files[file]),file);
+        for(auto &line:declared) {
+            auto name=unquoted(line.name());
+            if(name.endsWith(".fne",Qt::CaseInsensitive)) name.chop(4);
+            if(!name.isEmpty() && !seen.contains(name.toCaseFolded())) addLib(Json{{"名称",name}},{});
+        }
+        auto refs=project.index.value("模块").toArray();
+        for(int i=0;i<refs.size();++i) {
+            auto ref=moduleRef(refs[i]);
+            Dependency d;
+            d.kind=DependencyKind::Module;d.owner=owner;d.key=Str::number(i);d.name=ref["名称"].toString();
+            d.requested=ref["路径"].toString();
+            if(!owner.isEmpty()) d.path=overridePath(basename(d.requested));
+            if(d.path.isEmpty()) d.path=findFile(project,d.requested,ref["原路径"].toString(),true);
+            d.platforms=allPlatforms();
+            try {
+                require(!d.path.isEmpty(),"未找到 "+basename(d.requested));
+                require(!active.contains(d.path),"循环引用 "+d.path);
+                if(!done.contains(d.path)) {
+                    auto module=e::open(d.path);
+                    require(module.index["类型"]=="易模块","文件不是易模块 "+d.path);
+                    active.insert(d.path);
+                    int start=deps.items.size();
+                    visit(module,d.path);
+                    for(int k=start;k<deps.items.size();++k) intersect(d.platforms,deps.items[k].platforms);
+                    active.remove(d.path);done.insert(d.path);
+                    deps.modules.append({d.path,std::move(module)});
+                }
+            } catch(const Error &error) {d.problem=error.message;}
+            deps.items<<d;
+        }
+    };
+    visit(p,{});
+    return deps;
+}
+
+
+QStringList Dependencies::problems(const Str &target) const {
+    QStringList result;
+    for(auto &d:items) {
+        auto where=d.owner.isEmpty()?Str{}:QFileInfo(d.owner).fileName()+" 引用的";
+        auto label=where+d.label()+" "+d.name;
+        if(d.missing()) result<<label+"  "+d.problem;
+        if(!target.isEmpty() && !d.platforms.isEmpty() && !d.platforms.contains(target)) {
+            auto location=d.kind==DependencyKind::External?"  "+d.key+"  "+d.description:Str{};
+            result<<label+"  仅支持 "+d.platforms.join("、")+"，当前目标为 "+target+location;
+        }
+    }
+    result.removeDuplicates();
+    return result;
+}
+void Dependencies::check(const Str &target) const {
+    auto errors=problems(target);
+    require(errors.isEmpty(),errors.join("\n"));
+    require(targets.contains(target),"引用的支持库或外部命令没有共同的目标平台");
+}
+Str Dependencies::summary() const {
+    QStringList lines;
+    lines<<"当前目标    "+hostPlatform();
+    bool missing=!problems().isEmpty();
+    lines<<Str("依赖允许的平台    ")+(targets.isEmpty()?"无共同目标":targets.join("、"))+(missing?"  （依赖未齐，待核实）":"");
+    lines<<(legacyErrors.isEmpty()?"原格式    Windows 版易语言，导出时检查格式兼容性":"无法导出原格式    "+legacyErrors.join("\n"));
+    for(auto &d:items) {
+        auto label=d.label()+"    "+d.name;
+        auto status=d.missing()?d.problem:d.builtin?"内置":d.path.isEmpty()?d.description:d.path;
+        if(!d.owner.isEmpty()) label=QFileInfo(d.owner).fileName()+" → "+label;
+        lines<<label+"    "+d.platforms.join("、")+"    "+status;
+    }
+    lines<<"平台筛选仅检查依赖。使用“检查程序”验证 LLVM 前端是否支持所用命令。";
+    return lines.join("\n");
+}
+void checkLegacyTarget(const Project &p,const Source &source) {
+    for(auto &l:source.declarations) if(l.directive=="外部命令")
+        l.error(".外部命令 "+l.name()+" 不能导出到 .e 或 .ec，原格式仅支持 Windows 的 .DLL命令");
+    for(auto &file:p.paths("支持库")) {
+        auto ref=json(p.files.value(file));
+        require(libraryTargets(ref).contains("Windows"),"支持库 "+ref["名称"].toString()+" 缺少 Windows 实现，不能导出到原格式");
+    }
+}
+void Dependencies::addLibrary(Project &p,const Str &file) {
+    auto lib=Library::fromFile(file);
+    for(auto &f:p.paths("支持库")) {
+        auto ref=json(p.files[f]);
+        require(guid(ref["标识"].toString())!=guid(lib.guid) &&
+                ref["名称"].toString().compare(lib.name,Qt::CaseInsensitive),"已经引入这个支持库");
+    }
+    auto full=describeLibrary(lib,relative(p,file));
+    p.add("支持库",p.uniquePath("支持库",lib.name,".elib"),dump(full));
+}
+void Dependencies::addModule(Project &p,const Str &file) {
+    require(file.endsWith(".ec",Qt::CaseInsensitive),"请选择 .ec 易模块");
+    auto module=e::open(file);
+    require(module.index["类型"]=="易模块","文件不是易模块 "+file);
+    auto refs=p.index.value("模块").toArray();
+    for(auto v:refs) {
+        auto ref=moduleRef(v);
+        require(basename(ref["路径"].toString()).compare(basename(file),Qt::CaseInsensitive),"易模块已存在 "+file);
+    }
+    refs.append(Json{{"名称",QFileInfo(file).completeBaseName()},{"路径",relative(p,file)}});
+    p.index["模块"]=refs;
+}
+void Dependencies::locate(Project &p,int index,const Str &file) const {
+    require(index>=0 && index<items.size(),"请选择要定位的依赖");
+    auto &d=items[index];
+    require(QFileInfo(file).isFile(),"找不到文件 "+file);
+    if(d.kind==DependencyKind::Module) {
+        auto module=e::open(file);
+        require(file.endsWith(".ec",Qt::CaseInsensitive) && module.index["类型"]=="易模块","需要 .ec 易模块");
+        if(!d.owner.isEmpty()) {
+            auto overrides=p.index.value("依赖位置").toObject();
+            overrides[basename(d.requested)]=relative(p,file);
+            p.index["依赖位置"]=overrides;
+            return;
+        }
+        auto refs=p.index.value("模块").toArray();
+        int i=d.key.toInt();
+        auto ref=moduleRef(refs.at(i));
+        ref["路径"]=relative(p,file);refs[i]=ref;p.index["模块"]=refs;
+    } else if(d.kind==DependencyKind::Library) {
+        if(!d.owner.isEmpty() || d.key.isEmpty()) {
+            Json ref{{"名称",d.name}};
+            if(!d.owner.isEmpty() && !d.key.isEmpty())
+                for(auto &m:modules) if(m.path==d.owner && m.project.files.contains(d.key)) ref=json(m.project.files[d.key]);
+            auto lib=verifyLibrary(ref,file);
+            if(d.owner.isEmpty()) addLibrary(p,file);
+            else {
+                auto overrides=p.index.value("依赖位置").toObject();
+                overrides[d.name+".fne"]=relative(p,file);
+                p.index["依赖位置"]=overrides;
+            }
+        } else {
+            auto ref=json(p.files[d.key]);
+            auto lib=verifyLibrary(ref,file);
+            ref["路径"]=relative(p,file);
+            ref["引用"]=describeLibrary(lib,{})["引用"];
+            p.files[d.key]=dump(ref);
+        }
+    } else fail("外部命令在源码中指定库名");
+}
+void Dependencies::rebase(Project &p,const Str &directory) {
+    QDir root(directory);
+    auto move=[&](Str path) {
+        if(path.isEmpty() || path.startsWith('$')) return path;
+        auto loc=QDir(p.root).absoluteFilePath(path);
+        if(!QFileInfo(loc).isFile() && QDir::isRelativePath(path)) return path;
+        return root.relativeFilePath(loc);
+    };
+    for(auto &file:p.paths("支持库")) {
+        auto ref=json(p.files[file]);
+        if(!ref.contains("路径")) continue;
+        ref["路径"]=move(ref["路径"].toString());p.files[file]=dump(ref);
+    }
+    auto refs=p.index.value("模块").toArray();
+    for(int i=0;i<refs.size();++i) {
+        auto ref=moduleRef(refs[i]);ref["路径"]=move(ref["路径"].toString());refs[i]=ref;
+    }
+    if(!refs.isEmpty()) p.index["模块"]=refs;
+    auto overrides=p.index.value("依赖位置").toObject();
+    for(auto it=overrides.begin();it!=overrides.end();++it) it.value()=move(it.value().toString());
+    if(!overrides.isEmpty()) p.index["依赖位置"]=overrides;
+    p.root=root.absolutePath();
+}
+
+
+namespace {
+void stripInterfaces(Project &p) {
+    QSet<Str> skip,types;
+    for(auto item:p.index.value("模块").toArray()) {
+        auto ref=moduleRef(item);
+        for(auto text:ref["接口源码"].toArray()) skip.insert(text.toString());
+        for(auto type:ref["接口类型"].toArray()) types.insert(type.toString());
+    }
+    auto files=p.paths("源码");
+    for(auto &file:skip) {p.files.remove(file);files.removeAll(file);}
+    p.index["源码"]=List::fromStringList(files);
+    if(types.isEmpty()) return;
+    for(auto &f:files) {
+        auto data=p.files[f];
+        if(!data.contains(".数据类型")) continue;
+        QStringList output;
+        bool skipping=false;
+        for(auto &s:utf8(data).split('\n')) {
+            auto l=splitLine(s,0,f);
+            if(l.directive=="数据类型") skipping=types.contains(l.name());
+            else if(!l.directive.isEmpty() && l.directive!="成员") skipping=false;
+            if(!skipping) output<<s;
+        }
+        p.files[f]=output.join('\n').toUtf8();
+    }
+}
+QJsonValue renamed(const QJsonValue &v,const QMap<Str,Str> &names,const Str &prefix) {
+    if(v.isObject()) {
+        auto j=v.toObject();
+        for(auto it=j.begin();it!=j.end();++it) {
+            if(it.key()=="原格式") continue;
+            if(it.key()=="图片" || it.key()=="资源" || it.key()=="底图" || it.key()=="图标") {
+                if(it.value().isString() && !it.value().toString().isEmpty()) it.value()=prefix+"/"+it.value().toString();
+            } else if(it.key()=="名称" || it.key()=="程序集" || it.key()=="父组件")
+                it.value()=names.value(it.value().toString(),it.value().toString());
+            else if(it.value().isArray() || it.value().isObject()) it.value()=renamed(it.value(),names,prefix);
+        }
+        return j;
+    }
+    if(v.isArray()) {
+        List a;
+        for(auto item:v.toArray()) a.append(renamed(item,names,prefix));
+        return a;
+    }
+    return v;
+}
+void merge(Project &dest,Project src,const Str &folder,const Str &prefix,List &init) {
+    stripInterfaces(src);
+    // Legacy modules omit private names. Their replacement IDs are local to
+    // the file, so qualify them before sharing the main program's namespace.
+    auto source=Source::parse(src);
+    QMap<Str,Str> names;
+    auto qualify=[&](Str name){if(!name.isEmpty()) names[name]=prefix+name;};
+    auto start=src.index.value("初始化子程序").toString();
+    for(auto &u:source.units) {
+        auto isClass=u.head.directive=="类";
+        if(!isClass || u.name().startsWith("_符号_")) qualify(u.name());
+        for(auto &m:u.methods) {
+            if(isClass) continue;
+            if(m.name()=="_启动子程序" && start.isEmpty()) start=m.name();
+            if(!m.head.fields.value(2).contains("公开") && !m.name().startsWith("_初始化") &&
+               !m.name().startsWith("_销毁")) qualify(m.name());
+        }
+    }
+    for(auto &l:source.declarations) {
+        auto d=l.directive;
+        if(d=="成员" || d=="参数") continue;
+        if(!l.fields.value(d=="数据类型"?1:d=="DLL命令"?4:d=="外部命令"?5:2).contains("公开")) qualify(l.name());
+    }
+    for(auto &name:src.paths("窗口")) {
+        auto form=json(src.files[name]);
+        qualify(form["名称"].toString());
+        for(auto control:form["组件"].toArray()) {
+            auto obj=control.toObject()["名称"].toString();
+            if(obj.startsWith("_符号_")) qualify(obj);
+        }
+    }
+    if(!start.isEmpty()) init.append(names.value(start,start));
+    for(auto &file:src.paths("资源")) dest.add("资源",folder+"/"+file,src.files[file]);
+    for(auto &file:src.paths("源码")) {
+        Str text;
+        for(auto &line:utf8(src.files[file]).split('\n')) {
+            auto tokens=Lexer(line).all();
+            bool asset=false;
+            for(auto &t:tokens) {
+                if(t.kind==TokenKind::Directive) asset=t.spelling==".图片" || t.spelling==".声音" || t.spelling==".外部文件";
+                if(t.kind==TokenKind::Identifier) {
+                    if(t.raw.startsWith("_符号_") && !names.contains(t.raw)) qualify(t.raw);
+                    text+=names.value(t.raw,t.raw);
+                } else if(asset && t.kind==TokenKind::Text && src.paths("资源").contains(unquote(t.raw)))
+                    text+=quote(folder+"/"+unquote(t.raw));
+                else text+=t.raw;
+            }
+            text+='\n';
+        }
+        text.chop(1);
+        dest.add("源码",folder+"/"+file,text.toUtf8());
+    }
+    for(auto &file:src.paths("窗口"))
+        dest.add("窗口",folder+"/"+file,dump(renamed(json(src.files[file]),names,folder).toObject()));
+}
+}
+Project Dependencies::link(const Project &p) const {
+    check(hostPlatform());
+    if(modules.isEmpty()) return p;
+    Project result=p;
+    stripInterfaces(result);
+    List init;
+    for(int i=0;i<modules.size();++i) {
+        auto &m=modules[i];
+        auto dir=Str("模块/%1_").arg(i+1)+safeName(QFileInfo(m.path).fileName());
+        merge(result,m.project,dir,Str("_易模块%1_").arg(i+1),init);
+    }
+    result.index.remove("模块");
+    result.index["模块初始化"]=init;
+    return result;
+}
+} // namespace e

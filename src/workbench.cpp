@@ -32,6 +32,10 @@ Workbench::Workbench() {
     menuBar()->setNativeMenuBar(false);
     createActions();
     createPanes();
+    platforms=new QLabel;
+    platforms->setObjectName("targets");
+    statusBar()->addPermanentWidget(platforms);
+    statusBar()->setSizeGripEnabled(true);
     reindex.setSingleShot(true);
     reindex.setInterval(350);
     connect(&reindex,&QTimer::timeout,this,[this]{refreshIndex();});
@@ -135,6 +139,7 @@ void Workbench::createActions() {
     insert->addSeparator();
     add(insert,"置入资源...",-1,{},[this]{addResource();});
     add(insert,"引入支持库...",-1,{},[this]{addLibrary();});
+    add(insert,"引用易模块...",-1,{},[this]{addModule();});
     add(data,"查看数据库命令",-1,{},[this]{
         showLeft->setChecked(true);leftPane->show();left->setCurrentIndex(0);
         auto hits=libraries->findItems("数据库",Qt::MatchContains|Qt::MatchRecursive);
@@ -151,6 +156,10 @@ void Workbench::createActions() {
     });
     checkAction=add(build,"检查程序(&K)",15,QKeySequence("Ctrl+F7"),[this]{step(false,true);});
     buildAction=add(build,"编译(&C)...",-1,QKeySequence("F8"),[this]{step(false,false);});
+    add(options,"支持库和易模块配置...",-1,QKeySequence("Alt+L"),[this]{manageDependencies();});
+    add(build,"检查目标平台...",-1,{},[this]{
+        sync();dependencies=Dependencies::inspect(project);refreshPlatforms();showInfo(dependencies.summary(),true);
+    });
     add(options,"支持库浏览...",-1,{},[this]{leftPane->show();showLeft->setChecked(true);left->setCurrentIndex(0);});
     add(options,"刷新支持库和程序树",-1,{},[this]{sync();fillLibrary();refreshIndex();});
     add(windows,"下一个窗口",-1,QKeySequence::NextChild,[this]{
@@ -232,7 +241,7 @@ void Workbench::activate(const Str &file,int line) {
             d->toolDone=[this]{tools->button(0)->setChecked(true);};
             d->editEvent=[this](Str ev){guarded([&]{goToEvent(ev);});};
             page=d;
-        } else if(project.paths("源码").contains(file)) {
+        } else if(project.editableSources().contains(file)) {
             auto e=new Editor(file,utf8(project.files.value(file)),&symbols);
             e->describe=[this](const Str &s){hint->setPlainText(s);};
             e->navigate=[this](const Str &file,int n){activate(file,n);};
@@ -307,9 +316,9 @@ void Workbench::activePage() {
 void Workbench::codeView(bool plain) {
     auto name=designer()?designer()->data()["程序集"].toString():Str();
     if(!editor()) {
-        Str file=project.paths("源码").value(0);
+        Str file=project.editableSources().value(0);
         if(!name.isEmpty()) {
-            for(auto &src:project.paths("源码")) {
+            for(auto &src:project.editableSources()) {
                 if(display(src)==name || utf8(project.files[src]).contains(".程序集 "+name+"\n")) {file=src;break;}
             }
         }
@@ -365,10 +374,10 @@ void Workbench::setProject(Project p,const Str &file) {
     fillLibrary();refreshIndex();
     auto forms=project.paths("窗口");
     if(!forms.isEmpty()) activate(forms.first());
-    auto src=project.paths("源码").value(0);
+    auto src=project.editableSources().value(0);
     if(!forms.isEmpty()) {
         auto unit=json(project.files[forms.first()])["程序集"].toString();
-        for(auto &s:project.paths("源码")) if(display(s)==unit) {src=s;break;}
+        for(auto &s:project.editableSources()) if(display(s)==unit) {src=s;break;}
     }
     if(!src.isEmpty()) activate(src);
     else activePage();
@@ -378,10 +387,11 @@ void Workbench::setProject(Project p,const Str &file) {
 void Workbench::loadExample() {
     setProject(Project::create("第一个程序"),{});
 }
-void Workbench::open(const Str &file) {
+void Workbench::open(const Str &file,bool prompt) {
     auto p=e::open(file);
     if(!canClose()) return;
     setProject(std::move(p),QFileInfo(file).absoluteFilePath());
+    if(prompt && !dependencies.problems().isEmpty()) manageDependencies(true);
 }
 bool Workbench::canClose() {
     sync();
@@ -423,6 +433,7 @@ bool Workbench::save(bool choose) {
             target=QDir(folder).filePath(name+"/"+name+".eproj");
             auto copy=project;
             copy.index["名称"]=name;
+            Dependencies::rebase(copy,QFileInfo(target).absolutePath());
             copy.write(target);
             project=std::move(copy);
         } else project.write(target,true);
@@ -436,20 +447,23 @@ bool Workbench::save(bool choose) {
 void Workbench::exportOriginal() {
     sync();
     Str ext=project.index["类型"]=="易模块"?".ec":".e";
+    dependencies=Dependencies::inspect(project);
+    refreshPlatforms();
+    require(dependencies.legacyErrors.isEmpty(),dependencies.legacyErrors.join("\n"));
     auto data=encodeLegacy(project,libraryPath(path));
     auto name=QFileDialog::getSaveFileName(this,"导出易语言原格式",safeName(project.index["名称"].toString())+"_导出"+ext,"易语言 (*"+ext+")");
     if(name.isEmpty()) return;
     if(!name.endsWith(ext,Qt::CaseInsensitive)) name+=ext;
     require(!QFileInfo::exists(name),"该文件已存在，请使用新文件名以保留原件");
     saveFile(name,data);
-    showInfo("已导出 "+name,true);
+    showInfo("已导出 "+name+"  （原版易语言使用 Windows 编译）",true);
 }
 void Workbench::newProject() {
     QDialog dialog(this);
     dialog.setWindowTitle("新建程序");
     auto layout=new QVBoxLayout(&dialog);
     auto choices=new QListWidget;
-    for(auto title:{"Windows 窗口程序","控制台程序","易模块"}) {
+    for(auto title:{"窗口程序","控制台程序","易模块"}) {
         auto row=new QListWidgetItem(art().strip(146,choices->count()),title,choices);
         row->setSizeHint({305,25});
     }
@@ -515,19 +529,6 @@ void Workbench::addResource() {
     editor()->appendText(declaration(tag,{id,quote(file)})+"\n");
     dirty();refreshIndex();
 }
-void Workbench::addLibrary() {
-    auto file=QFileDialog::getOpenFileName(this,"引入支持库",libraryPath(path),"易语言支持库 (*.fne *.fnr)");
-    if(file.isEmpty()) return;
-    auto lib=Library::fromFile(file);
-    for(auto &p:project.paths("支持库")) require(json(project.files[p])["标识"]!=lib.guid,"已经引入这个支持库");
-    auto ref=Json{{"名称",lib.name},{"说明",lib.caption},{"标识",lib.guid},{"版本",Str("%1.%2").arg(lib.major).arg(lib.minor)}};
-    QSet<Str> all;
-    for(auto list:{lib.commands,lib.constants,lib.types}) for(auto &s:list) if(!s.isEmpty()) all.insert(s);
-    for(auto &props:lib.props) for(auto &s:props) if(!s.isEmpty()) all.insert(s);
-    ref["引用"]=lib.references(all);
-    project.add("支持库",project.uniquePath("支持库",lib.name,".elib"),dump(ref));
-    dirty();refreshIndex();fillLibrary();left->setCurrentIndex(0);
-}
 void Workbench::newProcedure() {
     codeView();
     if(!editor()) return;
@@ -546,7 +547,7 @@ void Workbench::findText(bool all) {
     }
     sync();
     QStringList matches;
-    for(auto &f:project.paths("源码")) {
+    for(auto &f:project.editableSources()) {
         auto lines=utf8(project.files[f]).split('\n');
         for(int i=0;i<lines.size();++i) if(lines[i].contains(term,Qt::CaseInsensitive))
             matches<<f+"("+Str::number(i+1)+")  "+lines[i];
@@ -571,10 +572,16 @@ void Workbench::showError(const Str &s) {
 void Workbench::step(bool compileAndRun,bool checkOnly) {
     if(process.state()!=QProcess::NotRunning) return;
     sync();
+    dependencies=Dependencies::inspect(project);
+    refreshPlatforms();
+    if(!dependencies.problems().isEmpty()) manageDependencies(true);
+    dependencies.check(hostPlatform());
     buildDir=std::make_unique<BuildDirectory>();
     require(buildDir->isValid(),"无法创建编译目录");
     auto temp=buildDir->filePath("程序.eproj");
-    project.write(temp);
+    auto copy=project;
+    Dependencies::rebase(copy,buildDir->path());
+    copy.write(temp);
     launching=compileAndRun;stopping=false;
     auto module=project.index["类型"]=="易模块";
     require(!module || !compileAndRun,"易模块不能单独运行");
@@ -589,7 +596,7 @@ void Workbench::step(bool compileAndRun,bool checkOnly) {
         }
         args<<executable;
     }
-    log->clear();showInfo("正在检查程序...",true);
+    log->clear();showInfo("正在检查程序...   当前目标 "+hostPlatform()+"    依赖允许 "+dependencies.targets.join("、"),true);
     stopAction->setEnabled(true);
     for(auto item:{runAction,checkAction,buildAction}) item->setEnabled(false);
     process.setWorkingDirectory(path.isEmpty()?QDir::currentPath():QFileInfo(path).absolutePath());

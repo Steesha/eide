@@ -173,6 +173,7 @@ V Generator::builtin(const Expr &call) {
     auto args=call.args.mid(1);
     if(!call.args[0].empty()) return command(call);
     if(auto f=function(name)) return invoke(*f,args,nullptr,true);
+    if(auto it=imports.constFind(key(name));it!=imports.cend()) return invokeExternal(it.value(),args);
     auto arity=[&](int min,int max) {
         if(args.size()<min || args.size()>max) fail(name+" 参数数量不正确");
     };
@@ -305,7 +306,7 @@ V Generator::builtin(const Expr &call) {
         return managedCall("e_string",{b.getInt32(op),s(count?1:0),count?n(0):integer(0).v},op==102?Binary:Text);
     }
     if(name=="到时间") {arity(1,1);return {Date,runtime("e_date",type(Date),{s(0)})};}
-    if(name=="取代码") {arity(2,2);return {Int,runtime("e_code",type(Int),{s(0),n(1)})};}
+    if(name=="取代码") {arity(1,2);return {Byte,b.CreateTrunc(runtime("e_code",type(Int),{s(0),n(1,1)}),type(Byte))};}
     if(name=="文本比较") {arity(2,3);return {Int,runtime("e_compare",type(Int),{s(0),s(1),n(2)})};}
     if(name=="寻找文本" || name=="倒找文本") {
         arity(2,4);return {Int,runtime("e_find",type(Int),{s(0),s(1),n(2),b.getInt32(name=="倒找文本"),n(3)})};

@@ -127,8 +127,15 @@ QStringList Project::paths(const Str &kind) const {
     for (auto p : index[kind].toArray()) result << p.toString();
     return result;
 }
+QStringList Project::editableSources() const {
+    auto list=paths("源码");
+    for(auto v:index["模块"].toArray())
+        for(auto f:v.toObject()["接口源码"].toArray()) list.removeAll(f.toString());
+    return list;
+}
 void Project::validate() const {
     require(index["格式"] == "易工程" && index["版本"].toInt() == 1, "不支持的工程格式或版本");
+    require(!index.contains("模块") || index["模块"].isArray(),"易模块引用应为数组");
     QSet<Str> seen;
     for (auto &k : kinds) {
         require(!index.contains(k) || index[k].isArray(), "无效工程项 " + k);
@@ -151,6 +158,7 @@ Project Project::read(const Str &path) {
     Project p;
     p.index = json(readFile(path));
     auto root = QFileInfo(path).absolutePath();
+    p.root=root;
     qint64 size = 0;
     for (auto &k : kinds) {
         for (auto &entry : p.paths(k)) {
@@ -226,6 +234,7 @@ Project open(const Str &path, Stats *stats) {
     if (ext=="ecc") {
         Project p;
         p.index["名称"] = QFileInfo(path).completeBaseName();
+        p.root=QFileInfo(path).absolutePath();
         p.add("源码", QFileInfo(path).fileName(), readFile(path));
         p.validate();
         return p;
@@ -233,6 +242,7 @@ Project open(const Str &path, Stats *stats) {
     require(ext=="e" || ext=="ec", "需要 .e、.ec、.eproj 或 .ecc");
     auto project = decodeLegacy(readFile(path),libraryPath(path),stats);
     project.index["名称"] = QFileInfo(path).completeBaseName();
+    project.root=QFileInfo(path).absolutePath();
     return project;
 }
 } // namespace e

@@ -120,7 +120,7 @@ QVector<Symbol> CompletionIndex::parse(const Str &file,const Str &text) {
 void CompletionIndex::update(const Str &file,const Str &text) {sources[file]=parse(file,text);}
 void CompletionIndex::addModule(const Project &p,const Str &module) {
     QVector<Symbol> exports;
-    for(const auto &file:p.paths("源码")) {
+    for(const auto &file:p.editableSources()) {
         auto list=parse(file,utf8(p.files.value(file)));
         QSet<Str> types;
         for(auto &s:list) {
@@ -155,7 +155,7 @@ void CompletionIndex::updateForms(const Project &p) {
 }
 void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
     sources.clear();sdk.clear();windowTypes.clear();
-    for(auto &file:p.paths("源码")) update(file,utf8(p.files.value(file)));
+    for(auto &file:p.editableSources()) update(file,utf8(p.files.value(file)));
     updateForms(p);
     for(auto &t:primitives) sdk<<make(t,"数据类型");
     for(auto &t:declarations) sdk<<make(t,"声明");

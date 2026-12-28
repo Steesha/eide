@@ -48,10 +48,12 @@ Id basicId(const Str &name);
 struct Project {
     Json index{{"格式", "易工程"}, {"版本", 1}, {"类型", "程序"}};
     QMap<Str, Bytes> files;
+    Str root; // Local base directory for external references, never serialized.
 
     void add(const Str &kind, const Str &file, const Bytes &data);
     Str uniquePath(const Str &dir, const Str &stem, const Str &ext) const;
     QStringList paths(const Str &kind) const;
+    QStringList editableSources() const;
     static Project read(const Str &path);
     void write(const Str &path, bool overwrite = false) const;
     void validate() const;
@@ -89,7 +91,8 @@ struct Library {
 void coreSymbols(Library &lib);
 const QMap<Str,double> &coreNumbers();
 Str libraryPath(const Str &input = {});
-Project decodeLegacy(const Bytes &, const Str &libDir, Stats *stats = nullptr);
+Project decodeLegacy(const Bytes &, const Str &libDir, Stats *stats = nullptr,
+                     const QMap<Str,Library> &libraries = {});
 Bytes encodeLegacy(const Project &, const Str &libDir);
 Project open(const Str &path, Stats *stats = nullptr);
 } // namespace e

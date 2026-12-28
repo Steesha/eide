@@ -1,0 +1,91 @@
+#include "frontend.hpp"
+#include "dependencies.hpp"
+
+namespace e::ir {
+namespace {
+Str literalName(Str s) {return (s.startsWith('"') || s.startsWith("“"))?unquote(s):s;}
+bool reference(const Str &flags) {return flags.contains("参考") || flags.contains("传址");}
+Str prototype(const Foreign &f) {
+    auto name=f.head.fields.value(1);
+    for(auto &l:f.parameters) {
+        auto flags=l.fields.value(2);
+        name+=","+l.fields.value(1);
+        if(reference(flags)) name+="&";
+        if(flags.contains("数组")) name+="[]";
+        if(flags.contains("可空")) name+="?";
+    }
+    return name;
+}
+}
+void Generator::declareImports() {
+    QMap<Str,Str> contracts;
+    for(int i=0;i<source.declarations.size();++i) {
+        auto &l=source.declarations.at(i);
+        if(l.directive!="DLL命令" && l.directive!="外部命令") continue;
+        auto name=key(l.name());
+        auto target=externalPlatform(l);
+        auto library=literalName(l.fields.value(2));
+        if(name.isEmpty() || library.isEmpty()) l.error("需要指定外部命令名和动态库文件名");
+        if(target!="Windows" && library.endsWith(".dll",Qt::CaseInsensitive)) l.error("DLL 文件只适用于 Windows");
+        Foreign f{l,{}};
+        while(i+1<source.declarations.size() && source.declarations[i+1].directive=="参数")
+            f.parameters.append(source.declarations.at(++i));
+        auto shape=prototype(f);
+        if(contracts.contains(name) && contracts.value(name)!=shape) l.error("外部命令在各平台的参数及返回类型必须一致 "+l.name());
+        contracts[name]=shape;
+        if(target!=hostPlatform()) continue;
+        if(imports.contains(name)) l.error("外部命令重名 "+l.name());
+        imports[name]=std::move(f);
+    }
+}
+V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
+    auto &head=target.head;
+    auto &f=head.fields;
+    auto library=literalName(f.value(2)),symbol=literalName(f.value(3));
+    if(symbol.isEmpty()) symbol=head.name();
+    bool ansi=head.directive=="DLL命令";
+    auto ret=resolve(f.value(1),true);
+    if(ret!=Void && ret!=Pointer && ret!=Text && !numeric(ret) && ret!=Bool && ret!=Date)
+        head.error("外部命令暂不支持此返回类型 "+typeName(ret));
+    auto abiType=[&](T t){return type(t==Bool?Int:t);};
+    if(args.size()>target.parameters.size()) fail(head.name()+" 参数过多");
+    SmallVector<Type*,8> types;
+    SmallVector<Value*,8> values;
+    for(int i=0;i<target.parameters.size();++i) {
+        auto &l=target.parameters[i];
+        auto flags=l.fields.value(2);
+        auto t=resolve(l.fields.value(1));
+        bool ref=reference(flags);
+        if(flags.contains("数组") || t>=Named || t==Widget || (ref && (managed(t) || t==Bool)))
+            l.error("外部参数 "+l.name()+" 暂不支持该类型的原生内存布局");
+        types.push_back(ref?type(Pointer):abiType(t));
+        if(i>=args.size() || args[i].empty()) {
+            require(flags.contains("可空"),head.name()+" 缺少参数 "+l.name());
+            values.push_back(Constant::getNullValue(types.back()));
+        } else if(ref) {
+            auto slot=address(args.at(i));
+            require(slot.t==t,"传址参数类型不匹配 "+l.name());
+            values.push_back(slot.addr);
+        } else {
+            auto value=convert(expr(args.at(i)),t);
+            if(t==Text || t==Binary) {
+                if(t==Text && ansi) value=managedCall("e_string",{b.getInt32(102),value.v,b.getInt32(0)},Binary);
+                values.push_back(runtime("e_native_bytes",type(Pointer),{value.v}));
+            } else if(t==Bool) values.push_back(convert(value,Int).v);
+            else values.push_back(value.v);
+        }
+    }
+    // Dynamic loading is deliberately confined to the generated executable.
+    // Import, signature lookup and LLVM verification never load user binaries.
+    auto ptr=runtime("e_native_symbol",type(Pointer),{str(library),str(symbol)});
+    auto signature=FunctionType::get(abiType(ret),types,false);
+    auto result=b.CreateCall(signature,ptr,values);
+#ifdef Q_OS_WIN
+    if(ansi && module.getDataLayout().getPointerSize()==4) result->setCallingConv(CallingConv::X86_StdCall);
+#endif
+    if(ret==Text) return managedCall("e_native_string",{result,b.getInt32(ansi)});
+    if(ret==Bool) return convert({Int,result},Bool);
+    if(ret==Void) return {};
+    return {ret,result};
+}
+} // namespace e::ir

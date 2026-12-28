@@ -13,6 +13,13 @@ struct State {
         return (Id(kind)<<24) | ++next;
     }
 };
+struct ModuleImports {
+    struct Pending {Str title,path; QByteArray stamp; QVector<int> units,types;};
+    QVector<Pending> added;
+    QSet<int> stubs;
+    void declare(Project &p,Source &src);
+    void sections(List &order,const Source &src,const State &st) const;
+};
 Str field(const Str &value);
 Str unfield(const Str &value);
 Str physicalName(const Str &name,Id id);

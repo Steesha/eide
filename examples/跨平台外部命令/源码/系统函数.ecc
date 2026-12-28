@@ -1,0 +1,10 @@
+.版本 2
+
+.DLL命令 系统绝对值, 整数型, “msvcrt.dll”, “abs”
+.参数 数, 整数型
+
+.外部命令 系统绝对值, 整数型, “libc.so.6”, “abs”, Linux
+.参数 数, 整数型
+
+.外部命令 系统绝对值, 整数型, “/usr/lib/libSystem.B.dylib”, “abs”, macOS
+.参数 数, 整数型

@@ -1,4 +1,5 @@
 #include "frontend.hpp"
+#include "dependencies.hpp"
 #include <QCoreApplication>
 #include <QProcess>
 #include <QTemporaryDir>
@@ -183,6 +184,7 @@ void Generator::store(const Expr &dest,V x) {
 void Generator::declarations() {
     initForms();
     declareTypes();
+    declareImports();
     for(auto &line:source.declarations) {
         auto f=line.fields;
         if(line.directive=="全局变量") slot(line,true,{});
@@ -350,6 +352,12 @@ void Generator::mainFunction() {
         runtime("e_ui_init",type(Void),{fn->getArg(0),fn->getArg(1),b.CreateGlobalString(json.toStdString())});
         bind();
     }
+    for(auto entry:project.index["模块初始化"].toArray()) {
+        auto init=function(entry.toString());
+        require(init,"缺少模块初始化子程序 "+entry.toString());
+        invoke(*init,{});
+        cleanup();
+    }
     auto main=function("_启动子程序");
     require(main || !forms.isEmpty(),"没有 _启动子程序 或启动窗口");
     V status=integer(0);
@@ -386,7 +394,8 @@ Bytes compile(const Project &project,Output kind) {
     require(target,Str::fromStdString(diagnostic));
     std::unique_ptr<TargetMachine> machine(target->createTargetMachine(triple,"generic","",TargetOptions(),Reloc::PIC_));
     require(bool(machine),"无法创建 LLVM 目标机");
-    ir::Generator gen(project);
+    auto linked=Dependencies::inspect(project).link(project);
+    ir::Generator gen(linked);
     gen.module.setTargetTriple(triple);
     gen.module.setDataLayout(machine->createDataLayout());
     gen.generate();

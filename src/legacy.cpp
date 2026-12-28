@@ -1,4 +1,5 @@
 #include "legacy.hpp"
+#include "dependencies.hpp"
 #include <QCryptographicHash>
 #include <QRegularExpression>
 #include <QDebug>
@@ -218,7 +219,7 @@ List identifiers(const List &fields) {
     }
     return names;
 }
-void readLibraries(State &st,Project &p,Reader &r,const Str &folder) {
+void readLibraries(State &st,Project &p,Reader &r,const Str &folder,const QMap<Str,Library> &resolved) {
     auto &layout=st.layout;
     st.next=r.u32();
     layout["最后编号"]=double(st.next);
@@ -231,7 +232,7 @@ void readLibraries(State &st,Project &p,Reader &r,const Str &folder) {
         auto raw=r.blob();
         auto parts=gb(raw).split('\r');
         auto n=parts.value(0);
-        auto lib=Library::load(folder,n,parts.value(1));
+        auto lib=resolved.contains(n)?resolved[n]:Library::load(folder,n,parts.value(1));
         st.names.libs.append(lib);
         Json ref{{"名称",n},{"标识",parts.value(1)},{"版本",parts.value(2)+"."+parts.value(3)},{"说明",parts.mid(4).join("\r")}};
         if(parts.size()<5 || toGb(gb(raw))!=raw) ref["原值"]=bin(raw);
@@ -468,6 +469,16 @@ void sourceText(State &st,Project &p,const QVector<Module> &mods,const QVector<P
         byId.insert(n,&sub);
         byOwner[id(sub.record["所属"])].append(n);
     }
+    QSet<Id> publicClasses;
+    for(auto entry:st.layout["段序"].toArray()) {
+        auto obj=entry.toObject();
+        if(obj["段"]!=11) continue;
+        Reader in(bytes(obj["内容"]));
+        while(in.left()>=8) {
+            auto n=in.u32();
+            if(in.u32()&1) publicClasses.insert(n);
+        }
+    }
     for(auto &mod:mods) {
         auto meta=mod.record;
         st.names.unit=get(meta);
@@ -475,7 +486,7 @@ void sourceText(State &st,Project &p,const QVector<Module> &mods,const QVector<P
         auto file=p.uniquePath("源码",mod.name,".ecc");
         QStringList lines{".版本 2"};
         lines<<declaration((st.names.unit>>24)==0x49?"类":"程序集",
-            {mod.name,base!=0 && base!=0xffffffff?st.names.name(base):Str{},"",mod.doc});
+            {mod.name,base!=0 && base!=0xffffffff?st.names.name(base):Str{},publicClasses.contains(st.names.unit)?"公开":"",mod.doc});
         for(auto item:mod.vars) lines<<varText(st,item.toObject(),"程序集变量");
         meta["变量"]=identifiers(mod.vars);
         meta["名称"]=mod.name;
@@ -585,7 +596,7 @@ Bytes writeVars(const QVector<Line> &lines,const List &layout,const State &st) {
     }
     return table(out);
 }
-void registerDecls(State &st,const Source &src,const Globals &g,const Project &p) {
+void registerDecls(State &st,const Source &src,const Globals &g,const Project &p,const ModuleImports &imports) {
     List units,types,dlls,res;
     QSet<Str> windowUnits;
     for(auto &file:p.paths("窗口")) windowUnits.insert(json(p.files[file])["程序集"].toString().toCaseFolded());
@@ -630,6 +641,13 @@ void registerDecls(State &st,const Source &src,const Globals &g,const Project &p
     st.layout["常量资源"]=res;
     st.layout["DLL命令"]=dlls;
     st.layout["全局变量"]=assignVars(st,0,g.vars,st.layout["全局变量"].toArray(),5);
+    for(auto &pending:imports.added) for(int i:pending.units) {
+        auto m=metaAt(units,i);
+        List methods;
+        for(auto &proc:src.units[i].methods)
+            methods.append(Json{{"编号",double(st.allocate(4))},{"名称",proc.name()},{"标志",128}});
+        m["子程序"]=methods;units[i]=m;
+    }
     for(int i=0;i<src.units.size();++i) {
         auto &u=src.units[i];
         auto m=metaAt(units,i);
@@ -867,15 +885,20 @@ List defaults(const Project &p,bool module,const State &st) {
 
 namespace e {
 using namespace legacy;
-Project decodeLegacy(const Bytes &data,const Str &libDir,Stats *stats) {
+Project decodeLegacy(const Bytes &data,const Str &libDir,Stats *stats,const QMap<Str,Library> &resolved) {
     State st;
     Project p;
     auto parts=sections(data,st.layout);
     Reader sys(parts[2]);
     sys.skip(16);
     p.index["类型"]=sys.u32()==3?"易模块":"程序";
+    if(p.index["类型"]=="易模块" && parts.value(1).size()>=4) {
+        Reader info(parts.value(1));
+        auto title=info.text();
+        if(!title.isEmpty()) p.index["模块名称"]=title;
+    }
     Reader r(parts[3]);
-    readLibraries(st,p,r,libDir);
+    readLibraries(st,p,r,libDir,resolved);
     QVector<Module> mods;
     QVector<Procedure> subs;
     Declarations decl;
@@ -885,6 +908,7 @@ Project decodeLegacy(const Bytes &data,const Str &libDir,Stats *stats) {
     readResources(st,p,forms,decl);
     globalText(st,p,decl);
     sourceText(st,p,mods,subs);
+    readModuleReferences(p,st.layout,parts.value(12));
     List orphaned;
     for(auto i=st.names.missingTypes.cbegin();i!=st.names.missingTypes.cend();++i)
         orphaned.append(List{double(i.key()),double(i.value())});
@@ -915,9 +939,16 @@ Bytes encodeLegacy(const Project &input,const Str &libDir) {
     bool module=p.index["类型"]=="易模块";
     if(st.layout.contains("最后编号")) st.next=id(st.layout["最后编号"]);
     auto src=Source::parse(p);
+    checkLegacyTarget(p,src);
+    ModuleImports imports;
+    imports.declare(p,src);
     Globals globals(src);
     auto header=writeLibraries(st,p,libDir);
-    registerDecls(st,src,globals,p);
+    registerDecls(st,src,globals,p,imports);
+    if(module && !st.layout.contains("程序配置")) {
+        auto init=st.names.find(p.index["初始化子程序"].toString("_启动子程序"),0,4);
+        if(init) header.replace(header.size()-12,4,dword(init));
+    }
     registerForms(st,p);
     for(auto v:st.layout["缺失组件类型"].toArray()) {
         auto a=v.toArray();
@@ -930,6 +961,7 @@ Bytes encodeLegacy(const Project &input,const Str &libDir) {
     resources+=st.layout.contains("资源保留")?bytes(st.layout["资源保留"]):dword(0);
     auto order=st.layout["段序"].toArray();
     if(order.isEmpty()) order=defaults(p,module,st);
+    imports.sections(order,src,st);
     if(!module && !p.paths("窗口").isEmpty()) {
         int pos=-1;
         for(int j=0;j<order.size();++j) if(order.at(j).toObject()["段"]==10) pos=j;

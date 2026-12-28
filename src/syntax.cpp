@@ -239,7 +239,7 @@ Str declaration(const Str &tag, QStringList fields) {
 }
 Source Source::parse(const Project &p) {
     Source out;
-    const QStringList global{"全局变量","数据类型","成员","DLL命令","常量","图片","声音","长文本","外部文件"};
+    const QStringList global{"全局变量","数据类型","成员","DLL命令","外部命令","常量","图片","声音","长文本","外部文件"};
     for(auto &file:p.paths("源码")) {
         Unit *unit=nullptr;
         Method *method=nullptr;
@@ -264,7 +264,7 @@ Source Source::parse(const Project &p) {
                 method=&unit->methods.last();
                 dll=false;
             } else if(global.contains(tag) || (dll && tag=="参数")) {
-                dll=tag=="DLL命令" || tag=="参数";
+                dll=tag=="DLL命令" || tag=="外部命令" || tag=="参数";
                 out.declarations.append(line);
                 method=nullptr;
             } else if(tag=="参数" || tag=="局部变量") {

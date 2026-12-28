@@ -76,6 +76,7 @@ void Workbench::createPanes() {
     setupProperties();
     connect(program,&QTreeWidget::itemActivated,this,[this](QTreeWidgetItem *item,int){
         guarded([&]{
+            if(item->data(0,Qt::UserRole+4).toBool()) {manageDependencies();return;}
             activate(item->data(0,Qt::UserRole).toString(),item->data(0,Qt::UserRole+1).toInt());
             auto index=item->data(0,Qt::UserRole+3);
             if(index.isValid() && designer()) designer()->select(index.toInt());
@@ -268,17 +269,27 @@ void Workbench::refreshProps() {
 void Workbench::fillLibrary() {
     libraries->clear();
     QVector<Library> sdk;
-    auto list=project.paths("支持库");
-    if(list.isEmpty()) list<<Str();
-    for(auto &file:list) {
-        auto j=file.isEmpty()?Json{{"名称","krnln"}}:json(project.files[file]);
-        auto lib=Library::load(libraryPath(path),j["名称"].toString(),j["标识"].toString());
-        lib.applyReferences(j["引用"].toObject());
+    try {
+        dependencies=Dependencies::inspect(project);
+        refreshPlatforms();
+    } catch(const Error &x) {
+        dependencies=Dependencies{};
+        platforms->setText("依赖声明需要修正");
+        platforms->setToolTip(x.message);
+        Dependency builtin;builtin.library=Library::load(libraryPath(path),"krnln");dependencies.items<<builtin;
+    }
+    for(auto &dependency:dependencies.items) {
+        if(dependency.kind!=DependencyKind::Library || !dependency.owner.isEmpty()) continue;
+        auto lib=dependency.library;
         sdk<<lib;
-        auto label=j["说明"].toString();
+        auto label=dependency.description;
         if(label.isEmpty()) label=lib.caption.isEmpty()?lib.name:lib.caption;
         auto root=node(libraries->invisibleRootItem(),label,0);
-        if(file==list.first()) root->setExpanded(true);
+        if(sdk.size()==1) root->setExpanded(true);
+        if(dependency.missing()) {
+            root->setText(0,label+" （未定位）");root->setForeground(0,Qt::darkRed);
+            root->setToolTip(0,dependency.problem);
+        }
         QVector<QTreeWidgetItem*> groups;
         for(auto name:lib.categories) {
             name.remove(QRegularExpression("^[0-9]{4}"));
@@ -312,6 +323,19 @@ void Workbench::fillLibrary() {
         for(auto &c:lib.constants) if(!c.isEmpty()) node(constants,c,8)->setData(0,Qt::UserRole+2,"#"+c);
     }
     symbols.reset(project,sdk);
+    for(auto &m:dependencies.modules) {
+        auto name=QFileInfo(m.path).fileName();
+        auto root=node(libraries->invisibleRootItem(),name,0,m.path);
+        symbols.addModule(m.project,name);
+        for(auto &u:Source::parse(m.project).units)
+            for(auto &proc:u.methods) if(proc.head.fields.value(2).contains("公开")) {
+                QStringList args;
+                for(auto &arg:proc.params) args<<arg.name()+" "+arg.fields.value(1);
+                auto doc=proc.name()+" ("+args.join(", ")+")  "+proc.head.fields.value(1)+"\n"+proc.head.fields.value(3);
+                auto item=node(root,proc.name(),3,doc);
+                item->setData(0,Qt::UserRole+2,proc.name()+" ()");
+            }
+    }
 }
 void Workbench::refreshIndex() {
     symbols.updateForms(project);
@@ -327,6 +351,15 @@ void Workbench::refreshIndex() {
     auto tables=node(root,"程序数据",4);
     auto assets=node(root,"资源表",8);
     auto libs=node(root,"支持库",0);
+    if(!project.index.value("模块").toArray().isEmpty()) {
+        auto modules=node(root,"模块引用表",0);
+        for(auto &d:dependencies.items) if(d.owner.isEmpty() && d.kind==DependencyKind::Module) {
+            auto child=node(modules,d.name,d.missing()?8:2);
+            child->setToolTip(0,d.missing()?d.problem:d.path);
+            child->setData(0,Qt::UserRole+4,true);
+            if(d.missing()) child->setForeground(0,Qt::darkRed);
+        }
+    }
     for(auto &f:project.paths("窗口")) {
         auto form=json(project.files[f]);
         auto name=form["名称"].toString();
@@ -339,7 +372,7 @@ void Workbench::refreshIndex() {
             leaf->setData(0,Qt::UserRole+3,w->childCount()-1);
         }
     }
-    for(auto &f:project.paths("源码")) {
+    for(auto &f:project.editableSources()) {
         auto text=editors.contains(f)?editors[f]->source():utf8(project.files[f]);
         files->addItem(art().strip(146,1),display(f),f);
         QTreeWidgetItem *unit=nullptr;
