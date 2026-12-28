@@ -36,12 +36,15 @@ V Generator::itemCommand(V object,const Expr &call) {
         if(i>=args.size() || args.at(i).empty()) {
             require(spec.startsWith('['),name+" 缺少参数 "+spec);
         } else {
-            auto value=expr(args[i]);
+            auto value=spec.contains("字节集")?binaryLiteral(args[i]):expr(args[i]);
             bool string=spec.contains("文本型");
             char tag='i';
             if(spec.contains("动画物体")) {
                 require(value.t==Widget && value.widget=="动画物体",name+" 需要动画物体");
                 tag='w';
+            } else if(spec.contains(" 字体")) {
+                require(value.t==resolve("字体"),name+" 需要字体");
+                tag='f';
             } else if(spec.contains("字节集")) {
                 require(value.t==Binary,name+" 需要字节集");
                 tag='b';

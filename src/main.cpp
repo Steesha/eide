@@ -211,6 +211,9 @@ int run(QStringList args) {
         QProcess process;
         process.setProcessChannelMode(QProcess::ForwardedChannels);
         process.setInputChannelMode(QProcess::ForwardedInputChannel);
+        auto env=QProcessEnvironment::systemEnvironment();
+        env.insert("ECC_RUN_DIRECTORY",QFileInfo(path).absolutePath());
+        process.setProcessEnvironment(env);
         process.start(exe,args.mid(3));
         if(!process.waitForStarted() || !process.waitForFinished(-1) || process.exitStatus()!=QProcess::NormalExit)
             fail("程序运行失败 "+process.errorString());

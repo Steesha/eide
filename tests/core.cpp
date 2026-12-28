@@ -360,6 +360,51 @@ void testFiles() {
     auto result=run(disk);
     test(result=="真 真\n真 真\n真 真 9 9\n真 中文123 真\n真 9 16\n真 真\n中文.txt\n2\n备份.bak\n真 真 假\n","磁盘文件和递归查找 "+result);
 }
+void testSpecial() {
+    auto program=Project::create("格式化",false);
+    program.files[program.paths("源码").first()]=R"ecc(.版本 2
+.支持库 spec
+.程序集 格式化
+.子程序 _启动子程序, 整数型
+.局部变量 项, 文本型, , "2"
+.局部变量 参数, 文本型
+.局部变量 数据, 字节集
+项 [1] ＝ “甲”
+项 [2] ＝ “乙”
+数据 ＝ {0, 127, 255}
+调试输出 (“易”, 数据, 项)
+调试输出 (取文本 (“~%s~ 第%d次%n%T和%t”, “测试”, 8, 项))
+调试输出 (取文本_属性设置 (, “(”, “)”, “@”))
+取文本_属性读取 (, , , 参数)
+调试输出 (参数, 取文本 (“(@s)”, “示例”))
+调试输出 (取文本_属性设置 (“12345678901”, , , ))
+返回 (0)
+)ecc";
+    auto raw=encodeLegacy(program,{});
+    auto restored=decodeLegacy(raw,{});
+    test(encodeLegacy(restored,{})==raw,"特殊功能支持库的变长参数往返");
+    auto out=run(restored);
+    test(out=="“易” | 字节集:3{0,127,255} | 数组:2{“甲”,“乙”}\n"
+              "““测试” 第8次\n“甲”和\"乙\"”\n真\n“@” | ““示例””\n假\n","取文本属性、数组与字节集 "+out);
+    auto config=console(R"ecc(.局部变量 路径, 文本型
+.局部变量 分组, 文本型, , "0"
+路径 ＝ 取运行目录 () ＋ “\中文.ini”
+调试输出 (写配置项 (路径, “应用程序”, “版本”, “1.2.3”), 写配置项 (路径, “Group”, “Name”, “'易语言'”))
+分组 ＝ 取配置节名 (路径)
+调试输出 (取数组成员数 (分组), 分组 [1], 分组 [2], 读配置项 (路径, “group”, “NAME”, “没有”))
+调试输出 (写配置项 (路径, “Group”, “Name”, ), 读配置项 (路径, “Group”, “Name”, “没有”))
+调试输出 (写配置项 (路径, “应用程序”, , ), 读配置项 (路径, “应用程序”, “版本”, “已删除”))
+调试输出 (写到文件 (路径, {255, 254, 91, 0, 65, 0, 93, 0, 10, 0, 75, 0, 61, 0, 67, 0, 10, 0}))
+调试输出 (读配置项 (路径, “A”, “K”, ), 写配置项 (路径, “A”, “K”, “测试”), 读配置项 (路径, “a”, “k”, ))
+置剪辑板文本 (“你好”)
+调试输出 (剪辑板中可有文本 (), 取剪辑板文本 (), 取屏幕宽度 () ＞ 0, 取屏幕高度 () ＞ 0)
+清除剪辑板 ()
+调试输出 (剪辑板中可有文本 ())
+返回 (0))ecc");
+    out=run(config);
+    test(out=="真 真\n2 应用程序 Group 易语言\n真 没有\n真 已删除\n真\nC 真 测试\n真 你好 真 真\n假\n",
+         "配置项、UTF-16、桌面和剪辑板 "+out);
+}
 void testAnimation() {
     auto p=Project::create("动画测试",true);
     auto window=p.paths("窗口").first();
@@ -477,6 +522,39 @@ void testAnimation() {
 标签1.标题 ＝ 轨迹 ＋ “/” ＋ 到文本 (舞台.取物体数 ())
 )ecc",{"--mouse=舞台,11,16","--tick=舞台,70","--click=按钮1","--read=标签1.标题","--pixel=舞台,33,18"});
     test(result=="点1转120碰B停30销2/1\n255\n","鼠标、自动旋转、路线、碰撞和生存时间 "+result);
+    result=stage(R"ecc(.子程序 _按钮1_被单击
+.局部变量 文字字体, 字体
+.局部变量 新物体, 整数型
+文字字体.字体名称 ＝ “黑体”
+文字字体.字体大小 ＝ 18
+文字字体.加粗 ＝ 真
+角色.字体 ＝ 文字字体
+角色.字体.倾斜 ＝ 真
+角色.字体.字体大小 ＝ 24
+舞台.字体 ＝ 角色.字体
+新物体 ＝ 舞台.创建物体 (角色, 0, 0, , )
+舞台.置文本 (新物体, “试试”, 文字字体, #红色)
+标签1.标题 ＝ 角色.字体.字体名称 ＋ 到文本 (舞台.字体.字体大小) ＋ 到文本 (角色.字体.加粗) ＋ 到文本 (角色.字体.倾斜) ＋ 到文本 (文字字体.字体大小) ＋ 到文本 (文字字体.倾斜) ＋ 舞台.取文本 (新物体)
+)ecc",{"--click=按钮1","--read=标签1.标题"});
+    test(result=="黑体24真真18假试试\n","字体记录、嵌套属性、按值传递 "+result);
+    result=stage(R"ecc(.程序集变量 颜色, 整数型
+.子程序 __启动窗口_创建完毕
+.局部变量 图, 字节集
+舞台.画点 (1, 1, #红色)
+图 ＝ 舞台.取区域图片 (0, 0, 3, 3, )
+_启动窗口.置外形图片 (图, #白色)
+_启动窗口.颜色 ＝ 255
+按钮1.发送信息 (245, 0, 0)
+.子程序 _按钮1_被单击
+标签1.标题 ＝ 到文本 (_启动窗口.颜色)
+)ecc",{"--read=标签1.标题","--mask=_启动窗口,1,1","--mask=_启动窗口,0,0"});
+    test(result=="255\n真\n假\n","窗口程序集成员、窗口消息和图片蒙版 "+result);
+    auto path=Str("installed/e/lib/iext2/samples/宽度与高度.e");
+    if(QFileInfo::exists(path)) {
+        result=run(e::open(path),{"--ecc-test","--click=按钮4","--click=按钮3","--click=按钮6","--click=按钮5",
+                 "--read=编辑框4.内容","--read=编辑框3.内容","--read=编辑框6.内容","--read=编辑框5.内容","--read=编辑框8.内容"});
+        test(result=="108\n108\n162\n162\n1500\n","原版动画框缩放例程 "+result);
+    }
 }
 void testExtendedControls() {
     auto p=Project::create("扩展控件",true);
@@ -664,7 +742,7 @@ void testNativeLibraries() {
     test(empty.isValid(),"空库目录");
     auto previous=qgetenv("ECC_LIB");
     qputenv("ECC_LIB",empty.path().toUtf8());
-    testRegularExpressions();
+    testRegularExpressions();testSpecial();
     auto binary=console(R"ecc(.局部变量 数据, 字节集
 .局部变量 另存, 字节集
 .局部变量 下标, 整数型

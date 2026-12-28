@@ -126,6 +126,16 @@ Str Symbols::property(Id tp,Id prop) const {
     }
     return "_属性_"+hex(tp)+"_"+hex(prop);
 }
+Id Symbols::propertyType(Id owner,Id member) const {
+    if(items.contains(member)) return item(member).type;
+    int lib=int(owner>>16)-1;
+    if(lib<0 || lib>=libs.size() || !member) return 0;
+    auto type=libs[lib].propTypes.value(owner&65535).value(int(member-1));
+    if(type.isEmpty()) return 0;
+    if(type=="字体") return 0x10004;
+    auto id=basicId(type);
+    return id==~Id(0)?0:id;
+}
 Id Symbols::findProperty(Id tp,const Str &prop) const {
     used.insert(prop);
     if(prop.startsWith("_属性_")) return suffixId(prop);
@@ -451,7 +461,7 @@ struct Encoder {
             if(x.text.startsWith("_属性_")) tp=x.text.section('_',2,2).toUInt(nullptr,16);
             auto member=s.findProperty(tp,x.text);
             b+='\x39'+dword(member)+dword(tp);
-            return s.item(member).type;
+            return s.propertyType(tp,member);
         }
         case Expr::Index:{
             auto tp=receiver(x.args[0]);
@@ -529,7 +539,7 @@ struct Encoder {
         if(e.kind==Expr::Member) {
             auto owner=objectType(e.args[0]);
             auto member=s.findProperty(owner,e.text);
-            return s.item(member).type;
+            return s.propertyType(owner,member);
         }
         return 0;
     }

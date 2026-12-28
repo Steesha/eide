@@ -153,7 +153,15 @@ Slot Generator::variable(const Str &name) {
     if(s.addr) return s;
     fail("未声明的变量 "+name);
 }
+Slot Generator::windowField(const Expr &x) const {
+    if(x.kind!=Expr::Member || x.args[0].kind!=Expr::Name) return {};
+    auto owner=key(x.args[0].text);
+    auto unit=proc && owner=="本窗口"?proc->unit:windows.value(owner);
+    if(unit.isEmpty() || controls.contains(key(x.format()))) return {};
+    return globals.value(unit+"."+key(x.text));
+}
 Slot Generator::address(const Expr &x) {
+    if(auto a=windowField(x);a.addr) return a;
     if(x.kind==Expr::Name) return variable(x.text);
     if(x.kind==Expr::Member) return field(expr(x.args[0]),x.text);
     if(x.kind==Expr::Index) {
@@ -187,9 +195,19 @@ void Generator::assign(const Slot &a,V x) {
     else b.CreateStore(v.v,a.addr);
 }
 void Generator::store(const Expr &dest,V x) {
+    if(auto a=windowField(dest);a.addr) return assign(a,x);
     if(dest.kind==Expr::Member) {
         auto target=expr(dest.args[0]);
-        if(target.t!=Widget) {assign(field(target,dest.text),x);return;}
+        if(target.t!=Widget) {
+            assign(field(target,dest.text),x);
+            if(target.fontOwner) runtime("e_control_set_font",type(Void),{target.fontOwner,target.v});
+            return;
+        }
+        if(dest.text=="字体") {
+            require(x.t==resolve("字体"),"字体属性需要字体数据");
+            runtime("e_control_set_font",type(Void),{target.v,x.v});
+            return;
+        }
         if(binaryProperty(target.widget,dest.text)) {
             require(x.t==Binary,dest.text+" 需要字节集");
             runtime("e_put_bytes",type(Void),{target.v,str(dest.text),x.v});
@@ -290,7 +308,7 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object,bool di
             require(a.t==p.t && a.elem==p.elem,"参考参数类型不符合 "+p.name);
             values.push_back(a.addr);
         } else {
-            auto arg=convert(expr(x),p.t);
+            auto arg=p.t==Binary?binaryLiteral(x):convert(expr(x),p.t);
             require(arg.elem==p.elem,"数组参数类型不符合 "+p.name);
             values.push_back(copyValue(arg).v);
         }
@@ -468,8 +486,11 @@ void build(const Project &project,const Str &output,bool debug) {
     QProcess linker;
     QStringList args{obj,rt};
     if(debug) args<<Str(ECC_QT_NETWORK);
+#ifdef ECC_QT_MEDIA
+    args<<Str(ECC_QT_MEDIA);
+#endif
 #ifdef Q_OS_WIN
-    args<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE)<<"/Fe:"+dest;
+    args<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE)<<"user32.lib"<<"/Fe:"+dest;
 #else
     args<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE);
 #ifdef Q_OS_MACOS

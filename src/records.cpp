@@ -1,4 +1,5 @@
 #include "frontend.hpp"
+#include "font.hpp"
 
 namespace e::ir {
 void Generator::declareTypes() {
@@ -12,6 +13,9 @@ void Generator::declareTypes() {
         a.name=name; a.head=head; a.isClass=isClass;
         return t;
     };
+    auto font=add(splitLine(".数据类型 字体",1,"系统核心支持库"),false);
+    for(int i=0;i<fontFields.size();++i)
+        aggregates[font].members.append(splitLine(".成员 "+fontFields[i]+", "+fontTypes[i],i+2,"系统核心支持库"));
     T current=Void;
     for(const auto &l:source.declarations) {
         if(l.directive=="数据类型") current=add(l,false);
@@ -50,6 +54,9 @@ Slot Generator::field(V object,const Str &name) {
     require(object.t>=Named,"不能访问 "+typeName(object.t)+" 的成员 "+name);
     auto &a=aggregates[object.t];
     auto index=a.index.value(key(name),-1);
+    if(index<0 && a.name=="字体" && name.startsWith("_属性_00010004_"))
+        index=name.section('_',3).toInt(nullptr,16)-1;
+    require(index<a.fields.size(),a.name+" 成员索引无效 "+name);
     require(index>=0,a.name+" 没有成员 "+name);
     auto s=a.fields[index];
     s.addr=runtime("e_field",b.getPtrTy(),{object.v,b.getInt32(index)});

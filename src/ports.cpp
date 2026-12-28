@@ -47,6 +47,52 @@ void Generator::addLibrary(const Library &lib) {
             libraryConstants[key(lib.types.value(it.key()-1)+"."+e.key())]=e.value();
 }
 
+V Generator::special(const Str &name,const QVector<Expr> &args) {
+    require(args.size()<=512,name+" 参数过多");
+    if(name=="验证") {
+        Value *failed=b.getFalse();
+        for(auto &arg:args) {
+            if(arg.empty()) continue;
+            auto value=expr(arg);
+            Value *empty=nullptr;
+            if(value.t==Text || value.t==Binary || value.t==Array) {
+                auto count=runtime(value.t==Array?"e_count":"e_len",type(Int),{value.v,b.getInt32(value.t==Binary)});
+                empty=b.CreateIsNull(count);
+            } else if(value.t==Float || value.t==Real) {
+                auto real=convert(value,Real).v;
+                empty=b.CreateAnd(b.CreateFCmpOGT(real,ConstantFP::get(type(Real),-0.00001)),
+                                  b.CreateFCmpOLT(real,ConstantFP::get(type(Real),0.00001)));
+            } else if(value.t==Date) empty=b.CreateFCmpOEQ(value.v,zero(Date));
+            else if(value.t!=Void) empty=b.CreateIsNull(value.v);
+            else fail("验证不接受无返回值命令");
+            failed=b.CreateOr(failed,empty);
+        }
+        if(debug) runtime("e_trace_break",type(Void),{b.CreateZExt(failed,type(Int)),b.getInt32(1)});
+        return {};
+    }
+    bool write=name=="调试输出";
+    require(write || (!args.isEmpty() && !args.first().empty()),"取文本需要原始文本");
+    auto refs=ArrayType::get(type(Text),qMax(1,args.size()));
+    auto values=alloc(refs,"format.args");
+    QVector<Value*> kinds;
+    for(int i=0;i<args.size();++i) {
+        auto value=args[i].empty()?literal(""):expr(args[i]);
+        auto t=value.t;
+        if(t==Array) {
+            require(value.elem>=Byte && value.elem<=Binary,"格式化数组只支持基本类型");
+            kinds<<b.getInt32(256+value.elem);
+        } else {
+            if(t!=Binary) value=toText(value);
+            kinds<<b.getInt32(t);
+        }
+        b.CreateStore(value.v,b.CreateInBoundsGEP(refs,values,{b.getInt32(0),b.getInt32(i)}));
+    }
+    auto result=managedCall("e_spec_text",{b.getInt32(write),b.getInt32(args.size()),
+                            kinds.isEmpty()?zero(Pointer):indices(kinds),values});
+    if(!write) return result;
+    runtime("e_print",type(Void),{result.v,b.getInt32(1)});
+    return {};
+}
 V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Value *object) {
     const auto &params=cmd.abi.parameters;
     auto location=cmd.lib+"."+cmd.name;

@@ -155,7 +155,7 @@ V Generator::expr(const Expr &x) {
         fail("未定义常量 #"+x.text);
     }
     case Expr::Array:{
-        require(!x.args.isEmpty(),"空数组须先声明元素类型");
+        if(x.args.isEmpty()) return literal({},Binary);
         auto a=expr(x.args.first());
         require(a.t!=Void && a.t!=Array,"不支持此数组成员");
         auto array=managedCall("e_array",{b.getInt32(managed(a.t)),b.getInt32(1),indices({b.getInt32(x.args.size())}),zero(Pointer)},Array,a.t);
@@ -185,6 +185,17 @@ int storedWidth(T t) {
     }
 }
 }
+V Generator::binaryLiteral(const Expr &x) {
+    if(x.kind!=Expr::Array) return convert(expr(x),Binary);
+    Bytes content;
+    for(const auto &v:x.args) {
+        bool ok=false;
+        int n=v.text.toInt(&ok);
+        require(v.kind==Expr::Number && ok && n>=0 && n<256,"字节集常量的成员必须为 0 至 255 的整数");
+        content+=char(n);
+    }
+    return literal(content,Binary);
+}
 V Generator::toBinary(V x) {
     if(x.t==Binary) return x;
     if(x.t==Text) return managedCall("e_string",{b.getInt32(102),x.v,b.getInt32(0)},Binary);
@@ -199,7 +210,7 @@ V Generator::toBinary(V x) {
     return managedCall("e_pack",{b.CreateZExtOrTrunc(bits,type(Long)),b.getInt32(size)},Binary);
 }
 V Generator::readBinary(const QVector<Expr> &args) {
-    auto data=convert(expr(args[0]),Binary);
+    auto data=binaryLiteral(args[0]);
     auto code=dyn_cast<ConstantInt>(convert(expr(args[1]),Int).v);
     require(code,"取字节集数据的类型需要常量，如 #整数型");
     auto id=code->getSExtValue();
@@ -229,8 +240,12 @@ V Generator::builtin(const Expr &call) {
     if(!call.args[0].empty()) return command(call);
     if(auto f=function(name)) return invoke(*f,args,nullptr,true);
     if(auto it=imports.constFind(key(name));it!=imports.cend()) return invokeExternal(it.value(),args);
+    if(auto it=nativeCommands.constFind(key(name));it!=nativeCommands.cend() && it->lib.compare("spec",Qt::CaseInsensitive)==0) {
+        if(name=="调试输出" || name=="验证" || name=="取文本") return special(name,args);
+        return invokeNative(*it,args);
+    }
     static const QSet<Str> implicitWindow{"销毁","获取焦点","可有焦点","取用户区宽度","取用户区高度","禁止重画",
-        "允许重画","重画","部分重画","取消重画","刷新显示","移动","调整层次","弹出菜单","激活"};
+        "允许重画","重画","部分重画","取消重画","刷新显示","移动","调整层次","弹出菜单","激活","置外形图片"};
     if(proc && implicitWindow.contains(name) && windows.values().contains(proc->unit)) {
         auto member=call;
         member.args[0].kind=Expr::Name;
@@ -300,6 +315,58 @@ V Generator::builtin(const Expr &call) {
     if(name=="发音比较" || name=="输入字比较") {
         arity(2,4);bool input=name=="输入字比较";
         return convert({Int,runtime("e_sound_compare",type(Int),{s(0),s(1),n(2,1),n(3,input?3:0),b.getInt32(input)})},Bool);
+    }
+    static const QMap<Str,int> desktop{
+        {"取剪辑板文本",177},{"置剪辑板文本",178},{"剪辑板中可有文本",179},{"清除剪辑板",180},
+        {"取屏幕宽度",181},{"取屏幕高度",182},{"取鼠标水平位置",183},{"取鼠标垂直位置",184},
+        {"取颜色数",185},{"鸣叫",193},{"置等待鼠标",413},{"恢复鼠标",414},{"取默认底色",453}};
+    if(int op=desktop.value(name)) {
+        arity(op==178,op==178);
+        if(op==177) return managedCall("e_clipboard_text",{});
+        auto result=runtime("e_desktop",type(Int),{b.getInt32(op),s(0)});
+        if(op==178 || op==179) return convert({Int,result},Bool);
+        return (op>=181 && op<=185) || op==453?V{Int,result}:V{};
+    }
+    static const QMap<Str,int> audio{
+        {"播放音乐",195},{"停止播放",196},{"播放MID",416},{"播放MP3",431},{"同步播放MP3",643},
+        {"暂停播放MP3",644},{"继续播放MP3",645},{"取MP3播放状态",646}};
+    if(int op=audio.value(name)) {
+#ifndef ECC_QT_MEDIA
+        fail("此编译器构建缺少 Qt Multimedia，无法使用 "+name);
+#endif
+        if(op==196 || op>=644) {
+            arity(0,0);
+            auto status=runtime("e_media_command",type(Int),{b.getInt32(op)});
+            return op==646?V{Int,status}:V{};
+        }
+        int first=op==416?2:op==431?1:0;
+        arity(first+1,op==195?2:op==643?4:512);
+        int count=first?args.size()-first:1;
+        auto tracks=ArrayType::get(type(Text),count);
+        auto list=alloc(tracks,"tracks");
+        auto times=first?n(0,1):integer(1).v;
+        auto delay=op==416?n(1):integer(0).v;
+        Str kinds;
+        for(int i=0;i<count;++i) {
+            auto item=args[first+i].kind==Expr::Array?binaryLiteral(args[first+i]):arg(first+i);
+            require(item.t==Text || (item.t==Binary && (op==195 || op==416)),name+" 需要文件名或声音数据");
+            kinds+=item.t==Binary?'b':'t';
+            b.CreateStore(item.v,b.CreateInBoundsGEP(tracks,list,{b.getInt32(0),b.getInt32(i)}));
+        }
+        auto label=zero(Widget);
+        Value *feedback=label;
+        if(op==195) times=b.CreateSelect(b.CreateICmpNE(n(1),b.getInt32(0)),b.getInt32(-1),b.getInt32(1));
+        if(op==643) {
+            delay=n(1);
+            if(exists(2)) {
+                auto c=arg(2);
+                require(c.t==Widget && c.widget=="标签","同步播放MP3的反馈目标需要标签");
+                feedback=c.v;
+            }
+            if(exists(3)) (void)s(3);
+        }
+        auto result=runtime("e_play",type(Int),{b.getInt32(op),times,delay,feedback,str(kinds),list});
+        return op==195?convert({Int,result},Bool):V{};
     }
     if(name=="取启动时间") {arity(0,0);return {Int,runtime("e_ticks",type(Int))};}
     if(name=="处理事件") {arity(0,0);runtime("e_pump",type(Void));return {};}
@@ -377,12 +444,21 @@ V Generator::builtin(const Expr &call) {
         if(op==158 || op==159) return {};
         return op>=174?V{Int,value}:convert({Int,value},Bool);
     }
+    if(name=="读配置项") {
+        arity(3,4);return managedCall("e_ini_read",{s(0),s(1),s(2),s(3)});
+    }
+    if(name=="写配置项") {
+        arity(2,4);
+        auto ok=runtime("e_ini_write",type(Int),{s(0),s(1),s(2),s(3),b.getInt32(exists(2)),b.getInt32(exists(3))});
+        return convert({Int,ok},Bool);
+    }
+    if(name=="取配置节名") {arity(1,1);return managedCall("e_ini_names",{s(0)},Array,Text);}
     if(name=="读入文件") {arity(1,1);return managedCall("e_file_read",{s(0)},Binary);}
     if(name=="写到文件") {
         arity(2,1024);
         auto path=s(0);
-        auto content=convert(arg(1),Binary);
-        for(int i=2;i<args.size();++i) content=binary("＋",content,convert(arg(i),Binary));
+        auto content=binaryLiteral(args[1]);
+        for(int i=2;i<args.size();++i) content=binary("＋",content,binaryLiteral(args[i]));
         return convert({Int,runtime("e_file_write",type(Int),{path,content.v})},Bool);
     }
     if(name=="取命令行") {
@@ -490,7 +566,7 @@ V Generator::builtin(const Expr &call) {
     if(name=="是否运算正确") {arity(1,1);return convert({Int,runtime("e_finite",type(Int),{real(0)})},Bool);}
     if(name=="置随机数种子") {arity(0,1);runtime("e_seed",type(Void),{n(0)});return {};}
     if(name=="取随机数") {arity(0,2);return {Int,runtime("e_rand",type(Int),{n(0),n(1,INT32_MAX)})};}
-    auto blob=[&](int i)->Value* {return exists(i)?convert(arg(i),Binary).v:zero(Binary);};
+    auto blob=[&](int i)->Value* {return exists(i)?binaryLiteral(args[i]).v:zero(Binary);};
     if(name=="到字节集") {arity(1,1);return toBinary(arg(0));}
     if(name=="取字节集数据") {arity(2,3);return readBinary(args);}
     if(name=="取字节集左边" || name=="取字节集右边" || name=="取字节集中间") {

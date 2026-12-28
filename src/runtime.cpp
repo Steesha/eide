@@ -28,6 +28,9 @@
 #include "libs/filecontrols.hpp"
 #include "libs/pinyin.hpp"
 #include "libs/animation.hpp"
+#include "libs/fonts.hpp"
+#include "libs/drawing.hpp"
+#include "libs/media.hpp"
 using namespace e::rt;
 namespace {
 Object *copyObject(Object *o);
@@ -108,6 +111,7 @@ struct Interface {
     QStringList options;
     QMap<QObject*,Events*> events;
     void finish() {
+        mediaControl(196);
         for(auto filter:events) delete filter;
         events.clear();
         if(app) QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
@@ -141,6 +145,7 @@ struct Interface {
 Interface ui;
 QStringList arguments;
 QFileInfo program;
+QString workingRoot;
 QElapsedTimer uptime;
 QString Interface::read(const QString &name,const QString &key) {
     auto obj=get(name);
@@ -266,6 +271,8 @@ void e_start(i32 argc,char **argv) {
     _setmode(_fileno(stdout),_O_BINARY);
 #endif
     uptime.start();
+    workingRoot=qEnvironmentVariable("ECC_RUN_DIRECTORY");
+    qunsetenv("ECC_RUN_DIRECTORY");
     if(argc) program=QFileInfo(QString::fromLocal8Bit(argv[0]));
     for(int i=1;i<argc;++i) arguments.append(QString::fromLocal8Bit(argv[i]));
 }
@@ -296,7 +303,7 @@ Object *e_arguments() {
     return a;
 }
 Object *e_directory(i32 kind) {
-    if(kind==65) return text(QDir::toNativeSeparators(program.absolutePath()));
+    if(kind==65) return text(QDir::toNativeSeparators(workingRoot.isEmpty()?program.absolutePath():workingRoot));
     if(kind==66) return text(program.fileName());
     return text(QDir::toNativeSeparators(QDir::currentPath()));
 }
@@ -307,6 +314,71 @@ i32 e_setenv(Object *name,Object *value) {
     return qputenv(k.constData(),str(value).toLocal8Bit());
 }
 i32 e_ticks() {return i32(uptime.elapsed());}
+static void ensureGui() {
+    if(ui.app) return;
+    static int count=1;
+    static char label[]="ecc";
+    static char *argv[]={label,nullptr};
+    ui.app=std::make_unique<QApplication>(count,argv);
+    std::atexit([]{ui.finish();});
+}
+i32 e_feedback(const char *target,i32 first,i32 second,i32 synchronous) {
+    auto name=QString::fromUtf8(target);
+    auto handler=ui.handlers.value(name).value("反馈事件");
+    if(!handler || !ui.items.contains(name)) return 0;
+    auto fn=[handler,first,second]{
+        QVariantList args{first,second};
+        return handler(&args);
+    };
+    if(synchronous) return fn();
+    QTimer::singleShot(0,ui.get(name),[fn]{fn();});
+    return 0;
+}
+i32 e_media_command(i32 op) {return mediaControl(op);}
+i32 e_play(i32 command,i32 times,i32 delay,const char *feedback,const char *types,Object *const *tracks) {
+    ensureGui();
+    QVector<Track> list;
+    for(int i=0;types[i];++i) {
+        if(types[i]=='b') list.append(Track{QString{},bytes(tracks[i])});
+        else list.append(Track{str(tracks[i]).replace('\\','/'),{}});
+    }
+    std::function<void(int)> callback;
+    if(feedback) {
+        auto name=QByteArray(feedback);
+        callback=[name](int percent){e_feedback(name.constData(),percent,0,1);};
+    }
+    bool mp3=command==431 || command==643;
+    return playTracks(mp3,std::move(list),times,command==416?qBound(0,delay,1000000)*100:0,
+                      command==643?delay:0,std::move(callback));
+}
+Object *e_clipboard_text() {
+    ensureGui();
+    return text(QApplication::clipboard()->text());
+}
+i32 e_desktop(i32 op,Object *value) {
+    ensureGui();
+    switch(op) {
+    case 178:QApplication::clipboard()->setText(str(value));return 1;
+    case 179:{
+        auto types=QApplication::clipboard()->mimeData();
+        return types && types->hasText();
+    }
+    case 180:QApplication::clipboard()->clear();break;
+    case 181:case 182:case 185:{
+        auto screen=QApplication::primaryScreen();
+        if(!screen) return 0;
+        if(op==185) return 1<<qBound(0,screen->depth(),24);
+        return op==181?screen->size().width():screen->size().height();
+    }
+    case 183:return QCursor::pos().x();
+    case 184:return QCursor::pos().y();
+    case 193:QApplication::beep();break;
+    case 413:QApplication::setOverrideCursor(Qt::WaitCursor);break;
+    case 414:QApplication::restoreOverrideCursor();break;
+    case 453:return colorValue(QApplication::palette().color(QPalette::Window));
+    }
+    return 0;
+}
 void e_pump() {if(ui.app) QApplication::processEvents();}
 void e_delay(i32 n) {if(n>0) QThread::msleep(n);}
 i32 e_run_command(Object *command,i32 wait,i32 display) {
@@ -764,6 +836,69 @@ static void constructWindow(const QString &window) {
             ui.items[name]=control;
         }
 }
+i32 e_window_message(const char *name,i32 message,i32 first,i32 second,i32 post) {
+    auto widget=qobject_cast<QWidget*>(ui.get(QString::fromUtf8(name)));
+    if(!widget) return 0;
+    auto handle=[=]()->i32 {
+        switch(message) {
+        case 0:return 0;
+        case 7:widget->setFocus();return 0;
+        case 10:widget->setEnabled(first!=0);return 0;
+        case 14:{
+            if(auto label=qobject_cast<QLabel*>(widget)) return ansi(label->text()).size();
+            if(auto edit=qobject_cast<QLineEdit*>(widget)) return ansi(edit->text()).size();
+            return ansi(widget->windowTitle()).size();
+        }
+        case 15:widget->repaint();return 0;
+        case 16:widget->close();return 0;
+        case 24:widget->setVisible(first!=0);return 0;
+        case 161:
+            if(first==2) {
+                auto win=widget->window()->windowHandle();
+                return win && win->startSystemMove();
+            }
+            break;
+        case 245:
+            if(auto button=qobject_cast<QAbstractButton*>(widget)) button->click();
+            return 0;
+        }
+#ifdef Q_OS_WIN
+        return i32(SendMessageW(reinterpret_cast<HWND>(widget->winId()),UINT(message),WPARAM(first),LPARAM(second)));
+#else
+        Q_UNUSED(second);
+        return 0;
+#endif
+    };
+    if(!post) return handle();
+    QTimer::singleShot(0,widget,[handle]{handle();});
+    return 1;
+}
+i32 e_window_shape(const char *name,Object *data,i32 file,i32 transparent) {
+    auto w=qobject_cast<QWidget*>(ui.get(QString::fromUtf8(name)));
+    if(!w) return 0;
+    QByteArray content;
+    if(file) {
+        QFile f(str(data).replace('\\','/'));
+        if(!f.open(QIODevice::ReadOnly) || f.size()>128*1024*1024) return 0;
+        content=f.readAll();
+    } else content=bytes(data);
+    auto image=decodeImage(content).convertToFormat(QImage::Format_ARGB32);
+    if(image.isNull()) return 0;
+    auto key=color(transparent).rgb()&0xffffff;
+    for(int y=0;y<image.height();++y) {
+        auto row=reinterpret_cast<QRgb*>(image.scanLine(y));
+        for(int x=0;x<image.width();++x)
+            if((row[x]&0xffffff)==key) row[x]=0;
+    }
+    w->window()->setMask(QPixmap::fromImage(image).mask());
+    return 1;
+}
+Object *e_control_font(const char *target) {
+    return controlFont(qobject_cast<QWidget*>(ui.get(QString::fromUtf8(target))));
+}
+void e_control_set_font(const char *target,Object *value) {
+    setControlFont(qobject_cast<QWidget*>(ui.get(QString::fromUtf8(target))),value);
+}
 Object *e_get_bytes(const char *target,const char *key) {
     auto obj=ui.get(QString::fromUtf8(target));
     if(auto value=animationBytes(obj,QString::fromUtf8(key))) return new Text(*value);
@@ -797,7 +932,7 @@ static void bindEvent(const QString &name,const QString &evt,EventHandler handle
     if(bindAnimation(obj,evt,handler)) return;
     if(bindItems(obj,evt,handler)) return;
     if(auto button=dynamic_cast<ColorButton*>(obj);button && evt=="颜色被改变") {button->changed=func;return;}
-    if(evt=="创建完毕") return;
+    if(evt=="创建完毕" || (evt=="反馈事件" && qobject_cast<QLabel*>(obj))) return;
     if(evt=="将被销毁" && !qobject_cast<QWidget*>(obj)) {QObject::connect(ui.app.get(),&QCoreApplication::aboutToQuit,obj,func);return;}
     if(evt=="周期事件") {
         if(auto x=qobject_cast<QTimer*>(obj)) {QObject::connect(x,&QTimer::timeout,func);return;}
@@ -965,6 +1100,7 @@ static QVariant callItem(const char *target,i32 op,const char *tags,const i32 *n
         case '-':args<<QVariant{};break;
         case 'i':args<<numbers[i];break;
         case 's':args<<str(refs[i]);break;
+        case 'f':args<<encodeFont(refs[i]);break;
         case 'b':args<<bytes(refs[i]);break;
         case 'w':args<<QVariant::fromValue(ui.get(QString::fromUtf8(reinterpret_cast<const char*>(refs[i]))));break;
         case 'a':{
@@ -1065,7 +1201,7 @@ i32 e_ui_run() {
     if(ui.options.contains("--ecc-test")) {
         for(auto &arg:ui.options) {
             auto target=arg.section('=',1,1);
-            if(!ui.designs.contains(target.section('.',0,0))) target=ui.start+"."+target;
+            if(!ui.designs.contains(target.section(',',0,0).section('.',0,0))) target=ui.start+"."+target;
             if(arg.startsWith("--exists=")) {
                 std::puts(ui.items.contains(target)?"真":"假");continue;
             }
@@ -1098,6 +1234,12 @@ i32 e_ui_run() {
                 QPoint point(target.section(',',1,1).toInt(),target.section(',',2,2).toInt());
                 if(!pixels.rect().contains(point)) error("画板坐标无效");
                 std::printf("%d\n",colorValue(pixels.pixelColor(point)));
+            } else if(arg.startsWith("--mask=")) {
+                auto obj=qobject_cast<QWidget*>(ui.get(target.section(',',0,0)));
+                QPoint p(target.section(',',1,1).toInt(),target.section(',',2,2).toInt());
+                if(!obj) error("需要可视组件");
+                auto mask=obj->window()->mask();
+                std::puts((mask.isEmpty()?obj->window()->rect().contains(p):mask.contains(p))?"真":"假");
             } else if(arg.startsWith("--tick=")) {
                 advanceAnimation(ui.get(target.section(',',0,0)),target.section(',',1,1).toInt());
             } else if(arg.startsWith("--read=")) {

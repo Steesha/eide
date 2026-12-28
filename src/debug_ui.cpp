@@ -88,6 +88,7 @@ void Workbench::listenForDebugger() {
     });
     auto env=QProcessEnvironment::systemEnvironment();
     env.insert("ECC_DEBUG_PIPE",name);
+    env.insert("ECC_RUN_DIRECTORY",process.workingDirectory());
     process.setProcessEnvironment(env);
 }
 void Workbench::disconnectDebugger() {

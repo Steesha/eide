@@ -1,5 +1,6 @@
 #include "animation_internal.hpp"
 #include "../rt.hpp"
+#include "media.hpp"
 #include <cmath>
 #include <algorithm>
 
@@ -26,6 +27,7 @@ public:
         if(!props.contains("文字")) props["文字"]="";
     }
     QByteArray *asset(const QString &name) {
+        if(name=="字体") return &fontData;
         if(name=="图片") return &picture;
         if(name=="创建声音") return &birth;
         if(name=="销毁声音") return &death;
@@ -133,7 +135,6 @@ private:
     void frame(const Item &s);
     void motion(const Item &s,bool turning);
     void handleKeys();
-    void waitForWork();
 };
 
 bool Stage::bind(const QString &key,EventHandler handler) {
@@ -196,6 +197,7 @@ void Stage::remove(int id) {
     if(!s || s->removing) return;
     s->removing=true;
     notify("物体将销毁",{id});
+    if(!manual && live(s)) playEffect(s->destroySound);
     if(!live(s)) return;
     if(pressed==id) pressed=-1;
     if(hover==id) hover=-1;
@@ -248,6 +250,7 @@ int Stage::place(const Item &s,QPointF pos,bool detect) {
         result|=4;
         if(s->lastHit!=hit) {
             s->lastHit=hit;
+            if(!manual) playEffect(s->hitSound);
             notify("碰撞到物体",{id,old.x(),old.y(),hit});
         }
     } else s->lastHit=0;
@@ -457,6 +460,7 @@ QVariant Stage::call(int op,const QVariantList &args) {
         item->position=pos(1);
         item->visible=n(3,1)!=0;
         item->tag=args.value(4).toString();
+        if(t && !manual) playEffect(t->birth);
         return insert(item);
     }
     case 36:for(auto &v:args) remove(v.toInt());return {};
@@ -664,7 +668,10 @@ std::optional<QString> readAnimation(QObject *obj,const QString &key) {
     return std::nullopt;
 }
 std::optional<QByteArray> animationBytes(QObject *obj,const QString &key) {
-    if(auto stage=dynamic_cast<Stage*>(obj);stage && key=="背景图片") return stage->background.background;
+    if(auto stage=dynamic_cast<Stage*>(obj)) {
+        if(key=="背景图片") return stage->background.background;
+        if(key=="字体") return stage->background.fontData;
+    }
     if(auto t=dynamic_cast<Template*>(obj))
         if(auto value=t->asset(key)) return *value;
     return std::nullopt;
@@ -680,7 +687,10 @@ bool writeAnimation(QObject *obj,const QString &key,const QVariant &value) {
     }
     if(auto stage=dynamic_cast<Stage*>(obj)) {
         auto &b=stage->background;
-        if(key=="背景图片") {
+        if(key=="字体") {
+            b.fontData=value.toByteArray();
+            b.font=logFont(b.fontData,stage->font());
+        } else if(key=="背景图片") {
             b.background=value.toByteArray();
             b.picture=decodeImage(b.background);
         } else if(auto field=b.attribute(key)) *field=value.toInt();

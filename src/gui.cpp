@@ -77,8 +77,14 @@ Control Generator::control(const Expr &x) {
     return result;
 }
 V Generator::get(const Expr &x) {
+    if(auto a=windowField(x);a.addr) return load(a);
     auto c=expr(x.args[0]);
     if(c.t!=Widget) return load(field(c,x.text));
+    if(x.text=="字体") {
+        auto result=managedCall("e_control_font",{c.v},resolve("字体"));
+        result.fontOwner=c.v;
+        return result;
+    }
     if(binaryProperty(c.widget,x.text)) return managedCall("e_get_bytes",{c.v,str(x.text)},Binary);
     auto s=managedCall("e_get",{c.v,str(x.text)});
     if(c.widget=="动画框" || c.widget=="动画物体") {
@@ -141,6 +147,38 @@ V Generator::command(const Expr &call) {
     if(kind=="通用对话框" && name=="打开") {
         require(args.isEmpty(),"通用对话框.打开 不需要参数");
         return convert({Int,runtime("e_dialog",type(Int),{object.v})},Bool);
+    }
+    if(name=="发送信息" || name=="投递信息") {
+        require(!args.isEmpty() && args.size()<=3,name+" 需要消息编号和可选的两个整数");
+        auto arg=[&](int i){return i<args.size() && !args[i].empty()?convert(expr(args[i]),Int).v:integer(0).v;};
+        auto message=arg(0),first=arg(1),second=arg(2);
+        auto code=dyn_cast<ConstantInt>(message);
+        bool supported=false;
+        if(code) switch(code->getSExtValue()) {
+        case 0:case 7:case 10:case 14:case 15:case 16:case 24:case 245:supported=true;break;
+        case 161:supported=isa<ConstantInt>(first) && cast<ConstantInt>(first)->getSExtValue()==2;break;
+        }
+#ifndef Q_OS_WIN
+        require(supported,"该消息需要 Windows 消息循环，目前无法移植 "+call.format());
+#else
+        (void)supported;
+#endif
+        auto result=runtime("e_window_message",type(Int),{object.v,message,first,second,b.getInt32(name=="投递信息")});
+        return name=="发送信息"?V{Int,result}:convert({Int,result},Bool);
+    }
+    if(kind=="标签" && name=="调用反馈事件") {
+        require(args.size()<=3,"调用反馈事件参数过多");
+        SmallVector<Value*,4> params{object.v};
+        for(int i=0;i<3;++i) params.push_back(i<args.size() && !args[i].empty()?
+            convert(expr(args[i]),Int).v:b.getInt32(i==2));
+        return {Int,runtime("e_feedback",type(Int),params)};
+    }
+    if(name=="置外形图片") {
+        require(!args.isEmpty() && args.size()<=2,"置外形图片需要图片和可选的透明色");
+        auto data=expr(args[0]);
+        require(data.t==Text || data.t==Binary,"置外形图片需要图片字节集或图片文件名");
+        auto color=args.size()>1 && !args[1].empty()?convert(expr(args[1]),Int):integer(0xffffff);
+        return convert({Int,runtime("e_window_shape",type(Int),{object.v,data.v,b.getInt32(data.t==Text),color.v})},Bool);
     }
     if(name=="弹出菜单") {
         require(args.size()>=1 && args.size()<=3,"弹出菜单需要菜单和可选的坐标");

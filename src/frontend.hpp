@@ -15,6 +15,7 @@ struct V {
     Value *v=nullptr;
     T elem=Void;
     Str widget;
+    Value *fontOwner=nullptr;
     V()=default;
     V(T t,Value *v,T elem=Void,Str kind={}):t(t),v(v),elem(elem),widget(std::move(kind)){}
 };
@@ -128,6 +129,7 @@ struct Generator {
     Slot slot(const Line &l,bool global,const Str &scope);
     Slot lookup(const Str &name);
     Slot variable(const Str &name);
+    Slot windowField(const Expr &x) const;
     Slot address(const Expr &x);
     V load(const Slot &a);
     void assign(const Slot &a,V x);
@@ -146,6 +148,7 @@ struct Generator {
     void declareImports();
     V invokeExternal(const Foreign &target,const QVector<Expr> &args);
     void addLibrary(const Library &lib);
+    V special(const Str &name,const QVector<Expr> &args);
     V invokeNative(const NativeCommand &command,const QVector<Expr> &args,Value *object=nullptr);
     void body(Proc &f);
     void mainFunction();
@@ -160,6 +163,7 @@ struct Generator {
     V operation(const Str &op,const QVector<Expr> &args);
     V builtin(const Expr &call);
     V toBinary(V value);
+    V binaryLiteral(const Expr &value);
     V readBinary(const QVector<Expr> &args);
     V invoke(Proc &target,const QVector<Expr> &args,Value *object=nullptr,bool direct=false);
     Proc *function(const Str &name);

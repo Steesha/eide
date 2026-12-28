@@ -29,8 +29,17 @@ void Generator::line(const Line &l) {
     if(x.kind==Expr::Operator && x.text=="＝") {
         auto &target=x.args[0], &value=x.args[1];
         if(value.kind==Expr::Array) {
-            auto a=address(target);
-            require(a.t==Array,"数组初值必须赋给数组变量");
+            Slot a;
+            if(target.kind==Expr::Member && !windowField(target).addr) {
+                auto owner=expr(target.args[0]);
+                if(owner.t==Widget && binaryProperty(owner.widget,target.text)) {
+                    runtime("e_put_bytes",type(Void),{owner.v,str(target.text),binaryLiteral(value).v});
+                    return;
+                }
+                a=field(owner,target.text);
+            } else a=address(target);
+            if(a.t==Binary) return assign(a,binaryLiteral(value));
+            require(a.t==Array,"数组初值必须赋给数组或字节集变量");
             auto ptr=load(a).v;
             if(a.dims.size()==1 && a.dims[0]==0)
                 runtime("e_resize",type(Void),{ptr,b.getInt32(0),b.getInt32(1),indices({b.getInt32(value.args.size())})});
@@ -42,7 +51,7 @@ void Generator::line(const Line &l) {
         } else store(target,expr(value));
     } else if(x.kind==Expr::Call && x.args[0].empty() && x.text=="返回") {
         require(x.args.size()<=2,"返回只能有一个参数");
-        if(x.args.size()==2 && !x.args[1].empty()) finish(expr(x.args[1]));
+        if(x.args.size()==2 && !x.args[1].empty()) finish(proc->ret==Binary?binaryLiteral(x.args[1]):expr(x.args[1]));
         else finish({});
         at(block("after.return"));
     } else if(x.kind==Expr::Call && x.args[0].empty() && (x.text=="到循环尾" || x.text=="跳出循环")) {

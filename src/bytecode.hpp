@@ -24,6 +24,7 @@ struct Symbols {
     Str type(Id id) const;
     Id findType(const Str &type) const;
     Str property(Id type, Id member) const;
+    Id propertyType(Id owner,Id member) const;
     Id findProperty(Id type, const Str &prop) const;
     Str command(int lib,Id index) const;
     QPair<int,Id> findCommand(const Str &name,Id receiver) const;

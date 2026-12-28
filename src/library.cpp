@@ -1,4 +1,5 @@
 #include "wire.hpp"
+#include "font.hpp"
 #include <QRegularExpression>
 #include <QDateTime>
 #include <QMutex>
@@ -121,6 +122,15 @@ void coreFallback(Library &lib) {
         Str s=it.value();
         if(s.startsWith('*')) s.replace(0,1,"左边 顶边 宽度 高度 标记 可视 禁止 鼠标指针 ");
         lib.props[it.key()] = s.split(' ',Qt::SkipEmptyParts);
+    }
+    lib.props[4]=fontFields;
+    lib.propTypes[4]=fontTypes;
+    for(auto it=lib.props.cbegin();it!=lib.props.cend();++it) {
+        int index=it->indexOf("字体");
+        if(index<0) continue;
+        auto &types=lib.propTypes[it.key()];
+        while(types.size()<=index) types<<Str{};
+        types[index]="字体";
     }
     coreSymbols(lib);
 }
@@ -526,10 +536,23 @@ Library Library::fromFile(const Str &path) {
     }
     x.name=QFileInfo(path).completeBaseName();
     if(key(x.guid)=="d09f2340818511d396f6aaf844c7e325") coreFallback(x);
-    if(x.commands.isEmpty() && key(x.guid)=="af6ad80aa4244a59afb3d83ecf5173cc" && x.major==2 && x.minor==0) {
+    if(key(x.guid)=="af6ad80aa4244a59afb3d83ecf5173cc" && x.major==2 && x.minor==0) {
         auto api=nativeLibrary("iext2",x.guid);
-        x.commands=api.commands;x.members=api.members;x.group=api.group;x.signatures=api.signatures;
-        x.categories=api.categories;
+        if(x.commands.isEmpty()) {
+            x.commands=api.commands;x.members=api.members;x.group=api.group;x.signatures=api.signatures;
+            x.categories=api.categories;
+        }
+        // Original 2.0 initializes the second half of the property array at startup.
+        for(auto it=api.props.cbegin();it!=api.props.cend();++it) {
+            auto &names=x.props[it.key()];
+            auto &types=x.propTypes[it.key()];
+            for(int i=0;i<it->size();++i) {
+                if(names.size()<=i) names<<Str{};
+                if(types.size()<=i) types<<Str{};
+                if(names[i].isEmpty()) names[i]=it.value()[i];
+                if(types[i].isEmpty() && names[i]==it.value()[i]) types[i]=api.propTypes.value(it.key()).value(i);
+            }
+        }
     }
     return x;
 }
