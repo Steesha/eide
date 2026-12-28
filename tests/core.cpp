@@ -229,6 +229,98 @@ void testExamples() {
     test(!compile(imported,Output::IR).contains("@main("),"易模块不含入口");
     test(compile(imported,Output::Object).size()>64,"易模块目标文件");
 }
+void testExtendedControls() {
+    auto p=Project::create("扩展控件",true);
+    auto window=p.paths("窗口").first();
+    auto form=json(p.files[window]);
+    auto items=form["组件"].toArray();
+    auto extended=QJsonDocument::fromJson(R"json([{"名称":"树型框1","类型":"树型框","左边":8,"顶边":90,"宽度":170,"高度":205,"是否有检查框":true,
+ "项目":[{"文本":"根","层次":1,"扩展":true,"数值":100},{"文本":"甲","层次":2,"数值":101,"加粗":true},{"文本":"另一个根","层次":1}]},
+{"名称":"超级列表框1","类型":"超级列表框","左边":188,"顶边":90,"宽度":360,"高度":205,"类型值":3,"整行选择":true,"单一选择":false,
+ "报表列":[{"标题":"第一列","宽度":120},{"标题":"第二列","宽度":90,"对齐方式":2}],"表项":[{"标题":"首页","数值":9}]},
+{"名称":"工具条1","类型":"工具条","左边":8,"顶边":50,"高度":32,"宽度":510,"位置":2,
+ "工具条按钮":[{"标题":"打开","类型":0},{"标题":"目录","类型":1,"状态":1},{"类型":4},{"标题":"保存","类型":0}]}]
+)json").array();
+    for(auto item:extended) items.append(item);
+    form["组件"]=items;
+    p.files[window]=dump(form);
+    // Expected results checked with the original compiler and controls.
+    auto check=[&](const Bytes &body,const Str &expected,bool toggle=false) {
+        p.files[p.paths("源码").first()]=".版本 2\n.支持库 iext\n.程序集 窗口程序集1\n"+body+"\n";
+        auto file=encodeLegacy(p,{});
+        auto imported=decodeLegacy(file,{});
+        test(encodeLegacy(imported,{})==file,"扩展界面控件离线无损读写");
+        QStringList args{"--ecc-test","--click=按钮1","--read=标签1.标题"};
+        if(toggle) args<<"--tool=工具条1,1"<<"--read=标签1.标题";
+        auto actual=run(imported,args);
+        test(actual==expected,"扩展界面控件行为不匹配  "+actual);
+    };
+    check(R"ecc(.子程序 _按钮1_被单击
+.局部变量 新行, 整数型
+.局部变量 号, 整数型
+.局部变量 结果, 文本型
+.局部变量 选择项, 整数型, , "0"
+号 ＝ 树型框1.加入项目 (0, “乙”, , , 512, 真, 1)
+树型框1.现行选中项 ＝ 号
+结果 ＝ 到文本 (号) ＋ “/” ＋ 树型框1.取项目文本 (1) ＋ “/” ＋ 到文本 (树型框1.取父项目 (号)) ＋ “/” ＋ 到文本 (树型框1.取缩进层次 (号)) ＋ “/” ＋ 到文本 (树型框1.是否已加粗 (1)) ＋ “/” ＋ 到文本 (树型框1.取检查框状态 (号))
+新行 ＝ 超级列表框1.插入表项 (, “新行”, , , , 887)
+超级列表框1.置标题 (新行, 1, “末列”)
+超级列表框1.选择表项 (0)
+超级列表框1.选择表项 (新行)
+选择项 ＝ 超级列表框1.取被选择表项 ()
+结果 ＝ 结果 ＋ “/” ＋ 到文本 (新行) ＋ “/” ＋ 超级列表框1.取标题 (新行, 1) ＋ “/” ＋ 到文本 (超级列表框1.查找表项数值 (, 887)) ＋ “/” ＋ 到文本 (取数组成员数 (选择项)) ＋ “/” ＋ 到文本 (超级列表框1.取列数 ())
+工具条1.加入状态 (0, #禁止)
+标签1.标题 ＝ 结果 ＋ “/” ＋ 到文本 (工具条1.取状态 (0)) ＋ “/” ＋ 工具条1.取标题 (1) ＋ “/” ＋ 到文本 (工具条1.取类型 (2))
+.子程序 _工具条1_被单击
+.参数 按钮索引, 整数型
+标签1.标题 ＝ 工具条1.取标题 (按钮索引) ＋ 到文本 (工具条1.取状态 (按钮索引)))ecc","2/甲/0/2/真/1/1/末列/1/2/2/4/目录/4\n目录0\n",true);
+    check(R"ecc(.子程序 _按钮1_被单击
+.局部变量 临时, 字节集
+.局部变量 文本, 文本型
+.局部变量 行, 整数型
+临时 ＝ 工具条1.工具条按钮
+工具条1.删除按钮 (0)
+工具条1.工具条按钮 ＝ 临时
+批量 (树型框1)
+文本 ＝ 到文本 (树型框1.取项目数 ()) ＋ “/” ＋ 树型框1.取项目文本 (2) ＋ “/” ＋ 到文本 (树型框1.取项目数值 (3)) ＋ “/” ＋ 树型框1.取项目文本 (4)
+临时 ＝ 树型框1.项目
+树型框1.清空 ()
+树型框1.项目 ＝ 临时
+文本 ＝ 文本 ＋ “/” ＋ 到文本 (树型框1.取项目数 ()) ＋ “/” ＋ 到文本 (树型框1.是否已加粗 (1))
+行 ＝ 超级列表框1.插入表项 (, “新行”, 4, 1, 3, 887)
+超级列表框1.置标题 (行, 1, “文本”)
+临时 ＝ 超级列表框1.表项
+超级列表框1.全部删除 ()
+超级列表框1.表项 ＝ 临时
+标签1.标题 ＝ 工具条1.取标题 (0) ＋ “/” ＋ 文本 ＋ “/” ＋ 到文本 (超级列表框1.取表项数 ()) ＋ “/” ＋ 超级列表框1.取标题 (行, 1) ＋ “/” ＋ 到文本 (超级列表框1.取表项数值 (行))
+.子程序 批量
+.参数 树, 树型框
+.局部变量 词, 文本型, , "2"
+.局部变量 数, 整数型, , "2"
+词 [1] ＝ “第二项”
+词 [2] ＝ “第三项”
+数 [1] ＝ 21
+数 [2] ＝ 22
+树.加入项目 (0, 词, , , 数, 真, ))ecc","打开/5/第二项/22/另一个根/5/真/1//0\n");
+    check(R"ecc(.子程序 _按钮1_被单击
+.局部变量 数据, 字节集
+.局部变量 结果, 文本型
+工具条1.删除按钮 (0)
+数据 ＝ 工具条1.工具条按钮
+工具条1.工具条按钮 ＝ 数据
+结果 ＝ 工具条1.取标题 (0) ＋ “/” ＋ 到文本 (工具条1.取按钮数 ())
+超级列表框1.插入列 (, “测试”, , , , )
+数据 ＝ 超级列表框1.报表列
+超级列表框1.报表列 ＝ 数据
+结果 ＝ 结果 ＋ “/” ＋ 到文本 (超级列表框1.取列数 ())
+超级列表框1.表项 ＝ 到字节集 (“”)
+结果 ＝ 结果 ＋ “/” ＋ 到文本 (超级列表框1.取表项数 ()) ＋ “/” ＋ 到文本 (取字节集长度 (超级列表框1.表项))
+树型框1.置检查框状态 (0, 1, 真)
+树型框1.加粗 (0)
+数据 ＝ 树型框1.项目
+树型框1.项目 ＝ 数据
+标签1.标题 ＝ 结果 ＋ “/” ＋ 到文本 (树型框1.取检查框状态 (1)) ＋ “/” ＋ 到文本 (树型框1.是否已加粗 (0)))ecc","目录/3/2/0/0/1/真\n");
+}
 void testNativeLibraries() {
     QTemporaryDir empty;
     test(empty.isValid(),"空库目录");
@@ -500,6 +592,14 @@ void testLegacy() {
     auto flow=e::open(folder+"流程类命令.e");
     auto result=run(flow,{"--ecc-test","--click=按钮1","--read=画板1.内容"});
     test(result.contains("逆向变量循环演示: 1") && result.endsWith("子程序及返回命令演示: 4\n"),"原版流程示例");
+    auto report=e::open("installed/e/lib/iext/samples/超级列表框演示.e");
+    report.files[report.paths("源码").first()]+=R"ecc(
+.子程序 _测试行
+调试输出 (超级列表框2.取表项数 (), 超级列表框2.取标题 (0, 1))
+)ecc";
+    report.files[report.paths("源码").first()].replace("信息框 (信息文本", "_测试行 ()\n信息框 (信息文本");
+    auto out=run(report,{"--ecc-test","--set=超级列表框1.现行选中项=2","--click=查看按钮"});
+    test(out.contains("发行易语言 2.5 版") && out.contains("当前未选择任何项目"),"原版超级列表框切换、报表及选择事件 "+out);
     auto shapes=e::open("installed/e/samples/基本例程/面向对象编程.e");
     test(run(shapes,{"--ecc-test","--click=绘画按钮","--set=填充颜色选择器.颜色=255",
                      "--pixel=画板1,90,60","--pixel=画板1,11,11","--pixel=画板1,211,11"})==
@@ -556,7 +656,7 @@ int main(int argc,char **argv) {
         testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
-        testExamples();testNativeLibraries();testDependencies();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
+        testExamples();testExtendedControls();testNativeLibraries();testDependencies();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;
     } catch(const std::exception &ex) {logOut<<Str::fromUtf8(ex.what())<<Qt::endl;return 1;}

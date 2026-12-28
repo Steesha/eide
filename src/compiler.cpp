@@ -97,6 +97,7 @@ Slot Generator::shape(const Line &l) {
     if(f.value(0).isEmpty()) l.error("缺少变量名");
     try {a.t=resolve(f.value(1));}
     catch(const Error &x) {l.error(x.message);}
+    if(a.t==Widget) a.widget=f.value(1);
     a.refField=l.directive=="成员" && f.value(2).contains("参考");
     if(!f.value(3).isEmpty()) {
         a.elem=a.t;
@@ -161,14 +162,16 @@ Slot Generator::address(const Expr &x) {
         require(a.t==Array,"需要数组 "+root->format());
         QVector<Value*> values;
         for(auto idx:path) values<<convert(expr(*idx),Int).v;
-        return {a.elem,runtime("e_slot",type(Text),{a.v,b.getInt32(values.size()),indices(values)})};
+        Slot slot(a.elem,runtime("e_slot",type(Text),{a.v,b.getInt32(values.size()),indices(values)}));
+        slot.widget=a.widget;
+        return slot;
     }
     fail("表达式不可赋值 "+x.format());
 }
 V Generator::load(const Slot &a) {
-    auto v=b.CreateLoad(type(a.t),a.addr);
-    if(managed(a.t)) return managedCall("e_retain",{v},a.t,a.elem);
-    return {a.t,v};
+    Value *v=b.CreateLoad(type(a.t),a.addr);
+    if(managed(a.t)) v=managedCall("e_retain",{v},a.t,a.elem).v;
+    return {a.t,v,a.elem,a.widget};
 }
 void Generator::assign(const Slot &a,V x) {
     auto v=convert(x,a.t);
@@ -181,6 +184,11 @@ void Generator::store(const Expr &dest,V x) {
     if(dest.kind==Expr::Member) {
         auto target=expr(dest.args[0]);
         if(target.t!=Widget) {assign(field(target,dest.text),x);return;}
+        if(binaryProperty(target.widget,dest.text)) {
+            require(x.t==Binary,dest.text+" 需要字节集");
+            runtime("e_put_bytes",type(Void),{target.v,str(dest.text),x.v});
+            return;
+        }
         auto text=toText(x);
         runtime("e_put",type(Void),{target.v,str(dest.text),text.v});
     } else assign(address(dest),x);
@@ -309,11 +317,14 @@ void Generator::body(Proc &f) {
     unsigned j=0;
     self=f.owner?fn->getArg(j++):nullptr;
     if(self) self->setName("this");
+    int parameterIndex=0;
     for(const auto &p:f.params) {
         auto &arg=*fn->getArg(j++);
         if(locals.contains(p.name)) f.method->head.error("参数名重复 "+p.name);
         arg.setName(p.name.toStdString());
         Slot a(p.t,&arg,p.elem);
+        if(p.t==Widget || p.elem==Widget) a.widget=f.method->params[parameterIndex].fields.value(1);
+        ++parameterIndex;
         if(p.optional) a.present=fn->getArg(j++);
         if(!p.ref) {
             a.addr=alloc(type(p.t),p.name);

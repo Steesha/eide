@@ -20,6 +20,7 @@
 #include "libs/datecontrols.hpp"
 #include "libs/extra.hpp"
 #include "libs/lists.hpp"
+#include "libs/items.hpp"
 #include "libs/pinyin.hpp"
 using namespace e::rt;
 namespace {
@@ -162,6 +163,7 @@ QString Interface::read(const QString &name,const QString &key) {
     auto obj=get(name);
     if(auto date=readDateControl(obj,key)) return *date;
     if(auto extra=readExtraControl(obj,key)) return *extra;
+    if(auto items=readItems(obj,key)) return *items;
     if(auto list=readList(obj,key)) return *list;
     if(auto c=dynamic_cast<ColorButton*>(obj);c && key=="颜色") return QString::number(c->value);
     if(auto c=dynamic_cast<Canvas*>(obj)) {
@@ -208,6 +210,7 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
     auto obj=get(name);
     if(writeDateControl(obj,key,s)) return;
     if(writeExtraControl(obj,key,s)) return;
+    if(writeItems(obj,key,s)) return;
     if(writeList(obj,key,s)) return;
     if(auto c=dynamic_cast<ColorButton*>(obj);c && key=="颜色") return c->set(s.toInt());
     if(auto c=dynamic_cast<Canvas*>(obj)) {
@@ -680,6 +683,7 @@ void e_ui_init(i32 argc,char **argv,const char *forms) {
             } else control=makeDateControl(kind,c,w);
             if(!control) control=makeExtraControl(kind,c,w);
             if(!control) control=makeListControl(kind,c,w);
+            if(!control) control=makeItems(kind,c,w);
             if(!control) error("未知组件类型 "+kind);
             if(parent!=w) control->setParent(parent);
             control->setObjectName(c["名称"].toString());
@@ -699,6 +703,12 @@ void e_ui_init(i32 argc,char **argv,const char *forms) {
         }
     }
 }
+Object *e_get_bytes(const char *target,const char *key) {
+    return new Text(readItemBytes(ui.get(QString::fromUtf8(target)),QString::fromUtf8(key)));
+}
+void e_put_bytes(const char *target,const char *key,Object *value) {
+    writeItemBytes(ui.get(QString::fromUtf8(target)),QString::fromUtf8(key),bytes(value));
+}
 Object *e_get(const char *name,const char *key) {
     return text(ui.read(QString::fromUtf8(name),QString::fromUtf8(key)));
 }
@@ -712,6 +722,7 @@ void e_bind(const char *target,const char *event,EventHandler handler) {
     if(bindDateControl(obj,evt,handler)) return;
     if(bindExtraControl(obj,evt,handler)) return;
     if(bindListControl(obj,evt,handler)) return;
+    if(bindItems(obj,evt,handler)) return;
     if(auto button=dynamic_cast<ColorButton*>(obj);button && evt=="颜色被改变") {button->changed=func;return;}
     if(evt=="创建完毕") {ui.loaded.append({name,func});return;}
     if(evt=="将被销毁" && !qobject_cast<QWidget*>(obj)) {QObject::connect(ui.app.get(),&QCoreApplication::aboutToQuit,func);return;}
@@ -768,13 +779,45 @@ i32 e_list(const char *name,i32 op,i32 index,Object *value,i32 number) {
 Object *e_list_text(const char *name,i32 index) {
     return text(listCommand(ui.get(QString::fromUtf8(name)),239,index,{},0).toString());
 }
-Object *e_list_selection(const char *name) {
-    auto rows=listCommand(ui.get(QString::fromUtf8(name)),254,0,{},0).toList();
+static Object *rowIndices(const QVariantList &rows) {
     auto array=new Array(false);
     array->dims.push_back(rows.size());
     array->data.resize(size_t(rows.size()));
     for(int i=0;i<rows.size();++i) array->data[i].value=rows.at(i).toInt();
     return array;
+}
+Object *e_list_selection(const char *name) {
+    return rowIndices(listCommand(ui.get(QString::fromUtf8(name)),254,0,{},0).toList());
+}
+static QVariant callItem(const char *target,i32 op,i32 tags,const i32 *numbers,Object *const *refs) {
+    QVariantList args;
+    for(int i=0;tags && i<7;++i,tags>>=2) {
+        switch(tags&3) {
+        case 0:args<<QVariant{};break;
+        case 1:args<<numbers[i];break;
+        case 2:args<<str(refs[i]);break;
+        case 3:{
+            auto a=dynamic_cast<Array*>(refs[i]);
+            if(!a || a->dims.size()!=1) error("加入树型框项目需要一维数组");
+            QVariantList values;
+            values.reserve(int(a->data.size()));
+            for(auto &item:a->data) {
+                if(a->managed) values<<str(item.object);
+                else values<<i32(item.value);
+            }
+            args<<QVariant(values);
+            break;
+        }
+        }
+    }
+    return itemCommand(ui.get(QString::fromUtf8(target)),op,args);
+}
+i32 e_item_number(const char *target,i32 op,i32 tags,const i32 *numbers,Object *const *refs) {
+    return callItem(target,op,tags,numbers,refs).toInt();
+}
+Object *e_item_object(const char *target,i32 op,i32 tags,const i32 *numbers,Object *const *refs) {
+    auto value=callItem(target,op,tags,numbers,refs);
+    return op==58?rowIndices(value.toList()):text(value.toString());
 }
 Object *e_status_cmd(const char *target,i32 op,i32 index,Object *value,i32 width,Object *tip,i32 icon,i32 style) {
     return text(statusCommand(ui.get(QString::fromUtf8(target)),op,index,str(value),width,str(tip),icon,style));
@@ -854,6 +897,11 @@ i32 e_ui_run() {
                 auto b=qobject_cast<QAbstractButton*>(ui.get(target));
                 if(!b) error("无法单击 "+target);
                 b->click();
+            } else if(arg.startsWith("--tool=")) {
+                auto toolbar=qobject_cast<QToolBar*>(ui.get(target.section(',',0,0)));
+                auto action=toolbar?toolbar->actions().value(target.section(',',1,1).toInt()):nullptr;
+                if(!action) error("工具条按钮索引超出范围");
+                if(action->isEnabled() && action->isVisible()) action->trigger();
             } else if(arg.startsWith("--mouse=")) {
                 auto w=qobject_cast<QWidget*>(ui.get(target.section(',',0,0)));
                 if(!w) error("非窗口组件不能接收鼠标事件");

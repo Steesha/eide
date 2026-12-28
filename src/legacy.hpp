@@ -23,6 +23,8 @@ struct ModuleImports {
 Str field(const Str &value);
 Str unfield(const Str &value);
 Str physicalName(const Str &name,Id id);
+void readExtended(Json &,const Bytes &,const Project &,const List &);
+Bytes writeExtended(const Json &,const Project &,const Bytes &);
 void readForms(State &,Project &,Reader &);
 void registerForms(State &,Project &);
 Bytes writeForms(State &,const Project &);

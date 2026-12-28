@@ -5,6 +5,7 @@
 namespace e::legacy {
 namespace {
 Str extension(const Bytes &b) {
+    if(b.startsWith("MITL") && b.mid(8,2)=="IL") return ".eimg";
     if(b.startsWith("BM")) return ".bmp";
     if(b.startsWith("\x89PNG\r\n\x1a\n")) return ".png";
     if(b.startsWith("GIF87a") || b.startsWith("GIF89a")) return ".gif";
@@ -368,6 +369,7 @@ Json control(State &st, Project &p, Id id, const Bytes &payload, const Str &wind
         } else {
             c[textKey]=type==0x1000b?"按钮":"";
             layout["属性"]=parts(p,window+"_"+name,q);
+            if(layout["通用属性"].toBool()) readExtended(c,q,p,layout["属性"].toArray());
         }
     }
     c["原格式"]=layout;
@@ -426,6 +428,7 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
         int date=dateOffset(kind);
         auto value=c[kind=="日期框"?"今天":"公历日期"];
         if(date>=0 && props.size()>=date+8 && value.isDouble()) props.replace(date,8,real(value.toDouble()));
+        props=writeExtended(c,p,props);
         if(c.contains("栏目") || c.contains("列表项目") || (kind=="组合框" && c.contains("内容"))) {
             Collection items;
             if(items.parse(props,kind)) items.put(props,c);

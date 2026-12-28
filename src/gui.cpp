@@ -32,6 +32,12 @@ void Generator::initForms() {
                     c["图像"]=Str::fromLatin1(project.files[ref].toBase64());
                 }
             }
+            for(auto group:{"图片组","热点图片组","禁止图片组","检查框图片组","表头图片组","状态图片组"}) {
+                auto ref=c[group].toString();
+                if(ref.isEmpty()) continue;
+                require(project.paths("资源").contains(ref),"找不到图片组 "+ref);
+                c[group]=Str::fromLatin1(project.files[ref].toBase64());
+            }
             c.remove("原格式");
             widgets.append(c);
         }
@@ -65,16 +71,23 @@ Control Generator::control(const Expr &x) {
 V Generator::get(const Expr &x) {
     auto c=expr(x.args[0]);
     if(c.t!=Widget) return load(field(c,x.text));
+    if(binaryProperty(c.widget,x.text)) return managedCall("e_get_bytes",{c.v,str(x.text)},Binary);
     auto s=managedCall("e_get",{c.v,str(x.text)});
     if(QStringList{"今天","公历日期","首选择日","尾选择日","最小日期","最大日期"}.contains(x.text))
         return {Date,runtime("e_date",type(Date),{s.v})};
     if(QStringList{"农历年份","农历月份","农历日份","属相","节气","格式化文本","显示文本","日期文本"}.contains(x.text)) return s;
     if(x.text=="是否闰月" || x.text=="是否显示表头") return binary("＝",s,literal("真"));
+    if(QStringList{"显示加减框","显示连线","显示根部线","允许编辑","始终显示选择项","是否有检查框",
+        "自动排列图标","标题自动换行","无表头","表头可单击","整行选择","显示表格线","表列可拖动","热点跟踪",
+        "手形指针","标注非热点","标注热点","平面滚动条","单一选择","平面","上边线","列表方式","允许多行"}.contains(x.text))
+        return binary("＝",s,literal("真"));
+    if(x.text=="结束编辑文本") return s;
     if(x.text=="允许选择多项" || x.text=="自动排序" || x.text=="单选") return binary("＝",s,literal("真"));
     if(x.text=="标题" || x.text=="内容" || x.text=="标记" || x.text=="地址") return s;
     if(x.text=="只读" || x.text=="是否已更改" || x.text=="自动换行") return binary("＝",s,literal("真"));
     if(x.text=="可视" || x.text=="禁止" || x.text=="选中") return binary("＝",s,literal("真"));
     if(QStringList{"农历年","农历月","农历日","星期","主视图","农历本月天数","农历本年天数",
+                 "边框","行高","检查框状态数","类型","图标对齐方式","排序方式","文本背景色","起始空白",
                  "左边","顶边","宽度","高度","现行选中项","现行子夹","位置","时钟周期","颜色","刷子颜色","画笔颜色",
                  "文本颜色","文本背景颜色","背景颜色","画板背景色","画笔粗细","画板宽度","画板高度"}.contains(x.text))
         return convert({Real,runtime("e_to_number",type(Real),{s.v})},Int);
@@ -98,7 +111,9 @@ V Generator::command(const Expr &call) {
         {"置顶端可见项目",247},{"取已选择项目数",253},{"取所有被选择项目",254},{"是否被选择",255},
         {"选择项目",256},{"取焦点项目",257},{"置焦点项目",258},{"是否被选中",276},{"选中项目",277},
         {"是否被允许",278},{"允许",279}};
-    auto kind=isControl(call.args[0])?control(call.args[0]).kind:Str{};
+    auto kind=object.widget;
+    if(kind=="树型框" || kind=="工具条" || kind=="超级列表框")
+        return itemCommand(object,call);
     if(kind=="列表框" || kind=="组合框" || kind=="选择列表框" || (kind.isEmpty() && name!="清空")) {
         auto op=lists.value(name);
         if(op) {
@@ -128,10 +143,12 @@ V Generator::command(const Expr &call) {
         }
     }
     if(!kind.isEmpty()) {
-        auto ctl=control(call.args[0]);
-        auto f=methods.find(ctl.unit+"."+key(name));
-        if(ctl.kind=="窗口" && f!=methods.end()) return invoke(f.value(),args);
-        if(ctl.kind=="状态条") {
+        if(kind=="窗口" && isControl(call.args[0])) {
+            auto ctl=control(call.args[0]);
+            auto f=methods.find(ctl.unit+"."+key(name));
+            if(f!=methods.end()) return invoke(f.value(),args);
+        }
+        if(kind=="状态条") {
             static const auto api=nativeLibrary("iext");
             int op=-1;
             for(auto idx:api.members.value(2)) if(api.commands[idx]==name) op=idx;

@@ -93,17 +93,6 @@ Str unquote(const Str &s) {
     return a.at(0).toString();
 }
 
-static QTextCodec *codec() {
-    static auto c = QTextCodec::codecForName("GB18030");
-    require(c, "当前 Qt 缺少 GB18030 编解码器");
-    return c;
-}
-Str gb(const Bytes &s) { return codec()->toUnicode(s); }
-Bytes toGb(const Str &s) {
-    auto b = codec()->fromUnicode(s);
-    require(gb(b) == s, "原格式不能表示该字符 " + s.left(64));
-    return b;
-}
 Str basicType(Id type) { return names.value(type); }
 Id basicId(const Str &name) {
     return names.key(name == "字节集型" ? "字节集" : name, ~Id(0));

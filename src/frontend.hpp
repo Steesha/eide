@@ -18,6 +18,9 @@ struct V {
     T t=Void;
     Value *v=nullptr;
     T elem=Void;
+    Str widget;
+    V()=default;
+    V(T t,Value *v,T elem=Void,Str kind={}):t(t),v(v),elem(elem),widget(std::move(kind)){}
 };
 struct Slot {
     T t=Void;
@@ -26,6 +29,7 @@ struct Slot {
     QVector<int> dims;
     Value *present=nullptr;
     bool refField=false;
+    Str widget;
     Slot()=default;
     Slot(T t,Value *addr,T elem=Void): t(t),addr(addr),elem(elem){}
 };
@@ -155,6 +159,8 @@ struct Generator {
     bool isControl(const Expr &x);
     V get(const Expr &x);
     V command(const Expr &call);
+    V itemCommand(V object,const Expr &call);
+    static bool binaryProperty(const Str &kind,const Str &name);
     void initForms();
     void bind();
     void line(const Line &l);

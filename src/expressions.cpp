@@ -113,11 +113,11 @@ V Generator::expr(const Expr &x) {
     case Expr::Boolean:return boolean(x.text=="真");
     case Expr::Name:
         if(auto a=lookup(x.text);a.addr) return load(a);
-        if(isControl(x)) return {Widget,str(control(x).path)};
+        if(isControl(x)) {auto c=control(x);return {Widget,str(c.path),Void,c.kind};}
         fail("未声明的变量 "+x.text);
     case Expr::Index:return load(address(x));
     case Expr::Member:
-        if(controls.contains(key(x.format()))) return {Widget,str(control(x).path)};
+        if(controls.contains(key(x.format()))) {auto c=control(x);return {Widget,str(c.path),Void,c.kind};}
         return get(x);
     case Expr::Call:return builtin(x);
     case Expr::Operator:return operation(x.text,x.args);
@@ -229,6 +229,14 @@ V Generator::builtin(const Expr &call) {
     if(!call.args[0].empty()) return command(call);
     if(auto f=function(name)) return invoke(*f,args,nullptr,true);
     if(auto it=imports.constFind(key(name));it!=imports.cend()) return invokeExternal(it.value(),args);
+    static const QSet<Str> implicitWindow{"销毁","获取焦点","可有焦点","取用户区宽度","取用户区高度","禁止重画",
+        "允许重画","重画","部分重画","取消重画","刷新显示","移动","调整层次","弹出菜单"};
+    if(proc && implicitWindow.contains(name) && windows.values().contains(proc->unit)) {
+        auto member=call;
+        member.args[0].kind=Expr::Name;
+        member.args[0].text="本窗口";
+        return command(member);
+    }
     auto arity=[&](int min,int max) {
         if(args.size()<min || args.size()>max) fail(name+" 参数数量不正确");
     };
