@@ -1,5 +1,6 @@
 #include "wire.hpp"
 #include <QRegularExpression>
+#include <QDateTime>
 #include <QMutex>
 #include <array>
 #include <optional>
@@ -258,6 +259,9 @@ public:
                     Library::Signature sig;
                     sig.result=typeName(u(entry+16));
                     auto state=category>>16;
+                    sig.abi.emplace();
+                    sig.abi->result=u(entry+16);
+                    sig.abi->flags=state;
                     if(state&64) sig.result+="[]";
                     sig.variadic=state&32;
                     auto n=u(entry+28);
@@ -266,6 +270,7 @@ public:
                     for(Id j=0;j<n;++j) {
                         auto a=params+24*j;
                         Id flags=u(a+20);
+                        sig.abi->parameters.append({u(a+12),flags});
                         Str text=name(a)+" "+typeName(u(a+12));
                         if(flags&12) text+=" 参考";
                         if(flags&40) text+=" 数组";
@@ -383,6 +388,7 @@ void Library::applyReferences(const Json &reference) {
         bool ok;
         int id=it.key().toInt(&ok);
         require(ok && id>=0 && id<commands.size() && it.value().isObject(),"支持库命令签名无效");
+        if(signatures.value(id).abi) continue;
         auto sig=it.value().toObject();
         Signature s;
         s.result=sig["返回"].toString();
@@ -411,23 +417,39 @@ void Library::applyReferences(const Json &reference) {
         events[it.key().toInt()]=names;
     }
 }
+Library readNpk(const Str &path,const Bytes &data);
+Library dynamicVcl(const Bytes &image);
 Library Library::fromFile(const Str &path) {
-    Library x=Image(readFile(path)).load();
+    auto data=readFile(path);
+    if(path.endsWith(".npk",Qt::CaseInsensitive)) return readNpk(path,data);
+    Library x;
+    try {x=Image(data).load();}
+    catch(const Error &) {
+        if(!data.startsWith("MZ")) throw;
+        x=dynamicVcl(data);
+        if(x.guid.isEmpty()) throw;
+    }
     x.name=QFileInfo(path).completeBaseName();
     if(key(x.guid)=="d09f2340818511d396f6aaf844c7e325") coreFallback(x);
     return x;
 }
 Library Library::load(const Str &folder,const Str &name,const Str &guid) {
-    static QMap<Str,Library> cache;
+    struct Cached {Library lib; qint64 size,mtime;};
+    static QMap<Str,Cached> cache;
     static QMutex mutex;
     QMutexLocker lock(&mutex);
     Str k=folder+"/"+name.toLower()+":"+key(guid);
-    if(cache.contains(k)) return cache[k];
     Library result;
+    qint64 size=-1,mtime=-1;
     if(!folder.isEmpty() && safeName(name)==name) {
         QDir d(folder);
-        for (auto &file:d.entryList(QDir::Files)) {
+        auto preferred=name+".fne";
+        auto files=QFileInfo(d.filePath(preferred)).isFile()?QStringList{preferred}:d.entryList(QDir::Files);
+        for (auto &file:files) {
             if(file.compare(name+".fne", Qt::CaseInsensitive)!=0) continue;
+            QFileInfo info(d.filePath(file));
+            size=info.size();mtime=info.lastModified().toMSecsSinceEpoch();
+            if(auto it=cache.constFind(k);it!=cache.cend() && it->size==size && it->mtime==mtime) return it->lib;
             try {
                 auto x=fromFile(d.filePath(file));
                 if (guid.isEmpty() || key(guid)==key(x.guid)) result=x;
@@ -435,11 +457,12 @@ Library Library::load(const Str &folder,const Str &name,const Str &guid) {
             break;
         }
     }
+    if(result.guid.isEmpty()) result=nativeLibrary(name,guid);
     result.name=name;
     if (name.compare("krnln",Qt::CaseInsensitive)==0 &&
         (guid.isEmpty() || key(guid)=="d09f2340818511d396f6aaf844c7e325"))
         coreFallback(result);
-    if(cache.size()<256) cache[k]=result;
+    if(size>=0 && !result.guid.isEmpty() && cache.size()<256) cache[k]={result,size,mtime};
     return result;
 }
 } // namespace e

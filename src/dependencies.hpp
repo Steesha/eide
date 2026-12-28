@@ -26,6 +26,7 @@ struct Dependencies {
     void locate(Project &p,int index,const Str &filename) const;
     static void addModule(Project &p,const Str &filename);
     static void addLibrary(Project &p,const Str &filename);
+    static void materializeLibraries(Project &p);
     static void rebase(Project &p,const Str &directory);
 };
 Str hostPlatform();

@@ -319,6 +319,11 @@ void Workbench::fillLibrary() {
             for(auto index:lib.members.value(i+1)) cmd(t,index);
             for(auto &field:lib.props.value(i+1)) if(!field.isEmpty()) node(t,field,6);
         }
+        QMap<Str,QTreeWidgetItem*> wrapped;
+        for(auto &item:lib.completions) {
+            if(item.owner.isEmpty()) wrapped[item.name]=node(types,item.name,5,item.help);
+            else node(wrapped.value(item.owner,types),item.name,6,item.help);
+        }
         auto constants=node(root,"常量",7);
         for(auto &c:lib.constants) if(!c.isEmpty()) node(constants,c,8)->setData(0,Qt::UserRole+2,"#"+c);
     }

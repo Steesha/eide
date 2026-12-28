@@ -394,8 +394,11 @@ Bytes compile(const Project &project,Output kind) {
     require(target,Str::fromStdString(diagnostic));
     std::unique_ptr<TargetMachine> machine(target->createTargetMachine(triple,"generic","",TargetOptions(),Reloc::PIC_));
     require(bool(machine),"无法创建 LLVM 目标机");
-    auto linked=Dependencies::inspect(project).link(project);
+    auto deps=Dependencies::inspect(project);
+    auto linked=deps.link(project);
     ir::Generator gen(linked);
+    for(const auto &d:deps.items)
+        if(d.kind==DependencyKind::Library) gen.addLibrary(d.library);
     gen.module.setTargetTriple(triple);
     gen.module.setDataLayout(machine->createDataLayout());
     gen.generate();

@@ -127,8 +127,8 @@ int run(QStringList args) {
     if(cmd=="add") {
         require(path.endsWith(".eproj",Qt::CaseInsensitive),"请指定 .eproj 工程");
         if(dest.endsWith(".ec",Qt::CaseInsensitive)) Dependencies::addModule(p,dest);
-        else if(dest.endsWith(".fne",Qt::CaseInsensitive)) Dependencies::addLibrary(p,dest);
-        else fail("需要 .ec 易模块或 .fne 支持库");
+        else if(dest.endsWith(".fne",Qt::CaseInsensitive) || dest.endsWith(".npk",Qt::CaseInsensitive)) Dependencies::addLibrary(p,dest);
+        else fail("需要 .ec 易模块或 .fne、.npk 支持库");
         p.write(path,true);
         out<<Dependencies::inspect(p).summary()<<Qt::endl;
         return 0;

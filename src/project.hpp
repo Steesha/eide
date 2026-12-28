@@ -11,6 +11,7 @@
 #include <QTemporaryDir>
 #include <QVector>
 #include <stdexcept>
+#include <optional>
 
 namespace e {
 using Json = QJsonObject;
@@ -75,8 +76,24 @@ struct Library {
         Str result;
         QStringList args;
         bool variadic=false;
+        // The typed interface is read from the SDK or the native implementation.
+        // A project only stores an editing snapshot.
+        struct Parameter { Id type,flags; };
+        struct Abi {
+            Id result=0, flags=0;
+            QVector<Parameter> parameters;
+        };
+        std::optional<Abi> abi;
+        Signature()=default;
+        Signature(Str result,QStringList args,bool variadic=false)
+            :result(std::move(result)),args(std::move(args)),variadic(variadic){}
     };
     QMap<int, Signature> signatures;
+    QMap<int,Str> nativeSymbols;
+    QMap<Str,QJsonValue> constantValues;
+    struct Translation {Str name, owner, help;};
+    QVector<Translation> completions;
+    Str interfaceData;
     QMap<int, QStringList> props, propTypes, events;
     QMap<int, QVector<int>> members;
     static const QStringList &commonEvents();
@@ -88,6 +105,7 @@ struct Library {
     static Library fromFile(const Str &path);
     static Library load(const Str &folder, const Str &name, const Str &guid = {});
 };
+Library nativeLibrary(const Str &name,const Str &guid={});
 void coreSymbols(Library &lib);
 const QMap<Str,double> &coreNumbers();
 Str libraryPath(const Str &input = {});

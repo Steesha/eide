@@ -4,7 +4,7 @@ namespace e::ide {
 namespace {
 Str choose(QWidget *parent,bool module,Str folder,const Str &name={}) {
     auto title=module?"选择易模块":"选择支持库";
-    auto filter=module?"易模块 (*.ec *.EC)":"易语言支持库 (*.fne *.FNE)";
+    auto filter=module?"易模块 (*.ec *.EC)":"易语言支持库 (*.fne *.FNE *.npk *.NPK)";
     if(!name.isEmpty()) folder=QDir(folder).filePath(name);
     return QFileDialog::getOpenFileName(parent,title,folder,filter);
 }
@@ -102,7 +102,8 @@ bool Workbench::manageDependencies(bool missingOnly) {
         if(!d.requested.isEmpty()) lines<<"所需文件    "+d.requested;
         if(!d.path.isEmpty()) lines<<QDir::toNativeSeparators(d.path);
         if(d.kind==DependencyKind::External) lines<<d.key;
-        if(d.kind==DependencyKind::Library && !d.builtin)
+        if(d.name.endsWith(".npk",Qt::CaseInsensitive)) lines<<"COM 包装库需要 Windows 和已安装的 COM 组件。";
+        else if(d.kind==DependencyKind::Library && !d.builtin)
             lines<<"原版 FNE 使用 Windows x86 接口。识别命令表可用于编辑，运行还需要目标平台的实现。";
         detail->setPlainText(lines.join("\n"));
     };
@@ -149,7 +150,7 @@ bool Workbench::manageDependencies(bool missingOnly) {
         auto d=deps.items.at(i);
         bool module=d.kind==DependencyKind::Module;
         auto name=QFileInfo(d.requested).fileName();
-        if(name.isEmpty()) name=d.name+(module?".ec":".fne");
+        if(name.isEmpty()) name=d.name+(module?".ec":d.name.endsWith(".npk",Qt::CaseInsensitive)?"":".fne");
         auto file=choose(&dialog,module,folder(draft,module),name);
         if(!file.isEmpty()) apply([&](Project &next){deps.locate(next,i,file);});
     };

@@ -147,6 +147,11 @@ V Generator::expr(const Expr &x) {
             if(std::trunc(n)==n && n>=INT32_MIN && n<=INT32_MAX) return integer(int(n));
             return {Real,ConstantFP::get(type(Real),n)};
         }
+        if(libraryConstants.contains(k)) {
+            auto value=libraryConstants.value(k);
+            if(value.isString()) return literal(value.toString().toUtf8());
+            return integer(value.toInt());
+        }
         fail("未定义常量 #"+x.text);
     }
     case Expr::Array:{
@@ -366,6 +371,9 @@ V Generator::builtin(const Expr &call) {
         "计次循环尾","变量循环首","变量循环尾","到循环尾","跳出循环","返回","结束","相乘","相除","整除","求余数","相加","相减","负"};
     int id=commands.indexOf(name);
     if(id>=15) return operation(operatorName(id),args);
+    if(auto it=nativeCommands.constFind(key(name));it!=nativeCommands.cend()) return invokeNative(*it,args);
+    if(unported.contains(key(name)))
+        fail("支持库 "+unported[key(name)]+" 的命令 "+name+" 缺少原生实现，不能直接调用原版 x86 FNE");
     fail("尚未实现命令或缺少子程序 "+name);
 }
 } // namespace e::ir

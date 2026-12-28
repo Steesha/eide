@@ -234,7 +234,8 @@ void readLibraries(State &st,Project &p,Reader &r,const Str &folder,const QMap<S
         auto n=parts.value(0);
         auto lib=resolved.contains(n)?resolved[n]:Library::load(folder,n,parts.value(1));
         st.names.libs.append(lib);
-        Json ref{{"名称",n},{"标识",parts.value(1)},{"版本",parts.value(2)+"."+parts.value(3)},{"说明",parts.mid(4).join("\r")}};
+        Json ref{{"名称",n},{"标识",parts.value(1)},{"版本",parts.value(2)+"."+parts.value(3)},{"说明",parts.value(4)}};
+        if(parts.size()>5) ref["附加信息"]=parts.mid(5).join("\r");
         if(parts.size()<5 || toGb(gb(raw))!=raw) ref["原值"]=bin(raw);
         p.add("支持库",p.uniquePath("支持库",n,".elib"),dump(ref));
     }
@@ -252,19 +253,23 @@ Bytes writeLibraries(State &st,const Project &p,const Str &folder) {
         lib.applyReferences(j["引用"].toObject());
         st.names.libs.append(lib);
         Str ref=QStringList{n,g,versions.value(0),versions.value(1),j["说明"].toString()}.join("\r");
+        if(j.contains("附加信息")) ref+="\r"+j["附加信息"].toString();
         records+=blob(j.contains("原值")?bytes(j["原值"]):toGb(ref));
         cmd+=dword(lib.commands.size());
         types+=word(lib.types.size());
         constants+=word(lib.constants.size());
     }
-    if(st.names.libs.isEmpty() && !st.layout.contains("库统计")) {
-        auto lib=Library::load(folder,"krnln");
-        st.names.libs.append(lib);
-        records+=string("krnln\rd09f2340818511d396f6aaf844c7e325\r5\r7\r系统核心支持库");
-        cmd=dword(688);types=word(51);constants=word(335);
+    require(st.names.libs.size()<=65535,"支持库数量超过原格式上限");
+    auto fields=dword(0x030bef3f)+blob(cmd)+blob(types)+blob(constants);
+    if(st.layout.contains("库统计")) {
+        Reader saved(bytes(st.layout["库统计"]));
+        auto prefix=saved.take(4);
+        auto oldCmd=saved.blob(),oldTypes=saved.blob(),oldConstants=saved.blob();
+        if(oldCmd.size()<cmd.size() && oldTypes.size()*2==oldCmd.size() && oldConstants.size()==oldTypes.size()) {
+            fields=prefix+blob(oldCmd+cmd.mid(oldCmd.size()))+blob(oldTypes+types.mid(oldTypes.size()))+
+                          blob(oldConstants+constants.mid(oldConstants.size()));
+        } else fields=saved.data;
     }
-    auto fields=st.layout.contains("库统计")?bytes(st.layout["库统计"]):
-        dword(0x030bef3f)+blob(cmd)+blob(types)+blob(constants);
     auto config=st.layout.contains("程序配置")?bytes(st.layout["程序配置"]):Bytes(16,0);
     return fields+word(st.names.libs.size())+records+config;
 }
@@ -935,10 +940,11 @@ Bytes encodeLegacy(const Project &input,const Str &libDir) {
     input.validate();
     Project p=input;
     State st;
-    st.layout=p.index["原格式"].toObject();
+    st.layout=p.index.value("原格式").toObject();
     bool module=p.index["类型"]=="易模块";
     if(st.layout.contains("最后编号")) st.next=id(st.layout["最后编号"]);
     auto src=Source::parse(p);
+    Dependencies::materializeLibraries(p);
     checkLegacyTarget(p,src);
     ModuleImports imports;
     imports.declare(p,src);

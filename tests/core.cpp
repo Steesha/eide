@@ -210,6 +210,54 @@ void testExamples() {
     test(!compile(imported,Output::IR).contains("@main("),"易模块不含入口");
     test(compile(imported,Output::Object).size()>64,"易模块目标文件");
 }
+void testNativeLibraries() {
+    QTemporaryDir empty;
+    test(empty.isValid(),"空库目录");
+    auto previous=qgetenv("ECC_LIB");
+    qputenv("ECC_LIB",empty.path().toUtf8());
+    auto p=Project::read("examples/农历日期/农历日期.eproj");
+    auto deps=Dependencies::inspect(p);
+    test(deps.targets==allPlatforms() && deps.problems().isEmpty() && deps.items.last().builtin,
+         "无原版 FNE 时解析原生支持库");
+    auto ir=compile(p,Output::IR);
+    test(ir.contains("@e_lunar_to_solar(") && !ir.contains("@e_native_symbol(") && !ir.contains(".fne"),
+         "LLVM 直接调用本机支持库");
+    auto original=encodeLegacy(p,{});
+    auto standalone=empty.filePath("春节.ecc");
+    saveFile(standalone,p.files.value(p.paths("源码").first()));
+    auto standaloneFile=encodeLegacy(e::open(standalone),{});
+    auto explicitRefs=decodeLegacy(standaloneFile,{});
+    test(explicitRefs.paths("支持库").size()==2 && json(explicitRefs.files[explicitRefs.paths("支持库").at(1)])["名称"]=="CnCalendar" &&
+         compile(explicitRefs,Output::IR).contains("@e_lunar_to_solar(") && encodeLegacy(explicitRefs,{})==standaloneFile,
+         "独立 .ecc 的支持库声明编入旧格式");
+    auto q=decodeLegacy(original,{});
+    test(encodeLegacy(q,{})==original,"无原版库时重新读取及写出农历工程");
+    test(run(q)=="甲辰年(龙)正月初一 2024-2-10\n甲辰 丙寅 甲辰 甲子\n立春 2024年2月4日16时26分47秒 龙\n",
+         "原生农历日期支持库");
+    auto a=console(R"ecc(.局部变量 年, 整数型
+.局部变量 月, 整数型
+.局部变量 日, 整数型
+.局部变量 闰, 逻辑型
+.局部变量 序号, 整数型
+.局部变量 值, 日期时间型
+公历转农历 ([2023年3月22日], 年, 月, 日, 闰)
+调试输出 (年, 月, 日, 闰, 取农历闰月 (年), 取农历月总天数 (年, 月, 闰))
+调试输出 (取农历年总天数 (2024), 取农历年总天数 (2023), 取农历闰月 (2100))
+调试输出 (取属相 ([2024年2月4日16时26分46秒]), 取属相 ([2024年2月4日16时26分47秒], 序号), 序号)
+调试输出 (取农历节气 (2024, 1, 10, 假, 序号), 序号, 取年属相 (2023))
+调试输出 (取天干地支 (2, 4), 取六十甲子 (60), 取六十甲子纳音 (取六十甲子 (1)))
+调试输出 (农历转公历 (2024, 1, 30, 假, 值), 农历转公历 (年, 月, 日, 闰, 值), 格式化日期 (值, “%M%D”))
+取四柱序号 ([2024年2月10日23时0分0秒], 年, 月, 日, 序号)
+调试输出 (年, 月, 日, 序号)
+返回 (0))ecc");
+    a.add("源码","库.ecc",".支持库 CnCalendar\n");
+    test(run(a)=="2023 2 1 真 2 29\n354 384 -1\n兔 龙 5\n雨水 2 兔\n乙卯 癸亥 海中金\n假 真 闰二月初一\n41 3 42 13\n",
+        "命令返回值、可选参数、参考参数、闰月、立春和子时");
+    auto invalid=console("取年属相 (2024, 1)");
+    invalid.add("源码","库.ecc",".支持库 CnCalendar\n");
+    reject([&]{compile(invalid,Output::Check);},"不可赋值");
+    if(previous.isNull()) qunsetenv("ECC_LIB");else qputenv("ECC_LIB",previous);
+}
 void testDependencies() {
     auto cross=Project::read("examples/跨平台外部命令/跨平台外部命令.eproj");
     auto allowed=Dependencies::inspect(cross);
@@ -340,6 +388,13 @@ void testLegacy() {
     auto modern=e::open("installed/e/samples/易包/使用易包输出类/test.e");
     auto refs=Dependencies::inspect(modern);
     test(refs.modules.size()==1 && refs.modules.first().path.endsWith("my_ec20.ec"),"新版易模块记录段与相邻目录");
+    auto reports=e::open("installed/e/samples/行业控件/Grid++report报表控件/例程/ManualFillRecord.e");
+    auto com=Dependencies::inspect(reports);
+    test(com.problems().isEmpty() && com.items.last().name=="gregn45.npk" &&
+         !com.items.last().library.completions.isEmpty() && com.targets==QStringList{"Windows"},
+         "原版相邻 NPK 的接口及平台");
+    test(Library::fromFile("installed/e/lib/vclbase.fne").commands.contains("置单元格文本") &&
+         Library::fromFile("installed/e/lib/jedi.fne").commands.size()==9,"动态登记的库命令表");
     auto module=e::open("installed/e/ecom/模块_数制转换.ec");
     auto file=module.paths("源码").first();
     module.files[file].replace("模块_进制转换","模块_新转换");
@@ -364,7 +419,7 @@ int main(int argc,char **argv) {
         testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
-        testExamples();testDependencies();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
+        testExamples();testNativeLibraries();testDependencies();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;
     } catch(const std::exception &ex) {logOut<<Str::fromUtf8(ex.what())<<Qt::endl;return 1;}

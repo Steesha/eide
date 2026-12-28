@@ -41,6 +41,9 @@ Str relative(const Project &p,const Str &filename) {
 void intersect(QStringList &available,const QStringList &wanted) {
     for(int i=available.size()-1;i>=0;--i) if(!wanted.contains(available[i])) available.removeAt(i);
 }
+Str libraryFile(Str name) {
+    return name.endsWith(".npk",Qt::CaseInsensitive)?name:name+".fne";
+}
 Str actualFile(const Str &dir,const Str &name) {
     if(dir.isEmpty() || name.isEmpty()) return {};
     QDir folder(dir);
@@ -67,6 +70,7 @@ Str findFile(const Project &p,Str request,const Str &fallback,bool module) {
     QStringList folders;
     if(!p.root.isEmpty())
         folders<<p.root<<p.root+(module?"/模块":"/支持库")<<p.root+(module?"/ecom":"/lib");
+    if(!module && !p.root.isEmpty()) folders<<p.root+"/NPK"<<p.root+"/npk";
     auto env=qEnvironmentVariable(module?"ECC_MODULE_PATH":"ECC_LIB_PATH");
     folders<<env.split(QDir::listSeparator(),Qt::SkipEmptyParts);
     Str folder=installed(p);
@@ -87,6 +91,12 @@ bool core(const Json &ref) {
 }
 bool builtin(const Json &ref) {
     if(core(ref)) return true;
+    auto port=nativeLibrary(ref["名称"].toString(),ref["标识"].toString());
+    if(!port.name.isEmpty()) {
+        auto v=ref["版本"].toString().split('.');
+        int major=v.value(0).toInt();
+        return major<port.major || (major==port.major && v.value(1).toInt()<=port.minor);
+    }
     // This particular control has a native implementation in the Qt runtime.
     if(ref["名称"].toString().compare("iext3",Qt::CaseInsensitive)!=0) return false;
     auto spec=ref["引用"].toObject();
@@ -101,13 +111,24 @@ Library verifyLibrary(const Json &ref,const Str &path) {
     else require(!lib.name.compare(ref["名称"].toString(),Qt::CaseInsensitive),"支持库名称不匹配，实际 "+lib.name);
     auto version=ref["版本"].toString().split('.');
     if(version.value(0).toInt()>0)
-        require(lib.major==version.value(0).toInt() && lib.minor>=version.value(1).toInt(),
+        require(lib.major>version.value(0).toInt() || (lib.major==version.value(0).toInt() && lib.minor>=version.value(1).toInt()),
             Str("支持库版本不兼容，需要 %1，实际 %2.%3").arg(ref["版本"].toString()).arg(lib.major).arg(lib.minor));
+    auto snapshot=ref["引用"].toObject();
+    for(auto kind:{"命令","类型","常量"}) {
+        auto recorded=snapshot[kind].toObject();
+        auto &current=Str(kind)=="命令"?lib.commands:Str(kind)=="类型"?lib.types:lib.constants;
+        for(auto it=recorded.begin();it!=recorded.end();++it) {
+            auto actual=current.value(it.key().toInt());
+            if(!actual.isEmpty() && !it.value().toString().isEmpty())
+                require(actual==it.value().toString(),Str(kind)+"编号 "+it.key()+" 的名称不匹配，需要 "+it.value().toString()+"，实际 "+actual);
+        }
+    }
     return lib;
 }
 Json describeLibrary(const Library &lib,const Str &path) {
     Json ref{{"名称",lib.name},{"说明",lib.caption},{"标识",lib.guid},{"版本",Str("%1.%2").arg(lib.major).arg(lib.minor)}};
     if(!path.isEmpty()) ref["路径"]=path;
+    if(!lib.interfaceData.isEmpty()) ref["附加信息"]=lib.interfaceData;
     QSet<Str> all;
     for(auto &list:{lib.commands,lib.constants,lib.types}) for(auto &s:list) if(!s.isEmpty()) all.insert(s);
     for(auto &props:lib.props) for(auto &s:props) if(!s.isEmpty()) all.insert(s);
@@ -116,8 +137,7 @@ Json describeLibrary(const Library &lib,const Str &path) {
 }
 }
 QStringList libraryTargets(const Json &ref) {
-    if(builtin(ref)) return allPlatforms();
-    if(!ref.contains("平台")) return {"Windows"};
+    if(!ref.contains("平台")) return builtin(ref)?allPlatforms():QStringList{"Windows"};
     QStringList targets;
     auto data=ref["平台"];
     auto list=data.isArray()?data.toArray():List{data};
@@ -290,9 +310,9 @@ Dependencies Dependencies::inspect(const Project &p) {
             if(d.builtin) d.library=Library::load(folder,d.name,ref["标识"].toString());
             else {
                 try {
-                    if(!owner.isEmpty()) d.path=overridePath(d.name+".fne");
-                    if(d.path.isEmpty()) d.path=findFile(project,d.requested,d.name+".fne",false);
-                    require(!d.path.isEmpty(),"未找到 "+d.name+".fne");
+                    if(!owner.isEmpty()) d.path=overridePath(libraryFile(d.name));
+                    if(d.path.isEmpty()) d.path=findFile(project,d.requested,libraryFile(d.name),false);
+                    require(!d.path.isEmpty(),"未找到 "+libraryFile(d.name));
                     d.library=verifyLibrary(ref,d.path);
                 } catch(const Error &error) {d.problem=error.message;d.library.name=d.name;}
             }
@@ -391,6 +411,34 @@ void Dependencies::addLibrary(Project &p,const Str &file) {
     auto full=describeLibrary(lib,relative(p,file));
     p.add("支持库",p.uniquePath("支持库",lib.name,".elib"),dump(full));
 }
+void Dependencies::materializeLibraries(Project &p) {
+    auto paths=p.paths("支持库");
+    QSet<Str> existing;
+    for(const auto &file:paths) existing.insert(json(p.files.value(file))["名称"].toString().toCaseFolded());
+    if(!p.index.contains("原格式") && !existing.contains("krnln")) {
+        auto core=Project::create("核心",false);
+        auto file=p.uniquePath("支持库","krnln",".elib");
+        p.files[file]=core.files[core.paths("支持库").first()];
+        paths.prepend(file);
+        p.index["支持库"]=List::fromStringList(paths);
+        existing.insert("krnln");
+    }
+    // In standalone .ecc files the directive is the only record of a reference.
+    // Append new libraries, preserving the numeric indices of imported ones.
+    for(auto &l:imports(p)) if(l.directive=="支持库") {
+        auto name=unquoted(l.name());
+        if(name.endsWith(".fne",Qt::CaseInsensitive)) name.chop(4);
+        if(existing.contains(name.toCaseFolded())) continue;
+        if(name.isEmpty()) l.error("请输入支持库名称");
+        auto lib=nativeLibrary(name);
+        if(lib.name.isEmpty()) {
+            auto path=findFile(p,{},libraryFile(name),false);
+            if(path.isEmpty()) l.error("未找到 "+libraryFile(name));
+            addLibrary(p,path);
+        } else p.add("支持库",p.uniquePath("支持库",name,".elib"),dump(describeLibrary(lib,{})));
+        existing.insert(name.toCaseFolded());
+    }
+}
 void Dependencies::addModule(Project &p,const Str &file) {
     require(file.endsWith(".ec",Qt::CaseInsensitive),"请选择 .ec 易模块");
     auto module=e::open(file);
@@ -429,7 +477,7 @@ void Dependencies::locate(Project &p,int index,const Str &file) const {
             if(d.owner.isEmpty()) addLibrary(p,file);
             else {
                 auto overrides=p.index.value("依赖位置").toObject();
-                overrides[d.name+".fne"]=relative(p,file);
+                overrides[libraryFile(d.name)]=relative(p,file);
                 p.index["依赖位置"]=overrides;
             }
         } else {

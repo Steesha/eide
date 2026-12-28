@@ -14,30 +14,10 @@
 #include <io.h>
 #endif
 
+#include "rt.hpp"
+using namespace e::rt;
 namespace {
-using i32=int32_t;
-using i64=int64_t;
-[[noreturn]] void error(const QString &msg) {
-    std::fprintf(stderr,"运行错误  %s\n",msg.toUtf8().constData());
-    std::exit(1);
-}
-struct Object {
-    int refs=1;
-    virtual ~Object()=default;
-};
-struct Text: Object {
-    QByteArray data;
-    explicit Text(QByteArray s):data(std::move(s)){}
-};
-void release(Object *o) {if(o && --o->refs==0) delete o;}
-Object *retain(Object *o) {if(o) ++o->refs;return o;}
 Object *copyObject(Object *o);
-QByteArray bytes(const Object *t) {return t?static_cast<const Text*>(t)->data:QByteArray{};}
-QString str(const Object *o) {return QString::fromUtf8(bytes(o));}
-Object *text(const QString &s) {return new Text(s.toUtf8());}
-Object *text(const char *s) {return new Text(s);}
-QByteArray ansi(const QString &s) {return QTextCodec::codecForName("GB18030")->fromUnicode(s);}
-QString decode(const QByteArray &s) {return QTextCodec::codecForName("GB18030")->toUnicode(s);}
 struct Array: Object {
     union Slot {
         i64 value;

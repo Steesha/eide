@@ -47,6 +47,10 @@ struct Foreign {
     Line head;
     QVector<Line> parameters;
 };
+struct NativeCommand {
+    Str symbol,lib,name;
+    Library::Signature::Abi abi;
+};
 struct Aggregate {
     Str name;
     Line head;
@@ -77,6 +81,9 @@ struct Generator {
     Source source;
     QMap<Str,Proc> methods;
     QMap<Str,Foreign> imports;
+    QMap<Str,NativeCommand> nativeCommands;
+    QMap<Str,QJsonValue> libraryConstants;
+    QMap<Str,Str> unported;
     QMap<Str,T> userTypes;
     QMap<T,Aggregate> aggregates;
     QSet<Str> widgetTypes;
@@ -126,6 +133,8 @@ struct Generator {
     void declarations();
     void declareImports();
     V invokeExternal(const Foreign &target,const QVector<Expr> &args);
+    void addLibrary(const Library &lib);
+    V invokeNative(const NativeCommand &command,const QVector<Expr> &args);
     void body(Proc &f);
     void mainFunction();
     void generate();

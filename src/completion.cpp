@@ -175,6 +175,10 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
             s.help=lib.help.value(id);s.unit=lib.caption;
             sdk<<s;
         };
+        for(auto &name:lib.completions) {
+            auto s=make(name.name,name.owner.isEmpty()?"数据类型":"COM 成员",{},name.owner);
+            s.help=name.help;s.unit=lib.caption;sdk<<s;
+        }
         QSet<int> members;
         for(int i=0;i<lib.types.size();++i) {
             auto type=lib.types[i];
