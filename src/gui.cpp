@@ -1,9 +1,10 @@
 #include "frontend.hpp"
+#include "hierarchy.hpp"
 
 namespace e::ir {
 void Generator::initForms() {
     const QStringList supported{"按钮","图形按钮","标签","编辑框","选择框","单选框","分组框","组合框","列表框",
-        "进度条","滑块条","纵向滚动条","横向滚动条","画板","图片框","时钟","颜色选择器"};
+        "进度条","滑块条","纵向滚动条","横向滚动条","画板","图片框","时钟","颜色选择器","选择夹","高级选择夹"};
     widgetTypes=QSet<Str>(supported.cbegin(),supported.cend());
     widgetTypes.insert("窗口");
     for(auto &path:project.paths("窗口")) {
@@ -12,6 +13,7 @@ void Generator::initForms() {
         require(!name.isEmpty() && !windows.contains(key(name)),"缺少窗口名称或窗口名重复 "+path);
         windows[key(name)]=unit;
         controls[key(name)]={name,"窗口",unit};
+        require(Hierarchy(f["组件"].toArray()).valid,path+" 组件父子关系循环");
         List widgets;
         for(auto item:f["组件"].toArray()) {
             auto c=item.toObject();
@@ -20,11 +22,12 @@ void Generator::initForms() {
             auto k=key(name+"."+n);
             require(!n.isEmpty() && !controls.contains(k),path+" 缺少组件名称或名称重复 "+n);
             controls[k]={name+"."+n,type,unit};
-            if(type=="图片框") {
+            if(type=="图片框" || type=="图形按钮" || type=="按钮") {
                 Str ref=c["图片"].toString();
                 if(ref.isEmpty()) {
-                    for(auto v:c["原格式"].toObject()["属性"].toArray())
-                        if(v.isObject()) {ref=v.toObject()["资源"].toString();break;}
+                    for(auto field:{"属性","前"}) if(ref.isEmpty())
+                        for(auto v:c["原格式"].toObject()[field].toArray())
+                            if(v.isObject()) {ref=v.toObject()["资源"].toString();break;}
                 }
                 if(!ref.isEmpty()) {
                     require(project.paths("资源").contains(ref),"找不到图片 "+ref);
@@ -67,7 +70,8 @@ V Generator::get(const Expr &x) {
     auto s=managedCall("e_get",{c.v,str(x.text)});
     if(x.text=="标题" || x.text=="内容" || x.text=="标记") return s;
     if(x.text=="可视" || x.text=="禁止" || x.text=="选中") return binary("＝",s,literal("真"));
-    if(QStringList{"左边","顶边","宽度","高度","现行选中项","位置","时钟周期","颜色","刷子颜色","画笔颜色"}.contains(x.text))
+    if(QStringList{"左边","顶边","宽度","高度","现行选中项","现行子夹","位置","时钟周期","颜色","刷子颜色","画笔颜色",
+                 "文本颜色","文本背景颜色","背景颜色","画板背景色","画笔粗细","画板宽度","画板高度"}.contains(x.text))
         return convert({Real,runtime("e_to_number",type(Real),{s.v})},Int);
     fail("未移植属性 "+x.text);
 }
@@ -95,7 +99,16 @@ V Generator::command(const Expr &call) {
         runtime("e_draw",type(Void),params);
         return {};
     }
-    static const QStringList names{"滚动写行","写文本行","加入文本","加入项目","清空","清除","获取焦点","销毁","关闭"};
+    if(name=="定位写出" || name=="定位写行") {
+        require(args.size()>=2,"定位写出需要坐标");
+        auto x=convert(expr(args[0]),Int).v;
+        auto y=convert(expr(args[1]),Int).v;
+        auto text=literal("");
+        for(int i=2;i<args.size();++i) if(!args[i].empty()) text=binary("＋",text,toText(expr(args[i])));
+        runtime("e_draw_text",type(Void),{object.v,x,y,text.v});
+        return {};
+    }
+    static const QStringList names{"滚动写行","写文本行","写出","滚动写出","加入文本","加入项目","清空","清除","获取焦点","销毁","关闭","刷新显示","调整层次"};
     require(names.contains(name),"尚未移植组件命令 "+name);
     auto value=literal("");
     for(auto &x:args) {

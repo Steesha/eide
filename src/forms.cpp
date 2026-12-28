@@ -53,19 +53,164 @@ Bytes join(const Project &p,const List &list) {
     return b;
 }
 
+// Every visual object starts with a variable-size header shared by the IDE.
+// Child IDs are ordered back to front within their parent. Zero separates
+// pages of a tab control. The mouse pointer and tag change all later offsets.
+Bytes common(const Bytes &q,Json &c,Json &layout) {
+    if(q.size()<77) return q.mid(20);
+    Reader r(q);
+    r.skip(20);
+    auto reserved=r.u32(),parent=r.u32(),n=r.u32();
+    require(n<=Id(r.left()/4),"子组件数量错误");
+    auto children=numbers(r.take(n*4));
+    auto mouse=r.blob();
+    auto tag=r.zero();
+    auto reserved2=r.u32(),flags=r.u32(),order=r.u32();
+    auto extra=r.take(24);
+    if(reserved || reserved2 || extra!=Bytes(24,0) || mouse.size()<4)
+        return q.mid(20);
+    layout["通用属性"]=true;
+    if(parent) c["父组件编号"]=double(parent);
+    if(!children.isEmpty()) {
+        List list;
+        for(auto child:children) list.append(double(child));
+        c["子组件编号"]=list;
+    }
+    c["鼠标指针"]=qint32(at(mouse,0));
+    if(mouse.size()>4) layout["指针图形"]=bin(mouse.mid(4));
+    c["标记"]=gb(tag);
+    if(tag!=toGb(gb(tag))) layout["标记原值"]=bin(tag);
+    c["可视"]=bool(flags&1);
+    c["禁止"]=bool(flags&2);
+    c["可停留焦点"]=bool(flags&4);
+    if(flags&~7u) layout["其它标志"]=double(flags&~7u);
+    if(order) c["停留次序"]=qint32(order);
+    return r.take(r.left());
+}
+Bytes emitCommon(const Json &c,const Json &layout,Id type) {
+    if(!layout.isEmpty() && !layout["通用属性"].toBool()) return {};
+    auto parent=c["父组件编号"];
+    auto children=c["子组件编号"].toArray();
+    Bytes data=dword(0)+dword(parent.isDouble()?id(parent):0)+dword(children.size());
+    for(auto v:children) data+=dword(id(v));
+    data+=blob(dword(c["鼠标指针"].toInt())+bytes(layout["指针图形"]));
+    auto tag=c["标记"].toString();
+    auto raw=bytes(layout["标记原值"]);
+    data+=layout.contains("标记原值") && gb(raw)==tag?raw+'\0':zstr(tag);
+    Id flags=layout.contains("其它标志")?id(layout["其它标志"]):0;
+    if(c["可视"].toBool(true)) flags|=1;
+    if(c["禁止"].toBool()) flags|=2;
+    if(c["可停留焦点"].toBool(type==0x1000b || type==0x10005 || type==0x1000c || type==0x1000d)) flags|=4;
+    return data+dword(0)+dword(flags)+dword(c["停留次序"].toInt())+Bytes(24,0);
+}
+struct Property {
+    const char *name;
+    int index;
+    bool flag=false;
+};
+QVector<Property> fields(Id type) {
+    switch(type) {
+    case 0x10001:return {{"边框",1},{"底色",3},{"控制按钮",6,true},{"最大化按钮",7,true},{"最小化按钮",8,true}};
+    case 0x10005:return {{"边框",1},{"文本颜色",2},{"背景颜色",3},{"隐藏选择",4,true},{"最大允许长度",5},
+        {"是否允许多行",6,true},{"滚动条",7},{"对齐方式",8},{"输入方式",9}};
+    case 0x10008:return {{"边框",1},{"画板背景色",2},{"画笔颜色",9},{"刷子颜色",11},{"文本颜色",12},{"文本背景颜色",13}};
+    case 0x10009:return {{"对齐方式",1},{"文本颜色",2},{"背景颜色",3}};
+    case 0x1000a:return {{"效果",1},{"边框",2},{"文本颜色",7},{"背景颜色",8},{"横向对齐方式",14},{"是否自动折行",15,true},{"纵向对齐方式",16}};
+    case 0x1000b:return {{"横向对齐方式",2},{"纵向对齐方式",3}};
+    case 0x1000c:case 0x1000d:return {{"文本颜色",6},{"背景颜色",7},{"选中",8,true}};
+    case 0x1000e:return {{"文本颜色",7},{"背景颜色",8}};
+    case 0x1000f:return {{"文本颜色",5},{"背景颜色",6},{"现行选中项",8}};
+    case 0x10011:case 0x10012:return {{"最小位置",1},{"最大位置",2},{"位置",5}};
+    case 0x10013:return {{"最大位置",5},{"位置",6}};
+    case 0x10015:return {{"表头方向",1},{"允许多行表头",2,true},{"现行子夹",3}};
+    case 0x1001c:return {{"颜色",1}};
+    case 0x10020:return {{"时钟周期",1}};
+    default:return {};
+    }
+}
+void readFields(Json &c,const Bytes &data,Id type) {
+    if(data.size()<4) return;
+    for(auto &field:fields(type)) {
+        int pos=4*field.index;
+        if(pos+4>data.size()) break;
+        auto value=at(data,pos);
+        c[field.name]=field.flag?QJsonValue(value!=0):QJsonValue(qint32(value));
+    }
+}
+Bytes writeFields(const Json &c,Bytes data,Id type) {
+    for(auto &field:fields(type)) {
+        int pos=4*field.index;
+        if(pos+4>data.size()) break;
+        if(!c.contains(field.name)) continue;
+        auto value=c[field.name];
+        if(field.flag && value.toBool()==bool(at(data,pos))) continue;
+        data.replace(pos,4,dword(field.flag?int(value.toBool()):value.toInt()));
+    }
+    return data;
+}
+struct TabNames {
+    bool advanced=false;
+    int offset=0,tail=0;
+    List names;
+    QVector<Bytes> details;
+    bool parse(const Bytes &data,bool extended) {
+        if(data.size()<24) return false;
+        advanced=extended;
+        try {
+            Reader r(data);
+            auto version=r.u32();
+            int count=0;
+            if(advanced) {
+                r.skip(76);
+                auto size=r.u32();
+                if(size>Id(r.left()) || r.u32()!=1) return false;
+                count=int(r.u32());
+            } else {
+                if(version!=2 && version!=3) return false;
+                r.skip(version==3?24:16);
+                r.blob();
+                count=r.u16();
+            }
+            if(count<1 || count>4096) return false;
+            offset=r.pos;
+            for(int i=0;i<count;++i) {
+                auto raw=r.blob();
+                auto name=gb(raw);
+                if(toGb(name)!=raw) return false;
+                names.append(name);
+                details.append(advanced?r.take(84):Bytes{});
+            }
+            tail=r.pos;
+            if(advanced && Id(tail-84)!=at(data,80)) return false;
+            return true;
+        } catch(const Error &) {return false;}
+    }
+    Bytes update(Bytes data,const List &titles) const {
+        if(titles==names) return data;
+        require(titles.size()==names.size(),"更改子夹数时需要重新分配组件所属的页");
+        Bytes entries;
+        for(int i=0;i<titles.size();++i) entries+=string(titles.at(i).toString())+details[i];
+        data.replace(offset,tail-offset,entries);
+        if(advanced) data.replace(80,4,dword(entries.size()+8));
+        return data;
+    }
+};
 int caption(const Bytes &q,Id type) {
-    if(q.size()<=77 || (type>>16)!=1) return -1;
+    if(q.size()<8 || (type>>16)!=1) return -1;
     int kind=type&65535;
     int trail;
     switch(kind) {
         case 1:trail=4;break;
-        case 10:trail=8;break;
-        case 11:case 9:case 12:case 13:trail=0;break;
-        case 5:trail=0;break;
+        case 5:case 10:case 12:trail=at(q,0)>=2?8:0;break;
+        case 11:case 9:case 13:trail=0;break;
         default:return -1;
     }
     int end=q.size()-trail;
-    for(int i=qMax(77,end-65540);i+4<=end;++i) {
+    if(kind==5 && q.size()>=74 && at(q,66)<=Id(q.size()-74)) {
+        int i=70+int(at(q,66));
+        if(at(q,i)<=Id(q.size()-i-4)) return i;
+    }
+    for(int i=qMax(4,end-65540);i+4<=end;++i) {
         int n=end-i-4;
         if(at(q,i)!=Id(n)) continue;
         auto data=q.mid(i+4,n);
@@ -104,6 +249,15 @@ Json control(State &st, Project &p, Id id, const Bytes &payload, const Str &wind
         c["顶边"]=qint32(at(q,8));
         c["宽度"]=qint32(at(q,12));
         c["高度"]=qint32(at(q,16));
+        q=common(q,c,layout);
+        if(layout["通用属性"].toBool()) readFields(c,q,type);
+        if(kind=="选择夹" || kind=="高级选择夹") {
+            TabNames tabs;
+            if(tabs.parse(q,kind=="高级选择夹")) {
+                c["页标题"]=tabs.names;
+                c["现行子夹"]=qint32(at(q,12));
+            }
+        }
         int i=caption(q,type);
         auto textKey=type==0x10005?"内容":"标题";
         if(i>=0) {
@@ -111,11 +265,11 @@ Json control(State &st, Project &p, Id id, const Bytes &payload, const Str &wind
             auto data=q.mid(i+4,n);
             if(data.endsWith('\0')) { data.chop(1);layout["尾零"]=true; }
             c[textKey]=gb(data);
-            layout["前"]=parts(p,window+"_"+name,q.mid(20,i-20));
+            layout["前"]=parts(p,window+"_"+name,q.left(i));
             layout["后"]=parts(p,window+"_"+name,q.mid(i+4+n));
         } else {
             c[textKey]=type==0x1000b?"按钮":"";
-            layout["属性"]=parts(p,window+"_"+name,q.mid(20));
+            layout["属性"]=parts(p,window+"_"+name,q);
         }
     }
     c["原格式"]=layout;
@@ -128,6 +282,11 @@ Bytes standardProps(Id type,const Str &text) {
         case 0x10001:
             props=pack({5,2,1,0xff000000,0,0,1,1,1,0,0,1,0,0,1,0,0,0,0,0,0,0});
             return props+string(text)+dword(0);
+        case 0x10009: return pack({1,0,0,0xff000000,0})+string(text);
+        case 0x1000c:case 0x1000d: return pack({1,0,0,0,0,1,0,0xff000000,0,0,0})+string(text);
+        case 0x10020: return pack({1,1000});
+        case 0x1001c: return pack({1,0xffffff,0});
+        case 0x10015: return pack({2,0,0,0,0,0})+word(2)+string("子夹1")+string("子夹2");
         case 0x1000b: return pack({1,0,1,1,0,0})+string(text);
         case 0x1000a: return pack({2,0,8,0,0x808080,0xffffff,0x808080,0,0xff000000,1,0,
                             0x808080,0xffffff,0x808080,1,1,0,0,0})+string(text)+dword(0)+dword(0);
@@ -159,23 +318,33 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
     }
     b+=bytes(meta["句柄"]).leftJustified(4,'\0');
     for(auto key:{"左边","顶边","宽度","高度"}) b+=dword(c[key].toInt());
+    b+=emitCommon(c,meta,type);
+    auto update=[&](Bytes props) {
+        if(!meta.isEmpty() && !meta["通用属性"].toBool()) return props;
+        if(c.contains("页标题")) {
+            TabNames tabs;
+            if(tabs.parse(props,c["类型"]=="高级选择夹")) {
+                props=tabs.update(props,c["页标题"].toArray());
+                props.replace(12,4,dword(c["现行子夹"].toInt()));
+            }
+        }
+        return writeFields(c,props,type);
+    };
     if(meta.contains("前")) {
         auto data=toGb(title);
         if(meta["尾零"].toBool()) data+='\0';
-        return b+join(p,meta["前"].toArray())+blob(data)+join(p,meta["后"].toArray());
+        return b+update(join(p,meta["前"].toArray()))+blob(data)+join(p,meta["后"].toArray());
     }
     auto props=join(p,meta["属性"].toArray());
-    if(meta.isEmpty()) {
-        props=Bytes(57,0);
-        props.replace(12,4,dword(4));
-        props[25]=type==0x1000b || type==0x10005?5:1;
-    }
     Str original=type==0x1000b?"按钮":"";
-    if(title!=original) {
-        require(props.size()==57, "尚未识别该组件的标题字段 "+name);
+    bool defaults=meta.isEmpty() && (type==0x1000a || type==0x10005 || type==0x1000b ||
+        type==0x10009 || type==0x1000c || type==0x1000d || type==0x10020 || type==0x1001c || type==0x10015);
+    if(title!=original || defaults) {
+        int remaining=meta.isEmpty() || meta["通用属性"].toBool()?0:57;
+        require(props.size()==remaining, "尚未识别该组件的标题字段 "+name);
         props+=standardProps(type,title);
     }
-    return b+props;
+    return b+update(props);
 }
 }
 Str addResource(Project &project,const Str &name,const Bytes &data) {

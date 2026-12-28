@@ -1,5 +1,6 @@
 // Runtime calls have a stable C ABI. No Qt types are exposed in generated IR.
 #include <QtWidgets>
+#include "hierarchy.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -108,12 +109,13 @@ public:
         setReadOnly(true);setFrameShape(QFrame::NoFrame);
     }
     QImage pixels;
-    int brush=0xffffff,pen=0;
+    int brush=0xffffff,pen=0,penWidth=1,fg=0,bg=0xffffff,textBg=-1;
+    QString transcript;
     void prepare() {
         if(qint64(width())*height()>32000000) error("画板过大");
         if(pixels.size()==size()) return;
         QImage image(size(),QImage::Format_RGB32);
-        image.fill(Qt::white);
+        image.fill(color(bg));
         if(!pixels.isNull()) QPainter(&image).drawImage(0,0,pixels);
         pixels=image;
     }
@@ -172,7 +174,15 @@ QString Interface::read(const QString &name,const QString &key) {
     if(auto c=dynamic_cast<Canvas*>(obj)) {
         if(key=="刷子颜色") return QString::number(c->brush);
         if(key=="画笔颜色") return QString::number(c->pen);
+        if(key=="画笔粗细") return QString::number(c->penWidth);
+        if(key=="画板宽度") return QString::number(c->width());
+        if(key=="画板高度") return QString::number(c->height());
+        if(key=="文本颜色") return QString::number(c->fg);
+        if(key=="画板背景色") return QString::number(c->bg);
+        if(key=="文本背景颜色") return QString::number(c->textBg);
+        if(key=="内容" && !c->pixels.isNull()) return c->transcript;
     }
+    if(auto tabs=qobject_cast<QTabWidget*>(obj);tabs && key=="现行子夹") return QString::number(tabs->currentIndex());
     if(auto t=qobject_cast<QTimer*>(obj)) {
         if(key=="时钟周期") return QString::number(t->isActive()?t->interval():0);
         error("时钟不支持属性 "+key);
@@ -211,7 +221,12 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
     if(auto c=dynamic_cast<Canvas*>(obj)) {
         if(key=="刷子颜色") {c->brush=s.toInt();return;}
         if(key=="画笔颜色") {c->pen=s.toInt();return;}
+        if(key=="画笔粗细") {c->penWidth=qBound(0,s.toInt(),1000);return;}
+        if(key=="文本颜色") {c->fg=s.toInt();c->setStyleSheet("color:"+color(c->fg).name());return;}
+        if(key=="画板背景色") {c->bg=s.toInt();return;}
+        if(key=="文本背景颜色") {c->textBg=s.toInt();return;}
     }
+    if(auto tabs=qobject_cast<QTabWidget*>(obj);tabs && key=="现行子夹") return tabs->setCurrentIndex(s.toInt());
     if(auto t=qobject_cast<QTimer*>(obj)) {
         if(key=="时钟周期") {
             if(s.toInt()>0) t->start(s.toInt());else t->stop();
@@ -513,19 +528,57 @@ void e_ui_init(i32 argc,char **argv,const char *forms) {
         ui.forms[window]=w;
         ui.items[window]=w;
         if(ui.start.isEmpty() || window=="_启动窗口") ui.start=window;
-        for(auto v:f["组件"].toArray()) {
+        auto entries=f["组件"].toArray();
+        e::Hierarchy hierarchy(entries);
+        for(int i:hierarchy.order) {
+            auto v=entries.at(i);
             auto c=v.toObject();
             auto kind=c["类型"].toString();
             auto title=c["标题"].toString();
             auto name=window+"."+c["名称"].toString();
+            QWidget *parent=w;
+            QPoint shift;
+            auto node=hierarchy.nodes[i];
+            if(node.parent>=0) {
+                auto other=entries.at(node.parent).toObject();
+                auto target=ui.get(window+"."+other["名称"].toString());
+                if(auto box=qobject_cast<QWidget*>(target)) parent=box;
+                if(auto tabs=qobject_cast<QTabWidget*>(target)) {
+                    if(auto page=tabs->widget(node.page)) {
+                        parent=page;
+                        shift={2,tabs->tabBar()->sizeHint().height()};
+                    }
+                }
+            }
             QWidget *control=nullptr;
-            if(kind=="按钮" || kind=="图形按钮") control=new QPushButton(title,w);
+            if(kind=="按钮" || kind=="图形按钮") {
+                auto button=new QPushButton(title,w);
+                QPixmap pic;
+                if(pic.loadFromData(QByteArray::fromBase64(c["图像"].toString().toLatin1()))) {
+                    button->setIcon(pic);
+                    button->setIconSize(pic.size());
+                    if(kind=="图形按钮") button->setFlat(true);
+                }
+                control=button;
+            } else if(kind=="选择夹" || kind=="高级选择夹") {
+                auto tabs=new QTabWidget(w);
+                for(auto label:c["页标题"].toArray()) tabs->addTab(new QWidget(tabs),label.toString());
+                int count=1;
+                for(auto child:c["子组件编号"].toArray()) if(child.toDouble()==0) ++count;
+                while(tabs->count()<count) tabs->addTab(new QWidget(tabs),"子夹"+QString::number(tabs->count()+1));
+                tabs->setCurrentIndex(c["现行子夹"].toInt());
+                control=tabs;
+            }
             else if(kind=="标签") {
                 auto label=new QLabel(title,w);
                 label->setTextFormat(Qt::PlainText);
                 label->setWordWrap(true);
                 control=label;
-            } else if(kind=="编辑框" && !c["多行"].toBool()) control=new QLineEdit(c["内容"].toString(),w);
+            } else if(kind=="编辑框" && !c["是否允许多行"].toBool(c["多行"].toBool())) {
+                auto edit=new QLineEdit(c["内容"].toString(),w);
+                if(c["最大允许长度"].toInt()>0) edit->setMaxLength(c["最大允许长度"].toInt());
+                control=edit;
+            }
             else if(kind=="选择框") control=new QCheckBox(title,w);
             else if(kind=="单选框") control=new QRadioButton(title,w);
             else if(kind=="分组框") control=new QGroupBox(title,w);
@@ -554,9 +607,17 @@ void e_ui_init(i32 argc,char **argv,const char *forms) {
                 ui.items[name]=timer;
                 continue;
             } else error("未知组件类型 "+kind);
+            if(parent!=w) control->setParent(parent);
             control->setObjectName(c["名称"].toString());
-            control->setGeometry(c["左边"].toInt(),c["顶边"].toInt(),
+            control->setGeometry(c["左边"].toInt()-shift.x(),c["顶边"].toInt()-shift.y(),
                                  qBound(1,c["宽度"].toInt(),16384),qBound(1,c["高度"].toInt(),16384));
+            control->setProperty("tag",c["标记"].toString());
+            if(auto canvas=dynamic_cast<Canvas*>(control)) {
+                canvas->brush=c["刷子颜色"].toInt(0xffffff);
+                canvas->bg=c["画板背景色"].toInt(0xffffff);
+                canvas->fg=c["文本颜色"].toInt(0);
+                canvas->pen=c["画笔颜色"].toInt(0);
+            }
             control->setHidden(!c["可视"].toBool(true));
             control->setDisabled(c["禁止"].toBool(false));
             if(auto b=qobject_cast<QAbstractButton*>(control)) b->setChecked(c["选中"].toBool(false));
@@ -595,6 +656,9 @@ void e_bind(const char *target,const char *event,void(*func)()) {
     if(evt=="位置被改变") {
         if(auto x=qobject_cast<QAbstractSlider*>(obj)) {QObject::connect(x,&QAbstractSlider::valueChanged,func);return;}
     }
+    if(evt=="子夹被改变") {
+        if(auto x=qobject_cast<QTabWidget*>(obj)) {QObject::connect(x,&QTabWidget::currentChanged,func);return;}
+    }
     error("无法绑定事件 "+name+"."+evt);
 }
 void e_draw(const char *target,i32 ellipse,i32 x,i32 y,i32 right,i32 bottom) {
@@ -602,9 +666,19 @@ void e_draw(const char *target,i32 ellipse,i32 x,i32 y,i32 right,i32 bottom) {
     if(!canvas) error("该方法需要画板");
     canvas->prepare();
     QPainter p(&canvas->pixels);
-    p.setPen(color(canvas->pen));p.setBrush(color(canvas->brush));
+    p.setPen(QPen(color(canvas->pen),canvas->penWidth));p.setBrush(color(canvas->brush));
     QRect rect(QPoint(x,y),QPoint(right,bottom));
     if(ellipse) p.drawEllipse(rect);else p.drawRect(rect);
+    canvas->viewport()->update();
+}
+void e_draw_text(const char *target,i32 x,i32 y,Object *arg) {
+    auto canvas=dynamic_cast<Canvas*>(ui.get(QString::fromUtf8(target)));
+    if(!canvas) error("定位写出需要画板");
+    canvas->prepare();
+    QPainter p(&canvas->pixels);
+    p.setPen(color(canvas->fg));
+    p.drawText(x,y+p.fontMetrics().ascent(),str(arg));
+    canvas->transcript+=str(arg);
     canvas->viewport()->update();
 }
 void e_command(const char *target,const char *cmd,Object *arg) {
@@ -614,11 +688,16 @@ void e_command(const char *target,const char *cmd,Object *arg) {
         if(auto w=qobject_cast<QWidget*>(obj)) return void(w->close());
     }
     if(name=="获取焦点") if(auto w=qobject_cast<QWidget*>(obj)) return w->setFocus();
+    if(name=="刷新显示") if(auto w=qobject_cast<QWidget*>(obj)) return w->repaint();
+    if(name=="调整层次") if(auto w=qobject_cast<QWidget*>(obj)) return str(arg).toInt()==2?w->lower():w->raise();
     if(auto edit=qobject_cast<QPlainTextEdit*>(obj)) {
-        if(auto canvas=dynamic_cast<Canvas*>(edit)) {canvas->pixels={};canvas->viewport()->update();}
+        if(auto canvas=dynamic_cast<Canvas*>(edit)) {
+            if(name=="写文本行" && !canvas->pixels.isNull()) {canvas->transcript+=str(arg)+"\n";return;}
+            canvas->pixels={};canvas->transcript.clear();canvas->viewport()->update();
+        }
         if(name=="滚动写行" || name=="写文本行") return edit->appendPlainText(str(arg));
         if(name=="清除") return edit->clear();
-        if(name=="加入文本") return edit->insertPlainText(str(arg));
+        if(name=="加入文本" || name=="写出" || name=="滚动写出") return edit->insertPlainText(str(arg));
     }
     if(auto edit=qobject_cast<QLineEdit*>(obj)) {
         if(name=="加入文本") return edit->setText(edit->text()+str(arg));

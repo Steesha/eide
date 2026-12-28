@@ -191,6 +191,18 @@ V Generator::builtin(const Expr &call) {
         require(a.present,"不是可空参数 "+args[0].text);
         return {Bool,b.CreateNot(a.present)};
     }
+    if(name=="选择" || name=="多项选择") {
+        bool condition=name=="选择";
+        arity(condition?3:2,condition?3:65535);
+        auto index=condition?b.CreateSelect(convert(arg(0),Bool).v,b.getInt32(1),b.getInt32(2)):n(0);
+        auto result=arg(1);
+        require(result.t!=Void,"选择项不能是无返回值命令");
+        for(int i=2;i<args.size();++i) {
+            auto current=convert(arg(i),result.t);
+            result.v=b.CreateSelect(b.CreateICmpEQ(index,b.getInt32(i)),current.v,result.v);
+        }
+        return result;
+    }
     if(name=="指针是否有效") {
         arity(1,1);
         auto v=convert(arg(0),Pointer);
