@@ -1,0 +1,366 @@
+#include "classic.hpp"
+
+namespace e::ide {
+namespace {
+void edge(QPainter &p,QRect r,bool up=true) {
+    p.setPen(up?Qt::white:QColor("#555555"));
+    p.drawLine(r.bottomLeft(),r.topLeft());p.drawLine(r.topLeft(),r.topRight());
+    p.setPen(up?QColor("#555555"):Qt::white);
+    p.drawLine(r.topRight(),r.bottomRight());p.drawLine(r.bottomRight(),r.bottomLeft());
+    r.adjust(1,1,-1,-1);
+    p.setPen(up?QColor("#ccc"):QColor("#777"));
+    p.drawLine(r.topRight(),r.bottomRight());p.drawLine(r.bottomRight(),r.bottomLeft());
+}
+QVector<QPoint> handles(QRect r) {
+    return {r.topLeft(),{r.center().x(),r.top()},r.topRight(),{r.right(),r.center().y()},
+            r.bottomRight(),{r.center().x(),r.bottom()},r.bottomLeft(),{r.left(),r.center().y()}};
+}
+QRect box(const Json &c) {
+    return {qBound(-10000,c["左边"].toInt(),10000),qBound(-10000,c["顶边"].toInt(),10000),
+            qBound(1,c["宽度"].toInt(),16384),qBound(1,c["高度"].toInt(),16384)};
+}
+void setBox(Json &j,QRect r,bool move=true) {
+    if(move) {j["左边"]=r.left();j["顶边"]=r.top();}
+    j["宽度"]=r.width();j["高度"]=r.height();
+}
+}
+Designer::Designer(Json f):form(std::move(f)) {
+    setObjectName("designer");
+    setFocusPolicy(Qt::StrongFocus);
+    viewport()->setMouseTracking(true);
+    horizontalScrollBar()->setSingleStep(8);
+    verticalScrollBar()->setSingleStep(8);
+    refresh();
+}
+Json Designer::selected() const {
+    return current<0?form:form["组件"].toArray().at(current).toObject();
+}
+void Designer::setSelected(Json j) {
+    if(current<0) form=j;
+    else {
+        auto controls=form["组件"].toArray();
+        if(current>=controls.size()) return;
+        controls[current]=j;
+        form["组件"]=controls;
+    }
+    refresh();
+}
+void Designer::select(int i) {
+    current=i<0 || i>=form["组件"].toArray().size()?-1:i;
+    selection.clear();
+    if(current>=0) selection.insert(current);
+    if(selectionChanged) selectionChanged();
+    viewport()->update();
+}
+void Designer::beginEdit() {before=form;}
+void Designer::endEdit() {
+    if(before!=form) {
+        if(past.size()>=60) past.removeFirst();
+        past<<before;
+        future.clear();
+        if(changed) changed();
+        refresh();
+    }
+    before={};
+    if(selectionChanged) selectionChanged();
+}
+void Designer::setPropertyValue(const Str &name,const QJsonValue &value) {
+    auto j=selected();
+    if(name=="名称") {
+        auto s=value.toString();
+        require(s.contains(QRegularExpression("^[\\p{L}_][\\p{L}\\p{N}_]*$")),"名称必须以文字或下划线开头");
+        auto a=form["组件"].toArray();
+        for(int i=-1;i<a.size();++i) if(i!=current) {
+            auto other=i==-1?form:a.at(i).toObject();
+            require(other["名称"].toString().compare(s,Qt::CaseInsensitive)!=0,"名称重复 "+s);
+        }
+    }
+    if(name=="宽度" || name=="高度") require(value.toInt()>=1 && value.toInt()<=16384,"尺寸必须在 1 到 16384 之间");
+    beginEdit();
+    j[name]=value;
+    setSelected(j);
+    endEdit();
+}
+void Designer::setTool(const Str &s) {
+    addType=s=="指针"?Str{}:s;
+    viewport()->setCursor(addType.isEmpty()?Qt::ArrowCursor:Qt::CrossCursor);
+}
+void Designer::add(const Str &type,QRect r) {
+    beginEdit();
+    auto a=form["组件"].toArray();
+    QSet<Str> names;
+    for(auto v:a) names.insert(v.toObject()["名称"].toString());
+    int index=1;
+    while(names.contains(type+Str::number(index))) ++index;
+    Json c{{"名称",type+Str::number(index)},{"类型",type},{"备注",""}};
+    if(type=="编辑框") c["内容"]="";
+    else if(type=="时钟") c["时钟周期"]=1000;
+    else c["标题"]=QStringList{"按钮","选择框","单选框","标签","分组框"}.contains(type)?type:Str{};
+    if(r.width()<5 || r.height()<5) r.setSize(type=="时钟"?QSize(36,36):type=="画板"?QSize(176,120):QSize(88,32));
+    setBox(c,r);
+    a.append(c);
+    form["组件"]=a;
+    select(a.size()-1);
+    endEdit();
+    setTool({});
+    if(toolDone) toolDone();
+}
+void Designer::removeSelected() {
+    if(current<0) return;
+    beginEdit();
+    auto a=form["组件"].toArray();
+    for(int i=a.size()-1;i>=0;--i) if(selection.contains(i)) a.removeAt(i);
+    form["组件"]=a;
+    select(-1);
+    endEdit();
+}
+void Designer::paste(Json c) {
+    auto type=c["类型"].toString();
+    require(!type.isEmpty(),"剪贴板中没有组件");
+    auto area=box(c).translated(8,8);
+    setBox(c,area);
+    auto a=form["组件"].toArray();
+    QSet<Str> names;
+    for(auto v:a) names.insert(v.toObject()["名称"].toString());
+    int n=1;
+    while(names.contains(type+Str::number(n))) ++n;
+    c["名称"]=type+Str::number(n);
+    c.remove("原格式");c.remove("编号");
+    beginEdit();
+    a.append(c);
+    form["组件"]=a;
+    select(a.size()-1);
+    endEdit();
+}
+void Designer::undo() {
+    if(past.isEmpty()) return;
+    future<<form; form=past.takeLast(); select(-1);refresh();
+    if(changed) changed();
+}
+void Designer::redo() {
+    if(future.isEmpty()) return;
+    past<<form; form=future.takeLast(); select(-1);refresh();
+    if(changed) changed();
+}
+void Designer::align(int action) {
+    if(current<0) return;
+    beginEdit();
+    auto list=form["组件"].toArray();
+    auto anchor=box(selected());
+    auto area=frame().size()-QSize(6,29);
+    auto chosen=selection.values();
+    if(chosen.size()>2 && (action==10 || action==11))
+        std::sort(chosen.begin(),chosen.end(),[&](int a,int b) {
+            auto p=box(list[a].toObject()),q=box(list[b].toObject());
+            return action==10?p.x()<q.x():p.y()<q.y();
+        });
+    for(int i:chosen) {
+        auto c=list[i].toObject();
+        auto r=box(c);
+        switch(action) {
+        case 1:r.moveLeft(anchor.left());break;
+        case 2:r.moveRight(anchor.right());break;
+        case 3:r.moveTop(anchor.top());break;
+        case 4:r.moveBottom(anchor.bottom());break;
+        case 5:r.moveLeft((area.width()-r.width())/2);break;
+        case 6:r.moveTop((area.height()-r.height())/2);break;
+        case 7:r.setWidth(anchor.width());break;
+        case 8:r.setHeight(anchor.height());break;
+        case 9:r.setSize(anchor.size());break;
+        case 10:case 11:
+            if(chosen.size()>2) {
+                auto p=box(list[chosen.first()].toObject()),q=box(list[chosen.last()].toObject());
+                auto point=p.topLeft()+(q.topLeft()-p.topLeft())*chosen.indexOf(i)/(chosen.size()-1);
+                if(action==10) r.moveLeft(point.x());else r.moveTop(point.y());
+            }
+            break;
+        case 12:r.moveLeft(anchor.center().x()-r.width()/2);break;
+        case 13:r.moveTop(anchor.center().y()-r.height()/2);break;
+        }
+        setBox(c,r);list[i]=c;
+    }
+    form["组件"]=list;
+    endEdit();
+}
+QRect Designer::frame() const {
+    auto size=box(form).size();
+    return QRect(12-horizontalScrollBar()->value(),12-verticalScrollBar()->value(),size.width(),size.height());
+}
+QRect Designer::rectFor(int i) const {
+    return i<0?frame():box(form["组件"].toArray().at(i).toObject()).translated(frame().topLeft()+QPoint(3,26));
+}
+int Designer::hit(QPoint p) const {
+    auto a=form["组件"].toArray();
+    for(int i=0;i<a.size();++i) if(rectFor(i).contains(p)) return i;
+    return -1;
+}
+int Designer::handleAt(QPoint p) const {
+    auto points=handles(rectFor(current).adjusted(-4,-4,4,4));
+    for(int i=0;i<points.size();++i)
+        if((points[i]-p).manhattanLength()<=6) return i;
+    return -1;
+}
+void Designer::refresh() {
+    horizontalScrollBar()->setPageStep(viewport()->width());
+    verticalScrollBar()->setPageStep(viewport()->height());
+    auto size=box(form).size()+QSize(32,32);
+    horizontalScrollBar()->setRange(0,qMax(0,size.width()-viewport()->width()));
+    verticalScrollBar()->setRange(0,qMax(0,size.height()-viewport()->height()));
+    viewport()->update();
+}
+void Designer::resizeEvent(QResizeEvent *e) {QAbstractScrollArea::resizeEvent(e);refresh();}
+void Designer::drawHandles(QPainter &p,const QRect &rect) const {
+    auto points=handles(rect.adjusted(-4,-4,4,4));
+    p.setPen(Qt::white);
+    for(int i=0;i<8;++i) {
+        p.setBrush((current<0 && (i<3 || i>5))?QColor("#888888"):QColor("#000080"));
+        p.drawRect(QRect(points[i]-QPoint(3,3),QSize(6,6)));
+    }
+}
+void Designer::drawControl(QPainter &p,const Json &c,const QRect &r) const {
+    auto kind=c["类型"].toString(),text=c["标题"].toString();
+    p.save();p.setClipRect(r,Qt::IntersectClip);
+    p.setPen(Qt::black);
+    p.fillRect(r,QColor("#efefef"));
+    if(kind=="按钮" || kind=="图形按钮") {
+        edge(p,r);p.setPen(Qt::black);p.drawText(r,Qt::AlignCenter,text);
+    } else if(kind=="编辑框" || kind=="列表框" || kind=="组合框" || kind=="画板") {
+        p.fillRect(r,Qt::white);edge(p,r,false);
+        p.setPen(Qt::black);p.drawText(r.adjusted(4,3,-4,-3),Qt::AlignTop,c["内容"].toString());
+        if(kind=="组合框") {
+            auto b=QRect(r.right()-16,r.top()+2,15,qMin(r.height()-4,19));
+            p.fillRect(b,QColor("#eee"));edge(p,b);p.setPen(Qt::black);p.drawText(b,Qt::AlignCenter,"▼");
+        }
+    } else if(kind=="标签") p.drawText(r,Qt::AlignLeft|Qt::AlignVCenter|Qt::TextWordWrap,text);
+    else if(kind=="分组框") {
+        p.setPen(QColor("#999"));p.drawRect(r.adjusted(1,8,-1,-1));
+        p.setPen(Qt::black);p.setBackgroundMode(Qt::OpaqueMode);p.setBackground(QColor("#efefef"));
+        p.drawText(r.adjusted(10,0,-1,-1),Qt::AlignTop," "+text+" ");
+    } else if(kind=="选择框" || kind=="单选框") {
+        QStyleOptionButton o;
+        o.rect=QRect(r.left(),r.center().y()-7,14,14);
+        o.state=QStyle::State_Enabled|(c["选中"].toBool()?QStyle::State_On:QStyle::State_Off);
+        style()->drawPrimitive(kind=="选择框"?QStyle::PE_IndicatorCheckBox:QStyle::PE_IndicatorRadioButton,&o,&p);
+        p.drawText(r.adjusted(18,0,-1,0),Qt::AlignVCenter,text);
+    } else if(kind=="进度条") {
+        edge(p,r,false);
+        for(int x=r.left()+2;x<r.center().x();x+=9) p.fillRect(x,r.top()+2,7,r.height()-4,QColor("#000080"));
+    } else {
+        edge(p,r);
+        art().widget(kind).paint(&p,r.adjusted(3,3,-3,-3),Qt::AlignCenter);
+    }
+    p.restore();
+}
+void Designer::paintEvent(QPaintEvent *) {
+    QPainter p(viewport());
+    p.fillRect(viewport()->rect(),QColor("#a0a0a0"));
+    auto f=frame();
+    p.fillRect(f,QColor("#efefef"));
+    p.setPen(QColor("#004570"));p.drawRect(f.adjusted(0,0,-1,-1));
+    p.setPen(QColor("#99bbdd"));p.drawRect(f.adjusted(1,1,-2,-2));
+    auto title=f.adjusted(2,2,-2,0);title.setHeight(24);
+    QLinearGradient grad(title.topLeft(),title.bottomLeft());
+    grad.setColorAt(0,QColor("#99b6d1"));grad.setColorAt(1,QColor("#dbeaf7"));
+    p.fillRect(title,grad);
+    p.setPen(Qt::black);
+    p.drawText(title.adjusted(6,0,-104,0),Qt::AlignVCenter,form["标题"].toString());
+    for(int n=0;n<3;++n) {
+        auto r=QRect(title.right()-33-34*n,title.top()+3,31,16);
+        p.setPen(QColor("#576778"));
+        p.setBrush(n?QColor("#c2d7ef"):QColor("#bb4934"));p.drawRoundedRect(r,2,2);
+        p.setPen(n?QColor("#20364d"):Qt::white);
+        p.drawText(r,Qt::AlignCenter,n==0?"✕":n==1?"□":"▁");
+    }
+    auto area=f.adjusted(3,26,-3,-3);
+    p.save();p.setClipRect(area);
+    auto visible=area.intersected(viewport()->rect());
+    p.setPen(QColor("#505050"));
+    for(int x=area.left()+((visible.left()-area.left())/8)*8;x<=visible.right();x+=8)
+        for(int y=area.top()+((visible.top()-area.top())/8)*8;y<=visible.bottom();y+=8) p.drawPoint(x,y);
+    auto a=form["组件"].toArray();
+    for(int i=a.size()-1;i>=0;--i) {
+        auto r=rectFor(i);
+        if(visible.intersects(r)) drawControl(p,a[i].toObject(),r);
+    }
+    p.restore();
+    if(selection.isEmpty()) drawHandles(p,frame());
+    else for(int i:selection) drawHandles(p,rectFor(i));
+    if(dragging==10) {
+        p.setBrush(Qt::NoBrush);p.setPen(QPen(Qt::black,1,Qt::DashLine));
+        p.drawRect(geometry);
+    }
+}
+void Designer::mousePressEvent(QMouseEvent *e) {
+    if(e->button()!=Qt::LeftButton) return;
+    setFocus();start=e->pos();
+    if(!addType.isEmpty()) {dragging=10;geometry=QRect(start,start);return;}
+    dragging=handleAt(start);
+    if(current<0 && (dragging<3 || dragging>5)) dragging=-1;
+    if(dragging<0) {
+        auto i=hit(start);
+        if(i>=0 && e->modifiers()&(Qt::ControlModifier|Qt::ShiftModifier)) {
+            if(selection.contains(i)) selection.remove(i);else selection.insert(i);
+            current=selection.contains(i)?i:selection.isEmpty()?-1:*selection.begin();
+            viewport()->update();if(selectionChanged) selectionChanged();return;
+        }
+        select(i);
+        if(i<0) return;
+        dragging=8;
+    }
+    beginEdit();
+    geometry=box(selected());
+}
+void Designer::mouseMoveEvent(QMouseEvent *e) {
+    auto delta=e->pos()-start;
+    if(dragging==10) {geometry=QRect(start,e->pos()).normalized();viewport()->update();return;}
+    if(dragging==-1) {
+        auto n=handleAt(e->pos());
+        static const Qt::CursorShape cursors[]{Qt::SizeFDiagCursor,Qt::SizeVerCursor,Qt::SizeBDiagCursor,Qt::SizeHorCursor};
+        viewport()->setCursor(!addType.isEmpty()?Qt::CrossCursor:n>=0?cursors[n%4]:
+                              hit(e->pos())>=0?Qt::SizeAllCursor:Qt::ArrowCursor);
+        return;
+    }
+    auto r=geometry;
+    if(!(e->modifiers()&Qt::AltModifier)) delta=QPoint(qRound(delta.x()/8.)*8,qRound(delta.y()/8.)*8);
+    int n=dragging;
+    if(n==8) r.translate(delta);
+    else {
+        if(n==0 || n==6 || n==7) r.setLeft(r.left()+delta.x());
+        if(n==0 || n==1 || n==2) r.setTop(r.top()+delta.y());
+        if(n>=2 && n<=4) r.setRight(r.right()+delta.x());
+        if(n>=4 && n<=6) r.setBottom(r.bottom()+delta.y());
+        if(r.width()<(current<0?120:4) || r.height()<(current<0?44:4)) return;
+    }
+    Json c=selected();setBox(c,r,current>=0);setSelected(c);
+}
+void Designer::mouseReleaseEvent(QMouseEvent *e) {
+    if(e->button()!=Qt::LeftButton) return;
+    if(dragging==10) {
+        auto r=geometry.translated(-frame().topLeft()-QPoint(3,26));
+        if(r.left()>=0 && r.top()>=0) add(addType,r);
+    } else if(dragging>=0) endEdit();
+    dragging=-1;viewport()->update();
+}
+void Designer::mouseDoubleClickEvent(QMouseEvent *e) {
+    dragging=-1;
+    select(hit(e->pos()));
+    auto c=selected();
+    auto kind=c["类型"].toString();
+    if(editEvent) editEvent(current<0?"创建完毕":kind=="编辑框"?"内容被改变":kind=="时钟"?"周期事件":"被单击");
+}
+void Designer::keyPressEvent(QKeyEvent *e) {
+    if(e->key()==Qt::Key_Escape) {setTool({});select(-1);if(toolDone)toolDone();return;}
+    if(e->key()==Qt::Key_Delete || e->key()==Qt::Key_Backspace) {removeSelected();return;}
+    if(current>=0) {
+        auto r=box(selected());
+        auto n=e->modifiers()&Qt::ControlModifier?8:1;
+        if(e->key()==Qt::Key_Left) r.translate(-n,0);
+        else if(e->key()==Qt::Key_Right) r.translate(n,0);
+        else if(e->key()==Qt::Key_Up) r.translate(0,-n);
+        else if(e->key()==Qt::Key_Down) r.translate(0,n);
+        else {QAbstractScrollArea::keyPressEvent(e);return;}
+        beginEdit();
+        auto j=selected();setBox(j,r);setSelected(j);endEdit();
+    }
+}
+} // namespace e::ide

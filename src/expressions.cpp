@@ -1,0 +1,310 @@
+#include "frontend.hpp"
+#include <QDateTime>
+#include <cmath>
+#include <limits>
+
+namespace e::ir {
+V Generator::convert(V x,T t) {
+    require(x.t!=Void && x.v,"需要有返回值的表达式");
+    if(t==x.t) return x;
+    if(t==Bool && (numeric(x.t)||x.t==Date))
+        return {Bool,fp(x.t)?b.CreateFCmpONE(x.v,zero(x.t)):b.CreateICmpNE(x.v,zero(x.t))};
+    if((numeric(x.t) || x.t==Bool || x.t==Date) && (numeric(t) || t==Date)) {
+        if(fp(t) && fp(x.t)) return {t,b.CreateFPCast(x.v,type(t))};
+        if(fp(t)) return {t,(x.t==Byte||x.t==Bool)?b.CreateUIToFP(x.v,type(t)):b.CreateSIToFP(x.v,type(t))};
+        if(fp(x.t)) {
+            auto wide=b.CreateFPCast(x.v,type(Real));
+            auto n=runtime("e_integer",type(Long),{wide});
+            return {t,b.CreateIntCast(n,type(t),true)};
+        }
+        return {t,b.CreateIntCast(x.v,type(t),x.t!=Byte && x.t!=Bool)};
+    }
+    fail("不能将 "+typeName(x.t)+" 转换成 "+typeName(t));
+}
+V Generator::literal(const Bytes &data,T t) {
+    auto ptr=b.CreateGlobalString(StringRef(data.constData(),data.size()));
+    return managedCall("e_literal",{ptr,b.getInt32(data.size())},t);
+}
+V Generator::toText(V x) {
+    if(x.t==Text) return x;
+    if(x.t==Date) return managedCall("e_date_text",{x.v});
+    if(x.t==Bool) return managedCall("e_bool_text",{convert(x,Int).v});
+    if(x.t==Binary) return managedCall("e_string",{b.getInt32(90),x.v,b.getInt32(0)});
+    if(fp(x.t)) return managedCall("e_real_text",{convert(x,Real).v});
+    if(numeric(x.t)) return managedCall("e_int_text",{convert(x,Long).v});
+    fail("不能转换为文本 "+typeName(x.t));
+}
+V Generator::binary(const Str &op,V a,V c) {
+    int id=operatorId(op);
+    require(a.t!=Void && c.t!=Void,"运算符两侧必须有值");
+    if(id==45 || id==46) {
+        auto l=convert(a,Bool).v,r=convert(c,Bool).v;
+        return {Bool,id==45?b.CreateAnd(l,r):b.CreateOr(l,r)};
+    }
+    if(a.t==Text || c.t==Text || a.t==Binary || c.t==Binary) {
+        require(a.t==c.t,"文本或字节集运算的类型不一致");
+        if(id==19) return managedCall("e_cat",{a.v,c.v},a.t);
+        if(id==44) return convert({Int,runtime("e_similar",type(Int),{a.v,c.v})},Bool);
+        require(id>=38 && id<=43,"此运算符不支持文本或字节集");
+        a={Int,runtime("e_cmp",type(Int),{a.v,c.v})};
+        c=integer(0);
+    }
+    if(id==17 || id==18) {
+        auto l=convert(a,Long).v,r=convert(c,Long).v;
+        auto v=runtime("e_divide",type(Long),{l,r,b.getInt32(id==18)});
+        return convert({Long,v},a.t==Long||c.t==Long?Long:Int);
+    }
+    T t=fp(a.t)||fp(c.t)||id==16?Real:(a.t==Long||c.t==Long?Long:Int);
+    auto l=convert(a,t).v,r=convert(c,t).v;
+    bool f=fp(t);
+    switch(id) {
+    case 15:return {t,f?b.CreateFMul(l,r):b.CreateMul(l,r)};
+    case 16:return {Real,b.CreateFDiv(l,r)};
+    case 19:return {t,f?b.CreateFAdd(l,r):b.CreateAdd(l,r)};
+    case 20:return {t,f?b.CreateFSub(l,r):b.CreateSub(l,r)};
+    case 38:return {Bool,f?b.CreateFCmpOEQ(l,r):b.CreateICmpEQ(l,r)};
+    case 39:return {Bool,f?b.CreateFCmpUNE(l,r):b.CreateICmpNE(l,r)};
+    case 40:return {Bool,f?b.CreateFCmpOLT(l,r):b.CreateICmpSLT(l,r)};
+    case 41:return {Bool,f?b.CreateFCmpOGT(l,r):b.CreateICmpSGT(l,r)};
+    case 42:return {Bool,f?b.CreateFCmpOLE(l,r):b.CreateICmpSLE(l,r)};
+    case 43:return {Bool,f?b.CreateFCmpOGE(l,r):b.CreateICmpSGE(l,r)};
+    default:fail("未实现的运算符 "+op);
+    }
+}
+V Generator::operation(const Str &op,const QVector<Expr> &args) {
+    require(!args.isEmpty(),"缺少操作数");
+    auto x=expr(args.first());
+    if(op=="负") {
+        require(numeric(x.t) && args.size()==1,"取负需要一个数值参数");
+        if(fp(x.t)) return {x.t,b.CreateFNeg(x.v)};
+        auto t=x.t==Long?Long:Int;
+        return {t,b.CreateNeg(convert(x,t).v)};
+    }
+    require(args.size()>=2,"缺少右操作数");
+    for(int i=1;i<args.size();++i) x=binary(op,x,expr(args[i]));
+    return x;
+}
+V Generator::expr(const Expr &x) {
+    require(++exprDepth<=256,"表达式嵌套过深");
+    struct Scope {int &depth;~Scope(){--depth;}} done{exprDepth};
+    switch(x.kind) {
+    case Expr::Number:{
+        bool ok;
+        auto n=x.text.toLongLong(&ok);
+        if(ok && n>=INT32_MIN && n<=INT32_MAX) return integer(int(n));
+        if(ok) return {Long,b.getInt64(n)};
+        auto d=x.text.toDouble(&ok);
+        require(ok && std::isfinite(d),"数字常量超出范围");
+        return {Real,ConstantFP::get(type(Real),d)};
+    }
+    case Expr::Date:{
+        auto t=QDateTime::fromString(x.text,"yyyy年M月d日H时m分s秒");
+        if(!t.isValid()) t=QDateTime(QDate::fromString(x.text,"yyyy年M月d日"),QTime(0,0),Qt::UTC);
+        require(t.isValid(),"日期格式错误 "+x.text);
+        double value=QDate(1899,12,30).daysTo(t.date())+t.time().msecsSinceStartOfDay()/86400000.;
+        return {Date,ConstantFP::get(type(Date),value)};
+    }
+    case Expr::String:return literal(x.text.toUtf8());
+    case Expr::Boolean:return boolean(x.text=="真");
+    case Expr::Name:case Expr::Index:return load(address(x));
+    case Expr::Member:return get(x);
+    case Expr::Call:return builtin(x);
+    case Expr::Operator:return operation(x.text,x.args);
+    case Expr::Constant:{
+        auto k=key(x.text);
+        if(constants.contains(k)) {
+            require(!expanding.contains(k),"常量循环引用 "+x.text);
+            expanding.insert(k);
+            auto &c=constants[k];
+            auto value=project.paths("资源").contains(c.text)?literal(project.files.value(c.text),Binary):expr(c);
+            expanding.remove(k);
+            return value;
+        }
+        if(k=="换行符") return literal("\r\n");
+        if(k=="引号") return literal("\"");
+        if(k=="左引号") return literal("“");
+        if(k=="右引号") return literal("”");
+        static const auto values=[] {
+            QMap<Str,double> map;
+            for(auto it=coreNumbers().begin();it!=coreNumbers().end();++it)
+                map[it.key().toCaseFolded()]=it.value();
+            map["圆周率"]=map.value("pi");
+            return map;
+        }();
+        if(values.contains(k)) {
+            auto n=values.value(k);
+            if(std::trunc(n)==n && n>=INT32_MIN && n<=INT32_MAX) return integer(int(n));
+            return {Real,ConstantFP::get(type(Real),n)};
+        }
+        fail("未定义常量 #"+x.text);
+    }
+    case Expr::Array:{
+        require(!x.args.isEmpty(),"空数组须先声明元素类型");
+        auto a=expr(x.args.first());
+        require(a.t!=Void && a.t!=Array,"不支持此数组成员");
+        auto array=managedCall("e_array",{b.getInt32(managed(a.t)),b.getInt32(1),indices({b.getInt32(x.args.size())})},Array,a.t);
+        for(int i=0;i<x.args.size();++i) {
+            auto slot=runtime("e_slot",type(Text),{array.v,b.getInt32(1),indices({b.getInt32(i+1)})});
+            assign({a.t,slot},i?expr(x.args[i]):a);
+        }
+        return array;
+    }
+    case Expr::Pointer:fail("尚未支持子程序指针");
+    default:fail("缺少参数值");
+    }
+}
+V Generator::builtin(const Expr &call) {
+    const Str &name=call.text;
+    auto args=call.args.mid(1);
+    if(!call.args[0].empty()) return command(call);
+    if(auto f=function(name)) return invoke(*f,args);
+    auto arity=[&](int min,int max) {
+        if(args.size()<min || args.size()>max) fail(name+" 参数数量不正确");
+    };
+    auto exists=[&](int i){return i<args.size()&&!args[i].empty();};
+    auto arg=[&](int i) {
+        require(exists(i),name+" 缺少第 "+Str::number(i+1)+" 个参数");
+        return expr(args[i]);
+    };
+    auto n=[&](int i,int def=0){return exists(i)?convert(arg(i),Int).v:integer(def).v;};
+    auto s=[&](int i)->Value* {return exists(i)?toText(arg(i)).v:zero(Text);};
+    auto real=[&](int i){return convert(arg(i),Real).v;};
+    if(name=="调试输出" || name=="输出调试文本" || name=="标准输出") {
+        bool standard=name=="标准输出";
+        int start=standard && args.size()>1?1:0;
+        for(int i=start;i<args.size();++i) {
+            if(i>start && !standard)
+                runtime("e_print",type(Void),{literal(" ").v,b.getInt32(0)});
+            runtime("e_print",type(Void),{s(i),b.getInt32(!standard && i+1==args.size())});
+        }
+        return {};
+    }
+    if(name=="信息框") {
+        arity(1,4);
+        return {Int,runtime("e_message",type(Int),{s(0),n(1),s(2)})};
+    }
+    if(name=="结束") {
+        arity(0,1);
+        runtime("e_exit",type(Void),{n(0)});
+        return {};
+    }
+    if(name=="取反") {arity(1,1);return {Bool,b.CreateNot(convert(arg(0),Bool).v)};}
+    if(name=="位取反") {arity(1,1);return {Int,b.CreateNot(n(0))};}
+    if(name=="位与" || name=="位或" || name=="位异或") {
+        arity(2,1024);
+        Value *v=n(0);
+        for(int i=1;i<args.size();++i)
+            v=name=="位与"?b.CreateAnd(v,n(i)):name=="位或"?b.CreateOr(v,n(i)):b.CreateXor(v,n(i));
+        return {Int,v};
+    }
+    if(name=="赋值") {arity(2,2);store(args[0],arg(1));return {};}
+    if(name=="连续赋值") {
+        arity(2,1024);
+        auto x=arg(0);
+        for(int i=1;i<args.size();++i) store(args[i],x);
+        return {};
+    }
+    if(name=="交换变量") {
+        arity(2,2);auto x=arg(0),y=arg(1);
+        store(args[0],y);store(args[1],x);
+        return {};
+    }
+    if(name=="到文本") {arity(1,1);return toText(arg(0));}
+    if(name=="到数值" || name=="到整数" || name=="到长整数" || name=="到小数" || name=="到双精度小数") {
+        arity(1,1);
+        V x=arg(0);
+        if(x.t==Text) x={Real,runtime("e_to_number",type(Real),{x.v})};
+        return convert(x,name=="到整数"?Int:name=="到长整数"?Long:name=="到小数"?Float:Real);
+    }
+    static const QStringList maths{"取符号","取绝对值","取整","绝对取整","四舍五入","求次方","求平方根","求正弦","求余弦",
+                                   "求正切","求反正切","求自然对数","求反对数"};
+    if(maths.contains(name)) {
+        int op=22+maths.indexOf(name);
+        arity(op==27?2:1,op==26 || op==27?2:1);
+        return {Real,runtime("e_math",type(Real),{b.getInt32(op),real(0),exists(1)?real(1):zero(Real)})};
+    }
+    if(name=="是否运算正确") {arity(1,1);return convert({Int,runtime("e_finite",type(Int),{real(0)})},Bool);}
+    if(name=="置随机数种子") {arity(0,1);runtime("e_seed",type(Void),{n(0)});return {};}
+    if(name=="取随机数") {arity(0,2);return {Int,runtime("e_rand",type(Int),{n(0),n(1,INT32_MAX)})};}
+    if(name=="取文本长度" || name=="取字节集长度") {
+        arity(1,1);auto x=arg(0);
+        require(x.t==Text || x.t==Binary,"取长度需要文本或字节集");
+        return {Int,runtime("e_len",type(Int),{x.v,b.getInt32(x.t==Binary)})};
+    }
+    if(name=="取文本左边" || name=="取文本右边" || name=="取文本中间") {
+        bool mid=name=="取文本中间";
+        arity(mid?3:2,mid?3:2);
+        return managedCall("e_slice",{s(0),mid?n(1):integer(1).v,n(mid?2:1),b.getInt32(name=="取文本右边"?78:77)});
+    }
+    static const QMap<Str,int> ops{{"到大写",84},{"到小写",85},{"到全角",86},{"到半角",87},{"删首空",91},
+        {"删尾空",92},{"删首尾空",93},{"删全部空",94},{"到字节集",102},{"字符",80},{"取空白文本",97},{"取重复文本",98}};
+    if(ops.contains(name)) {
+        int op=ops[name];
+        arity(op==98?2:1,op==98?2:1);
+        bool count=op==97 || op==98 || op==80;
+        return managedCall("e_string",{b.getInt32(op),s(count?1:0),count?n(0):integer(0).v},op==102?Binary:Text);
+    }
+    if(name=="到时间") {arity(1,1);return {Date,runtime("e_date",type(Date),{s(0)})};}
+    if(name=="取代码") {arity(2,2);return {Int,runtime("e_code",type(Int),{s(0),n(1)})};}
+    if(name=="文本比较") {arity(2,3);return {Int,runtime("e_compare",type(Int),{s(0),s(1),n(2)})};}
+    if(name=="寻找文本" || name=="倒找文本") {
+        arity(2,4);return {Int,runtime("e_find",type(Int),{s(0),s(1),n(2),b.getInt32(name=="倒找文本"),n(3)})};
+    }
+    if(name=="文本替换") {
+        arity(4,4);return managedCall("e_splice",{s(0),n(1),n(2),s(3)});
+    }
+    if(name=="子文本替换") {
+        arity(3,6);return managedCall("e_replace",{s(0),s(1),s(2),n(3,1),n(4,-1),n(5)});
+    }
+    if(name=="分割文本") {
+        arity(2,3);return managedCall("e_split",{s(0),s(1),n(2)},Array,Text);
+    }
+    if(name=="取数组成员数" || name=="取数组下标") {
+        arity(1,2);auto a=arg(0);
+        require(a.t==Array,"需要数组");
+        return {Int,runtime("e_count",type(Int),{a.v,n(1)})};
+    }
+    if(name=="复制数组") {
+        arity(2,2);auto a=arg(1);
+        require(a.t==Array,"需要数组");
+        store(args[0],managedCall("e_clone",{a.v},Array,a.elem));return {};
+    }
+    if(name=="重定义数组" || name=="清除数组") {
+        bool clear=name=="清除数组";
+        arity(clear?1:3,clear?1:34);
+        auto a=arg(0);
+        require(a.t==Array,"需要数组");
+        QVector<Value*> dims;
+        if(clear) dims<<b.getInt32(0);
+        else for(int i=2;i<args.size();++i) dims<<n(i);
+        runtime("e_resize",type(Void),{a.v,n(1),b.getInt32(dims.size()),indices(dims)});
+        return {};
+    }
+    if(name=="加入成员" || name=="插入成员") {
+        int k=name=="加入成员"?1:2;
+        arity(k+1,k+1);
+        auto a=arg(0);
+        require(a.t==Array,"需要数组");
+        auto pos=k==1?integer(0).v:n(1);
+        auto value=arg(k);
+        auto ptr=runtime("e_insert",type(Text),{a.v,pos});
+        assign({a.elem,ptr},value);return {};
+    }
+    if(name=="删除成员") {
+        arity(2,3);auto a=arg(0);
+        require(a.t==Array,"需要数组");
+        runtime("e_remove",type(Void),{a.v,n(1),n(2,1)});return {};
+    }
+    if(name=="数组排序") {
+        arity(1,2);auto a=arg(0);
+        require(a.t==Array && (a.elem==Text || a.elem==Real || a.elem==Date || a.elem==Int || a.elem==Long),"数组排序需要整数、长整数、双精度、日期或文本数组");
+        runtime("e_sort",type(Void),{a.v,b.getInt32(a.elem==Int?1:a.elem==Long?2:3),n(1,1)});
+        return {};
+    }
+    static const QStringList commands{"如果","如果真","判断","判断循环首","判断循环尾","循环判断首","循环判断尾","计次循环首",
+        "计次循环尾","变量循环首","变量循环尾","到循环尾","跳出循环","返回","结束","相乘","相除","整除","求余数","相加","相减","负"};
+    int id=commands.indexOf(name);
+    if(id>=15) return operation(operatorName(id),args);
+    fail("尚未实现命令或缺少子程序 "+name);
+}
+} // namespace e::ir

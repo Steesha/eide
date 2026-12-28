@@ -1,0 +1,386 @@
+#include "frontend.hpp"
+#include <QCoreApplication>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <llvm/Config/llvm-config.h>
+#include <llvm/IR/LegacyPassManager.h>
+#include <llvm/IR/Verifier.h>
+#include <llvm/MC/TargetRegistry.h>
+#include <llvm/Support/TargetSelect.h>
+#include <llvm/Target/TargetMachine.h>
+#include <llvm/TargetParser/Host.h>
+
+namespace e::ir {
+static const QStringList types{"无返回值","字节型","短整数型","整数型","长整数型","小数型","双精度小数型","逻辑型","日期时间型","文本型","字节集","数组"};
+T resolve(const Str &name,bool result) {
+    if(name.isEmpty()) return result?Void:Int;
+    if(name=="字节集型") return Binary;
+    int i=types.indexOf(name);
+    require(i>0 && i<Array,"LLVM 暂不支持此类型 "+name);
+    return T(i);
+}
+Str typeName(T t) {return types.value(t);}
+Type *Generator::type(T t) {
+    switch(t) {
+    case Void:return b.getVoidTy();
+    case Bool:return b.getInt1Ty();
+    case Byte:return b.getInt8Ty();
+    case Short:return b.getInt16Ty();
+    case Int:return b.getInt32Ty();
+    case Long:return b.getInt64Ty();
+    case Float:return b.getFloatTy();
+    case Real:case Date:return b.getDoubleTy();
+    default:return b.getPtrTy();
+    }
+}
+Constant *Generator::zero(T t) {
+    require(t!=Void,"无返回值的命令不能作为表达式");
+    return Constant::getNullValue(type(t));
+}
+Value *Generator::str(const Str &s) {return b.CreateGlobalString(s.toStdString(),{},0,&module);}
+Value *Generator::runtime(const char *name,Type *ret,ArrayRef<Value*> args) {
+    SmallVector<Type*,8> types;
+    for(auto arg:args) {
+        require(arg!=nullptr && !arg->getType()->isVoidTy(),"缺少命令参数");
+        types.push_back(arg->getType());
+    }
+    auto signature=FunctionType::get(ret,types,false);
+    if(auto prior=module.getFunction(name))
+        require(prior->getFunctionType()==signature,"运行时接口类型不一致 "+Str(name));
+    return b.CreateCall(module.getOrInsertFunction(name,signature),args);
+}
+V Generator::managedCall(const char *name,ArrayRef<Value*> args,T t,T elem) {
+    auto v=runtime(name,type(t),args);
+    temps.append(v);
+    return {t,v,elem};
+}
+void Generator::cleanup() {
+    for(auto *value:temps) runtime("e_release",type(Void),{value});
+    temps.clear();
+}
+void Generator::cleanupLocals() {
+    for(auto *ptr:owned) runtime("e_release",type(Void),{b.CreateLoad(type(Text),ptr)});
+}
+Value *Generator::alloc(Type *t,const Str &name) {
+    auto &entry=fn->getEntryBlock();
+    IRBuilder<> atStart(&entry,entry.begin());
+    return atStart.CreateAlloca(t,nullptr,name.toStdString());
+}
+Value *Generator::indices(const QVector<Value*> &values) {
+    auto arrayTy=ArrayType::get(type(Int),values.size());
+    auto ptr=alloc(arrayTy,"dims");
+    for(int i=0;i<values.size();++i) {
+        auto slot=b.CreateInBoundsGEP(arrayTy,ptr,{b.getInt32(0),b.getInt32(i)});
+        b.CreateStore(values[i],slot);
+    }
+    return ptr;
+}
+void Generator::initArray(const Slot &a) {
+    QVector<Value*> dims;
+    for(auto d:a.dims) dims.append(b.getInt32(d));
+    auto v=runtime("e_array",type(Array),{b.getInt32(managed(a.elem)),b.getInt32(dims.size()),indices(dims)});
+    b.CreateStore(v,a.addr);
+}
+Slot Generator::slot(const Line &l,bool global,const Str &scope) {
+    Slot a;
+    auto f=l.fields;
+    auto name=key(scope+f.value(0));
+    if(f.value(0).isEmpty()) l.error("缺少变量名");
+    try {a.t=resolve(f.value(1));}
+    catch(const Error &x) {l.error(x.message);}
+    if(!f.value(3).isEmpty()) {
+        a.elem=a.t;
+        a.t=Array;
+        auto dimensions=f.value(3);
+        if(dimensions.startsWith('"') || dimensions.startsWith("“")) dimensions=unquote(dimensions);
+        for(auto &part:dimensions.split(',')) {
+            bool ok=false;
+            int n=part.trimmed().toInt(&ok);
+            if(!ok || n<0) l.error("数组维数无效 "+part);
+            a.dims<<n;
+        }
+    }
+    if(global) {
+        if(globals.contains(name)) l.error("变量重复 "+f.value(0));
+        a.addr=new GlobalVariable(module,type(a.t),false,GlobalValue::InternalLinkage,zero(a.t),name.toStdString());
+        globals[name]=a;
+    } else {
+        if(locals.contains(name)) l.error("变量重复 "+f.value(0));
+        if(f.value(2).contains("静态")) a=slot(l,true,proc->unit+"."+proc->method->name()+".");
+        else {
+            a.addr=alloc(type(a.t),name);
+            if(a.t==Array) initArray(a);
+            else b.CreateStore(zero(a.t),a.addr);
+            if(managed(a.t)) owned.append(a.addr);
+        }
+        locals[name]=a;
+    }
+    return a;
+}
+Slot Generator::variable(const Str &name) {
+    auto k=key(name);
+    if(locals.contains(k)) return locals[k];
+    if(proc && globals.contains(proc->unit+"."+k)) return globals[proc->unit+"."+k];
+    if(globals.contains(k)) return globals[k];
+    fail("未声明的变量 "+name);
+}
+Slot Generator::address(const Expr &x) {
+    if(x.kind==Expr::Name) return variable(x.text);
+    if(x.kind==Expr::Index) {
+        QVector<const Expr*> path;
+        auto root=&x;
+        while(root->kind==Expr::Index) {path.prepend(&root->args[1]);root=&root->args[0];}
+        auto a=expr(*root);
+        require(a.t==Array,"需要数组 "+root->format());
+        QVector<Value*> values;
+        for(auto idx:path) values<<convert(expr(*idx),Int).v;
+        return {a.elem,runtime("e_slot",type(Text),{a.v,b.getInt32(values.size()),indices(values)})};
+    }
+    fail("表达式不可赋值 "+x.format());
+}
+V Generator::load(const Slot &a) {
+    auto v=b.CreateLoad(type(a.t),a.addr);
+    if(managed(a.t)) return managedCall("e_retain",{v},a.t,a.elem);
+    return {a.t,v};
+}
+void Generator::assign(const Slot &a,V x) {
+    auto v=convert(x,a.t);
+    if(a.t==Array) require(a.elem==x.elem,"数组元素类型不匹配");
+    if(managed(a.t)) runtime("e_store",type(Void),{a.addr,v.v});
+    else b.CreateStore(v.v,a.addr);
+}
+void Generator::store(const Expr &dest,V x) {
+    if(dest.kind==Expr::Member) {
+        auto target=control(dest.args[0]);
+        auto text=toText(x);
+        runtime("e_put",type(Void),{str(target.path),str(dest.text),text.v});
+    } else assign(address(dest),x);
+}
+void Generator::declarations() {
+    initForms();
+    for(auto &line:source.declarations) {
+        auto f=line.fields;
+        if(line.directive=="全局变量") slot(line,true,{});
+        else if(line.directive=="常量") {
+            auto name=key(f.value(0));
+            if(constants.contains(name)) line.error("常量重复 "+f[0]);
+            if(!f.value(1).isEmpty()) constants[name]=expression(f.value(1));
+        } else if(line.directive=="图片" || line.directive=="声音") {
+            auto file=unquote(f.value(1));
+            if(!project.paths("资源").contains(file)) line.error("缺少资源 "+file);
+            constants[key(f[0])]={Expr::String,file};
+        }
+    }
+    for(auto &unit:source.units) {
+        if(unit.head.directive=="类") unit.head.error("类程序集暂未实现原生布局");
+        auto id=key(unit.name());
+        for(auto &field:unit.fields) slot(field,true,id+".");
+        for(auto &m:unit.methods) {
+            auto name=id+"."+key(m.name());
+            if(m.name().isEmpty() || methods.contains(name)) m.head.error("子程序名称为空或重复 "+name);
+            Proc f;
+            f.unit=id; f.method=&m;
+            try {f.ret=resolve(m.head.fields.value(1),true);}
+            catch(const Error &x) {m.head.error(x.message);}
+            SmallVector<Type*,8> argTypes;
+            for(auto &l:m.params) {
+                auto fields=l.fields;
+                auto flags=fields.value(2);
+                Parameter param{key(fields[0]),Int,Void,flags.contains("参考"),flags.contains("可空")};
+                try {param.t=resolve(fields.value(1));}
+                catch(const Error &x) {l.error(x.message);}
+                if(flags.contains("数组")) {param.elem=param.t;param.t=Array;}
+                f.params.append(param);
+                argTypes.push_back(param.ref?b.getPtrTy():type(param.t));
+            }
+            auto sig=FunctionType::get(type(f.ret),argTypes,false);
+            auto link=project.index["类型"]=="易模块" && m.head.fields.value(2)=="公开"?
+                Function::ExternalLinkage:Function::InternalLinkage;
+            f.fn=Function::Create(sig,link,name.toStdString(),module);
+            methods[name]=f;
+        }
+    }
+}
+Proc *Generator::function(const Str &name) {
+    auto k=key(name);
+    if(proc && methods.contains(proc->unit+"."+k)) return &methods[proc->unit+"."+k];
+    Proc *result=nullptr;
+    for(auto it=methods.begin(); it!=methods.end();++it) {
+        if(key(it.value().method->name())==k) {
+            require(!result,"多个程序集定义了 "+name);
+            result=&it.value();
+        }
+    }
+    return result;
+}
+V Generator::invoke(Proc &target,const QVector<Expr> &args) {
+    require(args.size()<=target.params.size(),"参数过多 "+target.method->name());
+    SmallVector<Value*,8> values;
+    for(int i=0;i<target.params.size();++i) {
+        auto &p=target.params[i];
+        auto x=args.value(i);
+        if(x.empty()) {
+            require(p.optional,"缺少参数 "+p.name);
+            if(p.ref) {
+                auto ptr=alloc(type(p.t),"omitted");
+                b.CreateStore(zero(p.t),ptr);
+                values.push_back(ptr);
+            } else values.push_back(zero(p.t));
+        } else if(p.ref) {
+            auto a=address(x);
+            require(a.t==p.t && a.elem==p.elem,"参考参数类型不符合 "+p.name);
+            values.push_back(a.addr);
+        } else {
+            auto arg=convert(expr(x),p.t);
+            require(arg.elem==p.elem,"数组参数类型不符合 "+p.name);
+            values.push_back(arg.v);
+        }
+    }
+    auto v=b.CreateCall(target.fn,values);
+    if(managed(target.ret)) temps.append(v);
+    return {target.ret,v};
+}
+void Generator::finish(V result) {
+    auto ret=proc->ret;
+    if(ret!=Void) {
+        if(!result.v) result={ret,zero(ret)};
+        result=convert(result,ret);
+        if(managed(ret)) runtime("e_retain",type(ret),{result.v});
+    } else require(!result.v,"该子程序未声明返回值类型");
+    cleanup();
+    cleanupLocals();
+    if(ret==Void) b.CreateRetVoid();else b.CreateRet(result.v);
+}
+void Generator::body(Proc &f) {
+    proc=&f;
+    fn=f.fn;
+    locals.clear();owned.clear();temps.clear();flow.clear();
+    at(block("entry"));
+    int j=0;
+    for(auto &arg:fn->args()) {
+        auto p=f.params[j++];
+        if(locals.contains(p.name)) f.method->head.error("参数名重复 "+p.name);
+        arg.setName(p.name.toStdString());
+        Slot a(p.t,&arg,p.elem);
+        if(!p.ref) {
+            a.addr=alloc(type(p.t),p.name);
+            if(managed(p.t)) {
+                runtime("e_retain",type(p.t),{&arg});
+                owned.append(a.addr);
+            }
+            b.CreateStore(&arg,a.addr);
+        }
+        locals[p.name]=a;
+    }
+    for(auto &v:f.method->locals) slot(v,false,{});
+    for(auto &l:f.method->body) {
+        try {line(l);cleanup();}
+        catch(const Error &x) {
+            if(x.message.startsWith(l.location()+" ")) throw;
+            l.error(x.message);
+        }
+    }
+    if(!flow.isEmpty()) {
+        auto &top=flow.last();
+        auto expected=top.tag.endsWith("首")?top.tag.left(top.tag.size()-1)+"尾":
+                      top.tag=="判断开始"?Str("判断结束"):top.tag+"结束";
+        fail(top.location+"  缺少 ."+expected);
+    }
+    finish({});
+    proc=nullptr;
+    locals.clear();owned.clear();
+}
+void Generator::mainFunction() {
+    if(project.index["类型"]=="易模块") return;
+    auto sig=FunctionType::get(type(Int),{type(Int),b.getPtrTy()},false);
+    fn=Function::Create(sig,Function::ExternalLinkage,"main",module);
+    at(block("entry"));
+    for(auto &a:globals) if(a.t==Array) initArray(a);
+    if(!forms.isEmpty()) {
+        auto json=QJsonDocument(forms).toJson(QJsonDocument::Compact);
+        runtime("e_ui_init",type(Void),{fn->getArg(0),fn->getArg(1),b.CreateGlobalString(json.toStdString())});
+        bind();
+    }
+    auto main=function("_启动子程序");
+    require(main || !forms.isEmpty(),"没有 _启动子程序 或启动窗口");
+    V status=integer(0);
+    if(main) {
+        auto v=invoke(*main,{});
+        if(v.t!=Void) status=convert(v,Int);
+        cleanup();
+    }
+    if(!forms.isEmpty()) status={Int,runtime("e_ui_run",type(Int))};
+    for(auto &a:globals) if(managed(a.t)) runtime("e_release",type(Void),{b.CreateLoad(type(a.t),a.addr)});
+    b.CreateRet(status.v);
+}
+void Generator::generate() {
+    declarations();
+    for(auto &f:methods) body(f);
+    mainFunction();
+}
+} // namespace e::ir
+
+namespace e {
+Bytes compile(const Project &project,Output kind) {
+    using namespace llvm;
+    static const bool initialized=[] {
+        return !InitializeNativeTarget() && !InitializeNativeTargetAsmPrinter();
+    }();
+    require(initialized,"LLVM 无法初始化本机目标");
+#if LLVM_VERSION_MAJOR >= 21
+    auto triple=Triple(sys::getDefaultTargetTriple());
+#else
+    auto triple=sys::getDefaultTargetTriple();
+#endif
+    std::string diagnostic;
+    auto target=TargetRegistry::lookupTarget(triple,diagnostic);
+    require(target,Str::fromStdString(diagnostic));
+    std::unique_ptr<TargetMachine> machine(target->createTargetMachine(triple,"generic","",TargetOptions(),Reloc::PIC_));
+    require(bool(machine),"无法创建 LLVM 目标机");
+    ir::Generator gen(project);
+    gen.module.setTargetTriple(triple);
+    gen.module.setDataLayout(machine->createDataLayout());
+    gen.generate();
+    raw_string_ostream log(diagnostic);
+    if(verifyModule(gen.module,&log)) fail("LLVM 校验失败\n"+Str::fromStdString(diagnostic));
+    if(kind==Output::Check) return {};
+    SmallVector<char,0> data;
+    raw_svector_ostream output(data);
+    if(kind==Output::IR) gen.module.print(output,nullptr);
+    else {
+        llvm::legacy::PassManager passes;
+        require(!machine->addPassesToEmitFile(passes,output,nullptr,CodeGenFileType::ObjectFile),"目标机不能生成对象文件");
+        passes.run(gen.module);
+    }
+    return {data.data(),int(data.size())};
+}
+void build(const Project &project,const Str &output) {
+    require(project.index["类型"]!="易模块","易模块请生成对象文件，不能直接运行");
+    QTemporaryDir d;
+    require(d.isValid(),"无法创建临时链接目录");
+    auto obj=d.filePath("program.o");
+    saveFile(obj,compile(project,Output::Object));
+    auto rt=QCoreApplication::applicationDirPath()+"/"+ECC_RT;
+    require(QFileInfo::exists(rt),"找不到运行库 "+rt);
+    auto dest=QFileInfo(output).absoluteFilePath();
+    QProcess linker;
+    QStringList args{obj,rt};
+#ifdef Q_OS_WIN
+    args<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE)<<"/Fe:"+dest;
+#else
+    args<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE);
+#ifdef Q_OS_MACOS
+    QDir folder=QFileInfo(ECC_QT_CORE).absoluteDir();
+    while(folder.absolutePath().contains(".framework") && folder.cdUp()) {}
+    args<<"-Wl,-rpath,"+folder.absolutePath();
+#else
+    args<<"-Wl,-rpath,"+QFileInfo(ECC_QT_CORE).absolutePath();
+#endif
+    args<<"-o"<<dest;
+#endif
+    linker.setProcessChannelMode(QProcess::MergedChannels);
+    linker.start(ECC_CXX,args);
+    if(!linker.waitForStarted() || !linker.waitForFinished(120000) || linker.exitCode()!=0)
+        fail("链接失败 "+linker.errorString()+"\n"+Str::fromUtf8(linker.readAll()));
+}
+} // namespace e

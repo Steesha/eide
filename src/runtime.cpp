@@ -1,0 +1,530 @@
+// Runtime calls have a stable C ABI. No Qt types are exposed in generated IR.
+#include <QtWidgets>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <cstdint>
+#include <cstdlib>
+#include <limits>
+#include <random>
+#include <vector>
+
+namespace {
+using i32=int32_t;
+using i64=int64_t;
+[[noreturn]] void error(const QString &msg) {
+    std::fprintf(stderr,"运行错误  %s\n",msg.toUtf8().constData());
+    std::exit(1);
+}
+struct Object {
+    int refs=1;
+    virtual ~Object()=default;
+};
+struct Text: Object {
+    QByteArray data;
+    explicit Text(QByteArray s):data(std::move(s)){}
+};
+void release(Object *o) {if(o && --o->refs==0) delete o;}
+Object *retain(Object *o) {if(o) ++o->refs;return o;}
+QByteArray bytes(const Object *t) {return t?static_cast<const Text*>(t)->data:QByteArray{};}
+QString str(const Object *o) {return QString::fromUtf8(bytes(o));}
+Object *text(const QString &s) {return new Text(s.toUtf8());}
+Object *text(const char *s) {return new Text(s);}
+QByteArray ansi(const QString &s) {return QTextCodec::codecForName("GB18030")->fromUnicode(s);}
+QString decode(const QByteArray &s) {return QTextCodec::codecForName("GB18030")->toUnicode(s);}
+struct Array: Object {
+    union Slot {
+        i64 value;
+        Object *object;
+        Slot():value(0){}
+    };
+    std::vector<Slot> data;
+    std::vector<i32> dims;
+    bool managed;
+    explicit Array(bool owns):managed(owns){}
+    void clear(int start) {
+        if(managed) for(size_t i=start;i<data.size();++i) release(data[i].object);
+    }
+    ~Array() override {clear(0);}
+    void resize(bool preserve,int count,const i32 *sizes) {
+        if(count<1 || count>32) error("数组维数超出范围");
+        i64 length=1;
+        for(int i=0;i<count;++i) {
+            if(sizes[i]<0 || (length*=sizes[i])>32000000) error("数组成员数超出范围");
+        }
+        if(!preserve) {clear(0);data.clear();}
+        else if(length<i64(data.size())) clear(int(length));
+        data.resize(size_t(length));
+        dims.assign(sizes,sizes+count);
+    }
+};
+struct Interface {
+    std::unique_ptr<QApplication> app;
+    QMap<QString,QWidget*> forms;
+    QMap<QString,QObject*> items;
+    QString start;
+    QStringList options;
+    QVector<QPair<QString,void(*)()>> loaded;
+    void finish() {
+        qDeleteAll(forms);
+        forms.clear();
+        items.clear();
+        app.reset();
+    }
+    QObject *get(const QString &name) {
+        auto *object=items.value(name);
+        if(!object) error("未知组件 "+name);
+        return object;
+    }
+    QString read(const QString &name,const QString &key);
+    void write(const QString &name,const QString &key,const QString &s);
+};
+Interface ui;
+QString Interface::read(const QString &name,const QString &key) {
+    auto obj=get(name);
+    if(auto t=qobject_cast<QTimer*>(obj)) {
+        if(key=="时钟周期") return QString::number(t->isActive()?t->interval():0);
+        error("时钟不支持属性 "+key);
+    }
+    auto w=qobject_cast<QWidget*>(obj);
+    if(key=="左边") return QString::number(w->x());
+    if(key=="顶边") return QString::number(w->y());
+    if(key=="宽度") return QString::number(w->width());
+    if(key=="高度") return QString::number(w->height());
+    if(key=="可视") return w->isHidden()?"假":"真";
+    if(key=="禁止") return w->isEnabled()?"假":"真";
+    if(key=="标记") return w->property("tag").toString();
+    if(key=="选中" && qobject_cast<QAbstractButton*>(w)) return qobject_cast<QAbstractButton*>(w)->isChecked()?"真":"假";
+    if(key=="现行选中项") {
+        if(auto x=qobject_cast<QComboBox*>(w)) return QString::number(x->currentIndex());
+        if(auto x=qobject_cast<QListWidget*>(w)) return QString::number(x->currentRow());
+    }
+    if(key=="位置") {
+        if(auto x=qobject_cast<QAbstractSlider*>(w)) return QString::number(x->value());
+        if(auto x=qobject_cast<QProgressBar*>(w)) return QString::number(x->value());
+    }
+    if(key=="标题" || key=="内容") {
+        if(w->isWindow()) return w->windowTitle();
+        if(auto x=qobject_cast<QLabel*>(w)) return x->text();
+        if(auto x=qobject_cast<QAbstractButton*>(w)) return x->text();
+        if(auto x=qobject_cast<QPlainTextEdit*>(w)) return x->toPlainText();
+        if(auto x=qobject_cast<QLineEdit*>(w)) return x->text();
+        if(auto x=qobject_cast<QComboBox*>(w)) return x->currentText();
+        if(auto x=qobject_cast<QGroupBox*>(w)) return x->title();
+    }
+    error("组件属性不可读 "+name+"."+key);
+}
+void Interface::write(const QString &name,const QString &key,const QString &s) {
+    auto obj=get(name);
+    if(auto t=qobject_cast<QTimer*>(obj)) {
+        if(key=="时钟周期") {
+            if(s.toInt()>0) t->start(s.toInt());else t->stop();
+            return;
+        }
+        error("时钟不支持属性 "+key);
+    }
+    auto w=qobject_cast<QWidget*>(obj);
+    bool yes=s=="真" || s.toInt()!=0;
+    if(key=="左边") return w->move(s.toInt(),w->y());
+    if(key=="顶边") return w->move(w->x(),s.toInt());
+    if(key=="宽度") return w->resize(s.toInt(),w->height());
+    if(key=="高度") return w->resize(w->width(),s.toInt());
+    if(key=="可视") return w->setVisible(yes);
+    if(key=="禁止") return w->setDisabled(yes);
+    if(key=="标记") {w->setProperty("tag",s);return;}
+    if(key=="选中") if(auto x=qobject_cast<QAbstractButton*>(w)) return x->setChecked(yes);
+    if(key=="现行选中项") {
+        if(auto x=qobject_cast<QComboBox*>(w)) return x->setCurrentIndex(s.toInt());
+        if(auto x=qobject_cast<QListWidget*>(w)) return x->setCurrentRow(s.toInt());
+    }
+    if(key=="位置") {
+        if(auto x=qobject_cast<QAbstractSlider*>(w)) return x->setValue(s.toInt());
+        if(auto x=qobject_cast<QProgressBar*>(w)) return x->setValue(s.toInt());
+    }
+    if(key=="标题" || key=="内容") {
+        if(w->isWindow()) return w->setWindowTitle(s);
+        if(auto x=qobject_cast<QLabel*>(w)) return x->setText(s);
+        if(auto x=qobject_cast<QAbstractButton*>(w)) return x->setText(s);
+        if(auto x=qobject_cast<QPlainTextEdit*>(w)) return x->setPlainText(s);
+        if(auto x=qobject_cast<QLineEdit*>(w)) return x->setText(s);
+        if(auto x=qobject_cast<QComboBox*>(w)) return x->setEditText(s);
+        if(auto x=qobject_cast<QGroupBox*>(w)) return x->setTitle(s);
+    }
+    error("组件属性不可写 "+name+"."+key);
+}
+} // namespace
+
+extern "C" {
+Object *e_retain(Object *o) {return retain(o);}
+void e_release(Object *o) {release(o);}
+void e_store(Object **dst,Object *src) {
+    retain(src);
+    release(*dst);
+    *dst=src;
+}
+Object *e_literal(const char *ptr,i32 size) {return new Text(QByteArray(ptr,size));}
+Object *e_cat(Object *a,Object *b) {return new Text(bytes(a)+bytes(b));}
+Object *e_int_text(i64 n) {return text(QString::number(qlonglong(n)));}
+Object *e_real_text(double d) {return text(QString::number(d,'g',15));}
+Object *e_bool_text(i32 b) {return text(b?"真":"假");}
+Object *e_date_text(double d) {
+    auto date=QDateTime(QDate(1899,12,30),QTime(0,0),Qt::UTC).addMSecs(qRound64(d*86400000.0));
+    return text(date.toString("yyyy年M月d日H时m分s秒"));
+}
+i32 e_cmp(Object *a,Object *b) {return ansi(str(a)).compare(ansi(str(b)));}
+i32 e_similar(Object *a,Object *b) {return bytes(a).startsWith(bytes(b));}
+double e_to_number(Object *a) {
+    auto b=bytes(a).trimmed();
+    return std::strtod(b.constData(),nullptr);
+}
+i64 e_integer(double x) {
+    if(!std::isfinite(x) || x>=9223372036854775808.0 || x< -9223372036854775808.0)
+        error("整数转换超出范围");
+    return i64(x);
+}
+i64 e_divide(i64 a,i64 b,i32 mod) {
+    if(!b) error("除数不能为零");
+    if(a==std::numeric_limits<i64>::min() && b==-1) return mod?0:a;
+    return mod?a%b:a/b;
+}
+double e_math(i32 op,double x,double y) {
+    switch(op) {
+        case 22:return (x>0)-(x<0);
+        case 23:return std::abs(x);
+        case 24:return std::floor(x);
+        case 25:return std::trunc(x);
+        case 26:{auto scale=std::pow(10.0,std::clamp(y,-300.,300.));return std::round(x*scale)/scale;}
+        case 27:return std::pow(x,y);
+        case 28:return std::sqrt(x);
+        case 29:return std::sin(x);
+        case 30:return std::cos(x);
+        case 31:return std::tan(x);
+        case 32:return std::atan(x);
+        case 33:return std::log(x);
+        case 34:return std::exp(x);
+        default:error("未知数学命令");
+    }
+}
+static std::mt19937 rng{std::random_device{}()};
+void e_seed(i32 n) {rng.seed(n);}
+i32 e_finite(double x) {return std::isfinite(x);}
+i32 e_rand(i32 low,i32 high) {
+    if(low>high) std::swap(low,high);
+    return std::uniform_int_distribution<i32>(low,high)(rng);
+}
+void e_print(Object *value,i32 end) {
+    auto b=bytes(value);
+    std::fwrite(b.data(),1,size_t(b.size()),stdout);
+    if(end) std::fputc('\n',stdout);
+    std::fflush(stdout);
+}
+i32 e_len(Object *s,i32 binary) {return binary?bytes(s).size():ansi(str(s)).size();}
+Object *e_slice(Object *s,i32 pos,i32 length,i32 op) {
+    auto x=ansi(str(s));
+    if(op==78) pos=qMax(1,x.size()-length+1);
+    if(length<=0 || pos<=0) return text("");
+    return text(decode(x.mid(pos-1,length)));
+}
+Object *e_string(i32 op,Object *s,i32 count) {
+    auto x=str(s);
+    switch(op) {
+    case 80: return text(decode(QByteArray(1,char(count))));
+    case 84: return text(x.toUpper());
+    case 85: return text(x.toLower());
+    case 86:case 87:
+        for(auto &c:x) {
+            int code=c.unicode();
+            if(op==86 && code>=33 && code<=126) c=QChar(code+0xfee0);
+            else if(op==86 && code==32) c=QChar(0x3000);
+            else if(op==87 && code>=0xff01 && code<=0xff5e) c=QChar(code-0xfee0);
+            else if(op==87 && code==0x3000) c=' ';
+        }
+        return text(x);
+    case 91: while(x.startsWith(' ')) x.remove(0,1);return text(x);
+    case 92: while(x.endsWith(' ')) x.chop(1);return text(x);
+    case 93: return text(x.trimmed());
+    case 94: return text(x.remove(' '));
+    case 97:case 98:
+        if(op==97) x=" ";
+        if(qint64(x.size())*count>100000000) error("重复文本过长");
+        return text(x.repeated(qMax(0,count)));
+    case 102: return new Text(ansi(x));
+    case 90: return text(decode(bytes(s)));
+    default:error("未知文本命令");
+    }
+}
+i32 e_code(Object *s,i32 pos) {
+    auto data=ansi(str(s));
+    return pos<1 || pos>data.size()?0:uchar(data[pos-1]);
+}
+i32 e_compare(Object *s,Object *t,i32 insensitive) {
+    return insensitive?ansi(str(s).toUpper()).compare(ansi(str(t).toUpper())):e_cmp(s,t);
+}
+double e_date(Object *s) {
+    auto x=str(s);
+    for(auto f:{"yyyyMMdd","yyyy-M-d","yyyy/M/d","yyyy年M月d日","yyyy年M月d日H时m分s秒"}) {
+        auto date=QDateTime::fromString(x,f);
+        if(date.isValid()) return double(QDate(1899,12,30).daysTo(date.date()))+date.time().msecsSinceStartOfDay()/86400000.;
+    }
+    return 0;
+}
+Object *e_splice(Object *s,i32 pos,i32 n,Object *replacement) {
+    auto data=ansi(str(s));
+    if(pos>0 && pos<=data.size()+1) data.replace(pos-1,qMax(0,n),ansi(str(replacement)));
+    return text(decode(data));
+}
+i32 e_find(Object *s,Object *sub,i32 pos,i32 reverse,i32 insensitive) {
+    auto a=ansi(str(s)),b=ansi(str(sub));
+    if(insensitive) {a=a.toLower();b=b.toLower();}
+    int index=reverse?a.lastIndexOf(b,pos>0?pos-1:-1):a.indexOf(b,qMax(pos,1)-1);
+    return index<0?-1:index+1;
+}
+Object *e_replace(Object *s,Object *from,Object *to,i32 pos,i32 count,i32 insensitive) {
+    auto a=ansi(str(s)),b=ansi(str(from)),c=ansi(str(to));
+    int start=qMax(0,pos-1);
+    if(!b.isEmpty()) while(count!=0) {
+        auto index=insensitive?a.toLower().indexOf(b.toLower(),start):a.indexOf(b,start);
+        if(index<0) break;
+        a.replace(index,b.size(),c);
+        start=index+c.size();
+        if(count>0) --count;
+    }
+    return text(decode(a));
+}
+Object *e_array(i32 managed,i32 count,i32 *dims) {
+    auto a=new Array(managed);
+    a->resize(false,count,dims);
+    return a;
+}
+void e_resize(Object *o,i32 preserve,i32 count,i32 *dims) {
+    if(!o) error("没有数组");
+    static_cast<Array*>(o)->resize(preserve,count,dims);
+}
+i32 e_count(Object *o,i32 dim) {
+    if(!o) return 0;
+    auto a=static_cast<Array*>(o);
+    if(dim==0) return i32(a->data.size());
+    if(dim<1 || dim>int(a->dims.size())) error("数组维度越界");
+    return a->dims[dim-1];
+}
+void *e_slot(Object *o,i32 count,i32 *indices) {
+    if(!o) error("没有数组");
+    auto a=static_cast<Array*>(o);
+    if(count==1 && indices[0]>=1 && indices[0]<=int(a->data.size())) return &a->data[indices[0]-1];
+    if(count!=int(a->dims.size())) error("数组维数不匹配");
+    size_t pos=0;
+    for(int i=0;i<count;++i) {
+        int index=indices[i];
+        if(index<1 || index>a->dims[i]) error(QString("数组下标 %1 越界，有效范围 1 到 %2").arg(index).arg(a->dims[i]));
+        pos=pos*a->dims[i]+(index-1);
+    }
+    return &a->data[pos];
+}
+void *e_insert(Object *o,i32 pos) {
+    auto a=static_cast<Array*>(o);
+    if(!a || a->dims.size()!=1) error("加入成员需要一维数组");
+    if(pos==0) pos=int(a->data.size())+1;
+    if(pos<1 || pos>int(a->data.size())+1) error("插入位置越界");
+    a->data.insert(a->data.begin()+pos-1,Array::Slot{});
+    ++a->dims[0];
+    return &a->data[pos-1];
+}
+void e_remove(Object *o,i32 pos,i32 count) {
+    auto a=static_cast<Array*>(o);
+    if(!a || a->dims.size()!=1 || pos<1 || pos>int(a->data.size())+1) error("删除位置越界");
+    int first=pos-1;
+    int n=std::clamp<int>(count,0,int(a->data.size())-first);
+    if(a->managed) for(int i=0;i<n;++i) release(a->data[first+i].object);
+    a->data.erase(a->data.begin()+first,a->data.begin()+first+n);
+    a->dims[0]-=n;
+}
+Object *e_clone(Object *o) {
+    auto a=static_cast<Array*>(o);
+    if(!a) return nullptr;
+    auto result=new Array(a->managed);
+    result->data=a->data;
+    result->dims=a->dims;
+    if(result->managed) for(auto &s:result->data) retain(s.object);
+    return result;
+}
+void e_sort(Object *o,i32 kind,i32 asc) {
+    auto a=static_cast<Array*>(o);
+    if(!a) error("没有数组");
+    std::sort(a->data.begin(),a->data.end(),[&](Array::Slot p,Array::Slot q) {
+        if(!asc) std::swap(p,q);
+        if(a->managed) return e_cmp(p.object,q.object)<0;
+        if(kind==1) return i32(p.value)<i32(q.value);
+        if(kind==2) return p.value<q.value;
+        double x,y;
+        std::memcpy(&x,&p.value,8);std::memcpy(&y,&q.value,8);
+        return x<y;
+    });
+}
+Object *e_split(Object *s,Object *sep,i32 limit) {
+    auto a=new Array(true);
+    auto values=str(s).split(str(sep));
+    if(limit>0) values=values.mid(0,limit);
+    a->data.resize(values.size());
+    a->dims.push_back(values.size());
+    for(int i=0;i<values.size();++i) a->data[i].object=text(values[i]);
+    return a;
+}
+void e_exit(i32 code) {std::exit(code);}
+
+void e_ui_init(i32 argc,char **argv,const char *forms) {
+    static int count=argc;
+    ui.app=std::make_unique<QApplication>(count,argv);
+    std::atexit([]{ui.finish();});
+    ui.options=ui.app->arguments().mid(1);
+    for(auto item:QJsonDocument::fromJson(forms).array()) {
+        auto f=item.toObject();
+        auto window=f["名称"].toString();
+        auto w=new QWidget;
+        w->setObjectName(window);
+        w->setWindowTitle(f["标题"].toString());
+        w->resize(qBound(1,f["宽度"].toInt(),16384),qBound(1,f["高度"].toInt()-26,16384));
+        ui.forms[window]=w;
+        ui.items[window]=w;
+        if(ui.start.isEmpty() || window=="_启动窗口") ui.start=window;
+        for(auto v:f["组件"].toArray()) {
+            auto c=v.toObject();
+            auto kind=c["类型"].toString();
+            auto title=c["标题"].toString();
+            auto name=window+"."+c["名称"].toString();
+            QWidget *control=nullptr;
+            if(kind=="按钮" || kind=="图形按钮") control=new QPushButton(title,w);
+            else if(kind=="标签") {
+                auto label=new QLabel(title,w);
+                label->setTextFormat(Qt::PlainText);
+                label->setWordWrap(true);
+                control=label;
+            } else if(kind=="编辑框" && !c["多行"].toBool()) control=new QLineEdit(c["内容"].toString(),w);
+            else if(kind=="选择框") control=new QCheckBox(title,w);
+            else if(kind=="单选框") control=new QRadioButton(title,w);
+            else if(kind=="分组框") control=new QGroupBox(title,w);
+            else if(kind=="组合框") {
+                auto box=new QComboBox(w); box->setEditable(true);control=box;
+            } else if(kind=="列表框") control=new QListWidget(w);
+            else if(kind=="进度条") control=new QProgressBar(w);
+            else if(kind=="滑块条") control=new QSlider(Qt::Horizontal,w);
+            else if(kind=="横向滚动条" || kind=="纵向滚动条")
+                control=new QScrollBar(kind=="横向滚动条"?Qt::Horizontal:Qt::Vertical,w);
+            else if(kind=="编辑框" || kind=="画板") {
+                auto edit=new QPlainTextEdit(c["内容"].toString(),w);
+                edit->setReadOnly(kind=="画板");
+                control=edit;
+            } else if(kind=="图片框") {
+                auto label=new QLabel(w);
+                QPixmap pixmap;
+                pixmap.loadFromData(QByteArray::fromBase64(c["图像"].toString().toLatin1()));
+                label->setPixmap(pixmap);control=label;
+            } else if(kind=="时钟") {
+                auto timer=new QTimer(w);
+                timer->setObjectName(c["名称"].toString());
+                if(c["时钟周期"].toInt()>0) timer->start(c["时钟周期"].toInt());
+                ui.items[name]=timer;
+                continue;
+            } else error("未知组件类型 "+kind);
+            control->setObjectName(c["名称"].toString());
+            control->setGeometry(c["左边"].toInt(),c["顶边"].toInt(),
+                                 qBound(1,c["宽度"].toInt(),16384),qBound(1,c["高度"].toInt(),16384));
+            control->setHidden(!c["可视"].toBool(true));
+            control->setDisabled(c["禁止"].toBool(false));
+            if(auto b=qobject_cast<QAbstractButton*>(control)) b->setChecked(c["选中"].toBool(false));
+            ui.items[name]=control;
+        }
+    }
+}
+Object *e_get(const char *name,const char *key) {
+    return text(ui.read(QString::fromUtf8(name),QString::fromUtf8(key)));
+}
+void e_put(const char *name,const char *key,Object *value) {
+    ui.write(QString::fromUtf8(name),QString::fromUtf8(key),str(value));
+}
+void e_bind(const char *target,const char *event,void(*func)()) {
+    auto name=QString::fromUtf8(target),evt=QString::fromUtf8(event);
+    auto obj=ui.get(name);
+    if(evt=="创建完毕") {ui.loaded.append({name,func});return;}
+    if(evt=="将被销毁") {QObject::connect(ui.app.get(),&QCoreApplication::aboutToQuit,func);return;}
+    if(evt=="周期事件") {
+        if(auto x=qobject_cast<QTimer*>(obj)) {QObject::connect(x,&QTimer::timeout,func);return;}
+    }
+    if(auto b=qobject_cast<QAbstractButton*>(obj)) {
+        if(evt=="被单击") {QObject::connect(b,&QAbstractButton::clicked,func);return;}
+        if(evt=="选中状态被改变") {QObject::connect(b,&QAbstractButton::toggled,func);return;}
+    }
+    if(evt=="内容被改变") {
+        if(auto e=qobject_cast<QLineEdit*>(obj)) {QObject::connect(e,&QLineEdit::textChanged,func);return;}
+        if(auto e=qobject_cast<QPlainTextEdit*>(obj)) {QObject::connect(e,&QPlainTextEdit::textChanged,func);return;}
+        if(auto e=qobject_cast<QComboBox*>(obj)) {QObject::connect(e,&QComboBox::editTextChanged,func);return;}
+    }
+    if(evt=="列表项被选择") {
+        if(auto x=qobject_cast<QComboBox*>(obj)) {QObject::connect(x,QOverload<int>::of(&QComboBox::currentIndexChanged),func);return;}
+        if(auto x=qobject_cast<QListWidget*>(obj)) {QObject::connect(x,&QListWidget::currentRowChanged,func);return;}
+    }
+    if(evt=="位置被改变") {
+        if(auto x=qobject_cast<QAbstractSlider*>(obj)) {QObject::connect(x,&QAbstractSlider::valueChanged,func);return;}
+    }
+    error("无法绑定事件 "+name+"."+evt);
+}
+void e_command(const char *target,const char *cmd,Object *arg) {
+    auto obj=ui.get(QString::fromUtf8(target));
+    auto name=QString::fromUtf8(cmd);
+    if(name=="销毁" || name=="关闭") {
+        if(auto w=qobject_cast<QWidget*>(obj)) return void(w->close());
+    }
+    if(name=="获取焦点") if(auto w=qobject_cast<QWidget*>(obj)) return w->setFocus();
+    if(auto edit=qobject_cast<QPlainTextEdit*>(obj)) {
+        if(name=="滚动写行" || name=="写文本行") return edit->appendPlainText(str(arg));
+        if(name=="清除") return edit->clear();
+        if(name=="加入文本") return edit->insertPlainText(str(arg));
+    }
+    if(auto edit=qobject_cast<QLineEdit*>(obj)) {
+        if(name=="加入文本") return edit->setText(edit->text()+str(arg));
+        if(name=="清除") return edit->clear();
+    }
+    if(auto x=qobject_cast<QComboBox*>(obj)) {
+        if(name=="加入项目") return x->addItem(str(arg));
+        if(name=="清空") return x->clear();
+    }
+    if(auto x=qobject_cast<QListWidget*>(obj)) {
+        if(name=="加入项目") return x->addItem(str(arg));
+        if(name=="清空") return x->clear();
+    }
+    error("未实现的组件方法 "+name);
+}
+i32 e_message(Object *message,i32 buttons,Object *title) {
+    if(!ui.app || ui.options.contains("--ecc-test")) {
+        e_print(message,1);
+        return 1;
+    }
+    auto buttonsMask=(buttons&15)==1?QMessageBox::Ok|QMessageBox::Cancel:
+                      (buttons&15)==4?QMessageBox::Yes|QMessageBox::No:QMessageBox::Ok;
+    auto result=QMessageBox::information(ui.forms.value(ui.start),str(title),str(message),buttonsMask);
+    return result==QMessageBox::Ok?1:result==QMessageBox::Cancel?2:result==QMessageBox::Yes?6:7;
+}
+i32 e_ui_run() {
+    struct Cleanup {~Cleanup(){ui.finish();}} cleanup;
+    if(ui.start.isEmpty()) return 0;
+    ui.forms[ui.start]->show();
+    for(auto &handler:ui.loaded) if(handler.first==ui.start) handler.second();
+    if(ui.options.contains("--ecc-test")) {
+        for(auto &arg:ui.options) {
+            auto target=arg.section('=',1,1);
+            if(!ui.forms.contains(target.section('.',0,0))) target=ui.start+"."+target;
+            if(arg.startsWith("--click=")) {
+                auto b=qobject_cast<QAbstractButton*>(ui.get(target));
+                if(!b) error("无法单击 "+target);
+                b->click();
+            } else if(arg.startsWith("--read=")) {
+                auto s=ui.read(target.section('.',0,-2),target.section('.',-1));
+                std::puts(s.toUtf8().constData());
+            } else if(arg.startsWith("--set=")) {
+                ui.write(target.section('.',0,-2),target.section('.',-1),arg.section('=',2));
+            }
+        }
+        return 0;
+    }
+    return ui.app->exec();
+}
+} // extern "C"

@@ -1,0 +1,898 @@
+#include "legacy.hpp"
+#include <QCryptographicHash>
+#include <QRegularExpression>
+#include <QDebug>
+
+namespace e::legacy {
+Str field(const Str &s) {
+    if (s.trimmed()!=s || s.contains(QRegularExpression("[,，\"'“”’＇\\r\\n\\x00]"))) {
+        auto data=QJsonDocument(List{s}).toJson(QJsonDocument::Compact);
+        return Str::fromUtf8(data.mid(1,data.size()-2));
+    }
+    return s;
+}
+Str unfield(const Str &s) {
+    if(s.startsWith('"') || s.startsWith("“")) return unquote(s);
+    return s;
+}
+Str physicalName(const Str &s,Id n) {return s=="_符号_"+hex(n)?Str{}:s;}
+
+namespace {
+const QMap<int,Str> tags{
+    {1,"用户信息段"},{2,"系统信息段"},{3,"程序段"},{4,"程序资源段"},{5,"可丢失程序段"},
+    {6,"编辑信息段"},{7,""},{8,"初始模块段"},{9,"编辑信息段2"},{10,"辅助信息段1"},
+    {11,"辅助信息段2"},{12,"易模块记录段"},{13,"易包信息段1"}};
+
+Id checksum(const Bytes &data) {
+    Id n=0;
+    int i=0;
+    for(;i<=data.size()-4;i+=4)
+        n^=qFromLittleEndian<Id>(data.constData()+i);
+    for(;i<data.size();++i) n^=Id(uchar(data[i]))<<(8*(i%4));
+    return n;
+}
+Bytes sectionName(int tag) {
+    auto b=toGb(tags.value(tag)).leftJustified(30,'\0');
+    auto k=dword(0x7319u+(Id(tag)<<24));
+    if(tag!=7) for(int i=0;i<b.size();++i) b[i]=char(b[i]^k[(i+1)%4]);
+    return b;
+}
+Bytes section(Json record,int order,const Bytes &data) {
+    int tag=record["段"].toInt();
+    auto name=record.contains("段名")?bytes(record["段名"]):sectionName(tag);
+    auto end=record.contains("保留")?bytes(record["保留"]):Bytes(40,0);
+    int optional=record["可选"].toInt((tag==1||tag==5||tag==6||tag==9||tag==10||tag==11||tag==13)?1:0);
+    auto header=dword(0x7319u+(Id(tag)<<24))+name+word(0)+dword(record["顺序"].toInt(order))+
+            dword(optional)+dword(checksum(data))+dword(data.size())+end;
+    require(header.size()==92,"段头长度无效");
+    return dword(0x15117319)+dword(checksum(header))+header+data;
+}
+QMap<int,Bytes> sections(const Bytes &b,Json &layout) {
+    Reader r(b);
+    require(r.take(8)=="CNWTEPRG","不支持的易程序格式，需要未加密的 .e 或 .ec");
+    List order;
+    QMap<int,Bytes> result;
+    while(r.left()) {
+        require(r.u32()==0x15117319,"段起始标志无效");
+        auto sum=r.u32();
+        Reader h(r.take(92));
+        require(checksum(h.data)==sum,"段头校验失败");
+        auto n=h.u32();
+        int tag=n>>24;
+        require((n&0xffffff)==0x7319 && !result.contains(tag),"段编号无效或重复");
+        Json entry{{"段",tag}};
+        auto name=h.take(30);
+        if(name!=sectionName(tag)) entry["段名"]=bin(name);
+        require(h.u16()==0,"原文件使用未知的段头格式");
+        auto index=h.u32();
+        if(int(index)!=order.size()+1) entry["顺序"]=int(index);
+        entry["可选"]=int(h.u32());
+        auto want=h.u32();
+        auto data=r.take(h.u32());
+        require(checksum(data)==want,"数据校验失败 "+tags.value(tag));
+        auto tail=h.take(40);
+        if(tail!=Bytes(40,0)) entry["保留"]=bin(tail);
+        result[tag]=data;
+        if(tag!=3 && tag!=4 && !data.isEmpty()) entry["内容"]=bin(data);
+        order.append(entry);
+    }
+    require(!order.isEmpty() && order.last().toObject()["段"].toInt()==7 &&
+            result.contains(2) && result.contains(3) && result.contains(4),"缺少必要的工程段");
+    layout["段序"]=order;
+    return result;
+}
+Str token(const Bytes &data) {
+    return bin(QCryptographicHash::hash(data,QCryptographicHash::Sha256));
+}
+// Compatibility fields store only bytes which the canonical writer could not
+// reproduce, for example legacy reference table order and discarded symbols.
+Json differences(const Bytes &canonical,const Bytes &original) {
+    if(original==canonical) return {};
+    Json j{{"输入",token(canonical)}};
+    int i=0;
+    List edits;
+    while(i<original.size()) {
+        if(i<canonical.size() && original[i]==canonical[i]) {++i;continue;}
+        int start=i;
+        int same=0;
+        while(i<original.size()) {
+            if(i<canonical.size() && original[i]==canonical[i]) ++same;
+            else same=0;
+            ++i;
+            if(same>=8) break;
+        }
+        edits.append(List{start,bin(original.mid(start,i-start-same))});
+    }
+    j["长度"]=original.size();
+    j["差异"]=edits;
+    return j;
+}
+Bytes restore(Bytes canonical,const Json &info) {
+    if(info.isEmpty() || info["输入"]!=token(canonical)) return canonical;
+    int n=info["长度"].toInt(-1);
+    require(n>=0 && n<=256*1024*1024,"兼容字段过长");
+    canonical=canonical.left(n).leftJustified(n,'\0');
+    for(auto part:info["差异"].toArray()) {
+        auto edit=part.toArray();
+        int i=edit.at(0).toInt(-1);
+        auto data=bytes(edit.at(1));
+        require(i>=0 && i<=n-data.size(),"兼容字段越界");
+        canonical.replace(i,data.size(),data);
+    }
+    return canonical;
+}
+Str clean(const Str &v,Id n) {
+    if(v.isEmpty() || v.contains(QRegularExpression("[\\s,，'\"“”\\x00]"))) return "_符号_"+hex(n);
+    return v;
+}
+Str readName(State &st,Json &meta,const Bytes &b,Id owner=0,Id type=0) {
+    auto n=id(meta["编号"]);
+    auto s=st.names.define(n,clean(gb(b),n),owner,type);
+    if(toGb(physicalName(s,n))!=b) meta["原名"]=bin(b);
+    return s;
+}
+Bytes encodedName(const Json &meta,const Str &s) {
+    auto n=id(meta["编号"]);
+    auto b=bytes(meta["原名"]);
+    if(meta.contains("原名") && clean(gb(b),n)==s) return b;
+    return toGb(physicalName(s,n));
+}
+Str note(Json &m,const Bytes &b) {
+    if(toGb(gb(b))!=b) m["原备注"]=bin(b);
+    return field(gb(b));
+}
+Bytes writeNote(const Json &m,const Str &v) {
+    auto s=unfield(v);
+    if(m.contains("原备注") && gb(bytes(m["原备注"]))==s) return bytes(m["原备注"]);
+    return toGb(s);
+}
+Id get(const Json &o) {return id(o["编号"]);}
+Json metaAt(const List &list,int index) {return list.at(index).toObject();}
+Json ensure(State &st,Json m,int kind) {
+    if(!m.contains("编号")) m["编号"]=double(st.allocate(kind));
+    return m;
+}
+List readVars(State &st,Reader &r,Id owner) {
+    List result;
+    for(auto &it:table(r)) {
+        Reader x(it.second);
+        auto tp=x.u32();
+        int flags=x.u16(),dims=x.u8();
+        QStringList dimensions;
+        for(int i=0;i<dims;++i) dimensions<<Str::number(x.u32());
+        Json v{{"编号",double(it.first)},{"标志",flags},{"类型",double(tp)}};
+        auto name=readName(st,v,x.zero(),owner,tp);
+        v["名称"]=name;
+        v["数组"]=dimensions.join(",");
+        v["备注"]=note(v,x.zero());
+        x.done();
+        result.append(v);
+    }
+    return result;
+}
+Str varText(const State &st,const Json &v,const Str &tag) {
+    QStringList flags;
+    int f=v["标志"].toInt();
+    auto name=v["名称"].toString(), tp=st.names.type(id(v["类型"])), doc=v["备注"].toString();
+    if(tag=="参数") {
+        if(f&4) flags<<"参考";
+        if(f&2) flags<<"可空";
+        if(f&8) flags<<"数组";
+        return declaration(tag,{name,tp,flags.join(" "),doc});
+    }
+    auto dims=v["数组"].toString();
+    if(!dims.isEmpty()) dims="\""+dims+"\"";
+    if(tag=="全局变量") {
+        return declaration(tag,{name,tp,(f&2)?"公开":"",dims,doc});
+    }
+    if(tag=="成员") return declaration(tag,{name,tp,(f&4)?"参考":"",dims,doc});
+    return declaration(tag,{name,tp,(f&1)?"静态":"",dims,doc});
+}
+List identifiers(const List &fields) {
+    List names;
+    for(auto f:fields) {
+        auto v=f.toObject();
+        for(auto key:{"名称","备注","类型"}) v.remove(key);
+        names.append(v);
+    }
+    return names;
+}
+void readLibraries(State &st,Project &p,Reader &r,const Str &folder) {
+    auto &layout=st.layout;
+    st.next=r.u32();
+    layout["最后编号"]=double(st.next);
+    int from=r.pos;
+    r.skip(4);
+    for(int i=0;i<3;++i) r.blob();
+    layout["库统计"]=bin(r.data.mid(from,r.pos-from));
+    int count=r.u16();
+    for(int i=0;i<count;++i) {
+        auto raw=r.blob();
+        auto parts=gb(raw).split('\r');
+        auto n=parts.value(0);
+        auto lib=Library::load(folder,n,parts.value(1));
+        st.names.libs.append(lib);
+        Json ref{{"名称",n},{"标识",parts.value(1)},{"版本",parts.value(2)+"."+parts.value(3)},{"说明",parts.mid(4).join("\r")}};
+        if(parts.size()<5 || toGb(gb(raw))!=raw) ref["原值"]=bin(raw);
+        p.add("支持库",p.uniquePath("支持库",n,".elib"),dump(ref));
+    }
+    from=r.pos;
+    r.skip(8);r.blob();r.blob();
+    layout["程序配置"]=bin(r.data.mid(from,r.pos-from));
+}
+Bytes writeLibraries(State &st,const Project &p,const Str &folder) {
+    Bytes records,cmd,types,constants;
+    for(auto &path:p.paths("支持库")) {
+        auto j=json(p.files[path]);
+        auto n=j["名称"].toString(),g=j["标识"].toString();
+        auto versions=j["版本"].toString().split('.');
+        auto lib=Library::load(folder,n,g);
+        lib.applyReferences(j["引用"].toObject());
+        st.names.libs.append(lib);
+        Str ref=QStringList{n,g,versions.value(0),versions.value(1),j["说明"].toString()}.join("\r");
+        records+=blob(j.contains("原值")?bytes(j["原值"]):toGb(ref));
+        cmd+=dword(lib.commands.size());
+        types+=word(lib.types.size());
+        constants+=word(lib.constants.size());
+    }
+    if(st.names.libs.isEmpty() && !st.layout.contains("库统计")) {
+        auto lib=Library::load(folder,"krnln");
+        st.names.libs.append(lib);
+        records+=string("krnln\rd09f2340818511d396f6aaf844c7e325\r5\r7\r系统核心支持库");
+        cmd=dword(688);types=word(51);constants=word(335);
+    }
+    auto fields=st.layout.contains("库统计")?bytes(st.layout["库统计"]):
+        dword(0x030bef3f)+blob(cmd)+blob(types)+blob(constants);
+    auto config=st.layout.contains("程序配置")?bytes(st.layout["程序配置"]):Bytes(16,0);
+    return fields+word(st.names.libs.size())+records+config;
+}
+
+struct Procedure {
+    Json record;
+    Str name, doc;
+    Id ret;
+    List locals,params;
+    Code body;
+};
+struct Module {
+    Json record;
+    Str name, doc;
+    List vars;
+};
+struct Declarations {
+    List globals,types,dlls,resources;
+    Bytes tail;
+};
+void readCode(State &st,Reader &r,QVector<Module> &mods,QVector<Procedure> &subs,Declarations &decl) {
+    Directory units(r);
+    st.layout["程序集指针"]=bin(units.pointers);
+    for(auto n:units.ids) {
+        Json v{{"编号",double(n)},{"窗口",double(r.u32())},{"基类",double(r.u32())}};
+        if((id(v["基类"])>>24)==0x49) st.names.baseClasses[n]=id(v["基类"]);
+        auto name=readName(st,v,r.blob());
+        auto doc=note(v,r.blob());
+        auto order=r.blob();
+        v["方法顺序"]=bin(order);
+        auto variables=readVars(st,r,n);
+        mods.append({v,name,doc,variables});
+    }
+    Directory methods(r);
+    st.layout["子程序指针"]=bin(methods.pointers);
+    st.layout["子程序顺序"]=bin(pack(methods.ids));
+    for(auto n:methods.ids) {
+        auto owner=r.u32(),flags=r.u32(),ret=r.u32();
+        Json v{{"编号",double(n)},{"所属",double(owner)},{"标志",double(flags)}};
+        auto name=readName(st,v,r.blob(),owner,ret);
+        auto doc=note(v,r.blob());
+        auto locals=readVars(st,r,n),params=readVars(st,r,n);
+        subs.append({v,name,doc,ret,locals,params,Code::read(r)});
+    }
+    decl.globals=readVars(st,r,0);
+    Directory types(r);
+    st.layout["类型指针"]=bin(types.pointers);
+    for(auto n:types.ids) {
+        Json t{{"编号",double(n)},{"标志",double(r.u32())}};
+        t["名称"]=readName(st,t,r.blob());
+        t["备注"]=note(t,r.blob());
+        t["成员"]=readVars(st,r,n);
+        decl.types.append(t);
+    }
+    Directory dlls(r);
+    st.layout["DLL指针"]=bin(dlls.pointers);
+    for(auto n:dlls.ids) {
+        auto flags=r.u32(),ret=r.u32();
+        Json t{{"编号",double(n)},{"标志",double(flags)},{"类型",double(ret)}};
+        t["名称"]=readName(st,t,r.blob(),0,ret);
+        t["备注"]=note(t,r.blob());
+        auto lib=r.blob(),entry=r.blob();
+        t["库"]=quote(gb(lib));t["入口"]=quote(gb(entry));
+        if(toGb(gb(lib))!=lib) t["原库"]=bin(lib);
+        if(toGb(gb(entry))!=entry) t["原入口"]=bin(entry);
+        t["参数"]=readVars(st,r,n);
+        decl.dlls.append(t);
+    }
+    st.layout["程序保留"]=bin(r.take(r.left()));
+    st.stats.units=mods.size();
+    st.stats.methods=subs.size();
+}
+} // namespace
+
+namespace {
+void readResources(State &st,Project &p,Reader &r,Declarations &d) {
+    for(auto &pair:table(r)) {
+        Reader x(pair.second);
+        auto n=pair.first;
+        Json v{{"编号",double(n)},{"标志",x.u16()}};
+        v["名称"]=readName(st,v,x.zero());
+        v["备注"]=note(v,x.zero());
+        if((n>>24)==0x18) {
+            auto raw=x.take(x.left());
+            Reader c(raw);
+            auto text=literal(c,c.u8());
+            c.done();
+            v["值"]=text;
+            try {
+                auto encoded=text.isEmpty()?Bytes("\x16"):encodeLiteral(expression(text));
+                if(encoded!=raw) v["原常量"]=bin(raw);
+            } catch(const Error &) {v["原常量"]=bin(raw);}
+        } else {
+            auto path=addResource(p,v["名称"].toString(),x.blob());
+            v["值"]=quote(path);
+            ++st.stats.resources;
+        }
+        x.done();
+        d.resources.append(v);
+    }
+    st.layout["资源保留"]=bin(r.take(r.left()));
+}
+void globalText(State &st,Project &p,const Declarations &d) {
+    auto add=[&](const Str &name,const QStringList &lines) {
+        if(!lines.isEmpty())
+            p.add("源码",p.uniquePath("源码",name,".ecc"),(".版本 2\n"+lines.join('\n')+"\n").toUtf8());
+    };
+    QStringList lines;
+    for(auto item:d.globals) lines<<varText(st,item.toObject(),"全局变量");
+    st.layout["全局变量"]=identifiers(d.globals);
+    add("全局变量",lines);
+    lines.clear();
+    List layout;
+    for(auto item:d.types) {
+        auto t=item.toObject();
+        lines<<declaration("数据类型",{t.take("名称").toString(),t["标志"].toInt()&2?"公开":"",t.take("备注").toString()});
+        auto fields=t["成员"].toArray();
+        for(auto f:fields) lines<<varText(st,f.toObject(),"成员");
+        t["成员"]=identifiers(fields);
+        layout.append(t);
+    }
+    st.layout["数据类型"]=layout;
+    add("数据类型",lines);
+    lines.clear();layout=List{};
+    for(auto item:d.dlls) {
+        auto m=item.toObject();
+        lines<<declaration("DLL命令",{m.take("名称").toString(),st.names.type(id(m.take("类型"))),
+            m.take("库").toString(),m.take("入口").toString(),m["标志"].toInt()&2?"公开":"",m.take("备注").toString()});
+        auto params=m["参数"].toArray();
+        for(auto f:params) lines<<varText(st,f.toObject(),"参数");
+        m["参数"]=identifiers(params);
+        layout.append(m);
+    }
+    st.layout["DLL命令"]=layout;
+    add("DLL命令",lines);
+    lines.clear();layout=List{};
+    for(auto item:d.resources) {
+        auto v=item.toObject();
+        auto tag=(get(v)>>24)==0x18?"常量":(get(v)>>24)==0x28?"图片":"声音";
+        lines<<declaration(tag,{v.take("名称").toString(),v.take("值").toString(),
+            v["标志"].toInt()&2?"公开":"",v.take("备注").toString()});
+        layout.append(v);
+    }
+    st.layout["常量资源"]=layout;
+    add("常量资源",lines);
+}
+Str bodyText(const QVector<Line> &body) {
+    QStringList lines;
+    for(auto &l:body) lines<<l.text+"\t"+l.comment;
+    return lines.join('\n');
+}
+void rememberCode(State &st,Json &m,const Procedure &sub,const QVector<Str> &body,const Str &file) {
+    QVector<Line> source;
+    for(auto &line:body) source.append(splitLine(line,source.size()+1,file));
+    try {
+        auto attributes=m["行属性"].toArray();
+        if(!attributes.isEmpty()) m["源码核对"]=token(bodyText(source).toUtf8());
+        auto canonical=Code::encode(source,st.names,attributes);
+        auto check=[&](const Str &key,const Bytes &a,const Bytes &b) {
+            if(a!=b) m[key]=differences(a,b);
+        };
+        check("索引",canonical.lines,sub.body.lines);
+        check("块",canonical.blocks,sub.body.blocks);
+        check("命令引用",canonical.methods,sub.body.methods);
+        check("变量引用",canonical.vars,sub.body.vars);
+        check("常量引用",canonical.constants,sub.body.constants);
+        check("指令",canonical.data,sub.body.data);
+        if(m.contains("指令")) {
+            // Byte offsets in all five tables refer to the same instruction
+            // stream. Only restore them together if that stream still matches.
+            m["编码核对"]=token(canonical.pack());
+            ++st.stats.preserved;
+            if(qEnvironmentVariableIsSet("ECC_TRACE_CODE")) {
+                auto &a=canonical.data;
+                auto &b=sub.body.data;
+                int i=0;
+                while(i<qMin(a.size(),b.size()) && a[i]==b[i]) ++i;
+                auto lines=numbers(canonical.lines);
+                int start=qMax(0,int(std::upper_bound(lines.begin(),lines.end(),i)-lines.begin())-1);
+                qInfo().noquote()<<"DIFF"<<(i-int(lines.value(start)))<<a.size()<<b.size()
+                    <<a.mid(i,10).toHex()<<b.mid(i,10).toHex()<<file<<sub.name<<body.value(start).left(120);
+            }
+        }
+    } catch(const Error &error) {
+        if(qEnvironmentVariableIsSet("ECC_TRACE_CODE")) {
+            int line=error.message.section("  ",0,0).section(':',-1).toInt()-1;
+            qInfo().noquote()<<"KEEP"<<error.message<<sub.name<<body.value(line).left(160);
+        }
+        // Only used for code containing unresolved native extensions. Refuse
+        // to reuse the bytes once the visible source has been edited.
+        m["原指令"]=bin(sub.body.pack());
+        m["源码核对"]=token(bodyText(source).toUtf8());
+        ++st.stats.preserved;
+    }
+}
+void sourceText(State &st,Project &p,const QVector<Module> &mods,const QVector<Procedure> &subs) {
+    List units;
+    for(auto &mod:mods) {
+        auto meta=mod.record;
+        st.names.unit=get(meta);
+        auto base=id(meta["基类"]);
+        auto file=p.uniquePath("源码",mod.name,".ecc");
+        QStringList lines{".版本 2"};
+        lines<<declaration((st.names.unit>>24)==0x49?"类":"程序集",
+            {mod.name,base!=0 && base!=0xffffffff?st.names.name(base):Str{},"",mod.doc});
+        for(auto item:mod.vars) lines<<varText(st,item.toObject(),"程序集变量");
+        meta["变量"]=identifiers(mod.vars);
+        meta["文件"]=file;
+        List methods;
+        for(auto &sub:subs) {
+            auto m=sub.record;
+            if(id(m["所属"])!=st.names.unit) continue;
+            st.names.method=get(m);
+            lines<<declaration("子程序",{sub.name,st.names.type(sub.ret),m["标志"].toInt()&8?"公开":"",sub.doc});
+            for(auto item:sub.params) lines<<varText(st,item.toObject(),"参数");
+            for(auto item:sub.locals) lines<<varText(st,item.toObject(),"局部变量");
+            m["参数"]=identifiers(sub.params);
+            m["变量"]=identifiers(sub.locals);
+            List attributes;
+            auto body=sub.body.decode(st.names,st.stats,attributes);
+            if(!attributes.isEmpty()) m["行属性"]=attributes;
+            // Keep malformed legacy source and comment bytes representable as
+            // a single valid line; the original encoding remains reversible.
+            for(auto &str:body) {
+                try {
+                    require(!str.contains('\n') && !str.contains('\r') && !str.contains(QChar::Null),"换行");
+                    splitLine(str,1,file);
+                } catch(const Error &) {
+                    str=".未解码 0  ' "+quote(str);
+                    ++st.stats.undecoded;
+                }
+            }
+            lines+=body.toList();
+            rememberCode(st,m,sub,body,file);
+            methods.append(m);
+        }
+        st.names.method=0;
+        meta["子程序"]=methods;
+        units.append(meta);
+        p.add("源码",file,(lines.join('\n')+"\n").toUtf8());
+    }
+    st.layout["程序集"]=units;
+}
+
+struct Globals {
+    QVector<Line> vars,res,types,dlls;
+    QVector<QVector<Line>> fields,args;
+    explicit Globals(const Source &source) {
+        for(auto &l:source.declarations) {
+            if(l.directive=="全局变量") vars.append(l);
+            else if(l.directive=="数据类型") {types.append(l);fields.append(QVector<Line>{});}
+            else if(l.directive=="成员" && !fields.isEmpty()) fields.last().append(l);
+            else if(l.directive=="DLL命令") {dlls.append(l);args.append(QVector<Line>{});}
+            else if(l.directive=="参数" && !args.isEmpty()) args.last().append(l);
+            else if(l.directive=="常量" || l.directive=="图片" || l.directive=="声音") res.append(l);
+            else l.error("无法写入该声明");
+        }
+    }
+};
+List assignVars(State &st,Id owner,const QVector<Line> &lines,List previous,int kind) {
+    List result;
+    for(int i=0;i<lines.size();++i) {
+        auto meta=ensure(st,metaAt(previous,i),kind);
+        const auto &f=lines[i].fields;
+        auto type=st.names.findType(f.value(1));
+        st.names.define(get(meta),f.value(0),owner,type);
+        result.append(meta);
+    }
+    return result;
+}
+Bytes writeVars(const QVector<Line> &lines,const List &layout,const State &st) {
+    Table out;
+    for(int i=0;i<lines.size();++i) {
+        auto j=metaAt(layout,i);
+        auto tag=lines[i].directive;
+        auto f=lines[i].fields;
+        int flags=j["标志"].toInt();
+        auto attrs=f.value(2);
+        int doc=4;
+        auto dims=j["数组"].toString();
+        if(tag=="参数") {
+            flags=(flags&~14)|(attrs.contains("可空")?2:0)|(attrs.contains("参考")?4:0)|(attrs.contains("数组")?8:0);
+            doc=3;
+        } else {
+            if(tag=="成员") flags=(flags&~4)|(attrs.contains("参考")?4:0);
+            else if(tag=="全局变量") flags=(flags&~2)|(attrs.contains("公开")?2:0);
+            else flags=(flags&~1)|(attrs.contains("静态")?1:0);
+            dims=unfield(f.value(3));
+        }
+        auto dimensions=dims.split(',',Qt::SkipEmptyParts);
+        require(dimensions.size()<=255,"数组维数过多");
+        Bytes data=dword(st.names.findType(f.value(1)))+word(flags)+char(dimensions.size());
+        for(auto &d:dimensions) {
+            bool ok;
+            data+=dword(d.toUInt(&ok));
+            if(!ok) lines[i].error("数组定义错误");
+        }
+        data+=encodedName(j,f.value(0))+'\0'+writeNote(j,f.value(doc))+'\0';
+        out.append({get(j),data});
+    }
+    return table(out);
+}
+void registerDecls(State &st,const Source &src,const Globals &g,const Project &p) {
+    List units,types,dlls,res;
+    QSet<Str> windowUnits;
+    for(auto &file:p.paths("窗口")) windowUnits.insert(json(p.files[file])["程序集"].toString().toCaseFolded());
+    auto old=st.layout["程序集"].toArray();
+    for(int i=0;i<src.units.size();++i) {
+        auto &u=src.units[i];
+        auto m=metaAt(old,i);
+        for(auto v:old) if(v.toObject()["文件"]==u.head.file) {m=v.toObject();break;}
+        int kind=u.head.directive=="类"?0x49:0x09;
+        if(m.isEmpty() && windowUnits.contains(u.name().toCaseFolded())) kind=0x19;
+        m=ensure(st,m,kind);
+        st.names.define(get(m),u.name());
+        units.append(m);
+    }
+    for(int i=0;i<g.types.size();++i) {
+        auto t=ensure(st,metaAt(st.layout["数据类型"].toArray(),i),0x41);
+        st.names.define(get(t),g.types[i].fields[0]);
+        types.append(t);
+    }
+    for(int i=0;i<g.res.size();++i) {
+        auto &l=g.res[i];
+        int k=l.directive=="常量"?0x18:l.directive=="图片"?0x28:0x38;
+        auto r=ensure(st,metaAt(st.layout["常量资源"].toArray(),i),k);
+        st.names.define(get(r),l.fields[0]);
+        res.append(r);
+    }
+    for(int i=0;i<g.dlls.size();++i) {
+        auto t=ensure(st,metaAt(st.layout["DLL命令"].toArray(),i),10);
+        st.names.define(get(t),g.dlls[i].fields[0]);
+        t["参数"]=assignVars(st,get(t),g.args[i],t["参数"].toArray(),0x45);
+        dlls.append(t);
+    }
+    for(int i=0;i<g.types.size();++i) {
+        auto m=metaAt(types,i);
+        m["成员"]=assignVars(st,get(m),g.fields[i],m["成员"].toArray(),0x35);
+        types[i]=m;
+    }
+    st.layout["数据类型"]=types;
+    st.layout["常量资源"]=res;
+    st.layout["DLL命令"]=dlls;
+    st.layout["全局变量"]=assignVars(st,0,g.vars,st.layout["全局变量"].toArray(),5);
+    for(int i=0;i<src.units.size();++i) {
+        auto &u=src.units[i];
+        auto m=metaAt(units,i);
+        const auto parent=u.head.fields.value(1);
+        if(!parent.isEmpty()) st.names.baseClasses[get(m)]=st.names.find(parent,0,0x49);
+        m["变量"]=assignVars(st,get(m),u.fields,m["变量"].toArray(),0x15);
+        List subs;
+        for(int j=0;j<u.methods.size();++j) {
+            auto &method=u.methods[j];
+            auto sub=ensure(st,metaAt(m["子程序"].toArray(),j),4);
+            st.names.define(get(sub),method.name(),get(m),st.names.findType(method.head.fields.value(1)));
+            sub["参数"]=assignVars(st,get(sub),method.params,sub["参数"].toArray(),0x25);
+            sub["变量"]=assignVars(st,get(sub),method.locals,sub["变量"].toArray(),0x25);
+            subs.append(sub);
+        }
+        m["子程序"]=subs;
+        units[i]=m;
+    }
+    st.layout["程序集"]=units;
+}
+
+Bytes emitGlobals(const State &st,const Globals &g) {
+    Bytes result=writeVars(g.vars,st.layout["全局变量"].toArray(),st);
+    QVector<Id> ids;
+    Bytes body;
+    for(int i=0;i<g.types.size();++i) {
+        auto j=metaAt(st.layout["数据类型"].toArray(),i);
+        auto f=g.types[i].fields;
+        ids<<get(j);
+        body+=dword((j["标志"].toInt()&~2)|(f.value(1)=="公开"?2:0));
+        body+=blob(encodedName(j,f.value(0)))+blob(writeNote(j,f.value(2)));
+        body+=writeVars(g.fields[i],j["成员"].toArray(),st);
+    }
+    result+=Directory::write(ids,bytes(st.layout["类型指针"]))+body;
+    ids.clear();body.clear();
+    for(int i=0;i<g.dlls.size();++i) {
+        auto j=metaAt(st.layout["DLL命令"].toArray(),i);
+        auto f=g.dlls[i].fields;
+        ids<<get(j);
+        body+=dword((j["标志"].toInt()&~2)|(f.value(4)=="公开"?2:0));
+        body+=dword(st.names.findType(f.value(1)))+blob(encodedName(j,f.value(0)))+blob(writeNote(j,f.value(5)));
+        body+=j.contains("原库")?blob(bytes(j["原库"])):string(unfield(f.value(2)));
+        body+=j.contains("原入口")?blob(bytes(j["原入口"])):string(unfield(f.value(3)));
+        body+=writeVars(g.args[i],j["参数"].toArray(),st);
+    }
+    return result+Directory::write(ids,bytes(st.layout["DLL指针"]))+body;
+}
+Bytes emitResources(const State &st,const Project &p,const Globals &g) {
+    Table records;
+    for(int i=0;i<g.res.size();++i) {
+        auto j=metaAt(st.layout["常量资源"].toArray(),i);
+        auto &l=g.res[i];
+        auto f=l.fields;
+        Bytes b=word((j["标志"].toInt()&~2)|(f.value(2)=="公开"?2:0));
+        b+=encodedName(j,f.value(0))+'\0'+writeNote(j,f.value(3))+'\0';
+        if(l.directive=="常量") {
+            auto raw=bytes(j["原常量"]);
+            bool reuse=false;
+            if(!raw.isEmpty()) {
+                Reader old(raw);
+                reuse=literal(old,old.u8())==f.value(1);
+            }
+            if(reuse) b+=raw;
+            else if(f.value(1).isEmpty()) b+='\x16';
+            else b+=encodeLiteral(expression(f.value(1)));
+        } else {
+            auto path=unfield(f.value(1));
+            if(!p.paths("资源").contains(path)) l.error("缺少资源 "+path);
+            b+=blob(p.files[path]);
+        }
+        records.append({get(j),b});
+    }
+    return table(records);
+}
+Bytes emitMethod(const State &st,const Method &m,const Json &j,bool module) {
+    auto f=m.head.fields;
+    auto flags=(j["标志"].toInt()&~8)|(f.value(2)=="公开"?8:0);
+    auto data=dword(st.names.unit)+dword(flags)+dword(st.names.findType(f.value(1)))+
+        blob(encodedName(j,f.value(0)))+blob(writeNote(j,f.value(3)))+
+        writeVars(m.locals,j["变量"].toArray(),st)+writeVars(m.params,j["参数"].toArray(),st);
+    if(j.contains("原指令") && token(bodyText(m.body).toUtf8())==j["源码核对"].toString())
+        return data+bytes(j["原指令"]);
+    auto attributes=j["行属性"].toArray();
+    if(!attributes.isEmpty() && token(bodyText(m.body).toUtf8())!=j["源码核对"].toString())
+        attributes=List{};
+    auto c=Code::encode(m.body,st.names,attributes);
+    const bool matches=!j.contains("编码核对") || j["编码核对"]==token(c.pack());
+    if(matches) {
+        c.lines=restore(c.lines,j["索引"].toObject());
+        c.blocks=restore(c.blocks,j["块"].toObject());
+        c.methods=restore(c.methods,j["命令引用"].toObject());
+        c.vars=restore(c.vars,j["变量引用"].toObject());
+        c.constants=restore(c.constants,j["常量引用"].toObject());
+        c.data=restore(c.data,j["指令"].toObject());
+    }
+    if(module && (!matches || !j.contains("索引"))) {c.lines.clear();c.blocks.clear();}
+    return data+c.pack();
+}
+Bytes emitProgram(State &st,const Source &src,const Project &p,bool module) {
+    QVector<Id> modules,methods;
+    QMap<Id,Bytes> compiled;
+    Bytes data;
+    auto layout=st.layout["程序集"].toArray();
+    for(int i=0;i<src.units.size();++i) {
+        auto &unit=src.units[i];
+        auto m=metaAt(layout,i);
+        st.names.unit=get(m);
+        modules<<get(m);
+        auto f=unit.head.fields;
+        Id parent=m["基类"].isDouble()?id(m["基类"]):unit.head.directive=="类"?0xffffffff:0;
+        if(!f.value(1).isEmpty()) {
+            parent=st.names.find(f.value(1),0,0x49);
+            require(parent,"缺少基类 "+f.value(1));
+        }
+        Id window=m.contains("窗口")?id(m["窗口"]):0;
+        if(!m.contains("窗口")) {
+            for(auto &file:p.paths("窗口")) {
+                auto form=json(p.files[file]);
+                if(id(form["程序集编号"])==get(m)) window=id(form["窗口编号"]);
+            }
+        }
+        data+=dword(window)+dword(parent)+blob(encodedName(m,unit.name()))+blob(writeNote(m,f.value(3)));
+        QVector<Id> subIds;
+        for(int k=0;k<unit.methods.size();++k) {
+            auto proc=metaAt(m["子程序"].toArray(),k);
+            st.names.method=get(proc);
+            require(!compiled.contains(get(proc)),"子程序编号冲突");
+            compiled[get(proc)]=emitMethod(st,unit.methods[k],proc,module);
+            subIds<<get(proc);
+            methods<<get(proc);
+        }
+        auto order=numbers(bytes(m["方法顺序"]));
+        auto old=numbers(bytes(st.layout["子程序顺序"]));
+        for(auto n:subIds) if(!old.contains(n)) order<<n;
+        data+=blob(pack(order))+writeVars(unit.fields,m["变量"].toArray(),st);
+    }
+    auto order=numbers(bytes(st.layout["子程序顺序"]));
+    for(auto n:methods) if(!order.contains(n)) order<<n;
+    require(order.size()==compiled.size(),"删除子程序后仍有旧格式引用，请先清理引用");
+    data+=Directory::write(order,bytes(st.layout["子程序指针"]));
+    for(auto n:order) {
+        require(compiled.contains(n),"未找到子程序 "+hex(n));
+        data+=compiled[n];
+    }
+    return Directory::write(modules,bytes(st.layout["程序集指针"]))+data;
+}
+// The optional editor state is an active tab index and a sequence of
+// length-prefixed records. A type 1 record is code, type 5 a window.
+Bytes initialTabs(const Project &p,const State &st) {
+    Bytes records;
+    auto modules=st.layout["程序集"].toArray();
+    auto forms=p.paths("窗口");
+    auto form=forms.isEmpty()?Json{}:json(p.files[forms.first()]);
+    Id unit=form.contains("程序集编号")?id(form["程序集编号"]):modules.isEmpty()?0:get(modules.first().toObject());
+    if(unit) records+=blob(char(1)+dword(unit)+word(0)+word(0)+word(0x8000)+Bytes(9,0));
+    bool first=records.isEmpty();
+    if(!forms.isEmpty()) records+=blob(char(5)+dword(id(form["窗口编号"])));
+    if(records.isEmpty()) return {};
+    return dword(!first && !forms.isEmpty()?1:0)+records;
+}
+// Event records refer to the window, control, signed SDK event index and
+// method. Preserve the order of existing records, including third-party
+// events whose support library is currently unavailable.
+Bytes bindings(const Project &p,const State &st,const Bytes &old) {
+    QMap<Id,Bytes> items;
+    QSet<QPair<Id,Id>> existing;
+    QMap<Id,QList<Id>> methods;
+    for(auto it=st.names.items.begin();it!=st.names.items.end();++it)
+        if((it.key()>>24)==4) methods[it.value().owner].append(it.key());
+    for(auto &file:p.paths("窗口")) {
+        auto f=json(p.files[file]);
+        if(f["无窗体"].toBool()) continue;
+        auto win=id(f["窗口编号"]),unit=id(f["程序集编号"]);
+        auto list=f["组件"].toArray();
+        list.prepend(f);
+        for(auto obj:list) {
+            auto c=obj.toObject();
+            auto ctrl=id(c["编号"]);
+            existing.insert({win,ctrl});
+            auto type=c["原格式"].toObject().value("类型号");
+            auto tp=type.isDouble()?id(type):st.names.findType(c["类型"].toString());
+            auto lib=int(tp>>16)-1;
+            if(lib<0 || lib>=st.names.libs.size()) continue;
+            auto prefix="_"+c["名称"].toString()+"_";
+            for(auto method:methods.value(unit)) {
+                auto name=st.names.name(method);
+                if(!name.startsWith(prefix,Qt::CaseInsensitive)) continue;
+                int event=st.names.libs[lib].eventIndex(tp&65535,name.mid(prefix.size()));
+                if(event!=INT_MIN) items[method]=pack({win,ctrl,Id(event),method});
+            }
+        }
+    }
+    Bytes data;
+    Reader in(old);
+    while(in.left()>=16) {
+        auto start=in.pos;
+        auto win=in.u32(),control=in.u32();
+        in.skip(4);
+        auto method=in.u32();
+        if(items.contains(method)) data+=items.take(method);
+        else if(existing.contains({win,control}) && st.names.items.contains(method)) data+=old.mid(start,16);
+    }
+    for(auto &record:items) data+=record;
+    return data;
+}
+List defaults(const Project &p,bool module,const State &st) {
+    List order;
+    auto sys=pack({0x70005,1,1,0x30001,module?3u:1u,0,module?1000u:p.paths("窗口").isEmpty()?1u:0u})+Bytes(32,0);
+    order.append(Json{{"段",2},{"内容",bin(sys)}});
+    auto user=string(p.index["名称"].toString())+Bytes(36,0)+dword(1)+Bytes(44,0);
+    order.append(Json{{"段",1},{"内容",bin(user)}});
+    order.append(Json{{"段",4}});
+    order.append(Json{{"段",3}});
+    order.append(Json{{"段",8},{"内容",bin(Bytes(6,0))}});
+    if(!module) order.append(Json{{"段",5},{"内容",bin(Bytes(28,0)+dword(~Id(0)))}});
+    auto tabs=initialTabs(p,st);
+    if(!module && !tabs.isEmpty()) order.append(Json{{"段",9},{"内容",bin(tabs)}});
+    order.append(Json{{"段",7}});
+    return order;
+}
+} // namespace
+} // namespace e::legacy
+
+namespace e {
+using namespace legacy;
+Project decodeLegacy(const Bytes &data,const Str &libDir,Stats *stats) {
+    State st;
+    Project p;
+    auto parts=sections(data,st.layout);
+    Reader sys(parts[2]);
+    sys.skip(16);
+    p.index["类型"]=sys.u32()==3?"易模块":"程序";
+    Reader r(parts[3]);
+    readLibraries(st,p,r,libDir);
+    QVector<Module> mods;
+    QVector<Procedure> subs;
+    Declarations decl;
+    readCode(st,r,mods,subs,decl);
+    Reader forms(parts[4]);
+    readForms(st,p,forms);
+    readResources(st,p,forms,decl);
+    globalText(st,p,decl);
+    sourceText(st,p,mods,subs);
+    List orphaned;
+    for(auto i=st.names.missingTypes.cbegin();i!=st.names.missingTypes.cend();++i)
+        orphaned.append(List{double(i.key()),double(i.value())});
+    if(!orphaned.isEmpty()) st.layout["缺失组件类型"]=orphaned;
+    if(!p.paths("窗口").isEmpty() && p.index["类型"]!="易模块") {
+        auto old=parts.value(10);
+        auto canonical=bindings(p,st,old);
+        if(canonical!=old) st.layout["事件核对"]=token(canonical);
+    }
+    auto refs=p.paths("支持库");
+    for(int i=0;i<refs.size();++i) {
+        auto &data=p.files[refs[i]];
+        auto ref=json(data);
+        ref["引用"]=st.names.libs[i].references(st.names.used);
+        data=dump(ref);
+    }
+    p.index["原格式"]=st.layout;
+    if(stats) *stats=st.stats;
+    return p;
+}
+Bytes encodeLegacy(const Project &input,const Str &libDir) {
+    input.validate();
+    Project p=input;
+    State st;
+    st.layout=p.index["原格式"].toObject();
+    bool module=p.index["类型"]=="易模块";
+    if(st.layout.contains("最后编号")) st.next=id(st.layout["最后编号"]);
+    auto src=Source::parse(p);
+    Globals globals(src);
+    auto header=writeLibraries(st,p,libDir);
+    registerDecls(st,src,globals,p);
+    registerForms(st,p);
+    for(auto v:st.layout["缺失组件类型"].toArray()) {
+        auto a=v.toArray();
+        auto n=id(a.at(0));
+        if(!st.names.items.contains(n)) st.names.missingTypes[n]=id(a.at(1));
+    }
+    auto code=dword(st.next)+header+emitProgram(st,src,p,module)+emitGlobals(st,globals);
+    code+=st.layout.contains("程序保留")?bytes(st.layout["程序保留"]):Bytes(40,0);
+    auto resources=writeForms(st,p)+emitResources(st,p,globals);
+    resources+=st.layout.contains("资源保留")?bytes(st.layout["资源保留"]):dword(0);
+    auto order=st.layout["段序"].toArray();
+    if(order.isEmpty()) order=defaults(p,module,st);
+    if(!module && !p.paths("窗口").isEmpty()) {
+        int pos=-1;
+        for(int j=0;j<order.size();++j) if(order.at(j).toObject()["段"]==10) pos=j;
+        auto entry=pos<0?Json{{"段",10}}:order.at(pos).toObject();
+        auto old=bytes(entry["内容"]);
+        auto updated=bindings(p,st,old);
+        if(updated!=old && st.layout.value("事件核对")!=token(updated)) {
+            entry["内容"]=bin(updated);
+            if(pos>=0) order[pos]=entry;
+            else order.insert(order.size()-1,entry);
+        }
+    }
+    Bytes output="CNWTEPRG";
+    int i=0;
+    for(auto item:order) {
+        auto entry=item.toObject();
+        int tag=entry["段"].toInt();
+        auto data=tag==3?code:tag==4?resources:bytes(entry["内容"]);
+        output+=section(entry,++i,data);
+    }
+    return output;
+}
+} // namespace e

@@ -1,0 +1,4 @@
+/installed/
+/build*/
+.DS_Store
+*.user

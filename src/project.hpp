@@ -1,0 +1,83 @@
+#pragma once
+
+#include <QByteArray>
+#include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMap>
+#include <QSet>
+#include <QStringList>
+#include <QVector>
+#include <stdexcept>
+
+namespace e {
+using Json = QJsonObject;
+using List = QJsonArray;
+using Bytes = QByteArray;
+using Str = QString;
+using Id = quint32;
+
+struct Error : std::runtime_error {
+    Str message;
+    explicit Error(const Str &s) : std::runtime_error(s.toStdString()), message(s) {}
+};
+[[noreturn]] inline void fail(const Str &s) { throw Error(s); }
+inline void require(bool ok, const Str &s) { if (!ok) fail(s); }
+
+Bytes readFile(const Str &path);
+void saveFile(const Str &path, const Bytes &bytes);
+Str utf8(const Bytes &bytes);
+Json json(const Bytes &bytes);
+Bytes dump(const Json &j);
+Str safeName(const Str &s);
+Str hex(Id v);
+Str quote(Str s);
+Str unquote(const Str &s);
+Str gb(const Bytes &s);
+Bytes toGb(const Str &s);
+Str basicType(Id type);
+Id basicId(const Str &name);
+
+struct Project {
+    Json index{{"格式", "易工程"}, {"版本", 1}, {"类型", "程序"}};
+    QMap<Str, Bytes> files;
+
+    void add(const Str &kind, const Str &file, const Bytes &data);
+    Str uniquePath(const Str &dir, const Str &stem, const Str &ext) const;
+    QStringList paths(const Str &kind) const;
+    static Project read(const Str &path);
+    void write(const Str &path, bool overwrite = false) const;
+    void validate() const;
+    static Project create(const Str &name, bool window = true);
+};
+
+struct Stats {
+    int units = 0, methods = 0, windows = 0, controls = 0, resources = 0;
+    int statements = 0, undecoded = 0, preserved = 0;
+    Str summary() const;
+};
+
+struct Library {
+    Str name, guid, caption;
+    int major = 0, minor = 0;
+    QStringList commands, constants, types, categories, help;
+    QVector<int> group;
+    QMap<int, QStringList> props, events;
+    QMap<int, QVector<int>> members;
+    static const QStringList &commonEvents();
+    int eventIndex(int type,const Str &name) const;
+    QStringList eventNames(int type) const;
+    Json references(const QSet<Str> &used) const;
+    void applyReferences(const Json &reference);
+    Str property(int type, int index) const;
+    static Library fromFile(const Str &path);
+    static Library load(const Str &folder, const Str &name, const Str &guid = {});
+};
+void coreSymbols(Library &lib);
+const QMap<Str,double> &coreNumbers();
+Str libraryPath(const Str &input = {});
+Project decodeLegacy(const Bytes &, const Str &libDir, Stats *stats = nullptr);
+Bytes encodeLegacy(const Project &, const Str &libDir);
+Project open(const Str &path, Stats *stats = nullptr);
+} // namespace e

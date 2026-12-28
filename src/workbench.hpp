@@ -1,0 +1,72 @@
+#pragma once
+#include "classic.hpp"
+
+namespace e::ide {
+class Workbench:public QMainWindow {
+    Project project;
+    Str path;
+    bool modified=false;
+    QTabWidget *left=nullptr,*docs=nullptr,*bottom=nullptr;
+    QTreeWidget *program=nullptr,*libraries=nullptr;
+    QTableWidget *props=nullptr;
+    QComboBox *objects=nullptr,*events=nullptr,*files=nullptr,*procedures=nullptr;
+    QPlainTextEdit *hint=nullptr,*log=nullptr,*searchResult=nullptr;
+    QWidget *palettePane=nullptr,*leftPane=nullptr,*outputPane=nullptr;
+    QButtonGroup *tools=nullptr;
+    QAction *sourceView=nullptr,*showLeft=nullptr,*showBottom=nullptr,*showPalette=nullptr;
+    QAction *runAction=nullptr,*stopAction=nullptr,*checkAction=nullptr,*buildAction=nullptr;
+    QProcess process;
+    std::unique_ptr<QTemporaryDir> buildDir;
+    Str executable;
+    QStringList runArguments;
+    bool launching=false,stopping=false;
+    QTimer reindex;
+    QMap<Str,Editor*> editors;
+    QMap<Str,Designer*> designers;
+    Str currentFile() const;
+    Editor *editor() const;
+    Designer *designer() const;
+    void createActions();
+    void createPanes();
+    void setupPalette(QVBoxLayout *);
+    void setupProperties();
+    void setProject(Project p,const Str &name);
+    void fillLibrary();
+    void refreshIndex();
+    void refreshProps();
+    void activePage();
+    void goToEvent(const Str &event);
+    void updateTitle();
+    void dirty();
+    void sync();
+    void removePage(int i);
+    void newProject();
+    void addSource(bool form);
+    void addResource();
+    void addLibrary();
+    void newProcedure();
+    void findText(bool all);
+    void exportOriginal();
+    void showInfo(const Str &s,bool output=false);
+    void showError(const Str &s);
+    void guarded(const std::function<void()> &fn);
+    void step(bool compileAndRun,bool checkOnly);
+    void processOutput();
+    void processFinished(int result,QProcess::ExitStatus status);
+    void stop();
+    bool save(bool choose);
+    bool canClose();
+    void closeEvent(QCloseEvent *) override;
+    void dragEnterEvent(QDragEnterEvent *) override;
+    void dropEvent(QDropEvent *) override;
+public:
+    Workbench();
+    ~Workbench() override;
+    void open(const Str &file);
+    void activate(const Str &file,int line=0);
+    void codeView(bool plain=false);
+    void formView();
+    void loadExample();
+    friend class UiTest;
+};
+} // namespace e::ide

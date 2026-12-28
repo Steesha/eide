@@ -1,0 +1,626 @@
+#include "bytecode.hpp"
+#include <QDateTime>
+#include <QRegularExpression>
+#include <charconv>
+#include <cmath>
+
+namespace e {
+using namespace wire;
+namespace {
+Str placeholder(Id id) {return "_符号_"+hex(id);}
+Str number(double x) {
+    if(std::isfinite(x) && std::abs(x)<1e15 && std::trunc(x)==x)
+        return Str::number(qint64(x));
+    char text[64];
+    auto out=std::to_chars(text,text+sizeof(text),x,std::chars_format::general);
+    require(out.ec==std::errc() && std::isfinite(x),"无法表示的数值常量");
+    return Str::fromLatin1(text,int(out.ptr-text));
+}
+bool matches(const Str &s,const Str &name) {
+    return s.compare(name,Qt::CaseInsensitive)==0;
+}
+int indexOf(const QStringList &list,const Str &name) {
+    for(int i=0;i<list.size();++i) if(matches(list[i],name)) return i;
+    return -1;
+}
+Id suffixId(const Str &s) {
+    bool ok=false;
+    Id v=s.section('_',-1).toUInt(&ok,16);
+    require(ok,"无效的编号 "+s);
+    return v;
+}
+Bytes comment(const Str &s) {return blob(s.isEmpty()?Bytes{}:zstr(s));}
+Str readNote(Reader &r) {
+    auto s=r.blob();
+    while(s.endsWith('\0')) s.chop(1);
+    auto text=gb(s);
+    if(text.contains('\n') || text.contains('\r') || text.contains(QChar::Null))
+        return quote(text);
+    return text;
+}
+}
+
+Str Symbols::define(Id id,Str s,Id owner,Id tp) {
+    if(s.isEmpty() || s.contains(QChar::Null) || s.contains('\n') || s.contains('\r'))
+        s=placeholder(id);
+    if(!items.contains(id)) items[id]={s,owner,tp};
+    else {
+        scoped[{items[id].owner,id}]=items[id];
+        scoped[{owner,id}]={s,owner,tp};
+    }
+    lookup.insert(s.toCaseFolded(),id);
+    return s;
+}
+Symbols::Item Symbols::item(Id id) const {
+    if(!scoped.isEmpty()) {
+        for(auto owner:{method,unit})
+            if(auto it=scoped.constFind({owner,id});it!=scoped.cend()) return it.value();
+    }
+    return items.value(id);
+}
+Str Symbols::name(Id id) const {
+    return items.contains(id)?item(id).name:placeholder(id);
+}
+Id Symbols::find(const Str &s,Id owner,int category) const {
+    if(s.startsWith("_符号_")) {
+        auto v=suffixId(s);
+        return category && int(v>>24)!=category?0:v;
+    }
+    if(s=="本窗口" && !category && !owner && formOfUnit.contains(unit)) return formOfUnit[unit];
+    int best=-1;
+    Id match=0;
+    for(Id id:lookup.values(s.toCaseFolded())) {
+        auto o=item(id).owner;
+        if(category && int(id>>24)!=category) continue;
+        if(owner && o!=owner) continue;
+        int score=o && o==method?4:o && o==unit?3:o==0?2:1;
+        if(!category) switch(id>>24) {
+        case 0x05:case 0x15:case 0x25:case 0x35:case 0x45:
+        case 0x16:case 0x26:case 0x52:score+=8;break;
+        }
+        if(score>best || (score==best && id<match)) {best=score;match=id;}
+    }
+    return match;
+}
+Id Symbols::findInHierarchy(Id owner,const Str &s,int category) const {
+    for(int depth=0;depth<=baseClasses.size();++depth) {
+        if(auto n=find(s,owner,category)) return n;
+        owner=baseClasses.value(owner);
+        if(!owner) break;
+    }
+    return 0;
+}
+Str Symbols::type(Id id) const {
+    if(!id) return {};
+    auto s=basicType(id);
+    if(!s.isEmpty()) return s;
+    if(items.contains(id)) {
+        auto t=name(id);
+        if(findType(t)==id) return t;
+    }
+    int lib=int(id>>16)-1;
+    if(lib>=0 && lib<libs.size()) {
+        auto t=libs[lib].types.value(int(id&65535)-1);
+        if(!t.isEmpty() && findType(t)==id) {used.insert(t);return t;}
+    }
+    return "_类型_"+hex(id);
+}
+Id Symbols::findType(const Str &s) const {
+    if(s.startsWith("_类型_")) return suffixId(s);
+    auto id=basicId(s);
+    if(id!=~Id(0)) return id;
+    for(int k:{0x41,0x49}) if((id=find(s,0,k))) return id;
+    for(int i=0;i<libs.size();++i) {
+        int j=indexOf(libs[i].types,s);
+        if(j>=0) return (Id(i+1)<<16)+j+1;
+    }
+    fail("未找到类型 "+s);
+}
+Str Symbols::property(Id tp,Id prop) const {
+    if(items.contains(prop)) return name(prop);
+    int lib=int(tp>>16)-1;
+    if((tp>>24)==0x52) {lib=0;tp=0x10001;}
+    if(lib>=0 && lib<libs.size()) {
+        auto s=libs[lib].property(tp&65535,prop);
+        if(!s.isEmpty()) {used.insert(s);return s;}
+    }
+    return "_属性_"+hex(tp)+"_"+hex(prop);
+}
+Id Symbols::findProperty(Id tp,const Str &prop) const {
+    used.insert(prop);
+    if(prop.startsWith("_属性_")) return suffixId(prop);
+    if((tp>>24)==0x52) {
+        auto owner=item(tp).owner;
+        for(int kind:{0x16,0x26,0x15})
+            if(auto child=find(prop,owner?owner:tp,kind)) return child;
+        tp=0x10001;
+    }
+    if(auto id=findInHierarchy(tp,prop)) return id;
+    int lib=int(tp>>16)-1;
+    if(lib>=0 && lib<libs.size()) {
+        int i=indexOf(libs[lib].props.value(tp&65535),prop);
+        if(i>=0) return i+1;
+    }
+    fail("无法确定成员 "+type(tp)+"."+prop);
+}
+Str Symbols::command(int lib,Id index) const {
+    if(lib==-2 || lib==-3) return name(index);
+    if(lib>=0 && lib<libs.size()) {
+        auto text=libs[lib].commands.value(int(index));
+        if(!text.isEmpty()) {used.insert(text);return text;}
+    }
+    return "_命令_"+Str::number(quint16(lib))+"_"+hex(index);
+}
+QPair<int,Id> Symbols::findCommand(const Str &s,Id receiver) const {
+    used.insert(s);
+    if(s.startsWith("_命令_")) return {qint16(s.section('_',2,2).toUInt()),suffixId(s)};
+    if(auto n=findInHierarchy(receiver,s,4)) return {-2,n};
+    if(auto n=find(s,receiver,10)) return {-3,n};
+    if((receiver>>24)==0x52) {
+        auto owner=item(receiver).owner;
+        if(owner) if(auto n=find(s,owner,4)) return {-2,n};
+        receiver=0x10001;
+    }
+    if(!receiver && s=="调试输出") return {0,197};
+    QPair<int,Id> fallback{-1,0};
+    for(int i=0;i<libs.size();++i) {
+        if(receiver && int(receiver>>16)!=i+1) continue;
+        if(receiver) {
+            for(auto cmd:libs[i].members.value(receiver&65535))
+                if(matches(libs[i].commands.value(cmd),s)) return {i,Id(cmd)};
+        }
+        const auto &lib=libs[i];
+        for(int ix=0;ix<lib.commands.size();++ix) {
+            if(!matches(lib.commands[ix],s)) continue;
+            if(fallback.first<0) fallback={i,Id(ix)};
+            if(receiver) break;
+            bool member=false;
+            for(const auto &group:lib.members) if(group.contains(ix)) {member=true;break;}
+            if(!member) return {i,Id(ix)};
+        }
+    }
+    // All window components inherit the core window methods.
+    if(receiver && !libs.isEmpty())
+        for(int cmd:libs[0].members.value(1))
+            if(matches(libs[0].commands.value(cmd),s)) return {0,Id(cmd)};
+    if(fallback.first>=0) return fallback;
+    fail("无法确定命令编号 "+s);
+}
+Str Symbols::constant(int lib,int index) const {
+    if(lib>=0 && lib<libs.size()) {
+        auto s=libs[lib].constants.value(index);
+        if(!s.isEmpty()) {used.insert(s);return s;}
+    }
+    return "_常量_"+hex((Id(index+1)<<16)+lib+1);
+}
+QPair<int,int> Symbols::findConstant(const Str &s) const {
+    used.insert(s);
+    if(s.startsWith("_常量_")) {
+        auto n=suffixId(s);
+        return {int(n&65535)-1,int(n>>16)-1};
+    }
+    for(int i=0;i<libs.size();++i) {
+        int j=indexOf(libs[i].constants,s);
+        if(j>=0) return {i,j};
+    }
+    fail("无法确定常量编号 "+s);
+}
+Code Code::read(Reader &r) {
+    return {r.blob(),r.blob(),r.blob(),r.blob(),r.blob(),r.blob()};
+}
+Bytes Code::pack() const {
+    return blob(lines)+blob(blocks)+blob(methods)+blob(vars)+blob(constants)+blob(data);
+}
+Str literal(Reader &r,int tag) {
+    switch(tag) {
+    case 22:return {};
+    case 23:return number(r.f64());
+    case 24:return r.u16()?"真":"假";
+    case 25:{
+        double d=r.f64();
+        require(std::isfinite(d)&&std::abs(d)<3650000,"日期超出范围");
+        auto t=QDateTime(QDate(1899,12,30),QTime(0,0),Qt::UTC).addMSecs(qRound64(d*86400000.0));
+        return "["+t.toString("yyyy年M月d日H时m分s秒")+"]";
+    }
+    case 26:{
+        auto raw=r.blob();
+        if(raw.endsWith('\0'))raw.chop(1);
+        return quote(gb(raw));
+    }
+    default:fail("不支持的常量类型 "+hex(tag));
+    }
+}
+Bytes encodeLiteral(const Expr &x) {
+    switch(x.kind) {
+    case Expr::Empty:return "\x16";
+    case Expr::Number:return '\x17'+real(x.text.toDouble());
+    case Expr::Boolean:return '\x18'+word(x.text=="真"?0xffff:0);
+    case Expr::Date:{
+        auto t=QDateTime::fromString(x.text,"yyyy年M月d日H时m分s秒");
+        if(!t.isValid()) t=QDateTime(QDate::fromString(x.text,"yyyy年M月d日"),QTime(0,0),Qt::UTC);
+        require(t.isValid(),"日期格式错误 "+x.text);
+        auto base=QDateTime(QDate(1899,12,30),QTime(0,0),Qt::UTC);
+        t.setTimeSpec(Qt::UTC);
+        return '\x19'+real(base.msecsTo(t)/86400000.);
+    }
+    case Expr::String:return '\x1a'+blob(zstr(x.text));
+    case Expr::Operator:
+        if(x.text=="负" && x.args[0].kind==Expr::Number) return '\x17'+real(-x.args[0].text.toDouble());
+        break;
+    default:break;
+    }
+    fail("需要常量值 "+x.format());
+}
+namespace {
+struct Decoder {
+    Reader r;
+    const Symbols &symbols;
+    int depth=0;
+    explicit Decoder(const Bytes &data,const Symbols &s):r(data),symbols(s){}
+    Expr receiver() {
+        auto tag=r.u8();
+        if(tag==0x36) return {};
+        require(tag==0x38,"无效的对象引用");
+        require(++depth<=96,"对象引用过深");
+        auto id=r.u32();
+        Expr x{Expr::Name,symbols.formOfUnit.value(symbols.unit)==id && id?Str("本窗口"):symbols.name(id)};
+        int count=0;
+        while(r.peek()!=0x37) {
+            require(++count<=256,"成员链过长");
+            auto op=r.u8();
+            if(op==0x39) {
+                auto member=r.u32(), tp=r.u32();
+                if(x.kind==Expr::Name && !symbols.items.contains(id)) symbols.missingTypes[id]=tp;
+                x={Expr::Member,symbols.property(tp,member),{x}};
+            } else if(op==0x3a) {
+                Expr idx;
+                if(r.peek()==0x38) idx=receiver();
+                else if(r.peek()==0x3b) {
+                    r.skip(1);
+                    idx={Expr::Number,Str::number(qint32(r.u32()))};
+                } else idx=expr();
+                x={Expr::Index,{}, {x,idx}};
+            } else if(op==0x21) {
+                x=call(false);
+            } else fail("未知成员标记 "+hex(op));
+        }
+        r.skip(1);
+        --depth;
+        return x;
+    }
+    Expr expr() {
+        require(++depth<=96,"表达式嵌套过深");
+        int tag=r.u8();
+        Expr x;
+        switch(tag) {
+        case 22:break;
+        case 23:x={Expr::Number,number(r.f64())};break;
+        case 24:x={Expr::Boolean,r.u16()?"真":"假"};break;
+        case 25:{auto text=literal(r,tag);x={Expr::Date,text.mid(1,text.size()-2)};break;}
+        case 26:{auto b=r.blob();if(b.endsWith('\0')) b.chop(1);x={Expr::String,gb(b)};break;}
+        case 27:x={Expr::Constant,symbols.name(r.u32())};break;
+        case 28:{int lib=r.u16()-1,index=r.u16()-1;x={Expr::Constant,symbols.constant(lib,index)};break;}
+        case 29:x=receiver();break;
+        case 30:x={Expr::Pointer,symbols.name(r.u32())};break;
+        case 31:
+            x.kind=Expr::Array;
+            while(r.peek()!=32) x.args.append(expr());
+            r.skip(1);
+            break;
+        case 33:case 34:x=call(false);break;
+        case 35:{
+            auto t=r.u32(),v=r.u32();
+            x={Expr::Constant,"_枚举_"+hex(t)+"_"+hex(v)};break;
+        }
+        default:fail("未知表达式 "+hex(tag));
+        }
+        --depth;
+        return x;
+    }
+    Str note,source;
+    int flags=0,zeroComment=0;
+    Expr call(bool statement) {
+        auto cmd=r.u32();
+        int lib=qint16(r.u16());
+        int state=r.u16();
+        auto original=readNote(r);
+        int start=r.pos;
+        auto comment=readNote(r);
+        int commentBytes=r.pos-start-4;
+        auto object=receiver();
+        QVector<Expr> args;
+        while(r.peek()!=1) args.append(expr());
+        r.skip(1);
+        if(statement) {
+            note=comment; source=original; flags=state;
+            zeroComment=note.isEmpty()?commentBytes:0;
+        }
+        if(lib==-1) return {};
+        if(lib==0 && object.empty()) {
+            auto op=operatorName(cmd);
+            if(cmd==52 && statement) op="＝";
+            if(!op.isEmpty() && (args.size()>=2 || (cmd==21 && args.size()==1)))
+                return {Expr::Operator,op,args};
+        }
+        args.prepend(object);
+        return {Expr::Call,symbols.command(lib,cmd),args};
+    }
+};
+} // namespace
+
+QVector<Str> Code::decode(const Symbols &symbols,Stats &stats,List &attributes) const {
+    Decoder d(data,symbols);
+    auto offsets=numbers(lines);
+    QVector<Str> out;
+    int indent=0;
+    auto append=[&](const Str &s) {
+        if(s.isEmpty()) out.append(Str{});
+        else out.append(Str(4*qBound(0,indent,96),' ')+s);
+    };
+    while(d.r.left()) {
+        int start=d.r.pos;
+        int op=d.r.u8();
+        switch(op) {
+        case 0x50: --indent; append(".否则"); ++indent;continue;
+        case 0x51:case 0x52:case 0x53:case 0x54:case 0x55:--indent;continue;
+        case 0x72:append(".如果结束");continue;
+        case 0x73:append(".如果真结束");continue;
+        case 0x74:append(".判断结束");continue;
+        case 0x6d:continue;
+        case 0x6f:append(".默认"); ++indent;continue;
+        default:break;
+        }
+        ++stats.statements;
+        auto it=std::upper_bound(offsets.begin(),offsets.end(),Id(start));
+        int until=it==offsets.end()?data.size():qMin(int(*it),data.size());
+        try {
+            require(op>=0x6a && op<=0x71,"非法语句标记");
+            auto statement=d.call(true);
+            auto extra=d.flags&~32;
+            if(extra || d.zeroComment) attributes.append(List{out.size(),extra,d.zeroComment});
+            Str line=statement.format();
+            if(!d.source.isEmpty()) {
+                auto flow=op==0x6a?Str{}:op==0x6c?Str("如果真"):op==0x6b?Str("如果"):statement.text;
+                line=".草稿 "+(flow.isEmpty()?Str{}:flow+", ")+quote(d.source);
+            } else if(op==0x6e) {
+                if(start && uchar(data[start-1])==0x6d) line=".判断开始"+line.mid(2);
+                else line="."+line;
+            } else if(op!=0x6a) line="."+line;
+            if(d.flags&0x20) line=".禁用 "+line;
+            if(!d.note.isEmpty()) line+=(line.isEmpty()?"' ":"  ' ")+d.note;
+            append(line);
+            if(op==0x6b || op==0x6c || op==0x6e || op==0x70) ++indent;
+        } catch(const Error &err) {
+            ++stats.undecoded;
+            append(".未解码 "+hex(start)+"  ' "+err.message);
+            d.depth=0;
+            d.r.pos=until>start?until:data.size();
+        }
+    }
+    return out;
+}
+
+namespace {
+struct Encoder {
+    const Symbols &s;
+    Code code;
+    Bytes &b=code.data;
+    struct Block { int type,offset,cmd; bool mid=false; };
+    QVector<Block> stack;
+    explicit Encoder(const Symbols &symbols):s(symbols){}
+    int padding=0;
+    Bytes noteBytes(const Str &note) const {
+        return padding && note.isEmpty()?blob(Bytes(padding,0)):comment(note);
+    }
+    void mark(Bytes &a) { a+=dword(b.size()); }
+    void start(int kind,int cmd) {
+        require(stack.size()<128,"嵌套层级过多");
+        stack.append({kind,code.blocks.size(),cmd});
+        code.blocks+=char(kind)+dword(b.size())+dword(0);
+    }
+    Block &top(int kind) {
+        require(!stack.isEmpty() && stack.last().type==kind,"语句块不匹配");
+        return stack.last();
+    }
+    void close(int kind) {
+        auto a=top(kind);
+        code.blocks.replace(a.offset+5,4,dword(b.size()));
+        stack.removeLast();
+    }
+    Id receiver(const Expr &x) {
+        switch(x.kind) {
+        case Expr::Name:{
+            auto v=s.find(x.text);
+            require(v,"未声明的对象 "+x.text);
+            b+='\x38'+dword(v);
+            return (v>>24)==0x52?v:s.missingTypes.value(v,s.item(v).type);
+        }
+        case Expr::Member:{
+            auto tp=receiver(x.args[0]);
+            if(x.text.startsWith("_属性_")) tp=x.text.section('_',2,2).toUInt(nullptr,16);
+            auto member=s.findProperty(tp,x.text);
+            b+='\x39'+dword(member)+dword(tp);
+            return s.item(member).type;
+        }
+        case Expr::Index:{
+            auto tp=receiver(x.args[0]);
+            auto &idx=x.args[1];
+            b+='\x3a';
+            if(idx.kind==Expr::Number && !idx.text.contains('.') && idx.text.toUInt()>0)
+                b+='\x3b'+dword(idx.text.toUInt());
+            else if(idx.kind==Expr::Name || idx.kind==Expr::Member || idx.kind==Expr::Index) {
+                receiver(idx); b+='\x37';
+            } else if(idx.kind==Expr::Call || idx.kind==Expr::Operator) expr(idx);
+            else fail("下标表达式格式不支持");
+            return tp;
+        }
+        default:fail("需要变量或组件");
+        }
+    }
+    void expr(const Expr &x) {
+        switch(x.kind) {
+        case Expr::Array:
+            b+='\x1f';
+            for(auto &v:x.args) expr(v);
+            b+='\x20';
+            break;
+        case Expr::Name:case Expr::Member:case Expr::Index:
+            mark(code.vars); b+='\x1d'; receiver(x); b+='\x37';break;
+        case Expr::Constant:{
+            if(x.text.startsWith("_枚举_")) {
+                b+='\x23'+dword(x.text.section('_',2,2).toUInt(nullptr,16))+dword(suffixId(x.text));
+            } else if(auto n=constantId(x.text)) {
+                mark(code.constants); b+='\x1b'+dword(n);
+            } else {
+                auto k=s.findConstant(x.text);
+                b+='\x1c'+word(k.first+1)+word(k.second+1);
+            }
+            break;
+        }
+        case Expr::Pointer:{
+            auto id=s.find(x.text,0,4);
+            require(id,"未声明的子程序 "+x.text);
+            mark(code.methods); b+='\x1e'+dword(id);
+            break;
+        }
+        case Expr::Operator:
+            if(x.text=="负" && x.args.size()==1 && x.args[0].kind==Expr::Number) {
+                b+=encodeLiteral(x);
+                break;
+            }
+            [[fallthrough]];
+        case Expr::Call:
+            call(x,0x21,{});break;
+        default:b+=encodeLiteral(x);
+        }
+    }
+    Id constantId(const Str &name) const {
+        for(int category:{0x18,0x28,0x38}) if(auto id=s.find(name,0,category)) return id;
+        return 0;
+    }
+    Id objectType(const Expr &e) const {
+        if(e.kind==Expr::Name) {
+            auto id=s.find(e.text);
+            return (id>>24)==0x52?id:s.missingTypes.value(id,s.item(id).type);
+        }
+        if(e.kind==Expr::Index) return objectType(e.args[0]);
+        if(e.kind==Expr::Member) {
+            auto owner=objectType(e.args[0]);
+            auto member=s.findProperty(owner,e.text);
+            return s.item(member).type;
+        }
+        return 0;
+    }
+    void call(const Expr &x,int op,const Str &note,int flags=0) {
+        int lib=0,index=0,first=0;
+        Expr object;
+        if(x.kind==Expr::Empty) lib=-1;
+        else if(x.kind==Expr::Operator) {
+            index=operatorId(x.text);
+            if(op==0x6a && index==38) index=52;
+            require(index>=0,"无效的运算符 "+x.text);
+        } else {
+            require(x.kind==Expr::Call, "需要命令调用或赋值");
+            object=x.args[0]; first=1;
+            Id tp=objectType(object);
+            auto pair=s.findCommand(x.text,tp);
+            lib=pair.first;index=pair.second;
+        }
+        if(lib==-2 || lib==-3) mark(code.methods);
+        if(!object.empty()) mark(code.vars);
+        b+=char(op)+dword(index)+word(quint16(lib))+word(flags)+dword(0)+(op==0x21?comment(note):noteBytes(note));
+        if(object.empty()) b+='\x36';
+        else { receiver(object); b+='\x37'; }
+        static const QSet<int> optionalSingle{13,36,134,135,136,153,228,296,297,298,324,325,344,362,376,383,386,387,389,402,458,462,464,505,547,568,578,612,613,614,615,616,617,628,642,648};
+        if(first==1 && x.args.size()==1 && lib==0 && optionalSingle.contains(index)) b+='\x16';
+        for(int i=first;i<x.args.size();++i) expr(x.args[i]);
+        b+='\x01';
+    }
+    void statement(Line line,int flags) {
+        if(line.directive=="禁用") {
+            auto saved=line.comment;
+            line=splitLine(line.text.mid(3),line.number,line.file);
+            line.comment=saved;
+            flags|=32;
+        }
+        auto tag=line.directive;
+        if(tag=="草稿") {
+            require(!line.fields.isEmpty() && line.fields.size()<=2,"草稿需要原文");
+            int op=0x6a,command=0,lib=0xffff;
+            if(line.fields.size()==2) {
+                lib=0;
+                if(line.fields[0]=="如果真") {op=0x6c;command=1;start(2,1);}
+                else if(line.fields[0]=="如果") {op=0x6b;start(1,0);}
+                else fail("未知的草稿语句类型");
+            }
+            mark(code.lines);
+            auto original=unquote(line.fields.last());
+            b+=char(op)+dword(command)+word(lib)+word(flags)+blob(zstr(original))+noteBytes(line.comment)+"\x36\x01";
+        } else if(tag=="否则") {
+            auto &a=top(1);
+            require(!a.mid,"多个 .否则");
+            a.mid=true;
+            b+='\x50';
+        } else if(tag=="如果结束") {
+            if(!top(1).mid) b+='\x50';
+            b+='\x51';close(1);b+='\x72';
+        } else if(tag=="如果真结束") {
+            b+='\x52';close(2);b+='\x73';
+        } else if(tag=="默认") {
+            auto &a=top(4);
+            require(!a.mid,"多个 .默认");
+            a.mid=true;b+="\x53\x6f";
+        } else if(tag=="判断结束") {
+            if(!top(4).mid) b+="\x53\x6f";
+            b+='\x54';close(4);b+='\x74';
+        } else {
+            int op=0x6a;
+            if(tag=="如果") {start(1,0);op=0x6b;}
+            else if(tag=="如果真") {start(2,1);op=0x6c;}
+            else if(tag=="判断开始") {
+                start(4,2);b+='\x6d';op=0x6e;
+            } else if(tag=="判断") {
+                require(!top(4).mid,"默认分支后有判断");
+                b+='\x53';op=0x6e;
+            } else if(!tag.isEmpty()) {
+                auto cmd=s.findCommand(tag,0);
+                require(cmd.first==0 && cmd.second>=3 && cmd.second<=10,"未知控制指令 "+tag);
+                if(cmd.second&1) {start(3,cmd.second);op=0x70;}
+                else {
+                    require(top(3).cmd+1==int(cmd.second),"循环首尾不匹配");
+                    b+='\x55';close(3);op=0x71;
+                }
+            }
+            mark(code.lines);
+            auto stmt=line.text.isEmpty()?Expr{}:line.parse();
+            if(tag=="判断开始") stmt.text="判断";
+            call(stmt,op,line.comment,flags);
+        }
+    }
+};
+}
+Code Code::encode(const QVector<Line> &lines,const Symbols &symbols,const List &attributes) {
+    Encoder enc(symbols);
+    int next=0;
+    qint64 total=0;
+    for(int i=0;i<lines.size();++i) {
+        const auto &line=lines[i];
+        int flags=0;
+        enc.padding=0;
+        if(next<attributes.size() && attributes.at(next).toArray().at(0).toInt(-1)==i) {
+            auto data=attributes.at(next++).toArray();
+            flags=data.at(1).toInt()&0xffdf;
+            enc.padding=data.at(2).toInt();
+            total+=enc.padding;
+            require(enc.padding>=0 && total<=64*1024*1024,"原备注占位长度无效");
+        }
+        try {enc.statement(line,flags);}
+        catch(const Error &err) {
+            if(err.message.startsWith(line.location()+" ")) throw;
+            line.error(err.message);
+        }
+    }
+    require(enc.stack.isEmpty(),"缺少语句块结束命令");
+    return enc.code;
+}
+} // namespace e

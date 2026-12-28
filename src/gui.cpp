@@ -1,0 +1,94 @@
+#include "frontend.hpp"
+
+namespace e::ir {
+void Generator::initForms() {
+    const QStringList supported{"按钮","图形按钮","标签","编辑框","选择框","单选框","分组框","组合框","列表框",
+        "进度条","滑块条","纵向滚动条","横向滚动条","画板","图片框","时钟"};
+    for(auto &path:project.paths("窗口")) {
+        auto f=json(project.files[path]);
+        auto name=f["名称"].toString(),unit=key(f["程序集"].toString());
+        require(!name.isEmpty() && !windows.contains(key(name)),"缺少窗口名称或窗口名重复 "+path);
+        windows[key(name)]=unit;
+        controls[key(name)]={name,"窗口",unit};
+        List widgets;
+        for(auto item:f["组件"].toArray()) {
+            auto c=item.toObject();
+            Str type=c["类型"].toString(),n=c["名称"].toString();
+            require(supported.contains(type),path+" 尚未移植组件 "+type+" "+n);
+            auto k=key(name+"."+n);
+            require(!n.isEmpty() && !controls.contains(k),path+" 缺少组件名称或名称重复 "+n);
+            controls[k]={name+"."+n,type,unit};
+            if(type=="图片框") {
+                Str ref=c["图片"].toString();
+                if(ref.isEmpty()) {
+                    for(auto v:c["原格式"].toObject()["属性"].toArray())
+                        if(v.isObject()) {ref=v.toObject()["资源"].toString();break;}
+                }
+                if(!ref.isEmpty()) {
+                    require(project.paths("资源").contains(ref),"找不到图片 "+ref);
+                    c["图像"]=Str::fromLatin1(project.files[ref].toBase64());
+                }
+            }
+            c.remove("原格式");
+            widgets.append(c);
+        }
+        f.remove("原格式");
+        f["组件"]=widgets;
+        forms.append(f);
+    }
+}
+Control Generator::control(const Expr &x) {
+    auto n=key(x.format());
+    if(proc && n=="本窗口") {
+        for(auto &c:controls) if(c.kind=="窗口" && c.unit==proc->unit) return c;
+    }
+    if(controls.contains(n)) return controls[n];
+    Control result;
+    for(auto &c:controls) {
+        if(key(c.path.section('.',-1))!=n) continue;
+        if(proc && proc->unit==c.unit) return c;
+        require(result.path.isEmpty(),"组件名称不唯一 "+n);
+        result=c;
+    }
+    require(!result.path.isEmpty(),"找不到组件 "+n);
+    return result;
+}
+V Generator::get(const Expr &x) {
+    auto c=control(x.args[0]);
+    auto s=managedCall("e_get",{str(c.path),str(x.text)});
+    if(x.text=="标题" || x.text=="内容" || x.text=="标记") return s;
+    if(x.text=="可视" || x.text=="禁止" || x.text=="选中") return binary("＝",s,literal("真"));
+    if(QStringList{"左边","顶边","宽度","高度","现行选中项","位置","时钟周期"}.contains(x.text))
+        return convert({Real,runtime("e_to_number",type(Real),{s.v})},Int);
+    fail("未移植属性 "+x.text);
+}
+V Generator::command(const Expr &call) {
+    auto ctl=control(call.args[0]);
+    auto args=call.args.mid(1);
+    auto name=call.text;
+    auto f=methods.find(ctl.unit+"."+key(name));
+    if(ctl.kind=="窗口" && f!=methods.end()) return invoke(f.value(),args);
+    static const QStringList names{"滚动写行","写文本行","加入文本","加入项目","清空","清除","获取焦点","销毁","关闭"};
+    require(names.contains(name),"尚未移植组件命令 "+name);
+    auto value=literal("");
+    for(auto &x:args) {
+        if(x.empty()) continue;
+        value=binary("＋",value,toText(expr(x)));
+        if(name=="加入项目") break;
+    }
+    runtime("e_command",type(Void),{str(ctl.path),str(name),value.v});
+    return {};
+}
+void Generator::bind() {
+    for(auto &c:controls) {
+        auto prefix="_"+key(c.path.section('.',-1))+"_";
+        for(auto &f:methods) {
+            if(f.unit!=c.unit || !key(f.method->name()).startsWith(prefix)) continue;
+            auto event=f.method->name().mid(prefix.size());
+            if(!f.params.isEmpty() || f.ret!=Void)
+                f.method->head.error("暂不支持带参数或有返回值的事件 "+event);
+            runtime("e_bind",type(Void),{str(c.path),str(event),f.fn});
+        }
+    }
+}
+} // namespace e::ir

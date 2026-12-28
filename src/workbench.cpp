@@ -1,0 +1,615 @@
+#include "workbench.hpp"
+
+namespace e::ide {
+namespace {
+const Str filter="易语言程序和工程 (*.eproj *.ecc *.e *.ec);;易工程 (*.eproj);;易源码 (*.ecc);;易程序 (*.e);;易模块 (*.ec)";
+const Str nativeSuffix=
+#ifdef Q_OS_WIN
+    ".exe";
+#else
+    "";
+#endif
+QIcon toolIcon(int i) {
+    auto icon=art().strip(133,i);
+    if(!icon.isNull()) return icon;
+    static const QMap<int,QStyle::StandardPixmap> fallback{
+        {0,QStyle::SP_FileIcon},{1,QStyle::SP_DirOpenIcon},{2,QStyle::SP_DialogSaveButton},
+        {3,QStyle::SP_TrashIcon},{4,QStyle::SP_FileDialogDetailedView},{5,QStyle::SP_DialogApplyButton},
+        {7,QStyle::SP_ArrowRight},{8,QStyle::SP_ArrowLeft},{10,QStyle::SP_ToolBarHorizontalExtensionButton},
+        {11,QStyle::SP_ToolBarVerticalExtensionButton},{12,QStyle::SP_FileDialogListView},
+        {13,QStyle::SP_MediaPlay},{14,QStyle::SP_MediaStop},{15,QStyle::SP_DialogApplyButton},
+        {21,QStyle::SP_DialogHelpButton},{22,QStyle::SP_FileDialogContentsView}};
+    if(!fallback.contains(i)) return {};
+    return qApp->style()->standardIcon(fallback[i]);
+}
+}
+
+Workbench::Workbench() {
+    setObjectName("workbench");
+    setWindowIcon(art().strip(619,0));
+    setAcceptDrops(true);
+    resize(1250,815);
+    menuBar()->setNativeMenuBar(false);
+    createActions();
+    createPanes();
+    reindex.setSingleShot(true);
+    reindex.setInterval(350);
+    connect(&reindex,&QTimer::timeout,this,[this]{refreshIndex();});
+    process.setProcessChannelMode(QProcess::MergedChannels);
+    connect(&process,&QProcess::readyReadStandardOutput,this,[this]{processOutput();});
+    connect(&process,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,&Workbench::processFinished);
+    connect(&process,&QProcess::errorOccurred,this,[this](QProcess::ProcessError code){
+        if(code==QProcess::FailedToStart) {
+            showError(process.errorString());
+            processFinished(-1,QProcess::CrashExit);
+        }
+    });
+    setProject(Project::create("未命名"),{});
+}
+Workbench::~Workbench() {
+    stop();
+    if(process.state()!=QProcess::NotRunning) process.waitForFinished(2000);
+}
+void Workbench::createActions() {
+    auto file=menuBar()->addMenu("&F.程序");
+    auto edit=menuBar()->addMenu("&E.编辑");
+    auto view=menuBar()->addMenu("&V.查看");
+    auto insert=menuBar()->addMenu("&I.插入");
+    auto data=menuBar()->addMenu("&B.数据库");
+    auto run=menuBar()->addMenu("&R.运行");
+    auto build=menuBar()->addMenu("&C.编译");
+    auto options=menuBar()->addMenu("&T.工具");
+    auto windows=menuBar()->addMenu("&W.窗口");
+    auto help=menuBar()->addMenu("&H.帮助");
+    auto add=[this](QMenu *menu,const Str &label,int icon,const QKeySequence &key,std::function<void()> fn) {
+        auto action=menu->addAction(toolIcon(icon),label);
+        if(!key.isEmpty()) action->setShortcut(key);
+        connect(action,&QAction::triggered,this,[this,fn]{guarded(fn);});
+        return action;
+    };
+    auto create=add(file,"新建程序(&N)...",0,QKeySequence::New,[this]{newProject();});
+    auto openAction=add(file,"打开(&O)...",1,QKeySequence::Open,[this]{
+        auto name=QFileDialog::getOpenFileName(this,"打开程序",QFileInfo(path).absolutePath(),filter);
+        if(!name.isEmpty()) open(name);
+    });
+    auto saveAction=add(file,"保存(&S)",2,QKeySequence::Save,[this]{save(false);});
+    add(file,"另存为工程(&A)...",-1,QKeySequence::SaveAs,[this]{save(true);});
+    file->addSeparator();
+    add(file,"导出为易语言原格式...",-1,{},[this]{exportOriginal();});
+    file->addSeparator();
+    add(file,"退出(&X)",-1,QKeySequence::Quit,[this]{close();});
+    auto undo=add(edit,"撤销(&U)",8,QKeySequence::Undo,[this]{
+        if(auto e=editor()) e->undo();else if(auto d=designer()) d->undo();
+    });
+    auto redo=add(edit,"重做(&R)",7,QKeySequence::Redo,[this]{
+        if(auto e=editor()) e->redo();else if(auto d=designer()) d->redo();
+    });
+    edit->addSeparator();
+    auto transfer=[this](int op) {
+        if(auto entry=qobject_cast<QLineEdit*>(QApplication::focusWidget())) {
+            if(!op) entry->cut();else if(op==1) entry->copy();else entry->paste();
+        } else if(auto d=designer()) {
+            if(op<2 && d->selectedIndex()>=0) {
+                auto c=d->selected();c.remove("编号");c.remove("原格式");
+                auto mime=new QMimeData;
+                mime->setData("application/x-ecc-component",dump(c));
+                QApplication::clipboard()->setMimeData(mime);
+                if(!op) d->removeSelected();
+            } else if(op==2) {
+                auto mime=QApplication::clipboard()->mimeData();
+                if(mime && mime->hasFormat("application/x-ecc-component"))
+                    d->paste(json(mime->data("application/x-ecc-component")));
+            }
+        } else if(auto e=editor()) e->transfer(op);
+    };
+    auto cut=add(edit,"剪切(&T)",3,QKeySequence::Cut,[=]{transfer(0);});
+    auto copy=add(edit,"复制(&C)",4,QKeySequence::Copy,[=]{transfer(1);});
+    auto paste=add(edit,"粘贴(&P)",5,QKeySequence::Paste,[=]{transfer(2);});
+    edit->addSeparator();
+    auto search=add(edit,"查找(&F)...",22,QKeySequence::Find,[this]{findText(false);});
+    add(edit,"在程序中查找...",-1,QKeySequence("Ctrl+Shift+F"),[this]{findText(true);});
+    auto toggle=[&](const Str &name,int ix,const QKeySequence &seq,std::function<void()> fn,bool enabled=true){
+        auto item=add(view,name,ix,seq,fn);item->setCheckable(true);item->setChecked(enabled);return item;
+    };
+    showLeft=toggle("工作夹",10,QKeySequence("Alt+1"),[this]{leftPane->setVisible(showLeft->isChecked());});
+    showBottom=toggle("输出夹",11,QKeySequence("Alt+2"),[this]{outputPane->setVisible(showBottom->isChecked());});
+    showPalette=toggle("组件箱",12,QKeySequence("Alt+3"),[this]{
+        if(!designer() && showPalette->isChecked()) formView();
+        palettePane->setVisible(showPalette->isChecked() && designer());
+    });
+    view->addSeparator();
+    add(view,"查看程序代码",-1,QKeySequence("F7"),[this]{codeView();});
+    add(view,"查看窗口设计",-1,QKeySequence("Shift+F7"),[this]{formView();});
+    sourceView=toggle("纯文本源码", -1,QKeySequence("Ctrl+Shift+T"),[this]{codeView(sourceView->isChecked());},false);
+    add(insert,"程序集...",-1,{},[this]{addSource(false);});
+    add(insert,"窗口...",-1,{},[this]{addSource(true);});
+    add(insert,"子程序...",-1,QKeySequence("Ctrl+N, Ctrl+M"),[this]{newProcedure();});
+    for(auto key:{"参数","局部变量","程序集变量"}) {
+        add(insert,Str(key),-1,{},[this,key]{
+            if(auto e=editor()) e->insertText("."+Str(key)+" 新"+Str(key)+", 整数型");
+        });
+    }
+    insert->addSeparator();
+    add(insert,"置入资源...",-1,{},[this]{addResource();});
+    add(insert,"引入支持库...",-1,{},[this]{addLibrary();});
+    add(data,"查看数据库命令",-1,{},[this]{
+        showLeft->setChecked(true);leftPane->show();left->setCurrentIndex(0);
+        auto hits=libraries->findItems("数据库",Qt::MatchContains|Qt::MatchRecursive);
+        if(!hits.isEmpty()) {libraries->setCurrentItem(hits.first());hits.first()->setExpanded(true);}
+        else showInfo("当前支持库没有数据库命令分类。");
+    });
+    runAction=add(run,"运行(&R)",13,QKeySequence("F5"),[this]{step(true,false);});
+    stopAction=add(run,"停止(&S)",14,QKeySequence("Shift+F5"),[this]{stop();});
+    stopAction->setEnabled(false);
+    add(run,"运行参数...",-1,{},[this]{
+        bool ok;
+        auto p=QInputDialog::getText(this,"运行参数","使用双引号包围含空格的参数",QLineEdit::Normal,runArguments.join(' '),&ok);
+        if(ok) runArguments=QProcess::splitCommand(p);
+    });
+    checkAction=add(build,"检查程序(&K)",15,QKeySequence("Ctrl+F7"),[this]{step(false,true);});
+    buildAction=add(build,"编译(&C)...",-1,QKeySequence("F8"),[this]{step(false,false);});
+    add(options,"支持库浏览...",-1,{},[this]{leftPane->show();showLeft->setChecked(true);left->setCurrentIndex(0);});
+    add(options,"刷新支持库和程序树",-1,{},[this]{sync();fillLibrary();refreshIndex();});
+    add(windows,"下一个窗口",-1,QKeySequence::NextChild,[this]{
+        if(docs->count()) docs->setCurrentIndex((docs->currentIndex()+1)%docs->count());
+    });
+    add(windows,"关闭当前窗口",-1,QKeySequence::Close,[this]{removePage(docs->currentIndex());});
+    auto about=add(help,"关于易语言 IDE",21,QKeySequence::HelpContents,[this]{
+        QMessageBox::about(this,"关于易语言 IDE","易语言跨平台开发环境\n\n双击组件编辑事件。按 F7 查看代码，Shift+F7 设计窗口。\n按 F5 编译运行，F8 生成本机程序。\n\n当前版本支持部分易语言语法、核心命令和组件。\n原文件导入后，在独立工程目录中保存。");
+    });
+    auto bar=[this](const Str &title,int height) {
+        auto b=addToolBar(title);
+        b->setMovable(false);b->setFloatable(false);
+        b->setIconSize({16,15});b->setFixedHeight(height);
+        b->setStyleSheet("QToolBar {border-top: 1px solid white; border-bottom: 1px solid #acacac; spacing: 1px; padding: 0px 4px;} QToolButton {min-width: 19px; min-height: 17px;}");
+        return b;
+    };
+    auto main=bar("标准",25);
+    for(auto group:QList<QList<QAction*>>{{create,openAction,saveAction},{cut,copy,paste},{undo,redo,search},
+                {showLeft,showBottom,showPalette},{runAction,stopAction,checkAction},{about}}) {
+        if(!main->actions().isEmpty()) main->addSeparator();
+        main->addActions(group);
+    }
+    addToolBarBreak();
+    auto align=bar("窗口设计",25);
+    QStringList labels{"选择","左对齐","右对齐","顶边对齐","底边对齐","水平居中","垂直居中","宽度相同","高度相同","大小相同",
+                       "水平间距相同","垂直间距相同","水平中心对齐","垂直中心对齐"};
+    for(int i=0;i<labels.size();++i) {
+        if(i==1 || i==5 || i==7 || i==10 || i==12) align->addSeparator();
+        auto icon=art().strip(297,i);
+        auto a=align->addAction(icon,icon.isNull()?labels[i].left(2):labels[i]);
+        a->setToolTip(labels[i]);
+        connect(a,&QAction::triggered,this,[this,i]{
+            if(auto d=designer()) {
+                if(i) d->align(i);
+                else {d->setTool({});tools->button(0)->setChecked(true);}
+            }
+        });
+    }
+    addToolBarBreak();
+    auto nav=bar("程序导航",25);
+    files=new QComboBox;procedures=new QComboBox;
+    for(auto *c:{files,procedures}) {
+        c->setFixedSize(c==files?205:305,21);
+        nav->addWidget(c);
+    }
+    connect(files,qOverload<int>(&QComboBox::activated),this,[this](int i){activate(files->itemData(i).toString());});
+    connect(procedures,qOverload<int>(&QComboBox::activated),this,[this](int i){
+        if(editor()) editor()->go(procedures->itemData(i).toInt());
+        else if(designer()) designer()->select(procedures->itemData(i).toInt());
+    });
+}
+
+Str Workbench::currentFile() const {
+    auto page=docs->currentWidget();
+    return page?page->property("path").toString():Str();
+}
+Editor *Workbench::editor() const {return editors.value(currentFile());}
+Designer *Workbench::designer() const {return designers.value(currentFile());}
+void Workbench::activate(const Str &file,int line) {
+    if(file.isEmpty() || !project.files.contains(file)) return;
+    QWidget *page=editors.value(file);
+    if(!page) page=designers.value(file);
+    if(!page) {
+        bool form=project.paths("窗口").contains(file);
+        if(form) {
+            auto d=new Designer(json(project.files.value(file)));
+            designers.insert(file,d);
+            d->changed=[this,file,d] {
+                project.files[file]=dump(d->data());
+                dirty();
+            };
+            d->selectionChanged=[this,d] {
+                if(d==designer()) {
+                    left->setCurrentIndex(2);
+                    refreshProps();
+                }
+            };
+            d->toolDone=[this]{tools->button(0)->setChecked(true);};
+            d->editEvent=[this](Str ev){guarded([&]{goToEvent(ev);});};
+            page=d;
+        } else if(project.paths("源码").contains(file)) {
+            auto e=new Editor(file,utf8(project.files.value(file)));
+            editors.insert(file,e);
+            connect(e->textEdit(),&QPlainTextEdit::textChanged,this,[this]{dirty();});
+            page=e;
+        } else if(project.paths("资源").contains(file)) {
+            auto data=project.files[file];
+            QByteArray info=Str("%1    %2 字节").arg(file).arg(data.size()).toUtf8();
+            QImage img;
+            if(data.size()<=16*1024*1024) img=QImage::fromData(data);
+            if(!img.isNull()) {
+                QDialog dialog(this);
+                dialog.setWindowTitle(Str::fromUtf8(info));
+                auto box=new QVBoxLayout(&dialog);
+                auto picture=new QLabel;
+                picture->setPixmap(QPixmap::fromImage(img.scaled(img.size().boundedTo({800,540}),Qt::KeepAspectRatio,Qt::SmoothTransformation)));
+                box->addWidget(picture);
+                dialog.exec();
+            } else showInfo(Str::fromUtf8(info));
+            return;
+        } else {
+            showInfo(utf8(project.files[file]));
+            return;
+        }
+        page->setProperty("path",file);
+        docs->addTab(page,art().strip(146,form?2:1),display(file));
+    }
+    docs->setCurrentWidget(page);
+    if(auto e=editor()) {
+        if(line) e->go(line);
+        e->currentWidget()->setFocus();
+    } else page->setFocus();
+}
+void Workbench::removePage(int i) {
+    if(i<0) return;
+    sync();
+    auto page=docs->widget(i);
+    auto key=page->property("path").toString();
+    editors.remove(key);designers.remove(key);
+    docs->removeTab(i);page->deleteLater();
+}
+void Workbench::activePage() {
+    auto d=designer();
+    palettePane->setVisible(d && showPalette->isChecked());
+    showPalette->setEnabled(d || !project.paths("窗口").isEmpty());
+    if(d) {
+        d->setTool({});tools->button(0)->setChecked(true);
+        left->setCurrentIndex(2);refreshProps();
+    } else if(left->currentIndex()==2) left->setCurrentIndex(1);
+    sourceView->setChecked(editor() && editor()->currentIndex()==1);
+    files->setCurrentIndex(files->findData(currentFile()));
+    procedures->clear();
+    if(d) {
+        procedures->addItem(d->data()["名称"].toString(),-1);
+        for(auto item:d->data()["组件"].toArray())
+            procedures->addItem(item.toObject()["名称"].toString(),procedures->count()-1);
+        procedures->setCurrentIndex(d->selectedIndex()+1);
+    } else if(auto e=editor()) {
+        auto lines=e->source().split('\n');
+        for(int i=0;i<lines.size();++i) {
+            try {
+                auto l=splitLine(lines[i],i+1,currentFile());
+                if(l.directive=="子程序") procedures->addItem(l.fields.value(0),i+1);
+            } catch(const Error &) {}
+        }
+    }
+    updateTitle();
+}
+void Workbench::codeView(bool plain) {
+    auto name=designer()?designer()->data()["程序集"].toString():Str();
+    if(!editor()) {
+        Str file=project.paths("源码").value(0);
+        if(!name.isEmpty()) {
+            for(auto &src:project.paths("源码")) {
+                if(display(src)==name || utf8(project.files[src]).contains(".程序集 "+name+"\n")) {file=src;break;}
+            }
+        }
+        activate(file);
+    }
+    if(auto e=editor()) {e->showSource(plain);sourceView->setChecked(plain);}
+}
+void Workbench::formView() {
+    auto forms=project.paths("窗口");
+    if(forms.isEmpty() || designer()) return;
+    auto target=forms.first();
+    for(auto &f:forms) if(json(project.files[f])["程序集"]==display(currentFile())) {target=f;break;}
+    activate(target);
+}
+void Workbench::goToEvent(const Str &event) {
+    auto d=designer();
+    if(!d || event.isEmpty()) return;
+    auto name="_"+d->selected()["名称"].toString()+"_"+event;
+    auto unit=d->data()["程序集"].toString();
+    codeView();
+    if(auto e=editor()) {
+        require(e->source().contains(".程序集 "+unit),"没有找到窗口对应的程序集 "+unit);
+        e->selectMethod(name);
+    }
+}
+void Workbench::updateTitle() {
+    setWindowTitle(project.index["名称"].toString()+(modified?" *":"")+" - 易语言  ["+
+                   (currentFile().isEmpty()?"程序":display(currentFile()))+"]");
+}
+void Workbench::dirty() {modified=true;updateTitle();reindex.start();}
+void Workbench::sync() {
+    for(auto it=editors.cbegin();it!=editors.cend();++it) {
+        auto e=it.value();e->commit();
+        if(e->textEdit()->document()->isModified()) project.files[it.key()]=e->source().toUtf8();
+    }
+}
+void Workbench::setProject(Project p,const Str &file) {
+    p.validate();
+    reindex.stop();
+    {
+        QSignalBlocker block(docs);
+        while(docs->count()) {
+            auto page=docs->widget(0);
+            docs->removeTab(0);
+            page->deleteLater();
+        }
+    }
+    editors.clear();designers.clear();
+    project=std::move(p);path=file;
+    modified=false;
+    log->clear();hint->clear();searchResult->clear();bottom->setCurrentIndex(0);
+    runArguments.clear();
+    fillLibrary();refreshIndex();
+    auto forms=project.paths("窗口");
+    if(!forms.isEmpty()) activate(forms.first());
+    auto src=project.paths("源码").value(0);
+    if(!forms.isEmpty()) {
+        auto unit=json(project.files[forms.first()])["程序集"].toString();
+        for(auto &s:project.paths("源码")) if(display(s)==unit) {src=s;break;}
+    }
+    if(!src.isEmpty()) activate(src);
+    else activePage();
+    left->setCurrentIndex(0);
+    updateTitle();
+}
+void Workbench::loadExample() {
+    setProject(Project::create("第一个程序"),{});
+}
+void Workbench::open(const Str &file) {
+    auto p=e::open(file);
+    if(!canClose()) return;
+    setProject(std::move(p),QFileInfo(file).absoluteFilePath());
+}
+bool Workbench::canClose() {
+    sync();
+    if(modified) {
+        auto action=QMessageBox::question(this,"易语言","是否保存对“"+project.index["名称"].toString()+"”的修改？",
+                                         QMessageBox::Save|QMessageBox::Discard|QMessageBox::Cancel);
+        if(action==QMessageBox::Cancel || (action==QMessageBox::Save && !save(false))) return false;
+    }
+    if(process.state()!=QProcess::NotRunning) {
+        if(QMessageBox::question(this,"易语言","程序仍在运行，是否停止运行？")!=QMessageBox::Yes) return false;
+        stop();
+    }
+    return true;
+}
+void Workbench::closeEvent(QCloseEvent *event) {
+    event->ignore();
+    guarded([&]{if(canClose()) event->accept();});
+}
+void Workbench::dragEnterEvent(QDragEnterEvent *e) {
+    if(e->mimeData()->hasUrls() && e->mimeData()->urls().first().isLocalFile()) e->acceptProposedAction();
+}
+void Workbench::dropEvent(QDropEvent *e) {
+    guarded([&]{open(e->mimeData()->urls().first().toLocalFile());e->acceptProposedAction();});
+}
+bool Workbench::save(bool choose) {
+    sync();
+    auto target=path;
+    if(!choose && path.endsWith(".ecc",Qt::CaseInsensitive) && project.files.size()==1) {
+        saveFile(path,project.files.first());
+    } else {
+        if(choose || !target.endsWith(".eproj",Qt::CaseInsensitive)) {
+            auto name=safeName(project.index["名称"].toString());
+            auto folder=QFileDialog::getExistingDirectory(this,"选择保存位置，将在其中新建 “"+name+"” 工程文件夹");
+            if(folder.isEmpty()) return false;
+            bool ok;
+            name=QInputDialog::getText(this,"另存为工程","工程名",QLineEdit::Normal,name,&ok);
+            if(!ok) return false;
+            require(!name.isEmpty() && name==safeName(name),"无效的工程名");
+            target=QDir(folder).filePath(name+"/"+name+".eproj");
+            auto copy=project;
+            copy.index["名称"]=name;
+            copy.write(target);
+            project=std::move(copy);
+        } else project.write(target,true);
+        path=target;
+    }
+    modified=false;
+    updateTitle();
+    showInfo("已保存 "+target);
+    return true;
+}
+void Workbench::exportOriginal() {
+    sync();
+    Str ext=project.index["类型"]=="易模块"?".ec":".e";
+    auto data=encodeLegacy(project,libraryPath(path));
+    auto name=QFileDialog::getSaveFileName(this,"导出易语言原格式",safeName(project.index["名称"].toString())+"_导出"+ext,"易语言 (*"+ext+")");
+    if(name.isEmpty()) return;
+    if(!name.endsWith(ext,Qt::CaseInsensitive)) name+=ext;
+    require(!QFileInfo::exists(name),"该文件已存在，请使用新文件名以保留原件");
+    saveFile(name,data);
+    showInfo("已导出 "+name,true);
+}
+void Workbench::newProject() {
+    QDialog dialog(this);
+    dialog.setWindowTitle("新建程序");
+    auto layout=new QVBoxLayout(&dialog);
+    auto choices=new QListWidget;
+    for(auto title:{"Windows 窗口程序","控制台程序","易模块"}) {
+        auto row=new QListWidgetItem(art().strip(146,choices->count()),title,choices);
+        row->setSizeHint({305,25});
+    }
+    choices->setCurrentRow(0);choices->setFixedHeight(98);layout->addWidget(choices);
+    auto name=new QLineEdit("未命名");
+    auto form=new QFormLayout;
+    form->addRow("程序名称",name);layout->addLayout(form);
+    auto buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setText("确定");
+    buttons->button(QDialogButtonBox::Cancel)->setText("取消");
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    layout->addWidget(buttons);
+    if(!dialog.exec() || !canClose()) return;
+    int type=choices->currentRow();
+    auto p=Project::create(name->text(),type==0);
+    if(type==0) {
+        auto f=p.paths("窗口").first();
+        auto form=json(p.files[f]);form["组件"]=List{};p.files[f]=dump(form);
+        p.files[p.paths("源码").first()]=".版本 2\n.程序集 窗口程序集1\n";
+    } else if(type==2) {
+        p.index["类型"]="易模块";
+        p.files[p.paths("源码").first()]=".版本 2\n.程序集 程序集1\n.子程序 示例命令, 整数型, 公开\n返回 (1)\n";
+    }
+    setProject(std::move(p),{});
+    if(type==0) formView();
+}
+void Workbench::addSource(bool form) {
+    bool ok;
+    auto label=Str(form?"窗口":"程序集");
+    int n=1;
+    auto names=project.paths(form?"窗口":"源码");
+    while(std::any_of(names.begin(),names.end(),[&](const Str &f){return display(f)==label+Str::number(n);})) ++n;
+    auto name=QInputDialog::getText(this,"插入"+label,label+"名称",QLineEdit::Normal,label+Str::number(n),&ok);
+    if(!ok) return;
+    require(name.contains(QRegularExpression("^[\\p{L}_][\\p{L}\\p{N}_]*$")),"名称必须以文字或下划线开头");
+    auto unit=form?name+"程序集":name;
+    auto src="源码/"+unit+".ecc";
+    auto win="窗口/"+name+".efrm";
+    require(!project.files.contains(src) && (!form || !project.files.contains(win)),"名称重复 "+name);
+    project.add("源码",src,(".版本 2\n.程序集 "+unit+"\n").toUtf8());
+    if(form) project.add("窗口",win,dump({{"名称",name},{"程序集",unit},{"标题",name},
+             {"左边",50},{"顶边",50},{"宽度",460},{"高度",300},{"组件",List{}}}));
+    dirty();refreshIndex();activate(form?win:src);
+}
+void Workbench::addResource() {
+    auto f=QFileDialog::getOpenFileName(this,"置入资源");
+    if(f.isEmpty()) return;
+    auto name=display(f);
+    name.replace(QRegularExpression("[^\\p{L}\\p{N}_]"),"_");
+    if(name.isEmpty() || name.at(0).isNumber()) name="资源_"+name;
+    bool ok;
+    auto id=QInputDialog::getText(this,"置入资源","资源名称",QLineEdit::Normal,name,&ok);
+    if(!ok) return;
+    require(id.contains(QRegularExpression("^[\\p{L}_][\\p{L}\\p{N}_]*$")),"无效的资源名称");
+    auto ext=QFileInfo(f).suffix().toLower();
+    auto file=project.uniquePath("资源",id,"."+(ext.isEmpty()?"bin":safeName(ext)));
+    project.add("资源",file,readFile(f));
+    Str list="源码/常量资源.ecc";
+    if(!project.files.contains(list)) project.add("源码",list,".版本 2\n");
+    activate(list);
+    auto tag=QStringList{"wav","mp3","mid"}.contains(ext)?"声音":"图片";
+    editor()->appendText(declaration(tag,{id,quote(file)})+"\n");
+    dirty();refreshIndex();
+}
+void Workbench::addLibrary() {
+    auto file=QFileDialog::getOpenFileName(this,"引入支持库",libraryPath(path),"易语言支持库 (*.fne *.fnr)");
+    if(file.isEmpty()) return;
+    auto lib=Library::fromFile(file);
+    for(auto &p:project.paths("支持库")) require(json(project.files[p])["标识"]!=lib.guid,"已经引入这个支持库");
+    auto ref=Json{{"名称",lib.name},{"说明",lib.caption},{"标识",lib.guid},{"版本",Str("%1.%2").arg(lib.major).arg(lib.minor)}};
+    QSet<Str> all;
+    for(auto list:{lib.commands,lib.constants,lib.types}) for(auto &s:list) if(!s.isEmpty()) all.insert(s);
+    for(auto &props:lib.props) for(auto &s:props) if(!s.isEmpty()) all.insert(s);
+    ref["引用"]=lib.references(all);
+    project.add("支持库",project.uniquePath("支持库",lib.name,".elib"),dump(ref));
+    dirty();refreshIndex();fillLibrary();left->setCurrentIndex(0);
+}
+void Workbench::newProcedure() {
+    codeView();
+    if(!editor()) return;
+    auto n=QInputDialog::getText(this,"插入子程序","子程序名");
+    if(n.isEmpty()) return;
+    require(n.contains(QRegularExpression("^[\\p{L}_][\\p{L}\\p{N}_]*$")),"无效的子程序名称");
+    editor()->selectMethod(n);
+}
+void Workbench::findText(bool all) {
+    auto term=QInputDialog::getText(this,"查找","请输入要查找的内容");
+    if(term.isEmpty()) return;
+    if(!all) {
+        codeView(true);
+        if(!editor() || !editor()->search(term)) showInfo("没有找到 "+term);
+        return;
+    }
+    sync();
+    QStringList matches;
+    for(auto &f:project.paths("源码")) {
+        auto lines=utf8(project.files[f]).split('\n');
+        for(int i=0;i<lines.size();++i) if(lines[i].contains(term,Qt::CaseInsensitive))
+            matches<<f+"("+Str::number(i+1)+")  "+lines[i];
+    }
+    searchResult->setPlainText(matches.isEmpty()?"未找到匹配项":matches.join("\n"));
+    showBottom->setChecked(true);outputPane->show();bottom->setCurrentWidget(searchResult);
+}
+void Workbench::guarded(const std::function<void()> &fn) {
+    try {fn();} catch(const std::exception &e) {showError(Str::fromUtf8(e.what()));}
+}
+void Workbench::showInfo(const Str &s,bool output) {
+    showBottom->setChecked(true);outputPane->show();
+    auto page=output?log:hint;
+    if(output) log->appendPlainText(s);
+    else hint->setPlainText(s);
+    bottom->setCurrentWidget(page);
+}
+void Workbench::showError(const Str &s) {
+    showInfo("错误  "+s,true);
+    QApplication::beep();
+}
+void Workbench::step(bool compileAndRun,bool checkOnly) {
+    if(process.state()!=QProcess::NotRunning) return;
+    sync();
+    buildDir=std::make_unique<QTemporaryDir>();
+    require(buildDir->isValid(),"无法创建编译目录");
+    auto temp=buildDir->filePath("程序.eproj");
+    project.write(temp);
+    launching=compileAndRun;stopping=false;
+    auto module=project.index["类型"]=="易模块";
+    require(!module || !compileAndRun,"易模块不能单独运行");
+    Str cmd=checkOnly?"check":module?"object":"build";
+    QStringList args{cmd,temp};
+    if(!checkOnly) {
+        executable=buildDir->filePath("program"+nativeSuffix);
+        if(!compileAndRun) {
+            executable=QFileDialog::getSaveFileName(this,"编译",safeName(project.index["名称"].toString())+(module?".o":nativeSuffix));
+            if(executable.isEmpty()) return;
+            require(!QFileInfo::exists(executable),"文件已存在，请选择其他输出文件名");
+        }
+        args<<executable;
+    }
+    log->clear();showInfo("正在检查程序...",true);
+    stopAction->setEnabled(true);
+    for(auto item:{runAction,checkAction,buildAction}) item->setEnabled(false);
+    process.setWorkingDirectory(path.isEmpty()?QDir::currentPath():QFileInfo(path).absolutePath());
+    process.start(QCoreApplication::applicationDirPath()+"/ecc"+nativeSuffix,args);
+}
+void Workbench::processOutput() {
+    auto text=Str::fromUtf8(process.readAllStandardOutput());
+    if(!text.isEmpty()) {
+        auto c=log->textCursor();c.movePosition(QTextCursor::End);
+        if(c.position() && !c.block().text().isEmpty()) c.insertBlock();
+        c.insertText(text);
+        log->setTextCursor(c);
+    }
+}
+void Workbench::processFinished(int result,QProcess::ExitStatus status) {
+    processOutput();
+    if(launching && !result && status==QProcess::NormalExit && !stopping) {
+        launching=false;showInfo("编译通过，正在运行。",true);
+        process.start(executable,runArguments);
+        return;
+    }
+    showInfo(stopping?"已停止。":status==QProcess::NormalExit?Str("执行完毕，退出码 %1。").arg(result):"进程异常退出。",true);
+    buildDir.reset();
+    stopAction->setEnabled(false);
+    for(auto item:{runAction,checkAction,buildAction}) item->setEnabled(true);
+}
+void Workbench::stop() {
+    stopping=true;
+    if(process.state()!=QProcess::NotRunning) process.kill();
+}
+} // namespace e::ide

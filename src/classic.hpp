@@ -1,0 +1,81 @@
+#pragma once
+#include "syntax.hpp"
+#include <QtWidgets>
+
+namespace e::ide {
+class Art {
+    QMap<int,QPixmap> ide,core;
+    static QMap<int,QPixmap> bitmapTable(const Str &path);
+public:
+    Art();
+    QIcon strip(int id,int ix,int width=16) const;
+    QIcon widget(const Str &name) const;
+};
+const Art &art();
+Str display(const Str &path);
+void classicStyle(QApplication &app);
+class Editor:public QStackedWidget {
+    class Sheet;
+    Sheet *sheet;
+    QPlainTextEdit *plain;
+    Str file;
+public:
+    Editor(const Str &file,const Str &text);
+    void showSource(bool on);
+    Str source() const;
+    void commit();
+    void insertText(const Str &s);
+    void appendText(const Str &s);
+    void go(int line);
+    void selectMethod(const Str &name);
+    void undo();
+    void redo();
+    void transfer(int operation);
+    bool search(const Str &text);
+    QPlainTextEdit *textEdit() const {return plain;}
+};
+class Designer:public QAbstractScrollArea {
+    Json form;
+    int current=-1;
+    QSet<int> selection;
+    QPoint start,offset;
+    QRect geometry;
+    int dragging=-1;
+    Str addType;
+    QVector<Json> past,future;
+    Json before;
+    void drawControl(QPainter &,const Json &,const QRect &) const;
+    void drawHandles(QPainter &,const QRect &) const;
+    QRect frame() const;
+    QRect rectFor(int index) const;
+    int hit(QPoint p) const;
+    int handleAt(QPoint pos) const;
+    void beginEdit();
+    void endEdit();
+    void setSelected(Json ctrl);
+    void refresh();
+    void paintEvent(QPaintEvent *) override;
+    void mousePressEvent(QMouseEvent *) override;
+    void mouseMoveEvent(QMouseEvent *) override;
+    void mouseReleaseEvent(QMouseEvent *) override;
+    void mouseDoubleClickEvent(QMouseEvent *) override;
+    void keyPressEvent(QKeyEvent *) override;
+    void resizeEvent(QResizeEvent *) override;
+public:
+    explicit Designer(Json f);
+    Json data() const {return form;}
+    int selectedIndex() const {return current;}
+    Json selected() const;
+    void select(int i);
+    void setPropertyValue(const Str &name,const QJsonValue &value);
+    void setTool(const Str &type);
+    void add(const Str &type,QRect r);
+    void paste(Json control);
+    void removeSelected();
+    void undo();
+    void redo();
+    void align(int action);
+    std::function<void()> selectionChanged,changed,toolDone;
+    std::function<void(Str)> editEvent;
+};
+} // namespace e::ide
