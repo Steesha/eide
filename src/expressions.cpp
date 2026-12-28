@@ -407,7 +407,7 @@ V Generator::builtin(const Expr &call) {
     }
     if(name=="标准输入") {
         arity(0,1);
-        return managedCall("e_console_input",{n(0,1)});
+        return managedCall(debug?"e_trace_input":"e_console_input",{n(0,1)});
     }
     if(name=="标准输出") {
         arity(1,4096);
@@ -419,10 +419,10 @@ V Generator::builtin(const Expr &call) {
     if(name=="检查" || name=="暂停") {
         bool check=name=="检查";
         arity(check,check);
-        if(check) {
-            auto failed=b.CreateNot(convert(arg(0),Bool).v);
-            runtime("e_check",type(Void),{b.CreateZExt(failed,type(Int)),str(proc?proc->method->head.location():Str())});
-        }
+        auto failed=check?b.CreateNot(convert(arg(0),Bool).v):b.getTrue();
+        auto location=statement?statement->location():Str();
+        if(debug) runtime("e_trace_break",type(Void),{b.CreateZExt(failed,type(Int)),b.getInt32(check)});
+        else if(check) runtime("e_check",type(Void),{b.CreateZExt(failed,type(Int)),str(location)});
         return {};
     }
     if(name=="调试输出" || name=="输出调试文本") {

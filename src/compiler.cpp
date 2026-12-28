@@ -311,6 +311,7 @@ void Generator::finish(V result) {
         result=convert(result,ret);
         if(managed(ret)) runtime("e_retain",type(ret),{result.v});
     } else require(!result.v,"该子程序未声明返回值类型");
+    if(debug) runtime("e_trace_leave",type(Void));
     cleanup();
     cleanupLocals();
     if(ret==Void) b.CreateRetVoid();else b.CreateRet(result.v);
@@ -323,6 +324,10 @@ void Generator::body(Proc &f) {
     unsigned j=0;
     self=f.owner?fn->getArg(j++):nullptr;
     if(self) self->setName("this");
+    if(debug) {
+        auto &head=f.method->head;
+        runtime("e_trace_enter",type(Void),{str(head.file),str(f.unit),str(f.method->name()),b.getInt32(head.number)});
+    }
     int parameterIndex=0;
     for(const auto &p:f.params) {
         auto &arg=*fn->getArg(j++);
@@ -352,13 +357,16 @@ void Generator::body(Proc &f) {
         break;
     }
     for(auto &v:f.method->locals) slot(v,false,{});
+    if(debug) debugVariables();
     for(auto &l:f.method->body) {
+        statement=&l;
         try {line(l);cleanup();}
         catch(const Error &x) {
             if(x.message.startsWith(l.location()+" ")) throw;
             l.error(x.message);
         }
     }
+    statement=nullptr;
     if(!flow.isEmpty()) {
         auto &top=flow.last();
         auto expected=top.tag.endsWith("首")?top.tag.left(top.tag.size()-1)+"尾":
@@ -376,12 +384,13 @@ void Generator::mainFunction() {
     fn=Function::Create(sig,Function::ExternalLinkage,"main",module);
     at(block("entry"));
     runtime("e_start",type(Void),{fn->getArg(0),fn->getArg(1)});
-    for(auto &a:globals) if(a.t==Array || a.t>=Native) initialize(a);
     if(!forms.isEmpty()) {
         auto json=QJsonDocument(forms).toJson(QJsonDocument::Compact);
         runtime("e_ui_init",type(Void),{fn->getArg(0),fn->getArg(1),b.CreateGlobalString(json.toStdString())});
         bind();
     }
+    if(debug) debugInit();
+    for(auto &a:globals) if(a.t==Array || a.t>=Native) initialize(a);
     for(auto entry:project.index["模块初始化"].toArray()) {
         auto init=function(entry.toString());
         require(init,"缺少模块初始化子程序 "+entry.toString());
@@ -397,6 +406,7 @@ void Generator::mainFunction() {
         cleanup();
     }
     if(!forms.isEmpty()) status={Int,runtime("e_ui_run",type(Int))};
+    if(debug) runtime("e_trace_end",type(Void));
     for(auto &a:globals) if(managed(a.t)) runtime("e_release",type(Void),{b.CreateLoad(type(a.t),a.addr)});
     b.CreateRet(status.v);
 }
@@ -408,7 +418,7 @@ void Generator::generate() {
 } // namespace e::ir
 
 namespace e {
-Bytes compile(const Project &project,Output kind) {
+Bytes compile(const Project &project,Output kind,bool debug) {
     using namespace llvm;
     static const bool initialized=[] {
         return !InitializeNativeTarget() && !InitializeNativeTargetAsmPrinter();
@@ -427,6 +437,7 @@ Bytes compile(const Project &project,Output kind) {
     auto deps=Dependencies::inspect(project);
     auto linked=deps.link(project);
     ir::Generator gen(linked);
+    gen.debug=debug;
     for(const auto &d:deps.items)
         if(d.kind==DependencyKind::Library) gen.addLibrary(d.library);
     gen.module.setTargetTriple(triple);
@@ -445,17 +456,18 @@ Bytes compile(const Project &project,Output kind) {
     }
     return {data.data(),int(data.size())};
 }
-void build(const Project &project,const Str &output) {
+void build(const Project &project,const Str &output,bool debug) {
     require(project.index["类型"]!="易模块","易模块请生成对象文件，不能直接运行");
     QTemporaryDir d;
     require(d.isValid(),"无法创建临时链接目录");
     auto obj=d.filePath("program.o");
-    saveFile(obj,compile(project,Output::Object));
+    saveFile(obj,compile(project,Output::Object,debug));
     auto rt=QCoreApplication::applicationDirPath()+"/"+ECC_RT;
     require(QFileInfo::exists(rt),"找不到运行库 "+rt);
     auto dest=QFileInfo(output).absoluteFilePath();
     QProcess linker;
     QStringList args{obj,rt};
+    if(debug) args<<Str(ECC_QT_NETWORK);
 #ifdef Q_OS_WIN
     args<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE)<<"/Fe:"+dest;
 #else

@@ -18,7 +18,7 @@
 #include <unistd.h>
 #endif
 
-#include "rt_array.hpp"
+#include "rt_record.hpp"
 #include "libs/dates.hpp"
 #include "libs/datecontrols.hpp"
 #include "libs/extra.hpp"
@@ -30,20 +30,6 @@
 using namespace e::rt;
 namespace {
 Object *copyObject(Object *o);
-struct Record: Object {
-    using Destructor=void(*)(Record*);
-    std::vector<Array::Slot> fields;
-    std::vector<char> kinds;
-    void **vtable;
-    int methods;
-    Destructor destroy;
-    Record(int count,const char *types,void **table,int n,Destructor drop)
-        :fields(count),kinds(types,types+count),vtable(table),methods(n),destroy(drop){}
-    ~Record() override {
-        if(destroy) destroy(this);
-        for(auto i=fields.size();i>0;--i) if(kinds[i-1]) release(fields[i-1].object);
-    }
-};
 Object *copyObject(Object *o) {
     if(auto native=dynamic_cast<NativeObject*>(o)) return native->clone();
     if(auto blob=dynamic_cast<Text*>(o)) return new Text(blob->data);

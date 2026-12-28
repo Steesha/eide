@@ -28,6 +28,12 @@ public:
     void complete();
     void toggleFold();
     void unfoldAll();
+    void toggleBreakpoint();
+    void setBreakpoints(const QSet<int> &lines);
+    QSet<int> breakpoints() const;
+    void setExecutionLine(int line);
+    int displayedLine(int line) const;
+    std::function<void()> breakpointsChanged;
     void refreshColors();
     void definition();
     std::function<void(const Str &,int)> navigate;

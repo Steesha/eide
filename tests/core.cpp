@@ -130,6 +130,8 @@ void testCode() {
 返回 (n × 递归 (n - 1)))ecc");
     auto ir=compile(p,Output::IR);
     test(ir.contains("define i32 @main") && ir.contains("i64") && ir.contains("loop.test"),"LLVM IR");
+    test(!ir.contains("@e_trace_") && compile(p,Output::IR,true).contains("@e_trace_bind"),
+         "调试构建插入变量绑定，发布程序没有调试接口");
     test(run(p)=="842 5000000001 120\n","递归、参考参数、长整数、变量循环");
     test(run(console("调试输出 (取文本长度 (“春风”), 取文本左边 (“春风”, 2))"))=="4 春\n","易文本长度和子串");
     auto bad=console(".局部变量 a, 整数型, , \"3\"\n调试输出 (a[0])");

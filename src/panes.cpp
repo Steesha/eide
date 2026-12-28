@@ -111,6 +111,7 @@ void Workbench::createPanes() {
     console->addWidget(bottom);
     QStringList tabs{"提示","输出","调用表","监视表","变量表","搜寻1","搜寻2","剪辑历史"};
     for(int i=0;i<tabs.size();++i) {
+        if(i==2) {createDebugPanes();i=4;continue;}
         auto field=new QPlainTextEdit;
         field->setReadOnly(true);
         field->setObjectName(tabs[i]);

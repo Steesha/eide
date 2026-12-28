@@ -1,5 +1,6 @@
 #pragma once
 #include "compiler.hpp"
+#include "ir_types.hpp"
 #include "syntax.hpp"
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Module.h>
@@ -7,12 +8,6 @@
 
 namespace e::ir {
 using namespace llvm;
-enum T : unsigned { Void, Byte, Short, Int, Long, Float, Real, Bool, Date, Text, Binary,
-                    Array, Pointer, Widget, Native=32, Named=65536 };
-inline bool nativeObject(T t) {return t>=Native && t<Named;}
-inline bool managed(T t) {return t==Text || t==Binary || t==Array || t>=Native;}
-inline bool fp(T t) {return t==Float || t==Real || t==Date;}
-inline bool numeric(T t) {return t>=Byte && t<=Real;}
 inline Str key(const Str &s) {return s.toCaseFolded();}
 
 struct V {
@@ -111,6 +106,11 @@ struct Generator {
     QVector<Value*> temps,owned;
     QVector<Flow> flow;
     int exprDepth=0;
+    bool debug=false;
+    const Line *statement=nullptr;
+    void debugInit();
+    void debugVariables();
+    void trace(const Line &line);
 
     explicit Generator(const Project &p):project(p),source(Source::parse(p)){}
     T resolve(const Str &name,bool result=false) const;

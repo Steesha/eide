@@ -210,6 +210,8 @@ class Editor::Sheet final:public QPlainTextEdit {
     Gutter *gutter;
     Highlight *highlight;
     QVector<Row> rows;
+    QVector<QTextCursor> stops;
+    int executionLine=0;
     QTreeWidget *popup;
     QLabel *tip;
     Suggestions choices;
@@ -253,6 +255,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         p.fillRect(0,0,19,gutter->height(),QColor("#ececec"));
         p.setFont(font());
         auto c=textCursor();
+        auto marks=breakpoints();
         for(auto b=firstVisibleBlock();b.isValid();b=b.next()) {
             if(!b.isVisible()) continue;
             auto a=area(b);
@@ -272,7 +275,21 @@ class Editor::Sheet final:public QPlainTextEdit {
                 p.drawLine(pt-QPoint(3,0),pt+QPoint(3,0));
                 if(r.folded) p.drawLine(pt-QPoint(0,3),pt+QPoint(0,3));
             }
-            if(i==c.blockNumber() && hasFocus()) {
+            if(marks.contains(i+1)) {
+                p.save();
+                p.setRenderHint(QPainter::Antialiasing);
+                p.setPen(QColor("#781014"));
+                p.setBrush(QColor("#d62a27"));
+                p.drawEllipse(QPoint(9,y+h/2),6,6);
+                p.restore();
+            }
+            if(i+1==executionLine) {
+                p.save();
+                p.setPen(QColor("#463000"));p.setBrush(QColor("#ffde24"));
+                p.translate(1,y+h/2);
+                p.drawPolygon(QPolygon({{0,-3},{8,-3},{8,-7},{16,0},{8,7},{8,3},{0,3}}));
+                p.restore();
+            } else if(i==c.blockNumber() && hasFocus() && !marks.contains(i+1)) {
                 p.setPen(QColor("#00278f"));
                 p.drawText(QRect(1,y,17,h),Qt::AlignCenter,"→");
             }
@@ -283,6 +300,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         int i=cursor.blockNumber();
         if(i<0 || i>=rows.size()) return;
         setFocus();
+        if(point.x()<19) {toggleBreakpoint(i+1);return;}
         if(!raw && point.x()>=margin-24 && rows[i].finish>i) {toggleFold(i);return;}
         cursor.movePosition(QTextCursor::StartOfBlock);
         if(!cursor.movePosition(QTextCursor::NextBlock,QTextCursor::KeepAnchor))
@@ -865,6 +883,58 @@ class Editor::Sheet final:public QPlainTextEdit {
     }
 public:
     bool raw=false;
+    QSet<int> breakpoints() const {
+        QSet<int> result;
+        for(auto &c:stops) if(!c.isNull()) result.insert(c.blockNumber()+1);
+        return result;
+    }
+    int displayedLine(int n) const {
+        return !raw && n>0 && n<=rows.size() && rows[n-1].number>0?rows[n-1].number:n;
+    }
+    void setBreakpoints(const QSet<int> &lines) {
+        stops.clear();
+        for(int n:lines) {
+            auto block=document()->findBlockByNumber(n-1);
+            if(block.isValid()) stops.append(QTextCursor(block));
+        }
+        gutter->update();
+    }
+    void toggleBreakpoint(int number) {
+        auto marks=breakpoints();
+        if(!marks.remove(number)) {
+            auto block=document()->findBlockByNumber(number-1);
+            if(!block.isValid()) return;
+            auto line=splitLine(block.text(),number,owner->file);
+            if(!line.directive.isEmpty() || line.text.isEmpty()) {
+                static const QSet<Str> executable{"如果","如果真","否则","如果结束","如果真结束","判断开始",
+                    "判断","默认","判断结束","判断循环首","判断循环尾","计次循环首","计次循环尾",
+                    "循环判断首","循环判断尾","变量循环首","变量循环尾"};
+                if(!executable.contains(line.directive)) {
+                    if(owner->describe) owner->describe("请在可执行语句上设置断点。");
+                    return;
+                }
+            }
+            marks.insert(number);
+        }
+        setBreakpoints(marks);
+        if(owner->breakpointsChanged) owner->breakpointsChanged();
+    }
+    void setExecutionLine(int number) {
+        executionLine=number;
+        QList<QTextEdit::ExtraSelection> lines;
+        if(number>0) {
+            auto block=document()->findBlockByNumber(number-1);
+            if(block.isValid()) {
+                QTextEdit::ExtraSelection line;
+                line.format.setBackground(QColor("#fff3b6"));
+                line.format.setProperty(QTextFormat::FullWidthSelection,true);
+                line.cursor=QTextCursor(block);
+                lines.append(line);
+            }
+        }
+        setExtraSelections(lines);
+        gutter->update();
+    }
     Sheet(Editor *parent,CompletionIndex *index,const Str &text):QPlainTextEdit(parent),owner(parent),symbols(index) {
         setObjectName("source");setLineWrapMode(NoWrap);
         setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
@@ -1083,6 +1153,11 @@ void Editor::transfer(int op) {
 void Editor::complete() {sheet->complete(true);}
 void Editor::refreshColors() {sheet->refreshColors();}
 void Editor::toggleFold() {sheet->toggleFold();}
+void Editor::toggleBreakpoint() {sheet->toggleBreakpoint(sheet->textCursor().blockNumber()+1);}
+void Editor::setBreakpoints(const QSet<int> &lines) {sheet->setBreakpoints(lines);}
+QSet<int> Editor::breakpoints() const {return sheet->breakpoints();}
+void Editor::setExecutionLine(int line) {sheet->setExecutionLine(line);}
+int Editor::displayedLine(int line) const {return sheet->displayedLine(line);}
 void Editor::unfoldAll() {sheet->unfoldAll();}
 void Editor::definition() {sheet->definition();}
 bool Editor::search(const Str &text) {

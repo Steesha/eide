@@ -25,6 +25,7 @@ void Generator::line(const Line &l) {
     }
     if(!l.directive.isEmpty()) {controlFlow(l);return;}
     auto x=l.parse();
+    trace(l);
     if(x.kind==Expr::Operator && x.text=="＝") {
         auto &target=x.args[0], &value=x.args[1];
         if(value.kind==Expr::Array) {
@@ -67,6 +68,7 @@ void Generator::controlFlow(const Line &l) {
         return args;
     };
     auto condition=[&]() {
+        trace(l);
         auto x=convert(expr(arguments(1,1)[0]),Bool);
         cleanup();
         return x.v;
@@ -89,13 +91,14 @@ void Generator::controlFlow(const Line &l) {
             f.next=block("next.case");
             b.CreateCondBr(condition(),yes,f.next);
             at(yes);
-        } else f.alternative=true;
+        } else {trace(l);f.alternative=true;}
     } else if(tag=="如果结束" || tag=="如果真结束" || tag=="判断结束") {
         auto &f=need(tag=="判断结束"?"判断开始":tag.left(tag.size()-2));
         go(f.end);
         if(!f.alternative && f.next!=f.end) {at(f.next);go(f.end);}
         at(f.end);
         flow.removeLast();
+        trace(l);
     } else if(tag=="判断循环首" || tag=="循环判断首") {
         Flow f(l);
         f.body=block("loop.body");
@@ -106,6 +109,7 @@ void Generator::controlFlow(const Line &l) {
             b.CreateCondBr(condition(),f.body,f.end);
         } else {arguments(0,0);go(f.body);}
         at(f.body);
+        if(tag=="循环判断首") trace(l);
         flow.append(f);
     } else if(tag=="计次循环首" || tag=="变量循环首") {
         bool count=tag=="计次循环首";
@@ -134,6 +138,7 @@ void Generator::controlFlow(const Line &l) {
         f.delta=convert(delta,t).v;
         cleanup();
         go(check);at(check);
+        trace(l);
         auto i=load(f.counter).v;
         auto positive=floating?b.CreateFCmpOGT(f.delta,zero(t)):b.CreateICmpSGT(f.delta,zero(t));
         auto negative=floating?b.CreateFCmpOLT(f.delta,zero(t)):b.CreateICmpSLT(f.delta,zero(t));
@@ -145,6 +150,7 @@ void Generator::controlFlow(const Line &l) {
         flow.append(f);
     } else if(tag=="计次循环尾" || tag=="变量循环尾" || tag=="判断循环尾" || tag=="循环判断尾") {
         auto &f=need(tag.left(tag.size()-1)+"首");
+        if(tag=="判断循环尾") trace(l);
         go(f.step);
         if(tag=="循环判断尾") {
             at(f.step);
@@ -153,6 +159,7 @@ void Generator::controlFlow(const Line &l) {
             arguments(0,0);
             if(f.counter.addr) {
                 at(f.step);
+                trace(l);
                 auto i=load(f.counter).v;
                 auto next=fp(f.counter.t)?b.CreateFAdd(i,f.delta):b.CreateAdd(i,f.delta);
                 b.CreateStore(next,f.counter.addr);

@@ -9,6 +9,109 @@ class UiTest {
         QApplication::sendPostedEvents();
         QApplication::processEvents();
     }
+    static void debugger(Workbench &w) {
+        auto paused=[&](int row,int depth) {
+            QElapsedTimer timer;timer.start();
+            while(!w.paused && w.stopAction->isEnabled() && timer.elapsed()<15000) QTest::qWait(10);
+            check(w.paused && w.editor() && w.editor()->textEdit()->textCursor().blockNumber()+1==row &&
+                  w.calls->topLevelItemCount()==depth && w.selectedFrame==0,
+                  Str("调试器停在 %1 行，应有 %2 层调用\n").arg(row).arg(depth)+w.log->toPlainText());
+        };
+        auto finish=[&] {
+            QElapsedTimer timer;timer.start();
+            while(w.stopAction->isEnabled() && timer.elapsed()<10000) QTest::qWait(10);
+            check(!w.stopAction->isEnabled() && !w.paused && w.runAction->isEnabled() && !w.debugSocket &&
+                  w.calls->topLevelItemCount()==0 && !w.debugServer.isListening(),"运行后释放调试会话");
+        };
+        w.open("examples/循环求和/循环求和.eproj");flush();
+        const Str main="源码/程序集1.ecc",other="源码/运算.ecc";
+        QApplication::setActiveWindow(&w);
+        w.activate(main,6);flush();
+        auto page=w.editor();
+        auto gutter=page->findChild<QWidget*>("lineNumbers");
+        check(gutter && gutter->isVisible(),"断点栏可见");
+        auto edit=page->textEdit();
+        QTest::mouseClick(gutter,Qt::LeftButton,Qt::NoModifier,{8,edit->cursorRect().center().y()});flush();
+        check(page->breakpoints()==QSet<int>{6} && !w.modified,"点左侧设置断点");
+        QTest::keyClick(edit,Qt::Key_F9);flush();
+        check(page->breakpoints().isEmpty(),"F9 去掉断点");
+        QTest::keyClick(edit,Qt::Key_F9);flush();
+        check(page->breakpoints()==QSet<int>{6},"F9 设置断点");
+        w.addWatch("数列[3]");w.addWatch("合计");
+        w.removePage(w.docs->currentIndex());w.activate(main);flush();
+        check(w.editor()->breakpoints()==QSet<int>{6},"重新打开源码页保留断点");
+        w.runAction->trigger();paused(6,1);
+        check(w.currentFile()==main && w.watches->topLevelItem(0)->text(1)=="5" &&
+              w.variables->topLevelItem(0)->childCount()==5,"暂停时可查看整数数组及监视项");
+        QTest::keyClick(w.editor()->textEdit(),Qt::Key_F11);paused(7,2);
+        check(w.currentFile()==other && w.calls->topLevelItem(0)->text(0)=="求和","F11 跨文件进入子程序");
+        w.calls->setCurrentItem(w.calls->topLevelItem(1));flush();
+        check(w.currentFile()==main && w.variables->topLevelItemCount()==1,"切换到调用方的变量和位置");
+        w.calls->setCurrentItem(w.calls->topLevelItem(0));flush();
+        check(w.currentFile()==other && w.variables->topLevelItemCount()==3,"返回当前执行位置");
+        QTest::keyClick(w.editor()->textEdit(),Qt::Key_F10);paused(8,2);
+        check(w.watches->topLevelItem(1)->text(1)=="0","单步前的监视值");
+        w.stepOverAction->trigger();paused(9,2);
+        check(w.watches->topLevelItem(1)->text(1)=="2","单步后刷新监视值");
+        check(w.calls->topLevelItem(0)->text(3)=="8" && w.statusBar()->currentMessage().contains("第 8 行"),
+              "表格视图中的调试行号不包含已隐藏的版本声明");
+        w.stepOutAction->trigger();paused(7,1);
+        w.runAction->trigger();finish();
+        check(w.log->toPlainText().contains("合计为 28") && !w.modified,"运行到返回后继续执行");
+        auto p=Project::create("断点测试",false);
+        p.files[p.paths("源码").first()]=R"ecc(.版本 2
+.全局变量 次数, 整数型
+.数据类型 信息
+.成员 值, 整数型
+.程序集 测试
+.子程序 _启动子程序, 整数型
+.局部变量 资料, 信息
+资料.值 ＝ 7
+次数 ＝ 2
+检查 (资料.值 ＝ 0)
+调试输出 (标准输入 (假))
+暂停 ()
+返回 (0)
+)ecc";
+        w.setProject(p,{});flush();
+        w.runAction->trigger();paused(10,1);
+        w.addWatch("资料.值");w.addWatch("次数");
+        check(w.watches->topLevelItem(0)->text(1)=="7" && w.watches->topLevelItem(1)->text(1)=="2" &&
+              w.log->toPlainText().contains("检查条件未成立"),"条件断点、成员和全局变量");
+        bool input=false;
+        QTimer answer;
+        QObject::connect(&answer,&QTimer::timeout,&w,[&]{
+            auto dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            if(dialog && dialog->objectName()=="consoleInput") {
+                input=dialog->textEchoMode()==QLineEdit::Password;
+                dialog->setTextValue("确认输入");dialog->accept();
+            }
+        });
+        answer.start(10);w.runAction->trigger();paused(12,1);answer.stop();
+        // Pausing on the explicit command also allows the program to be
+        // stopped while it is blocked waiting for a debugger response.
+        check(input && w.log->toPlainText().contains("确认输入"),"调试中的标准输入与暂停");
+        w.stopAction->trigger();finish();
+        check(w.log->toPlainText().contains("已停止"),"中止等待调试的子进程");
+        p.files[p.paths("源码").first()]=R"ecc(.版本 2
+.程序集 测试
+.子程序 _启动子程序, 整数型
+.局部变量 i, 整数型
+.判断循环首 (真)
+    i ＝ i ＋ 1
+.判断循环尾 ()
+)ecc";
+        w.setProject(p,{});w.runAction->trigger();
+        QElapsedTimer timer;timer.start();
+        while(!w.pauseAction->isEnabled() && timer.elapsed()<15000) QTest::qWait(10);
+        check(w.pauseAction->isEnabled(),"调试会话连接 "+w.log->toPlainText());
+        w.pauseAction->trigger();timer.restart();
+        while(!w.paused && timer.elapsed()<3000) QTest::qWait(10);
+        check(w.paused,"发出中断请求后暂停循环");
+        w.editor()->go(6);w.breakpointAction->trigger();
+        w.runAction->trigger();paused(6,1);
+        w.stopAction->trigger();finish();
+    }
 public:
     static void run() {
         QTemporaryDir temp;
@@ -383,6 +486,7 @@ public:
         });
         w.open(testPath);flush();
         check(libPrompt && w.editor() && !w.modified && !w.dependencies.problems().isEmpty(),"缺少支持库时允许继续编辑");
+        debugger(w);
         w.close();
     }
 };

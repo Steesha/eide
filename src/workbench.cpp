@@ -32,6 +32,7 @@ Workbench::Workbench() {
     menuBar()->setNativeMenuBar(false);
     createActions();
     createPanes();
+    debugActions(true);
     platforms=new QLabel;
     platforms->setObjectName("targets");
     statusBar()->addPermanentWidget(platforms);
@@ -68,6 +69,7 @@ Workbench::Workbench() {
 Workbench::~Workbench() {
     stop();
     if(process.state()!=QProcess::NotRunning) process.waitForFinished(2000);
+    disconnectDebugger();
 }
 void Workbench::createActions() {
     auto file=menuBar()->addMenu("&F.程序");
@@ -167,9 +169,35 @@ void Workbench::createActions() {
         if(!hits.isEmpty()) {libraries->setCurrentItem(hits.first());hits.first()->setExpanded(true);}
         else showInfo("当前支持库没有数据库命令分类。");
     });
-    runAction=add(run,"运行(&R)",13,QKeySequence("F5"),[this]{step(true,false);});
+    runAction=add(run,"运行(&R)",13,QKeySequence("F5"),[this]{debugCommand("run");});
     stopAction=add(run,"停止(&S)",14,QKeySequence("Shift+F5"),[this]{stop();});
     stopAction->setEnabled(false);
+    pauseAction=add(run,"中断运行",20,QKeySequence("Ctrl+Pause"),[this]{debugCommand("pause");});
+    run->addSeparator();
+    stepOverAction=add(run,"逐过程执行",16,QKeySequence("F10"),[this]{debugCommand("over");});
+    stepIntoAction=add(run,"逐语句执行",17,QKeySequence("F11"),[this]{debugCommand("into");});
+    stepOutAction=add(run,"执行到返回",18,QKeySequence("Shift+F11"),[this]{debugCommand("out");});
+    run->addSeparator();
+    breakpointAction=add(run,"设置或取消断点",19,QKeySequence("F9"),[this]{
+        if(auto page=editor()) page->toggleBreakpoint();else showInfo("请先打开源码页。");
+    });
+    add(run,"清除全部断点",-1,QKeySequence("Ctrl+Shift+F9"),[this]{
+        breakpoints.clear();
+        for(auto page:editors) page->setBreakpoints({});
+        updateBreakpoints();
+    });
+    add(run,"加入监视表…",-1,QKeySequence("Shift+F9"),[this]{
+        Str name;
+        if(auto page=editor()) {
+            auto cursor=page->textEdit()->textCursor();
+            if(!cursor.hasSelection()) cursor.select(QTextCursor::WordUnderCursor);
+            name=cursor.selectedText();
+        }
+        bool ok=false;
+        name=QInputDialog::getText(this,"加入监视表","变量名、成员或数组下标",QLineEdit::Normal,name,&ok);
+        if(ok && !name.trimmed().isEmpty()) addWatch(name.trimmed());
+    });
+    run->addSeparator();
     add(run,"运行参数...",-1,{},[this]{
         bool ok;
         auto p=QInputDialog::getText(this,"运行参数","使用双引号包围含空格的参数",QLineEdit::Normal,runArguments.join(' '),&ok);
@@ -199,7 +227,8 @@ void Workbench::createActions() {
     };
     auto main=bar("标准",24);
     for(auto group:QList<QList<QAction*>>{{create,openAction,saveAction},{cut,copy,paste},{undo,redo,search},
-                {showLeft,showBottom,showPalette},{runAction,stopAction,checkAction},{about}}) {
+                {showLeft,showBottom,showPalette},{runAction,stopAction,stepOverAction,stepIntoAction,stepOutAction,
+                                                 breakpointAction,pauseAction,checkAction},{about}}) {
         if(!main->actions().isEmpty()) main->addSeparator();
         main->addActions(group);
     }
@@ -266,6 +295,8 @@ void Workbench::activate(const Str &file,int line) {
             page=d;
         } else if(project.editableSources().contains(file)) {
             auto e=new Editor(file,utf8(project.files.value(file)),&symbols);
+            e->setBreakpoints(breakpoints.value(file));
+            e->breakpointsChanged=[this]{updateBreakpoints();};
             e->describe=[this](const Str &s){hint->setPlainText(s);};
             e->navigate=[this](const Str &file,int n){activate(file,n);};
             editors.insert(file,e);
@@ -306,6 +337,7 @@ void Workbench::removePage(int i) {
     sync();
     auto page=docs->widget(i);
     auto key=page->property("path").toString();
+    if(auto e=editors.value(key)) breakpoints[key]=e->breakpoints();
     editors.remove(key);designers.remove(key);
     docs->removeTab(i);page->deleteLater();
 }
@@ -375,7 +407,8 @@ void Workbench::goToEvent(const Str &event) {
     }
 }
 void Workbench::updateTitle() {
-    setWindowTitle(project.index["名称"].toString()+(modified?" *":"")+" - 易语言  ["+
+    Str state=paused?" [运行暂停]":stopAction->isEnabled()?(launching?" [正在编译]":" [正在运行]"):"";
+    setWindowTitle(project.index["名称"].toString()+(modified?" *":"")+state+" - 易语言  ["+
                    (currentFile().isEmpty()?"程序":display(currentFile()))+"]");
 }
 void Workbench::dirty() {modified=true;updateTitle();reindex.start();}
@@ -406,6 +439,7 @@ void Workbench::setProject(Project p,const Str &file) {
         }
     }
     editors.clear();designers.clear();
+    breakpoints.clear();watches->clear();updateWatches();
     project=std::move(p);path=file;
     modified=false;
     log->clear();hint->clear();searchResult->clear();bottom->setCurrentIndex(0);
@@ -634,10 +668,11 @@ void Workbench::step(bool compileAndRun,bool checkOnly) {
             require(!QFileInfo::exists(executable),"文件已存在，请选择其他输出文件名");
         }
         args<<executable;
+        if(compileAndRun) args<<"--debug";
     }
     log->clear();showInfo("正在检查程序...   当前目标 "+hostPlatform()+"    依赖允许 "+dependencies.targets.join("、"),true);
-    stopAction->setEnabled(true);
-    for(auto item:{runAction,checkAction,buildAction}) item->setEnabled(false);
+    debugActions(false);
+    process.setProcessEnvironment(QProcessEnvironment::systemEnvironment());
     process.setWorkingDirectory(path.isEmpty()?QDir::currentPath():QFileInfo(path).absolutePath());
     process.start(QCoreApplication::applicationDirPath()+"/ecc"+nativeSuffix,args);
 }
@@ -654,13 +689,18 @@ void Workbench::processFinished(int result,QProcess::ExitStatus status) {
     processOutput();
     if(launching && !result && status==QProcess::NormalExit && !stopping) {
         launching=false;showInfo("编译通过，正在运行。",true);
+        try {listenForDebugger();}
+        catch(const Error &e) {
+            showError(e.message);disconnectDebugger();buildDir.reset();debugActions(true);
+            return;
+        }
         process.start(executable,runArguments);
         return;
     }
     showInfo(stopping?"已停止。":status==QProcess::NormalExit?Str("执行完毕，退出码 %1。").arg(result):"进程异常退出。",true);
+    disconnectDebugger();
     buildDir.reset();
-    stopAction->setEnabled(false);
-    for(auto item:{runAction,checkAction,buildAction}) item->setEnabled(true);
+    debugActions(true);
 }
 void Workbench::stop() {
     stopping=true;

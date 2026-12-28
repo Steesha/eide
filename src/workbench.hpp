@@ -1,6 +1,8 @@
 #pragma once
 #include "classic.hpp"
 #include "dependencies.hpp"
+#include <QLocalServer>
+#include <QLocalSocket>
 
 namespace e::ide {
 class Workbench:public QMainWindow {
@@ -23,6 +25,27 @@ class Workbench:public QMainWindow {
     void showTools(int index);
     QAction *sourceView=nullptr,*showLeft=nullptr,*showBottom=nullptr,*showPalette=nullptr;
     QAction *runAction=nullptr,*stopAction=nullptr,*checkAction=nullptr,*buildAction=nullptr;
+    QAction *stepIntoAction=nullptr,*stepOverAction=nullptr,*stepOutAction=nullptr,*pauseAction=nullptr;
+    QAction *breakpointAction=nullptr;
+    QLocalServer debugServer;
+    QPointer<QLocalSocket> debugSocket;
+    QMap<Str,QSet<int>> breakpoints;
+    Str debugMode="run";
+    bool paused=false;
+    QTreeWidget *calls=nullptr,*variables=nullptr,*watches=nullptr;
+    List frames,sharedVariables;
+    int selectedFrame=0;
+    void createDebugPanes();
+    void listenForDebugger();
+    void disconnectDebugger();
+    void onDebugMessage();
+    void debugCommand(const Str &command);
+    void sendDebug(Json message);
+    void updateBreakpoints();
+    void showFrame(int index);
+    void updateWatches();
+    void addWatch(const Str &name);
+    void debugActions(bool idle);
     QProcess process;
     std::unique_ptr<BuildDirectory> buildDir;
     Str executable;

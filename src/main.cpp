@@ -91,7 +91,7 @@ void usage() {
        <<Str("  ecc check   <工程或源码>\n")
        <<Str("  ecc ir      <工程或源码> [输出.ll]\n")
        <<Str("  ecc object  <工程或源码> <程序.o>\n")
-       <<Str("  ecc build   <工程或源码> <可执行文件>\n")
+       <<Str("  ecc build   <工程或源码> <可执行文件> [--debug]\n")
        <<Str("  ecc run     <工程或源码> [运行参数...]\n");
 }
 int run(QStringList args) {
@@ -188,13 +188,15 @@ int run(QStringList args) {
         compile(p,Output::Check);
         out<<Str("LLVM 校验通过")<<Qt::endl;
     } else if(cmd=="ir" || cmd=="object" || cmd=="build") {
-        if(cmd=="ir" && dest.isEmpty()) out<<Str::fromUtf8(compile(p,Output::IR));
+        bool debug=args.mid(3).contains("--debug");
+        if(dest=="--debug") dest=args.value(4);
+        if(cmd=="ir" && dest.isEmpty()) out<<Str::fromUtf8(compile(p,Output::IR,debug));
         else {
             if(dest=="-o") dest=args.value(4);
             require(!dest.isEmpty(),"请指定输出路径");
             require(!QFileInfo::exists(dest),"输出文件已存在 "+dest);
-            if(cmd=="build") build(p,dest);
-            else saveFile(dest,compile(p,cmd=="ir"?Output::IR:Output::Object));
+            if(cmd=="build") build(p,dest,debug);
+            else saveFile(dest,compile(p,cmd=="ir"?Output::IR:Output::Object,debug));
             out<<Str("已生成 ")<<dest<<Qt::endl;
         }
     } else if(cmd=="run") {
