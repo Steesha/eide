@@ -20,7 +20,7 @@ void Generator::initForms() {
             auto k=key(name+"."+n);
             require(!n.isEmpty() && !controls.contains(k),path+" 缺少组件名称或名称重复 "+n);
             controls[k]={name+"."+n,type,unit};
-            if(type=="图片框" || type=="图形按钮" || type=="按钮") {
+            if(type=="图片框" || type=="图形按钮" || type=="按钮" || type=="选择框" || type=="单选框") {
                 Str ref=c["图片"].toString();
                 if(ref.isEmpty()) {
                     for(auto field:{"属性","前"}) if(ref.isEmpty())
@@ -29,10 +29,11 @@ void Generator::initForms() {
                 }
                 if(!ref.isEmpty()) {
                     require(project.paths("资源").contains(ref),"找不到图片 "+ref);
-                    c["图像"]=Str::fromLatin1(project.files[ref].toBase64());
+                    if(type=="图形按钮" && !c.contains("正常图片")) c["正常图片"]=ref;
+                    if(type!="图形按钮") c["图片"]=Str::fromLatin1(project.files[ref].toBase64());
                 }
             }
-            for(auto group:{"图片组","热点图片组","禁止图片组","检查框图片组","表头图片组","状态图片组"}) {
+            for(auto group:{"图片组","热点图片组","禁止图片组","检查框图片组","表头图片组","状态图片组","底图","正常图片","点燃图片","按下图片","禁止图片"}) {
                 auto ref=c[group].toString();
                 if(ref.isEmpty()) continue;
                 require(project.paths("资源").contains(ref),"找不到图片组 "+ref);
@@ -107,7 +108,8 @@ V Generator::get(const Expr &x) {
         "默认文件后缀","字体名称","帮助文件名"}.contains(x.text)) return s;
     if(QStringList{"通常","存档","系统","隐藏","创建时提示","文件必须存在","文件覆盖提示","目录必须存在",
         "不改变目录","加粗","倾斜","删除线","下划线"}.contains(x.text)) return binary("＝",s,literal("真"));
-    if(x.text=="允许选择多项" || x.text=="自动排序" || x.text=="单选") return binary("＝",s,literal("真"));
+    if(x.text=="是否自动折行" || x.text=="播放动画" || x.text=="自动重画" || x.text=="允许选择多项" || x.text=="自动排序" || x.text=="单选") return binary("＝",s,literal("真"));
+    if(x.text=="电子信箱地址" || x.text=="Internet地址") return s;
     if(x.text=="标题" || x.text=="内容" || x.text=="标记" || x.text=="地址") return s;
     if(x.text=="只读" || x.text=="是否已更改" || x.text=="自动换行") return binary("＝",s,literal("真"));
     if(x.text=="可视" || x.text=="禁止" || x.text=="选中") return binary("＝",s,literal("真"));
@@ -115,7 +117,7 @@ V Generator::get(const Expr &x) {
                  "初始过滤器","字体颜色","字体大小","帮助命令","帮助标志值",
                  "边框","行高","检查框状态数","类型","图标对齐方式","排序方式","文本背景色","起始空白",
                  "左边","顶边","宽度","高度","现行选中项","现行子夹","位置","时钟周期","颜色","刷子颜色","画笔颜色",
-                 "文本颜色","文本背景颜色","背景颜色","画板背景色","画笔粗细","画板宽度","画板高度"}.contains(x.text))
+                 "文本颜色","文本背景颜色","背景颜色","透明颜色","访问后的颜色","热点颜色","显示方式","效果","渐变背景方式","渐变背景颜色1","渐变背景颜色2","渐变背景颜色3","横向对齐方式","纵向对齐方式","画板背景色","底图方式","绘画单位","画笔类型","刷子类型","画出方式","画笔粗细","画板宽度","画板高度"}.contains(x.text))
         return convert({Real,runtime("e_to_number",type(Real),{s.v})},Int);
     fail("未移植属性 "+x.text);
 }
@@ -144,6 +146,11 @@ V Generator::command(const Expr &call) {
         {"选择项目",256},{"取焦点项目",257},{"置焦点项目",258},{"是否被选中",276},{"选中项目",277},
         {"是否被允许",278},{"允许",279}};
     auto kind=object.widget;
+    if(kind=="超级链接框" && name=="跳转") {
+        require(args.isEmpty(),"超级链接框.跳转 不需要参数");
+        runtime("e_visit",type(Void),{object.v});
+        return {};
+    }
     if(kind=="通用对话框" && name=="打开") {
         require(args.isEmpty(),"通用对话框.打开 不需要参数");
         return convert({Int,runtime("e_dialog",type(Int),{object.v})},Bool);
@@ -211,7 +218,7 @@ V Generator::command(const Expr &call) {
         if(op==3 || op==4 || op==14) return {Int,result};
         return {};
     }
-    if(kind=="树型框" || kind=="工具条" || kind=="超级列表框" || kind=="动画框" || kind=="动画物体")
+    if(kind=="画板" || kind=="树型框" || kind=="工具条" || kind=="超级列表框" || kind=="动画框" || kind=="动画物体")
         return itemCommand(object,call);
     if(kind=="列表框" || kind=="组合框" || kind=="选择列表框" || (kind.isEmpty() && name!="清空")) {
         auto op=lists.value(name);
@@ -275,22 +282,6 @@ V Generator::command(const Expr &call) {
             convert(expr(args[i]),Int).v:b.getInt32(cmd==2 && i==0));
         auto result=runtime("e_calendar_cmd",type(Int),values);
         return cmd>2?V{}:convert({Int,result},Bool);
-    }
-    if(name=="画矩形" || name=="画椭圆") {
-        require(args.size()==4,"绘图需要四个坐标");
-        SmallVector<Value*,6> params{object.v,b.getInt32(name=="画椭圆")};
-        for(auto &x:args) params.push_back(convert(expr(x),Int).v);
-        runtime("e_draw",type(Void),params);
-        return {};
-    }
-    if(name=="定位写出" || name=="定位写行") {
-        require(args.size()>=2,"定位写出需要坐标");
-        auto x=convert(expr(args[0]),Int).v;
-        auto y=convert(expr(args[1]),Int).v;
-        auto text=literal("");
-        for(int i=2;i<args.size();++i) if(!args[i].empty()) text=binary("＋",text,toText(expr(args[i])));
-        runtime("e_draw_text",type(Void),{object.v,x,y,text.v});
-        return {};
     }
     static const QStringList names{"滚动写行","写文本行","写出","滚动写出","加入文本","清空","清除","关闭"};
     require(names.contains(name),"尚未移植组件命令 "+name);

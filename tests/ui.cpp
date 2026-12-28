@@ -296,6 +296,30 @@ public:
         check(d->data()["组件"].toArray().last().toObject()["标题"]=="按钮","撤销属性");
         d->redo();d->select(count);
         check(d->selected()["标题"]=="按这里","重做属性");
+        w.project.add("资源","资源/测试图片.bmp",Bytes::fromHex("424d46000000000000003600000028000000020000000200000001001800000000001000000000000000000000000000000000000000ff0000ffffff00000000ff00ff000000"));
+        auto choose=[&](bool confirm) {
+            bool selected=false;
+            auto button=w.props->findChild<QPushButton*>("edit_图片");
+            check(button,"图片属性编辑入口");
+            QTimer::singleShot(0,&w,[&]{
+                auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!dialog) return;
+                auto list=dialog->findChild<QListWidget*>("assetList");
+                auto preview=dialog->findChild<QLabel*>("assetPreview");
+                if(list && preview) for(int i=0;i<list->count();++i) {
+                    if(list->item(i)->text()!="测试图片.bmp") continue;
+                    list->setCurrentRow(i);
+                    selected=preview->pixmap(Qt::ReturnByValue).size()==QSize(2,2);
+                }
+                if(confirm) dialog->accept();else dialog->reject();
+            });
+            button->click();flush();
+            check(selected,"资源选择器预览");
+        };
+        choose(false);check(d->selected()["图片"].toString().isEmpty(),"取消资源选择");
+        choose(true);check(d->selected()["图片"]=="资源/测试图片.bmp","绑定图片资源");
+        d->undo();check(d->selected()["图片"].toString().isEmpty(),"撤销图片变更");
+        d->redo();d->select(count);
         auto oldLeft=d->selected()["左边"].toInt();
         QTest::keyClick(d,Qt::Key_Right);
         check(d->selected()["左边"].toInt()==oldLeft+1,"键盘移动");
@@ -311,6 +335,8 @@ public:
         auto bytes=encodeLegacy(saved,libraryPath());
         auto restored=decodeLegacy(bytes,libraryPath());
         check(restored.files[restored.paths("源码").first()].contains("点到了"),"回写旧格式");
+        auto pic=json(restored.files[restored.paths("窗口").first()])["组件"].toArray().last().toObject()["图片"].toString();
+        check(!pic.isEmpty() && restored.files.value(pic)==saved.files["资源/测试图片.bmp"],"保存按钮图片到旧格式");
         w.runArguments=QStringList{"--ecc-test","--click=按钮2","--read=标签1.标题"};
         w.runAction->trigger();
         QElapsedTimer timer;timer.start();

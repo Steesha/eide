@@ -2,6 +2,10 @@
 
 namespace e::ir {
 bool Generator::binaryProperty(const Str &kind,const Str &name) {
+    if(kind=="画板" || kind=="标签") return name=="底图";
+    if(kind=="图片框" || kind=="按钮" || kind=="选择框" || kind=="单选框") return name=="图片";
+    if(kind=="图形按钮") return name=="正常图片" || name=="点燃图片" || name=="按下图片" || name=="禁止图片";
+    if(kind=="列表框" || kind=="组合框" || kind=="选择列表框") return name=="列表项目" || name=="项目数值";
     if(kind=="动画框") return name=="背景图片";
     if(kind=="动画物体") return name=="图片" || name.endsWith("声音");
     if(kind=="树型框") return name=="项目" || name=="图片组" || name=="检查框图片组";
@@ -11,13 +15,16 @@ bool Generator::binaryProperty(const Str &kind,const Str &name) {
 }
 V Generator::itemCommand(V object,const Expr &call) {
     static const auto controls=nativeLibrary("iext"),animation=nativeLibrary("iext2");
+    static const auto core=Library::load({},"krnln");
+    bool canvas=object.widget=="画板";
     bool animated=object.widget=="动画框" || object.widget=="动画物体";
-    const auto &api=animated?animation:controls;
+    const auto &api=canvas?core:animated?animation:controls;
     auto index=api.types.indexOf(object.widget)+1;
     int op=-1;
     for(auto i:api.members.value(index)) if(api.commands[i]==call.text) {op=i;break;}
     auto name=object.widget+"."+call.text;
     require(op>=0,"未知组件方法 "+name);
+    if(canvas && op==280) fail("取设备句柄需要 Windows 设备上下文，64 位目标不可用");
     auto signature=api.signatures.value(op);
     auto args=call.args.mid(1);
     int count=signature.args.size();
@@ -39,7 +46,10 @@ V Generator::itemCommand(V object,const Expr &call) {
             auto value=spec.contains("字节集")?binaryLiteral(args[i]):expr(args[i]);
             bool string=spec.contains("文本型");
             char tag='i';
-            if(spec.contains("动画物体")) {
+            if(canvas && op==305 && i==4) {
+                require(value.t==Widget && value.widget=="画板",name+" 需要目标画板");
+                tag='w';
+            } else if(spec.contains("动画物体")) {
                 require(value.t==Widget && value.widget=="动画物体",name+" 需要动画物体");
                 tag='w';
             } else if(spec.contains(" 字体")) {
@@ -49,7 +59,7 @@ V Generator::itemCommand(V object,const Expr &call) {
                 require(value.t==Binary,name+" 需要字节集");
                 tag='b';
             } else if(value.t==Array || spec.contains("数组")) {
-                require(value.t==Array && ((!animated && op==16 && i>=1) || (animated && spec.contains("数组"))) &&
+                require(value.t==Array && ((!animated && op==16 && i>=1) || ((animated || canvas) && spec.contains("数组"))) &&
                         (string?value.elem==Text:value.elem==Int || value.elem==Bool),name+" 数组类型不符合 "+spec);
                 tag='a';
             } else if(string || spec.contains("通用型")) {

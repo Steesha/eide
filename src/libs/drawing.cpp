@@ -36,15 +36,27 @@ QImage decodeImage(const QByteArray &data) {
        qint64(size.width())*size.height()>32000000) return {};
     return reader.read();
 }
-QByteArray bitmap(const QImage &image) {
+QByteArray bitmap(const QImage &image,int depth) {
     if(image.isNull()) return {};
     QByteArray result;
     QDataStream out(&result,QIODevice::WriteOnly);
     out.setByteOrder(QDataStream::LittleEndian);
-    auto size=quint32(image.width()*image.height()*4);
+    int stride=(image.width()*(depth/8)+3)&~3;
+    auto size=quint32(stride*image.height());
     out<<quint16(0x4d42)<<quint32(54+size)<<quint32(0)<<quint32(54)<<quint32(40)
-       <<qint32(image.width())<<qint32(image.height())<<quint16(1)<<quint16(32)
+       <<qint32(image.width())<<qint32(image.height())<<quint16(1)<<quint16(depth)
        <<quint32(0)<<size<<quint64(0)<<quint64(0);
+    if(depth==24) {
+        auto src=image.convertToFormat(QImage::Format_BGR888);
+        result.reserve(int(54+size));
+        int length=src.width()*3;
+        QByteArray padding(stride-length,0);
+        for(int y=src.height()-1;y>=0;--y) {
+            result.append(reinterpret_cast<const char*>(src.constScanLine(y)),length);
+            result+=padding;
+        }
+        return result;
+    }
     auto src=image.convertToFormat(QImage::Format_RGB32);
     for(int y=src.height()-1;y>=0;--y) {
         auto row=reinterpret_cast<const QRgb*>(src.constScanLine(y));
@@ -112,7 +124,8 @@ Qt::BrushStyle pattern(int index) {
         Qt::FDiagPattern,Qt::VerPattern,Qt::HorPattern};
     return styles[index>=0 && index<int(std::size(styles))?index:1];
 }
-QPainter::CompositionMode copyMode(int n) {
+}
+QPainter::CompositionMode copyOperation(int n) {
     switch(n) {
     case 0x000042:return operation(0);
     case 0x1100A6:return operation(1);
@@ -126,7 +139,6 @@ QPainter::CompositionMode copyMode(int n) {
     case 0xFF0062:return operation(15);
     default:return operation(12);
     }
-}
 }
 QVariant Drawing::draw(int op,const QVariantList &args) {
     auto n=[&](int i,int d=0){return args.value(i).isValid()?args[i].toInt():d;};
@@ -144,7 +156,7 @@ QVariant Drawing::draw(int op,const QVariantList &args) {
         if(from.isEmpty()) return {};
         auto source=pixels.copy(from);
         QPainter p(&pixels);
-        p.setCompositionMode(copyMode(n(6)));
+        p.setCompositionMode(copyOperation(n(6)));
         p.drawImage(QPoint(coord(4),coord(5))+from.topLeft()-at,source);
         return {};
     }

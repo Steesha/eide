@@ -74,6 +74,8 @@ class Workbench:public QMainWindow {
     void newProject();
     void addSource(bool form);
     void addResource();
+    void chooseResource(const Str &key);
+    void chooseFont();
     void addLibrary();
     void addModule();
     bool manageDependencies(bool missingOnly=false);

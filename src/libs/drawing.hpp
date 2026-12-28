@@ -3,12 +3,13 @@
 
 namespace e::rt {
 constexpr int defaultColor=-16777216;
+QPainter::CompositionMode copyOperation(int code);
 QColor rgbOf(int value);
 int colorOf(QColor c);
 QFont logFont(const QByteArray &definition,QFont fallback);
 QImage checkedImage(QSize size,QImage::Format format=QImage::Format_RGB32);
 QImage decodeImage(const QByteArray &data);
-QByteArray bitmap(const QImage &image);
+QByteArray bitmap(const QImage &image,int depth=32);
 
 struct Drawing {
     int border=0,bg=defaultColor,mode=0;

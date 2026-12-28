@@ -1,7 +1,7 @@
 #include "legacy.hpp"
 #include "libs/iext_rows.hpp"
 
-// The first extended controls library uses a fixed property block followed
+// Many core and extended controls use a fixed property block followed
 // by independent length-prefixed objects. Keep old versions, private bits and
 // unedited strings verbatim, including files with noncanonical GBK bytes.
 namespace e::legacy {
@@ -13,11 +13,11 @@ struct Format {
     int versions=1;
     int fields(int version) const {
         if(versions==3) return version+15;
-        if(versions==2 && version==1) return 3;
+        if(blobs.contains("背景图片") && version==1) return 3;
         return keys.size();
     }
     QStringList payloads(int version) const {
-        if(versions==2 && version==1) return {"背景图片"};
+        if(versions==2 && version==1) return blobs.contains("背景图片")?QStringList{"背景图片"}:QStringList{"图片"};
         return blobs;
     }
 };
@@ -38,6 +38,21 @@ const Format *format(const Str &type) {
         {"字体","表头图片组","图片组","报表列","状态图片组","表项"}};
     static const Format status{
         Str("背景颜色 位置 +尺寸调节器").split(' '),{0xff000000,0,1},{"字体","图片组","状态栏数据"}};
+    static const Format graphic{
+        Str("类型值 +选中 透明颜色").split(' '),{0,0,0xff000000},{"正常图片","点燃图片","按下图片","禁止图片"}};
+    if(type=="图形按钮") return &graphic;
+    static const Format board{
+        Str("边框 画板背景色 底图方式 +自动重画 绘画单位 画笔类型 画出方式 画笔粗细 画笔颜色 刷子类型 刷子颜色 文本颜色 文本背景颜色").split(' '),
+        {0,0xff000000,1,0,0,1,12,0,0,1,0xffffff,0,0xff000000},{"字体","底图"}};
+    static const Format picture{
+        Str("边框 背景颜色 显示方式 +播放动画").split(' '),
+        {0,0xff000000,0,1},{"图片","数据源","数据列"},2};
+    static const Format link{
+        Str("类型值 文本颜色 访问后的颜色 热点颜色 背景颜色 边框").split(' '),
+        {1,0xff0000,128,0xff9933,0xff000000,0},{"字体","标题","电子信箱地址","Internet地址"}};
+    if(type=="画板") return &board;
+    if(type=="图片框") return &picture;
+    if(type=="超级链接框") return &link;
     static const Format stage{
         Str("边框 背景颜色 显示方式 画笔类型 画出方式 画笔粗细 画笔颜色 刷子类型 刷子颜色 文本颜色 文本背景颜色").split(' '),
         {0,0xff000000,0,1,12,0,0,1,0xffffff,0,0xff000000},{"字体","背景图片"},2};
@@ -53,6 +68,9 @@ const Format *format(const Str &type) {
     if(type=="超级列表框") return &list;
     if(type=="状态条") return &status;
     return nullptr;
+}
+bool plain(const Str &key) {
+    return key=="文字" || key=="标题" || key=="电子信箱地址" || key=="Internet地址" || key=="数据源" || key=="数据列";
 }
 bool collection(const Str &key) {
     return key=="项目" || key=="表项" || key=="报表列" || key=="工具条按钮";
@@ -103,9 +121,9 @@ void readExtended(Json &c,const Bytes &data,const Project &p,const List &refs) {
         if(collection(it.key())) {
             try { c[it.key()]=unpackRows(it.key(),it.value()); }
             catch(const Error &) { /* A different private record layout stays opaque. */ }
-        } else if(it.key()=="文字") c["文字"]=gb(it.value());
-        else if(it.key()=="字体" && spec->versions>1 && !it.value().isEmpty()) c["字体数据"]=bin(it.value());
-        else if(!it.value().isEmpty() && (it.value().startsWith("MITL") || spec->versions>1)) {
+        } else if(plain(it.key())) c[it.key()]=gb(it.value());
+        else if(it.key()=="字体" && !it.value().isEmpty()) c["字体数据"]=bin(it.value());
+        else if(!it.value().isEmpty() && (it.value().startsWith("MITL") || spec->versions>1 || it.key()=="底图" || it.key().endsWith("图片"))) {
             for(auto ref:refs) {
                 auto name=ref.toObject()["资源"].toString();
                 if(!name.isEmpty() && p.files.value(name)==it.value()) {c[it.key()]=name;break;}
@@ -133,7 +151,7 @@ Bytes writeExtended(const Json &c,const Project &p,const Bytes &data) {
         n=next;
     }
     auto keys=spec->blobs;
-    if(spec->versions>1 && c.contains("字体数据")) {
+    if(keys.contains("字体") && c.contains("字体数据")) {
         auto font=bytes(c["字体数据"]);
         if(font!=block.parts.value("字体")) {
             if(spec->versions==2) block.version=2;
@@ -158,11 +176,12 @@ Bytes writeExtended(const Json &c,const Project &p,const Bytes &data) {
             if(unpackRows(key,part)==rows) continue;
             part=packRows(key,rows);
             changed=true;
-        } else if(key=="文字") {
+        } else if(plain(key)) {
             if(gb(part)==c[key].toString()) continue;
+            if(key=="数据列" || key=="数据源") block.version=2;
             part=toGb(c[key].toString());
             changed=true;
-        } else if(key.endsWith("图片组") || key.endsWith("图片") || key.endsWith("声音")) {
+        } else if(key=="底图" || key.endsWith("图片组") || key.endsWith("图片") || key.endsWith("声音")) {
             auto ref=c[key].toString();
             require(ref.isEmpty() || p.files.contains(ref),"缺少组件资源 "+ref);
             auto value=p.files.value(ref);

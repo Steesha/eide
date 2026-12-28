@@ -95,7 +95,7 @@ bool Events::eventFilter(QObject *obj,QEvent *event) {
         break;
     }
     case QEvent::Paint:{
-        if(painting || !handlers.contains("绘画")) break;
+        if(painting || owner->property("_ecc_retained").toBool() || !handlers.contains("绘画")) break;
         if(obj==owner && qobject_cast<QAbstractScrollArea*>(owner)) break;
         QScopedValueRollback<bool> guard(painting,true);
         auto r=static_cast<QPaintEvent*>(event)->rect();

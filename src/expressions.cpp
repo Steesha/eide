@@ -79,7 +79,7 @@ V Generator::binary(const Str &op,V a,V c) {
 }
 V Generator::operation(const Str &op,const QVector<Expr> &args) {
     require(!args.isEmpty(),"缺少操作数");
-    auto x=expr(args.first());
+    auto x=args.first().kind==Expr::Array?binaryLiteral(args.first()):expr(args.first());
     if(op=="负") {
         require(numeric(x.t) && args.size()==1,"取负需要一个数值参数");
         if(fp(x.t)) return {x.t,b.CreateFNeg(x.v)};
@@ -87,7 +87,8 @@ V Generator::operation(const Str &op,const QVector<Expr> &args) {
         return {t,b.CreateNeg(convert(x,t).v)};
     }
     require(args.size()>=2,"缺少右操作数");
-    for(int i=1;i<args.size();++i) x=binary(op,x,expr(args[i]));
+    for(int i=1;i<args.size();++i)
+        x=binary(op,x,x.t==Binary?binaryLiteral(args[i]):expr(args[i]));
     return x;
 }
 V Generator::expr(const Expr &x) {
@@ -349,8 +350,10 @@ V Generator::builtin(const Expr &call) {
         Str kinds;
         for(int i=0;i<count;++i) {
             auto item=args[first+i].kind==Expr::Array?binaryLiteral(args[first+i]):arg(first+i);
-            require(item.t==Text || (item.t==Binary && (op==195 || op==416)),name+" 需要文件名或声音数据");
-            kinds+=item.t==Binary?'b':'t';
+            auto kind=item.t==Array?item.elem:item.t;
+            require((item.t!=Array || op==416 || op==431) &&
+                    (kind==Text || (kind==Binary && (op==195 || op==416))),name+" 需要文件名或声音数据");
+            kinds+=item.t==Array?(kind==Binary?'B':'T'):(kind==Binary?'b':'t');
             b.CreateStore(item.v,b.CreateInBoundsGEP(tracks,list,{b.getInt32(0),b.getInt32(i)}));
         }
         auto label=zero(Widget);
@@ -474,6 +477,15 @@ V Generator::builtin(const Expr &call) {
     if(name=="写环境变量") {
         arity(2,2);
         return convert({Int,runtime("e_setenv",type(Int),{s(0),s(1)})},Bool);
+    }
+    if(name=="载入图片") {
+        arity(1,1);
+        auto data=args[0].kind==Expr::Array?binaryLiteral(args[0]):arg(0);
+        require(data.t==Text || data.t==Binary,"载入图片需要图片字节集或文件名");
+        return {Int,runtime("e_load_image",type(Int),{data.v,b.getInt32(data.t==Text)})};
+    }
+    if(name=="卸载图片") {
+        arity(1,1);runtime("e_free_image",type(Void),{n(0)});return {};
     }
     if(name=="取颜色值") {
         arity(3,3);
@@ -669,6 +681,13 @@ V Generator::builtin(const Expr &call) {
         arity(2,2);auto a=arg(1);
         require(a.t==Array,"需要数组");
         store(args[0],a);return {};
+    }
+    if(name=="数组清零") {
+        arity(1,1);
+        auto a=arg(0);
+        require(a.t==Array && numeric(a.elem),"数组清零需要数值数组");
+        runtime("e_clear_array",type(Void),{a.v});
+        return {};
     }
     if(name=="重定义数组" || name=="清除数组") {
         bool clear=name=="清除数组";

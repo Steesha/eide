@@ -30,6 +30,8 @@
 #include "libs/animation.hpp"
 #include "libs/fonts.hpp"
 #include "libs/drawing.hpp"
+#include "libs/canvas.hpp"
+#include "libs/picture.hpp"
 #include "libs/media.hpp"
 using namespace e::rt;
 namespace {
@@ -58,28 +60,6 @@ Object *copyObject(Object *o) {
 }
 QColor color(int value) {return QColor(value&255,(value>>8)&255,(value>>16)&255);}
 int colorValue(QColor c) {return c.red()+(c.green()<<8)+(c.blue()<<16);}
-class Canvas final : public QPlainTextEdit {
-public:
-    explicit Canvas(QWidget *parent):QPlainTextEdit(parent) {
-        setReadOnly(true);setFrameShape(QFrame::NoFrame);
-    }
-    QImage pixels;
-    int brush=0xffffff,pen=0,penWidth=1,fg=0,bg=0xffffff,textBg=-1;
-    QString transcript;
-    void prepare() {
-        if(qint64(width())*height()>32000000) error("画板过大");
-        if(pixels.size()==size()) return;
-        QImage image(size(),QImage::Format_RGB32);
-        image.fill(color(bg));
-        if(!pixels.isNull()) QPainter(&image).drawImage(0,0,pixels);
-        pixels=image;
-    }
-    void paintEvent(QPaintEvent *event) override {
-        if(pixels.isNull()) return QPlainTextEdit::paintEvent(event);
-        QPainter p(viewport());
-        p.drawImage(0,0,pixels);
-    }
-};
 class ColorButton final : public QPushButton {
 public:
     explicit ColorButton(QWidget *parent):QPushButton(parent) {
@@ -161,19 +141,10 @@ QString Interface::read(const QString &name,const QString &key) {
     if(auto date=readDateControl(obj,key)) return *date;
     if(auto extra=readExtraControl(obj,key)) return *extra;
     if(auto items=readItems(obj,key)) return *items;
+    if(auto value=pictureProperty(obj,key)) return *value;
     if(auto list=readList(obj,key)) return *list;
     if(auto c=dynamic_cast<ColorButton*>(obj);c && key=="颜色") return QString::number(c->value);
-    if(auto c=dynamic_cast<Canvas*>(obj)) {
-        if(key=="刷子颜色") return QString::number(c->brush);
-        if(key=="画笔颜色") return QString::number(c->pen);
-        if(key=="画笔粗细") return QString::number(c->penWidth);
-        if(key=="画板宽度") return QString::number(c->width());
-        if(key=="画板高度") return QString::number(c->height());
-        if(key=="文本颜色") return QString::number(c->fg);
-        if(key=="画板背景色") return QString::number(c->bg);
-        if(key=="文本背景颜色") return QString::number(c->textBg);
-        if(key=="内容" && !c->pixels.isNull()) return c->transcript;
-    }
+    if(auto c=dynamic_cast<Canvas*>(obj)) if(auto value=c->read(key)) return *value;
     if(auto tabs=qobject_cast<QTabWidget*>(obj);tabs && key=="现行子夹") return QString::number(tabs->currentIndex());
     if(auto t=qobject_cast<QTimer*>(obj)) {
         if(key=="时钟周期") return QString::number(t->isActive()?t->interval():0);
@@ -220,16 +191,10 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
     if(writeDateControl(obj,key,s)) return;
     if(writeExtraControl(obj,key,s)) return;
     if(writeItems(obj,key,s)) return;
+    if(setPictureProperty(obj,key,s)) return;
     if(writeList(obj,key,s)) return;
     if(auto c=dynamic_cast<ColorButton*>(obj);c && key=="颜色") return c->set(s.toInt());
-    if(auto c=dynamic_cast<Canvas*>(obj)) {
-        if(key=="刷子颜色") {c->brush=s.toInt();return;}
-        if(key=="画笔颜色") {c->pen=s.toInt();return;}
-        if(key=="画笔粗细") {c->penWidth=qBound(0,s.toInt(),1000);return;}
-        if(key=="文本颜色") {c->fg=s.toInt();c->setStyleSheet("color:"+color(c->fg).name());return;}
-        if(key=="画板背景色") {c->bg=s.toInt();return;}
-        if(key=="文本背景颜色") {c->textBg=s.toInt();return;}
-    }
+    if(auto c=dynamic_cast<Canvas*>(obj);c && c->write(key,s)) return;
     if(auto tabs=qobject_cast<QTabWidget*>(obj);tabs && key=="现行子夹") return tabs->setCurrentIndex(s.toInt());
     if(auto t=qobject_cast<QTimer*>(obj)) {
         if(key=="时钟周期") {
@@ -339,8 +304,14 @@ i32 e_play(i32 command,i32 times,i32 delay,const char *feedback,const char *type
     ensureGui();
     QVector<Track> list;
     for(int i=0;types[i];++i) {
-        if(types[i]=='b') list.append(Track{QString{},bytes(tracks[i])});
-        else list.append(Track{str(tracks[i]).replace('\\','/'),{}});
+        auto add=[&](Object *value){
+            if(types[i]=='b' || types[i]=='B') list.append(Track{QString{},bytes(value)});
+            else list.append(Track{str(value).replace('\\','/'),{}});
+        };
+        if(types[i]=='B' || types[i]=='T') {
+            if(auto array=dynamic_cast<Array*>(tracks[i]))
+                for(const auto &slot:array->data) add(slot.object);
+        } else add(tracks[i]);
     }
     std::function<void(int)> callback;
     if(feedback) {
@@ -649,6 +620,10 @@ Object *e_split_bytes(Object *s,Object *sep,i32 limit) {
     list->dims.push_back(int(list->data.size()));
     return list;
 }
+void e_clear_array(Object *o) {
+    if(auto a=dynamic_cast<Array*>(o);a && !a->managed)
+        for(auto &item:a->data) item.value=0;
+}
 void e_resize(Object *o,i32 preserve,i32 count,i32 *dims) {
     if(!o) error("没有数组");
     static_cast<Array*>(o)->resize(preserve,count,dims);
@@ -760,15 +735,8 @@ static void constructWindow(const QString &window) {
                 }
             }
             QWidget *control=nullptr;
-            if(kind=="按钮" || kind=="图形按钮") {
-                auto button=new QPushButton(title,w);
-                QPixmap pic;
-                if(pic.loadFromData(QByteArray::fromBase64(c["图像"].toString().toLatin1()))) {
-                    button->setIcon(pic);
-                    button->setIconSize(pic.size());
-                    if(kind=="图形按钮") button->setFlat(true);
-                }
-                control=button;
+            if(kind=="按钮") {
+                control=new QPushButton(title,w);
             } else if(kind=="选择夹" || kind=="高级选择夹") {
                 auto tabs=new QTabWidget(w);
                 for(auto label:c["页标题"].toArray()) tabs->addTab(new QWidget(tabs),label.toString());
@@ -779,10 +747,7 @@ static void constructWindow(const QString &window) {
                 control=tabs;
             }
             else if(kind=="标签") {
-                auto label=new QLabel(title,w);
-                label->setTextFormat(Qt::PlainText);
-                label->setWordWrap(true);
-                control=label;
+                control=makePicture(kind,c,w,ui.options.contains("--ecc-test"));
             } else if(kind=="编辑框" && !c["是否允许多行"].toBool(c["多行"].toBool())) {
                 auto edit=new QLineEdit(c["内容"].toString(),w);
                 if(c["最大允许长度"].toInt()>0) edit->setMaxLength(c["最大允许长度"].toInt());
@@ -795,17 +760,14 @@ static void constructWindow(const QString &window) {
             else if(kind=="滑块条") control=new QSlider(Qt::Horizontal,w);
             else if(kind=="横向滚动条" || kind=="纵向滚动条")
                 control=new QScrollBar(kind=="横向滚动条"?Qt::Horizontal:Qt::Vertical,w);
-            else if(kind=="画板") control=new Canvas(w);
+            else if(kind=="画板") control=new Canvas(c,w);
             else if(kind=="颜色选择器") {
                 auto button=new ColorButton(w);
                 button->set(c["颜色"].toInt());
                 control=button;
             } else if(kind=="编辑框") control=new QPlainTextEdit(c["内容"].toString(),w);
-            else if(kind=="图片框") {
-                auto label=new QLabel(w);
-                QPixmap pixmap;
-                pixmap.loadFromData(QByteArray::fromBase64(c["图像"].toString().toLatin1()));
-                label->setPixmap(pixmap);control=label;
+            else if(kind=="图片框" || kind=="图形按钮" || kind=="超级链接框") {
+                control=makePicture(kind,c,w,ui.options.contains("--ecc-test"));
             } else if(kind=="时钟") {
                 auto timer=new QTimer(w);
                 timer->setObjectName(c["名称"].toString());
@@ -824,12 +786,13 @@ static void constructWindow(const QString &window) {
             control->setGeometry(c["左边"].toInt()-shift.x(),c["顶边"].toInt()-shift.y(),
                                  qBound(1,c["宽度"].toInt(),16384),qBound(1,c["高度"].toInt(),16384));
             control->setProperty("tag",c["标记"].toString());
-            if(auto canvas=dynamic_cast<Canvas*>(control)) {
-                canvas->brush=c["刷子颜色"].toInt(0xffffff);
-                canvas->bg=c["画板背景色"].toInt(0xffffff);
-                canvas->fg=c["文本颜色"].toInt(0);
-                canvas->pen=c["画笔颜色"].toInt(0);
+            if(c.contains("字体数据")) {
+                auto font=QByteArray::fromHex(c["字体数据"].toString().toLatin1());
+                control->setProperty("_ecc_font",font);
+                control->setFont(logFont(font,control->font()));
             }
+            if((kind=="按钮" || kind=="选择框" || kind=="单选框") && c.contains("图片"))
+                setPictureData(control,"图片",QByteArray::fromBase64(c["图片"].toString().toLatin1()));
             control->setHidden(kind=="通用对话框" || kind=="动画物体" || !c["可视"].toBool(true));
             control->setDisabled(c["禁止"].toBool(false));
             if(auto b=qobject_cast<QAbstractButton*>(control)) b->setChecked(c["选中"].toBool(false));
@@ -899,13 +862,20 @@ Object *e_control_font(const char *target) {
 void e_control_set_font(const char *target,Object *value) {
     setControlFont(qobject_cast<QWidget*>(ui.get(QString::fromUtf8(target))),value);
 }
+void e_visit(const char *target) {visitLink(ui.get(QString::fromUtf8(target)));}
 Object *e_get_bytes(const char *target,const char *key) {
     auto obj=ui.get(QString::fromUtf8(target));
+    if(auto data=pictureData(obj,QString::fromUtf8(key))) return new Text(*data);
+    if(auto data=listBytes(obj,QString::fromUtf8(key))) return new Text(*data);
+    if(auto canvas=dynamic_cast<Canvas*>(obj)) return new Text(canvas->sheet.background);
     if(auto value=animationBytes(obj,QString::fromUtf8(key))) return new Text(*value);
     return new Text(readItemBytes(obj,QString::fromUtf8(key)));
 }
 void e_put_bytes(const char *target,const char *key,Object *value) {
     auto obj=ui.get(QString::fromUtf8(target));
+    if(setPictureData(obj,QString::fromUtf8(key),bytes(value))) return;
+    if(setListBytes(obj,QString::fromUtf8(key),bytes(value))) return;
+    if(auto canvas=dynamic_cast<Canvas*>(obj)) return canvas->setPicture(bytes(value));
     if(writeAnimation(obj,QString::fromUtf8(key),bytes(value))) return;
     writeItemBytes(obj,QString::fromUtf8(key),bytes(value));
 }
@@ -1057,26 +1027,6 @@ i32 e_widget(const char *target,i32 op,i32 x,i32 y,i32 width,i32 height,Object *
     }
     return 0;
 }
-void e_draw(const char *target,i32 ellipse,i32 x,i32 y,i32 right,i32 bottom) {
-    auto canvas=dynamic_cast<Canvas*>(ui.get(QString::fromUtf8(target)));
-    if(!canvas) error("该方法需要画板");
-    canvas->prepare();
-    QPainter p(&canvas->pixels);
-    p.setPen(QPen(color(canvas->pen),canvas->penWidth));p.setBrush(color(canvas->brush));
-    QRect rect(QPoint(x,y),QPoint(right,bottom));
-    if(ellipse) p.drawEllipse(rect);else p.drawRect(rect);
-    if(!canvas->property("drawing").toBool()) canvas->viewport()->update();
-}
-void e_draw_text(const char *target,i32 x,i32 y,Object *arg) {
-    auto canvas=dynamic_cast<Canvas*>(ui.get(QString::fromUtf8(target)));
-    if(!canvas) error("定位写出需要画板");
-    canvas->prepare();
-    QPainter p(&canvas->pixels);
-    p.setPen(color(canvas->fg));
-    p.drawText(x,y+p.fontMetrics().ascent(),str(arg));
-    canvas->transcript+=str(arg);
-    if(!canvas->property("drawing").toBool()) canvas->viewport()->update();
-}
 i32 e_list(const char *name,i32 op,i32 index,Object *value,i32 number) {
     return listCommand(ui.get(QString::fromUtf8(name)),op,index,str(value),number).toInt();
 }
@@ -1118,6 +1068,7 @@ static QVariant callItem(const char *target,i32 op,const char *tags,const i32 *n
         }
     }
     auto obj=ui.get(QString::fromUtf8(target));
+    if(auto canvas=dynamic_cast<Canvas*>(obj)) return canvas->invoke(op,args);
     if(auto result=animationCommand(obj,op,args)) return *result;
     return itemCommand(obj,op,args);
 }
@@ -1145,10 +1096,6 @@ void e_command(const char *target,const char *cmd,Object *arg) {
     if(name=="刷新显示") if(auto w=qobject_cast<QWidget*>(obj)) return w->repaint();
     if(name=="调整层次") if(auto w=qobject_cast<QWidget*>(obj)) return str(arg).toInt()==2?w->lower():w->raise();
     if(auto edit=qobject_cast<QPlainTextEdit*>(obj)) {
-        if(auto canvas=dynamic_cast<Canvas*>(edit)) {
-            if(name=="写文本行" && !canvas->pixels.isNull()) {canvas->transcript+=str(arg)+"\n";return;}
-            canvas->pixels={};canvas->transcript.clear();canvas->viewport()->update();
-        }
         if(name=="滚动写行" || name=="写文本行") return edit->appendPlainText(str(arg));
         if(name=="清除") return edit->clear();
         if(name=="加入文本" || name=="写出" || name=="滚动写出") return edit->insertPlainText(str(arg));
@@ -1230,7 +1177,8 @@ i32 e_ui_run() {
             } else if(arg.startsWith("--pixel=")) {
                 auto obj=ui.get(target.section(',',0,0));
                 auto canvas=dynamic_cast<Canvas*>(obj);
-                auto pixels=canvas?canvas->pixels:animationPixels(obj);
+                auto pixels=canvas?canvas->image():animationPixels(obj);
+                if(pixels.isNull()) if(auto widget=qobject_cast<QWidget*>(obj)) pixels=widget->grab().toImage();
                 QPoint point(target.section(',',1,1).toInt(),target.section(',',2,2).toInt());
                 if(!pixels.rect().contains(point)) error("画板坐标无效");
                 std::printf("%d\n",colorValue(pixels.pixelColor(point)));

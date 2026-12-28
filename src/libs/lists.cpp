@@ -110,14 +110,66 @@ QWidget *makeListControl(const QString &kind,const QJsonObject &settings,QWidget
     object->setProperty("sorted",settings["自动排序"].toBool());
     List list(object);
     auto numbers=settings["项目数值"].toArray();
-    int i=0;
-    for(auto v:settings["列表项目"].toArray()) {
-        list.insert(-1,v.toString(),numbers.at(i++).toInt());
+    auto entries=settings["列表项目"].toArray();
+    QByteArray raw,values;
+    QDataStream names(&raw,QIODevice::WriteOnly),payload(&values,QIODevice::WriteOnly);
+    names.setByteOrder(QDataStream::LittleEndian);
+    payload.setByteOrder(QDataStream::LittleEndian);
+    names<<quint16(qMin(65535,entries.size()));
+    for(int i=0;i<entries.size() && i<65535;++i) {
+        auto title=entries.at(i).toString();
+        auto bytes=ansi(title);
+        names<<quint32(bytes.size());
+        names.writeRawData(bytes.constData(),bytes.size());
+        list.insert(-1,title,numbers.at(i).toInt());
     }
+    for(auto number:numbers) payload<<qint32(number.toInt());
+    object->setProperty("_ecc_list",raw);
+    object->setProperty("_ecc_values",values);
     list.select(settings["现行选中项"].toInt(-1));
     if(list.combo && list.combo->isEditable() && !settings["内容"].toString().isEmpty())
         list.combo->setEditText(settings["内容"].toString());
     return object;
+}
+// The original component retains two independent design-time blobs. Its
+// commands mutate live rows only. Writing either blob rebuilds the live list.
+std::optional<QByteArray> listBytes(QObject *object,const QString &key) {
+    if(!List(object).view) return {};
+    if(key=="列表项目") return object->property("_ecc_list").toByteArray();
+    if(key=="项目数值") return object->property("_ecc_values").toByteArray();
+    return {};
+}
+bool setListBytes(QObject *object,const QString &key,const QByteArray &data) {
+    List list(object);
+    if(!list.view || (key!="列表项目" && key!="项目数值")) return false;
+    auto raw=key=="列表项目"?data:object->property("_ecc_list").toByteArray();
+    auto values=key=="项目数值"?data:object->property("_ecc_values").toByteArray();
+    if(raw.isEmpty()) raw=QByteArray(2,0);
+    QDataStream in(raw),v(values);
+    in.setByteOrder(QDataStream::LittleEndian);
+    v.setByteOrder(QDataStream::LittleEndian);
+    quint16 count=0;
+    in>>count;
+    QStringList titles;
+    for(int i=0;i<count;++i) {
+        quint32 length=0;
+        in>>length;
+        if(in.status()!=QDataStream::Ok || length>quint32(in.device()->bytesAvailable())) return true;
+        titles<<decode(in.device()->read(length));
+    }
+    if(in.status()!=QDataStream::Ok) return true;
+    object->setProperty("_ecc_list",raw);
+    object->setProperty("_ecc_values",values);
+    QSignalBlocker guard(object);
+    if(list.items) list.items->clear();
+    else list.combo->clear();
+    for(auto &s:titles) {
+        qint32 number=0;
+        if(v.device()->bytesAvailable()>=4) v>>number;
+        list.insert(-1,s,number);
+    }
+    list.select(-1);
+    return true;
 }
 bool bindListControl(QObject *object,const QString &event,EventHandler handler) {
     auto run=[handler]{handler(nullptr);};

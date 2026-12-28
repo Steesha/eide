@@ -116,9 +116,8 @@ QVector<Property> fields(Id type) {
     case 0x10005:return {{"边框",1},{"文本颜色",2},{"背景颜色",3},{"隐藏选择",4,true},{"最大允许长度",5},
         {"是否允许多行",6,true},{"滚动条",7},{"对齐方式",8},{"输入方式",9}};
     case 0x10007:return {{"背景颜色",1},{"外形",2},{"线条效果",3},{"线型",4},{"线宽",5},{"线条颜色",6},{"填充颜色",7}};
-    case 0x10008:return {{"边框",1},{"画板背景色",2},{"画笔颜色",9},{"刷子颜色",11},{"文本颜色",12},{"文本背景颜色",13}};
     case 0x10009:return {{"对齐方式",1},{"文本颜色",2},{"背景颜色",3}};
-    case 0x1000a:return {{"效果",1},{"边框",2},{"文本颜色",7},{"背景颜色",8},{"横向对齐方式",14},{"是否自动折行",15,true},{"纵向对齐方式",16}};
+    case 0x1000a:return {{"效果",1},{"边框",2},{"文本颜色",7},{"背景颜色",8},{"底图方式",9},{"渐变背景方式",10},{"渐变背景颜色1",11},{"渐变背景颜色2",12},{"渐变背景颜色3",13},{"横向对齐方式",14},{"是否自动折行",15,true},{"纵向对齐方式",16}};
     case 0x1000b:return {{"横向对齐方式",2},{"纵向对齐方式",3}};
     case 0x1000c:case 0x1000d:return {{"文本颜色",6},{"背景颜色",7},{"选中",8,true}};
     case 0x1000e:return {{"类型值",1},{"最大文本长度",2},{"自动排序",5,true},{"行间距",6},{"文本颜色",7},{"背景颜色",8},{"现行选中项",9}};
@@ -250,6 +249,66 @@ int caption(const Bytes &q,Id type,const Str &name) {
     }
     return -1;
 }
+// For the ordinary caption controls the font and picture are length-prefixed
+// immediately before the caption. Keep the tail and unknown versions verbatim.
+struct Appearance {
+    int offset=0,last=0;
+    QStringList keys;
+    QVector<Bytes> blobs;
+    bool parse(Id type,const Bytes &data) {
+        switch(type) {
+        case 0x10005:offset=66;keys<<"字体";break;
+        case 0x10009:offset=16;keys<<"字体";break;
+        case 0x1000a:offset=68;keys<<"字体"<<"底图";break;
+        case 0x1000b:offset=16;keys<<"图片"<<"字体";break;
+        case 0x1000c:case 0x1000d:offset=36;keys<<"图片"<<"字体";break;
+        case 0x1000e:offset=44;keys<<"字体";break;
+        case 0x1000f:offset=36;keys<<"字体";break;
+        case 0x10010:offset=28;keys<<"字体";break;
+        default:return false;
+        }
+        try {
+            Reader r(data);
+            r.skip(offset);
+            for(auto &key:keys) {
+                auto payload=r.blob();
+                if(key=="字体" && !payload.isEmpty() && payload.size()!=60) return false;
+                blobs.append(payload);
+            }
+            last=r.pos;
+            return true;
+        } catch(const Error &) {return false;}
+    }
+    void read(Id type,const Bytes &data,Json &c,const Project &p,const List &parts) {
+        if(!parse(type,data)) return;
+        for(int i=0;i<keys.size();++i) {
+            auto &value=blobs[i];
+            if(value.isEmpty()) continue;
+            if(keys[i]=="字体") c["字体数据"]=bin(value);
+            else for(auto item:parts) {
+                auto name=item.toObject()["资源"].toString();
+                if(!name.isEmpty() && p.files.value(name)==value) {c[keys[i]]=name;break;}
+            }
+        }
+    }
+    void write(Id type,Bytes &data,const Json &c,const Project &p) {
+        if(!parse(type,data)) return;
+        Bytes next;
+        for(int i=0;i<keys.size();++i) {
+            auto &key=keys[i];
+            if(key=="字体" && c.contains("字体数据")) {
+                auto font=bytes(c["字体数据"]);
+                require(font.isEmpty() || font.size()==60,"字体属性长度无效");
+                next+=blob(font);
+            } else if(c.contains(key) && key!="字体") {
+                auto name=c[key].toString();
+                require(name.isEmpty() || p.paths("资源").contains(name),"找不到组件资源 "+name);
+                next+=blob(p.files.value(name));
+            } else next+=blob(blobs[i]);
+        }
+        data.replace(offset,last-offset,next);
+    }
+};
 struct FileOptions {
     int offset=0,tail=0;
     QMap<int,Str> labels;
@@ -436,11 +495,13 @@ Json control(State &st, Project &p, Id id, const Bytes &payload, const Str &wind
             c[textKey]=gb(data);
             layout["前"]=parts(p,window+"_"+name,q.left(i));
             layout["后"]=parts(p,window+"_"+name,q.mid(i+4+n));
+            if(layout["通用属性"].toBool()) Appearance().read(type,q.left(i),c,p,layout["前"].toArray());
         } else {
             c[textKey]=type==0x1000b?"按钮":"";
             layout["属性"]=parts(p,window+"_"+name,q);
             if(layout["通用属性"].toBool()) {
                 readExtended(c,q,p,layout["属性"].toArray());
+                Appearance().read(type,q,c,p,layout["属性"].toArray());
                 FileOptions().read(c,q,type);
             }
         }
@@ -516,6 +577,7 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
         if(date>=0 && props.size()>=date+8 && value.isDouble()) props.replace(date,8,real(value.toDouble()));
         props=writeExtended(c,p,props);
         FileOptions().write(c,props,type);
+        Appearance().write(type,props,c,p);
         if(c.contains("栏目") || c.contains("列表项目") || (kind=="组合框" && c.contains("内容"))) {
             Collection items;
             if(items.parse(props,kind)) items.put(props,c);
@@ -541,7 +603,7 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
     bool fileWidget=(type>=0x10019 && type<=0x1001b) || type==0x1001f;
     if(fileWidget && props.isEmpty() && (meta.isEmpty() || !title.isEmpty() || c.contains("过滤器") || c.contains("通配符") || c.contains("类型值")))
         props=standardProps(type,title);
-    if(!fileWidget && (title!=original || defaults)) {
+    if(!fileWidget && type!=0x1001d && (title!=original || defaults)) {
         int remaining=meta.isEmpty() || meta["通用属性"].toBool()?0:57;
         require(props.size()==remaining, "尚未识别该组件的标题字段 "+name);
         props+=standardProps(type,title);
