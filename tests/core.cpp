@@ -21,7 +21,7 @@ Project console(const Str &body) {
     return p;
 }
 Str run(const Project &p,QStringList arguments={},int code=0) {
-    QTemporaryDir temp;
+    BuildDirectory temp;
     test(temp.isValid(),"创建临时目录");
     auto file=temp.filePath("本机程序");
 #ifdef Q_OS_WIN
@@ -137,6 +137,60 @@ void testCode() {
     reject([]{compile(console("到循环尾 ()"),Output::Check);},"循环内");
     reject([]{compile(console(".如果 (真)\n.否则\n.否则\n.如果结束"),Output::Check);},"重复");
 }
+void testTypes() {
+    auto p=console(R"ecc(.局部变量 原件, 清单
+.局部变量 副本, 清单
+.局部变量 方法, 子程序指针
+原件.名称 ＝ “原件”
+原件.明细[2].数 ＝ 42
+副本 ＝ 原件
+更改 (副本)
+方法 ＝ ＆类型测试
+调试输出 (原件.名称, 原件.明细[2].数, 副本.名称, 副本.明细[2].数)
+调试输出 (类型测试 (), 类型测试 (0), 指针是否有效 (方法))
+.子程序 更改
+.参数 清单项, 清单, 参考
+清单项.名称 ＝ “副本”
+清单项.明细[2].数 ＝ 73
+.子程序 类型测试, 整数型
+.参数 数值, 整数型, 可空
+.如果真 (是否为空 (数值))
+    返回 (15)
+.如果真结束
+返回 (数值))ecc");
+    p.add("源码","源码/类型.ecc",".版本 2\n.数据类型 清单\n.成员 名称, 文本型\n.成员 明细, 行, , \"2\"\n.数据类型 行\n.成员 数, 整数型\n");
+    test(run(p)=="原件 42 副本 73\n15 0 真\n","嵌套数据类型、参考参数、可空参数和子程序指针");
+    auto copy=decodeLegacy(encodeLegacy(p,{}),{});
+    test(run(copy)==run(p),"自定义数据类型导出后编译");
+    // Verified independently in the original Windows parameter table.
+    auto methods=copy.index["原格式"].toObject()["程序集"].toArray()[0].toObject()["子程序"].toArray();
+    auto flag=[&](int m) {return methods.at(m).toObject()["参数"].toArray().at(0).toObject()["标志"].toInt();};
+    test(flag(1)==2 && flag(2)==4,"参考和可空使用原版标志位");
+    auto classes=console(R"ecc(.局部变量 众人, 人, , "0"
+.局部变量 老师, 教师
+.局部变量 学生, 人
+加入成员 (众人, 老师)
+加入成员 (众人, 学生)
+调试输出 (众人[1].称呼 (), 众人[2].称呼 ())
+.类 教师, 人
+.子程序 称呼, 文本型, 公开
+返回 (名字 () ＋ “老师”)
+.类 人
+.程序集变量 姓, 文本型
+.子程序 _初始化
+姓 ＝ “张”
+.子程序 名字, 文本型
+返回 (姓)
+.子程序 称呼, 文本型, 公开
+返回 (名字 () ＋ “同学”)
+.子程序 _销毁
+调试输出 (姓))ecc");
+    test(run(classes)=="张老师 张同学\n张\n张\n","构造、销毁及虚方法分派");
+    auto cyclic=console("返回 (0)\n.类 甲, 乙\n.类 乙, 甲");
+    reject([&]{compile(cyclic,Output::Check);},"循环包含");
+    reject([&]{compile(console("返回 (0)\n.数据类型 圈\n.成员 成员1, 圈"),Output::Check);},"循环包含");
+    reject([&]{compile(console("返回 (0)\n.类 甲\n.子程序 测试\n.类 乙, 甲\n.子程序 测试, 整数型"),Output::Check);},"签名不一致");
+}
 void testExamples() {
     auto p=Project::read("examples/窗口问候/窗口问候.eproj");
     auto raw=encodeLegacy(p,libraryPath());
@@ -211,6 +265,10 @@ void testLegacy() {
     auto flow=e::open(folder+"流程类命令.e");
     auto result=run(flow,{"--ecc-test","--click=按钮1","--read=画板1.内容"});
     test(result.contains("逆向变量循环演示: 1") && result.endsWith("子程序及返回命令演示: 4\n"),"原版流程示例");
+    auto shapes=e::open("installed/e/samples/基本例程/面向对象编程.e");
+    test(run(shapes,{"--ecc-test","--click=绘画按钮","--set=填充颜色选择器.颜色=255",
+                     "--pixel=画板1,90,60","--pixel=画板1,11,11","--pixel=画板1,211,11"})==
+        "255\n16777215\n255\n","原版基类数组、多态绘图及颜色事件");
     auto module=e::open("installed/e/ecom/模块_数制转换.ec");
     auto file=module.paths("源码").first();
     module.files[file].replace("模块_进制转换","模块_新转换");
@@ -234,7 +292,7 @@ int main(int argc,char **argv) {
     try {
         testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();logOut<<Str("工程读写与校验通过")<<Qt::endl;
-        testCode();logOut<<Str("原生编译与运行通过")<<Qt::endl;
+        testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
         testExamples();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;

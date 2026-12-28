@@ -7,6 +7,7 @@ namespace e::ir {
 V Generator::convert(V x,T t) {
     require(x.t!=Void && x.v,"需要有返回值的表达式");
     if(t==x.t) return x;
+    if(t>=Named && derives(x.t,t)) return {t,x.v};
     if(t==Bool && (numeric(x.t)||x.t==Date))
         return {Bool,fp(x.t)?b.CreateFCmpONE(x.v,zero(x.t)):b.CreateICmpNE(x.v,zero(x.t))};
     if((numeric(x.t) || x.t==Bool || x.t==Date) && (numeric(t) || t==Date)) {
@@ -37,6 +38,10 @@ V Generator::toText(V x) {
 V Generator::binary(const Str &op,V a,V c) {
     int id=operatorId(op);
     require(a.t!=Void && c.t!=Void,"运算符两侧必须有值");
+    if((id==38 || id==39) && (a.t>=Named || a.t==Widget || a.t==Pointer)) {
+        require(a.t==c.t || derives(a.t,c.t) || derives(c.t,a.t),"对象类型不兼容");
+        return {Bool,id==38?b.CreateICmpEQ(a.v,c.v):b.CreateICmpNE(a.v,c.v)};
+    }
     if(id==45 || id==46) {
         auto l=convert(a,Bool).v,r=convert(c,Bool).v;
         return {Bool,id==45?b.CreateAnd(l,r):b.CreateOr(l,r)};
@@ -106,8 +111,14 @@ V Generator::expr(const Expr &x) {
     }
     case Expr::String:return literal(x.text.toUtf8());
     case Expr::Boolean:return boolean(x.text=="真");
-    case Expr::Name:case Expr::Index:return load(address(x));
-    case Expr::Member:return get(x);
+    case Expr::Name:
+        if(auto a=lookup(x.text);a.addr) return load(a);
+        if(isControl(x)) return {Widget,str(control(x).path)};
+        fail("未声明的变量 "+x.text);
+    case Expr::Index:return load(address(x));
+    case Expr::Member:
+        if(controls.contains(key(x.format()))) return {Widget,str(control(x).path)};
+        return get(x);
     case Expr::Call:return builtin(x);
     case Expr::Operator:return operation(x.text,x.args);
     case Expr::Constant:{
@@ -142,14 +153,18 @@ V Generator::expr(const Expr &x) {
         require(!x.args.isEmpty(),"空数组须先声明元素类型");
         auto a=expr(x.args.first());
         require(a.t!=Void && a.t!=Array,"不支持此数组成员");
-        auto array=managedCall("e_array",{b.getInt32(managed(a.t)),b.getInt32(1),indices({b.getInt32(x.args.size())})},Array,a.t);
+        auto array=managedCall("e_array",{b.getInt32(managed(a.t)),b.getInt32(1),indices({b.getInt32(x.args.size())}),zero(Pointer)},Array,a.t);
         for(int i=0;i<x.args.size();++i) {
             auto slot=runtime("e_slot",type(Text),{array.v,b.getInt32(1),indices({b.getInt32(i+1)})});
             assign({a.t,slot},i?expr(x.args[i]):a);
         }
         return array;
     }
-    case Expr::Pointer:fail("尚未支持子程序指针");
+    case Expr::Pointer:{
+        auto f=function(x.text);
+        require(f && !f->owner,"需要普通子程序 "+x.text);
+        return {Pointer,f->fn};
+    }
     default:fail("缺少参数值");
     }
 }
@@ -157,7 +172,7 @@ V Generator::builtin(const Expr &call) {
     const Str &name=call.text;
     auto args=call.args.mid(1);
     if(!call.args[0].empty()) return command(call);
-    if(auto f=function(name)) return invoke(*f,args);
+    if(auto f=function(name)) return invoke(*f,args,nullptr,true);
     auto arity=[&](int min,int max) {
         if(args.size()<min || args.size()>max) fail(name+" 参数数量不正确");
     };
@@ -169,6 +184,39 @@ V Generator::builtin(const Expr &call) {
     auto n=[&](int i,int def=0){return exists(i)?convert(arg(i),Int).v:integer(def).v;};
     auto s=[&](int i)->Value* {return exists(i)?toText(arg(i)).v:zero(Text);};
     auto real=[&](int i){return convert(arg(i),Real).v;};
+    if(name=="是否为空") {
+        arity(1,1);
+        require(args[0].kind==Expr::Name,"是否为空需要可空参数名");
+        auto a=variable(args[0].text);
+        require(a.present,"不是可空参数 "+args[0].text);
+        return {Bool,b.CreateNot(a.present)};
+    }
+    if(name=="指针是否有效") {
+        arity(1,1);
+        auto v=convert(arg(0),Pointer);
+        return {Bool,b.CreateIsNotNull(v.v)};
+    }
+    if(name=="取启动时间") {arity(0,0);return {Int,runtime("e_ticks",type(Int))};}
+    if(name=="取命令行") {
+        arity(1,1);
+        store(args[0],managedCall("e_arguments",{},Array,Text));
+        return {};
+    }
+    if(name=="取运行目录" || name=="取执行文件名" || name=="取当前目录") {
+        arity(0,0);
+        return managedCall("e_directory",{b.getInt32(name=="取运行目录"?65:name=="取执行文件名"?66:140)});
+    }
+    if(name=="读环境变量") {arity(1,1);return managedCall("e_env",{s(0)});}
+    if(name=="写环境变量") {
+        arity(2,2);
+        return convert({Int,runtime("e_setenv",type(Int),{s(0),s(1)})},Bool);
+    }
+    if(name=="取颜色值") {
+        arity(3,3);
+        Value *value=b.getInt32(0);
+        for(int i=0;i<3;++i) value=b.CreateOr(value,b.CreateShl(b.CreateAnd(n(i),255),8*i));
+        return {Int,value};
+    }
     if(name=="调试输出" || name=="输出调试文本" || name=="标准输出") {
         bool standard=name=="标准输出";
         int start=standard && args.size()>1?1:0;
@@ -267,7 +315,7 @@ V Generator::builtin(const Expr &call) {
     if(name=="复制数组") {
         arity(2,2);auto a=arg(1);
         require(a.t==Array,"需要数组");
-        store(args[0],managedCall("e_clone",{a.v},Array,a.elem));return {};
+        store(args[0],a);return {};
     }
     if(name=="重定义数组" || name=="清除数组") {
         bool clear=name=="清除数组";

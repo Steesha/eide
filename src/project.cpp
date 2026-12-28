@@ -3,8 +3,20 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QTextCodec>
+#include <QThread>
 
 namespace e {
+BuildDirectory::~BuildDirectory() {
+#ifdef Q_OS_WIN
+    // Windows may hold an executable image briefly after process exit.
+    if(isValid() && autoRemove()) {
+        for(int i=0;i<20;++i) {
+            if(QDir(path()).removeRecursively()) {setAutoRemove(false);return;}
+            QThread::msleep(25);
+        }
+    }
+#endif
+}
 namespace {
 const QStringList kinds{"源码", "窗口", "支持库", "资源"};
 constexpr qint64 maxFile = 512 * 1024 * 1024;

@@ -8,6 +8,10 @@
 #include <limits>
 #include <random>
 #include <vector>
+#ifdef Q_OS_WIN
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 namespace {
 using i32=int32_t;
@@ -26,6 +30,7 @@ struct Text: Object {
 };
 void release(Object *o) {if(o && --o->refs==0) delete o;}
 Object *retain(Object *o) {if(o) ++o->refs;return o;}
+Object *copyObject(Object *o);
 QByteArray bytes(const Object *t) {return t?static_cast<const Text*>(t)->data:QByteArray{};}
 QString str(const Object *o) {return QString::fromUtf8(bytes(o));}
 Object *text(const QString &s) {return new Text(s.toUtf8());}
@@ -40,6 +45,7 @@ struct Array: Object {
     };
     std::vector<Slot> data;
     std::vector<i32> dims;
+    Object *(*make)()=nullptr;
     bool managed;
     explicit Array(bool owns):managed(owns){}
     void clear(int start) {
@@ -54,8 +60,85 @@ struct Array: Object {
         }
         if(!preserve) {clear(0);data.clear();}
         else if(length<i64(data.size())) clear(int(length));
+        auto previous=data.size();
         data.resize(size_t(length));
+        if(make) for(size_t i=previous;i<data.size();++i) data[i].object=make();
         dims.assign(sizes,sizes+count);
+    }
+};
+struct Record: Object {
+    using Destructor=void(*)(Record*);
+    std::vector<Array::Slot> fields;
+    std::vector<char> kinds;
+    void **vtable;
+    int methods;
+    Destructor destroy;
+    Record(int count,const char *types,void **table,int n,Destructor drop)
+        :fields(count),kinds(types,types+count),vtable(table),methods(n),destroy(drop){}
+    ~Record() override {
+        if(destroy) destroy(this);
+        for(auto i=fields.size();i>0;--i) if(kinds[i-1]) release(fields[i-1].object);
+    }
+};
+Object *copyObject(Object *o) {
+    if(auto a=dynamic_cast<Array*>(o)) {
+        auto result=new Array(a->managed);
+        result->data=a->data;
+        result->dims=a->dims;
+        result->make=a->make;
+        if(result->managed) for(auto &s:result->data) s.object=copyObject(s.object);
+        return result;
+    }
+    auto r=dynamic_cast<Record*>(o);
+    if(!r || r->destroy) return retain(o);
+    auto result=new Record(int(r->fields.size()),r->kinds.data(),nullptr,0,nullptr);
+    result->fields=r->fields;
+    for(size_t i=0;i<result->fields.size();++i) {
+        auto &value=result->fields[i].object;
+        if(r->kinds[i]==1) value=copyObject(value);
+        else if(r->kinds[i]==2) retain(value);
+    }
+    return result;
+}
+QColor color(int value) {return QColor(value&255,(value>>8)&255,(value>>16)&255);}
+int colorValue(QColor c) {return c.red()+(c.green()<<8)+(c.blue()<<16);}
+class Canvas final : public QPlainTextEdit {
+public:
+    explicit Canvas(QWidget *parent):QPlainTextEdit(parent) {
+        setReadOnly(true);setFrameShape(QFrame::NoFrame);
+    }
+    QImage pixels;
+    int brush=0xffffff,pen=0;
+    void prepare() {
+        if(qint64(width())*height()>32000000) error("画板过大");
+        if(pixels.size()==size()) return;
+        QImage image(size(),QImage::Format_RGB32);
+        image.fill(Qt::white);
+        if(!pixels.isNull()) QPainter(&image).drawImage(0,0,pixels);
+        pixels=image;
+    }
+    void paintEvent(QPaintEvent *event) override {
+        if(pixels.isNull()) return QPlainTextEdit::paintEvent(event);
+        QPainter p(viewport());
+        p.drawImage(0,0,pixels);
+    }
+};
+class ColorButton final : public QPushButton {
+public:
+    explicit ColorButton(QWidget *parent):QPushButton(parent) {
+        QObject::connect(this,&QAbstractButton::clicked,this,[this]{
+            auto choice=QColorDialog::getColor(color(value),this);
+            if(choice.isValid()) set(colorValue(choice));
+        });
+        set(0);
+    }
+    int value=-1;
+    void (*changed)()=nullptr;
+    void set(int n) {
+        if(n==value) return;
+        value=n;
+        setStyleSheet("background-color: "+color(value).name());
+        if(changed) changed();
     }
 };
 struct Interface {
@@ -80,8 +163,16 @@ struct Interface {
     void write(const QString &name,const QString &key,const QString &s);
 };
 Interface ui;
+QStringList arguments;
+QFileInfo program;
+QElapsedTimer uptime;
 QString Interface::read(const QString &name,const QString &key) {
     auto obj=get(name);
+    if(auto c=dynamic_cast<ColorButton*>(obj);c && key=="颜色") return QString::number(c->value);
+    if(auto c=dynamic_cast<Canvas*>(obj)) {
+        if(key=="刷子颜色") return QString::number(c->brush);
+        if(key=="画笔颜色") return QString::number(c->pen);
+    }
     if(auto t=qobject_cast<QTimer*>(obj)) {
         if(key=="时钟周期") return QString::number(t->isActive()?t->interval():0);
         error("时钟不支持属性 "+key);
@@ -116,6 +207,11 @@ QString Interface::read(const QString &name,const QString &key) {
 }
 void Interface::write(const QString &name,const QString &key,const QString &s) {
     auto obj=get(name);
+    if(auto c=dynamic_cast<ColorButton*>(obj);c && key=="颜色") return c->set(s.toInt());
+    if(auto c=dynamic_cast<Canvas*>(obj)) {
+        if(key=="刷子颜色") {c->brush=s.toInt();return;}
+        if(key=="画笔颜色") {c->pen=s.toInt();return;}
+    }
     if(auto t=qobject_cast<QTimer*>(obj)) {
         if(key=="时钟周期") {
             if(s.toInt()>0) t->start(s.toInt());else t->stop();
@@ -155,7 +251,46 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
 } // namespace
 
 extern "C" {
+void e_start(i32 argc,char **argv) {
+#ifdef Q_OS_WIN
+    _setmode(_fileno(stdout),_O_BINARY);
+#endif
+    uptime.start();
+    if(argc) program=QFileInfo(QString::fromLocal8Bit(argv[0]));
+    for(int i=1;i<argc;++i) arguments.append(QString::fromLocal8Bit(argv[i]));
+}
+Object *e_arguments() {
+    auto a=new Array(true);
+    a->dims.push_back(arguments.size());
+    a->data.resize(arguments.size());
+    for(int i=0;i<arguments.size();++i) a->data[i].object=text(arguments[i]);
+    return a;
+}
+Object *e_directory(i32 kind) {
+    if(kind==65) return text(QDir::toNativeSeparators(program.absolutePath()));
+    if(kind==66) return text(program.fileName());
+    return text(QDir::toNativeSeparators(QDir::currentPath()));
+}
+Object *e_env(Object *name) {return text(qEnvironmentVariable(bytes(name).constData()));}
+i32 e_setenv(Object *name,Object *value) {
+    auto k=bytes(name);
+    if(k.isEmpty() || k.contains('=') || k.contains('\0')) return 0;
+    return qputenv(k.constData(),str(value).toLocal8Bit());
+}
+i32 e_ticks() {return i32(uptime.elapsed());}
 Object *e_retain(Object *o) {return retain(o);}
+Object *e_copy(Object *o) {return copyObject(o);}
+Object *e_record(i32 count,const char *kinds,void **table,i32 methods,Record::Destructor destroy) {
+    return new Record(count,kinds,table,methods,destroy);
+}
+void *e_field(Record *r,i32 index) {
+    if(!r || index<0 || index>=int(r->fields.size())) error("无效的成员引用");
+    return &r->fields[index];
+}
+void *e_virtual(Record *r,i32 index) {
+    if(!r || index<0 || index>=r->methods) error("无效的对象方法");
+    return r->vtable[index];
+}
 void e_release(Object *o) {release(o);}
 void e_store(Object **dst,Object *src) {
     retain(src);
@@ -291,8 +426,9 @@ Object *e_replace(Object *s,Object *from,Object *to,i32 pos,i32 count,i32 insens
     }
     return text(decode(a));
 }
-Object *e_array(i32 managed,i32 count,i32 *dims) {
+Object *e_array(i32 managed,i32 count,i32 *dims,Object *(*make)()) {
     auto a=new Array(managed);
+    a->make=make;
     a->resize(false,count,dims);
     return a;
 }
@@ -337,15 +473,6 @@ void e_remove(Object *o,i32 pos,i32 count) {
     if(a->managed) for(int i=0;i<n;++i) release(a->data[first+i].object);
     a->data.erase(a->data.begin()+first,a->data.begin()+first+n);
     a->dims[0]-=n;
-}
-Object *e_clone(Object *o) {
-    auto a=static_cast<Array*>(o);
-    if(!a) return nullptr;
-    auto result=new Array(a->managed);
-    result->data=a->data;
-    result->dims=a->dims;
-    if(result->managed) for(auto &s:result->data) retain(s.object);
-    return result;
 }
 void e_sort(Object *o,i32 kind,i32 asc) {
     auto a=static_cast<Array*>(o);
@@ -409,11 +536,13 @@ void e_ui_init(i32 argc,char **argv,const char *forms) {
             else if(kind=="滑块条") control=new QSlider(Qt::Horizontal,w);
             else if(kind=="横向滚动条" || kind=="纵向滚动条")
                 control=new QScrollBar(kind=="横向滚动条"?Qt::Horizontal:Qt::Vertical,w);
-            else if(kind=="编辑框" || kind=="画板") {
-                auto edit=new QPlainTextEdit(c["内容"].toString(),w);
-                edit->setReadOnly(kind=="画板");
-                control=edit;
-            } else if(kind=="图片框") {
+            else if(kind=="画板") control=new Canvas(w);
+            else if(kind=="颜色选择器") {
+                auto button=new ColorButton(w);
+                button->set(c["颜色"].toInt());
+                control=button;
+            } else if(kind=="编辑框") control=new QPlainTextEdit(c["内容"].toString(),w);
+            else if(kind=="图片框") {
                 auto label=new QLabel(w);
                 QPixmap pixmap;
                 pixmap.loadFromData(QByteArray::fromBase64(c["图像"].toString().toLatin1()));
@@ -444,6 +573,7 @@ void e_put(const char *name,const char *key,Object *value) {
 void e_bind(const char *target,const char *event,void(*func)()) {
     auto name=QString::fromUtf8(target),evt=QString::fromUtf8(event);
     auto obj=ui.get(name);
+    if(auto button=dynamic_cast<ColorButton*>(obj);button && evt=="颜色被改变") {button->changed=func;return;}
     if(evt=="创建完毕") {ui.loaded.append({name,func});return;}
     if(evt=="将被销毁") {QObject::connect(ui.app.get(),&QCoreApplication::aboutToQuit,func);return;}
     if(evt=="周期事件") {
@@ -467,6 +597,16 @@ void e_bind(const char *target,const char *event,void(*func)()) {
     }
     error("无法绑定事件 "+name+"."+evt);
 }
+void e_draw(const char *target,i32 ellipse,i32 x,i32 y,i32 right,i32 bottom) {
+    auto canvas=dynamic_cast<Canvas*>(ui.get(QString::fromUtf8(target)));
+    if(!canvas) error("该方法需要画板");
+    canvas->prepare();
+    QPainter p(&canvas->pixels);
+    p.setPen(color(canvas->pen));p.setBrush(color(canvas->brush));
+    QRect rect(QPoint(x,y),QPoint(right,bottom));
+    if(ellipse) p.drawEllipse(rect);else p.drawRect(rect);
+    canvas->viewport()->update();
+}
 void e_command(const char *target,const char *cmd,Object *arg) {
     auto obj=ui.get(QString::fromUtf8(target));
     auto name=QString::fromUtf8(cmd);
@@ -475,6 +615,7 @@ void e_command(const char *target,const char *cmd,Object *arg) {
     }
     if(name=="获取焦点") if(auto w=qobject_cast<QWidget*>(obj)) return w->setFocus();
     if(auto edit=qobject_cast<QPlainTextEdit*>(obj)) {
+        if(auto canvas=dynamic_cast<Canvas*>(edit)) {canvas->pixels={};canvas->viewport()->update();}
         if(name=="滚动写行" || name=="写文本行") return edit->appendPlainText(str(arg));
         if(name=="清除") return edit->clear();
         if(name=="加入文本") return edit->insertPlainText(str(arg));
@@ -516,6 +657,11 @@ i32 e_ui_run() {
                 auto b=qobject_cast<QAbstractButton*>(ui.get(target));
                 if(!b) error("无法单击 "+target);
                 b->click();
+            } else if(arg.startsWith("--pixel=")) {
+                auto canvas=dynamic_cast<Canvas*>(ui.get(target.section(',',0,0)));
+                QPoint point(target.section(',',1,1).toInt(),target.section(',',2,2).toInt());
+                if(!canvas || !canvas->pixels.rect().contains(point)) error("画板坐标无效");
+                std::printf("%d\n",colorValue(canvas->pixels.pixelColor(point)));
             } else if(arg.startsWith("--read=")) {
                 auto s=ui.read(target.section('.',0,-2),target.section('.',-1));
                 std::puts(s.toUtf8().constData());

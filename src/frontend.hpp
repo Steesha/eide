@@ -7,13 +7,12 @@
 
 namespace e::ir {
 using namespace llvm;
-enum T { Void, Byte, Short, Int, Long, Float, Real, Bool, Date, Text, Binary, Array };
-inline bool managed(T t) {return t==Text || t==Binary || t==Array;}
+enum T : unsigned { Void, Byte, Short, Int, Long, Float, Real, Bool, Date, Text, Binary,
+                    Array, Pointer, Widget, Named=256 };
+inline bool managed(T t) {return t==Text || t==Binary || t==Array || t>=Named;}
 inline bool fp(T t) {return t==Float || t==Real || t==Date;}
 inline bool numeric(T t) {return t>=Byte && t<=Real;}
 inline Str key(const Str &s) {return s.toCaseFolded();}
-T resolve(const Str &name,bool result=false);
-Str typeName(T t);
 
 struct V {
     T t=Void;
@@ -25,6 +24,8 @@ struct Slot {
     Value *addr=nullptr;
     T elem=Void;
     QVector<int> dims;
+    Value *present=nullptr;
+    bool refField=false;
     Slot()=default;
     Slot(T t,Value *addr,T elem=Void): t(t),addr(addr),elem(elem){}
 };
@@ -38,7 +39,20 @@ struct Proc {
     Function *fn=nullptr;
     Str unit;
     T ret=Void;
+    T owner=Void;
+    int dispatch=-1;
     QVector<Parameter> params;
+};
+struct Aggregate {
+    Str name;
+    Line head;
+    bool isClass=false;
+    T base=Void;
+    QVector<Line> members;
+    QVector<Slot> fields;
+    QMap<Str,int> index;
+    QVector<Proc*> vtable;
+    Function *create=nullptr,*destroy=nullptr;
 };
 struct Control {
     Str path,kind,unit;
@@ -58,6 +72,9 @@ struct Generator {
     const Project &project;
     Source source;
     QMap<Str,Proc> methods;
+    QMap<Str,T> userTypes;
+    QMap<T,Aggregate> aggregates;
+    QSet<Str> widgetTypes;
     QMap<Str,Slot> globals,locals;
     QMap<Str,Expr> constants;
     QSet<Str> expanding;
@@ -65,12 +82,15 @@ struct Generator {
     QMap<Str,Str> windows;
     List forms;
     Proc *proc=nullptr;
+    Value *self=nullptr;
     Function *fn=nullptr;
     QVector<Value*> temps,owned;
     QVector<Flow> flow;
     int exprDepth=0;
 
     explicit Generator(const Project &p):project(p),source(Source::parse(p)){}
+    T resolve(const Str &name,bool result=false) const;
+    Str typeName(T t) const;
     Type *type(T t);
     Constant *zero(T t);
     Value *str(const Str &s);
@@ -80,13 +100,24 @@ struct Generator {
     void cleanupLocals();
     Value *alloc(Type *t,const Str &name);
     Value *indices(const QVector<Value*> &values);
+    Slot shape(const Line &l);
     Slot slot(const Line &l,bool global,const Str &scope);
+    Slot lookup(const Str &name);
     Slot variable(const Str &name);
     Slot address(const Expr &x);
     V load(const Slot &a);
     void assign(const Slot &a,V x);
     void store(const Expr &dest,V x);
     void initArray(const Slot &a);
+    void initialize(const Slot &a);
+    void declareTypes();
+    void defineTypes();
+    void layout(T t,QSet<T> &active);
+    void constructor(T t);
+    bool derives(T t,T parent) const;
+    Proc *member(T t,const Str &name);
+    Slot field(V object,const Str &name);
+    V copyValue(V x);
     void declarations();
     void body(Proc &f);
     void mainFunction();
@@ -100,9 +131,10 @@ struct Generator {
     V binary(const Str &op,V a,V c);
     V operation(const Str &op,const QVector<Expr> &args);
     V builtin(const Expr &call);
-    V invoke(Proc &target,const QVector<Expr> &args);
+    V invoke(Proc &target,const QVector<Expr> &args,Value *object=nullptr,bool direct=false);
     Proc *function(const Str &name);
     Control control(const Expr &x);
+    bool isControl(const Expr &x);
     V get(const Expr &x);
     V command(const Expr &call);
     void initForms();

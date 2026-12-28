@@ -157,7 +157,7 @@ int run(QStringList args) {
             out<<Str("已生成 ")<<dest<<Qt::endl;
         }
     } else if(cmd=="run") {
-        QTemporaryDir temp;
+        BuildDirectory temp;
         require(temp.isValid(),"临时目录不可用");
 #ifdef Q_OS_WIN
         auto exe=temp.filePath("app.exe");

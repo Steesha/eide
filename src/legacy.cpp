@@ -196,8 +196,8 @@ Str varText(const State &st,const Json &v,const Str &tag) {
     int f=v["标志"].toInt();
     auto name=v["名称"].toString(), tp=st.names.type(id(v["类型"])), doc=v["备注"].toString();
     if(tag=="参数") {
-        if(f&4) flags<<"参考";
-        if(f&2) flags<<"可空";
+        if(f&2) flags<<"参考";
+        if(f&4) flags<<"可空";
         if(f&8) flags<<"数组";
         return declaration(tag,{name,tp,flags.join(" "),doc});
     }
@@ -206,7 +206,7 @@ Str varText(const State &st,const Json &v,const Str &tag) {
     if(tag=="全局变量") {
         return declaration(tag,{name,tp,(f&2)?"公开":"",dims,doc});
     }
-    if(tag=="成员") return declaration(tag,{name,tp,(f&4)?"参考":"",dims,doc});
+    if(tag=="成员") return declaration(tag,{name,tp,(f&2)?"参考":"",dims,doc});
     return declaration(tag,{name,tp,(f&1)?"静态":"",dims,doc});
 }
 List identifiers(const List &fields) {
@@ -564,10 +564,10 @@ Bytes writeVars(const QVector<Line> &lines,const List &layout,const State &st) {
         int doc=4;
         auto dims=j["数组"].toString();
         if(tag=="参数") {
-            flags=(flags&~14)|(attrs.contains("可空")?2:0)|(attrs.contains("参考")?4:0)|(attrs.contains("数组")?8:0);
+            flags=(flags&~14)|(attrs.contains("参考")?2:0)|(attrs.contains("可空")?4:0)|(attrs.contains("数组")?8:0);
             doc=3;
         } else {
-            if(tag=="成员") flags=(flags&~4)|(attrs.contains("参考")?4:0);
+            if(tag=="成员") flags=(flags&~2)|(attrs.contains("参考")?2:0);
             else if(tag=="全局变量") flags=(flags&~2)|(attrs.contains("公开")?2:0);
             else flags=(flags&~1)|(attrs.contains("静态")?1:0);
             dims=unfield(f.value(3));

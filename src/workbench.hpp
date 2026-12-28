@@ -16,7 +16,7 @@ class Workbench:public QMainWindow {
     QAction *sourceView=nullptr,*showLeft=nullptr,*showBottom=nullptr,*showPalette=nullptr;
     QAction *runAction=nullptr,*stopAction=nullptr,*checkAction=nullptr,*buildAction=nullptr;
     QProcess process;
-    std::unique_ptr<QTemporaryDir> buildDir;
+    std::unique_ptr<BuildDirectory> buildDir;
     Str executable;
     QStringList runArguments;
     bool launching=false,stopping=false;

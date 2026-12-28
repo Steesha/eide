@@ -3,7 +3,9 @@
 namespace e::ir {
 void Generator::initForms() {
     const QStringList supported{"按钮","图形按钮","标签","编辑框","选择框","单选框","分组框","组合框","列表框",
-        "进度条","滑块条","纵向滚动条","横向滚动条","画板","图片框","时钟"};
+        "进度条","滑块条","纵向滚动条","横向滚动条","画板","图片框","时钟","颜色选择器"};
+    widgetTypes=QSet<Str>(supported.cbegin(),supported.cend());
+    widgetTypes.insert("窗口");
     for(auto &path:project.paths("窗口")) {
         auto f=json(project.files[path]);
         auto name=f["名称"].toString(),unit=key(f["程序集"].toString());
@@ -37,6 +39,12 @@ void Generator::initForms() {
         forms.append(f);
     }
 }
+bool Generator::isControl(const Expr &x) {
+    auto k=key(x.format());
+    if(k=="本窗口" || controls.contains(k)) return true;
+    for(auto &c:controls) if(key(c.path.section('.',-1))==k) return true;
+    return false;
+}
 Control Generator::control(const Expr &x) {
     auto n=key(x.format());
     if(proc && n=="本窗口") {
@@ -54,20 +62,39 @@ Control Generator::control(const Expr &x) {
     return result;
 }
 V Generator::get(const Expr &x) {
-    auto c=control(x.args[0]);
-    auto s=managedCall("e_get",{str(c.path),str(x.text)});
+    auto c=expr(x.args[0]);
+    if(c.t!=Widget) return load(field(c,x.text));
+    auto s=managedCall("e_get",{c.v,str(x.text)});
     if(x.text=="标题" || x.text=="内容" || x.text=="标记") return s;
     if(x.text=="可视" || x.text=="禁止" || x.text=="选中") return binary("＝",s,literal("真"));
-    if(QStringList{"左边","顶边","宽度","高度","现行选中项","位置","时钟周期"}.contains(x.text))
+    if(QStringList{"左边","顶边","宽度","高度","现行选中项","位置","时钟周期","颜色","刷子颜色","画笔颜色"}.contains(x.text))
         return convert({Real,runtime("e_to_number",type(Real),{s.v})},Int);
     fail("未移植属性 "+x.text);
 }
 V Generator::command(const Expr &call) {
-    auto ctl=control(call.args[0]);
     auto args=call.args.mid(1);
     auto name=call.text;
-    auto f=methods.find(ctl.unit+"."+key(name));
-    if(ctl.kind=="窗口" && f!=methods.end()) return invoke(f.value(),args);
+    auto object=expr(call.args[0]);
+    if(object.t>=Named) {
+        auto f=member(object.t,name);
+        require(f,"未声明方法 "+typeName(object.t)+"."+name);
+        require(f->method->head.fields.value(2)=="公开" || (proc && derives(proc->owner,f->owner)),
+            "不能访问未公开的方法 "+name);
+        return invoke(*f,args,object.v);
+    }
+    require(object.t==Widget,"需要类对象或组件 "+name);
+    if(isControl(call.args[0])) {
+        auto ctl=control(call.args[0]);
+        auto f=methods.find(ctl.unit+"."+key(name));
+        if(ctl.kind=="窗口" && f!=methods.end()) return invoke(f.value(),args);
+    }
+    if(name=="画矩形" || name=="画椭圆") {
+        require(args.size()==4,"绘图需要四个坐标");
+        SmallVector<Value*,6> params{object.v,b.getInt32(name=="画椭圆")};
+        for(auto &x:args) params.push_back(convert(expr(x),Int).v);
+        runtime("e_draw",type(Void),params);
+        return {};
+    }
     static const QStringList names{"滚动写行","写文本行","加入文本","加入项目","清空","清除","获取焦点","销毁","关闭"};
     require(names.contains(name),"尚未移植组件命令 "+name);
     auto value=literal("");
@@ -76,7 +103,7 @@ V Generator::command(const Expr &call) {
         value=binary("＋",value,toText(expr(x)));
         if(name=="加入项目") break;
     }
-    runtime("e_command",type(Void),{str(ctl.path),str(name),value.v});
+    runtime("e_command",type(Void),{object.v,str(name),value.v});
     return {};
 }
 void Generator::bind() {

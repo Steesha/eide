@@ -563,7 +563,7 @@ void Workbench::showError(const Str &s) {
 void Workbench::step(bool compileAndRun,bool checkOnly) {
     if(process.state()!=QProcess::NotRunning) return;
     sync();
-    buildDir=std::make_unique<QTemporaryDir>();
+    buildDir=std::make_unique<BuildDirectory>();
     require(buildDir->isValid(),"无法创建编译目录");
     auto temp=buildDir->filePath("程序.eproj");
     project.write(temp);

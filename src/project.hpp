@@ -8,6 +8,7 @@
 #include <QMap>
 #include <QSet>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QVector>
 #include <stdexcept>
 
@@ -17,6 +18,11 @@ using List = QJsonArray;
 using Bytes = QByteArray;
 using Str = QString;
 using Id = quint32;
+
+class BuildDirectory : public QTemporaryDir {
+public:
+    ~BuildDirectory();
+};
 
 struct Error : std::runtime_error {
     Str message;
