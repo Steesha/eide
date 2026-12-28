@@ -241,17 +241,47 @@ public:
                     x.categories<<gb(b.mid(labels,end-labels));
                     labels=end+1;
                 }
+                auto typeName=[&](Id type)->Str {
+                    if(type==0x80000000) return "通用型";
+                    if(type==0x80000008) return "语句";
+                    if(type&0x80000000) return basicType(type);
+                    int index=int(type&0xffff)-1;
+                    if(type>>16==1) return coreNames.section(' ',index,index);
+                    return x.types.value(index);
+                };
                 int cmds=address(p+104);
                 for(int i=0;i<x.commands.size();++i) {
                     auto entry=cmds+36*i;
                     auto category=u(entry+12);
                     x.group<<((category>>16)&0xc?0:qint16(category));
                     x.help<<name(entry+8,4096);
+                    Library::Signature sig;
+                    sig.result=typeName(u(entry+16));
+                    auto state=category>>16;
+                    if(state&64) sig.result+="[]";
+                    sig.variadic=state&32;
+                    auto n=u(entry+28);
+                    int params=address(entry+32);
+                    if(n && (n>1024 || params<0 || params+n*24>Id(b.size()))) continue;
+                    for(Id j=0;j<n;++j) {
+                        auto a=params+24*j;
+                        Id flags=u(a+20);
+                        Str text=name(a)+" "+typeName(u(a+12));
+                        if(flags&12) text+=" 参考";
+                        if(flags&40) text+=" 数组";
+                        if(flags&3) text="["+text+"]";
+                        sig.args<<text;
+                    }
+                    x.signatures.insert(i,sig);
                 }
                 int types=address(p+88);
                 for(int i=0;i<x.types.size();++i) {
                     int t=types+56*i;
-                    x.props[i+1]=names(t+36,20);
+                    auto props=x.props[i+1]=names(t+36,20);
+                    int fields=address(t+40);
+                    static const QStringList propertyTypes{"整数型","整数型","双精度小数型","逻辑型","日期时间型","文本型","整数型","文本型","文本型","字节集","字节集","字节集","字节集","字体","整数型","整数型","文本型","整数型"};
+                    for(int j=0;j<props.size();++j)
+                        x.propTypes[i+1]<<propertyTypes.value(int(u(fields+20*j+12)&0xffff)-1000);
                     int event=address(t+32);
                     for(Id k=0;event>=0 && k<u(t+28) && k<4096 && event<=b.size()-20;++k) {
                         x.events[i+1].append(name(event));
@@ -302,6 +332,17 @@ Json Library::references(const QSet<Str> &used) const {
     Json ref;
     auto record=[&](const Str &key,const Json &entries){if(!entries.isEmpty()) ref[key]=entries;};
     record("命令",select(commands));
+    Json typespec;
+    for(auto it=signatures.cbegin();it!=signatures.cend();++it) {
+        auto &s=it.value();
+        if(!used.contains(commands.value(it.key()))) continue;
+        Json sig;
+        if(!s.result.isEmpty()) sig["返回"]=s.result;
+        if(!s.args.isEmpty()) sig["参数"]=List::fromStringList(s.args);
+        if(s.variadic) sig["可变参数"]=true;
+        typespec[Str::number(it.key())]=sig;
+    }
+    record("签名",typespec);
     record("常量",select(constants));
     record("类型",select(types));
     Json properties;
@@ -337,6 +378,18 @@ void Library::applyReferences(const Json &reference) {
         }
     };
     assign(reference["命令"].toObject(),commands);
+    auto signaturesJson=reference["签名"].toObject();
+    for(auto it=signaturesJson.begin();it!=signaturesJson.end();++it) {
+        bool ok;
+        int id=it.key().toInt(&ok);
+        require(ok && id>=0 && id<commands.size() && it.value().isObject(),"支持库命令签名无效");
+        auto sig=it.value().toObject();
+        Signature s;
+        s.result=sig["返回"].toString();
+        for(auto arg:sig["参数"].toArray()) s.args<<arg.toString();
+        s.variadic=sig["可变参数"].toBool();
+        signatures[id]=s;
+    }
     assign(reference["常量"].toObject(),constants);
     assign(reference["类型"].toObject(),types);
     auto fields=reference["属性"].toObject();

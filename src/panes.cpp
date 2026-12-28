@@ -267,12 +267,14 @@ void Workbench::refreshProps() {
 
 void Workbench::fillLibrary() {
     libraries->clear();
+    QVector<Library> sdk;
     auto list=project.paths("支持库");
     if(list.isEmpty()) list<<Str();
     for(auto &file:list) {
         auto j=file.isEmpty()?Json{{"名称","krnln"}}:json(project.files[file]);
         auto lib=Library::load(libraryPath(path),j["名称"].toString(),j["标识"].toString());
         lib.applyReferences(j["引用"].toObject());
+        sdk<<lib;
         auto label=j["说明"].toString();
         if(label.isEmpty()) label=lib.caption.isEmpty()?lib.name:lib.caption;
         auto root=node(libraries->invisibleRootItem(),label,0);
@@ -309,8 +311,11 @@ void Workbench::fillLibrary() {
         auto constants=node(root,"常量",7);
         for(auto &c:lib.constants) if(!c.isEmpty()) node(constants,c,8)->setData(0,Qt::UserRole+2,"#"+c);
     }
+    symbols.reset(project,sdk);
 }
 void Workbench::refreshIndex() {
+    symbols.updateForms(project);
+    for(auto it=editors.cbegin();it!=editors.cend();++it) symbols.update(it.key(),it.value()->source());
     QSet<Str> expanded;
     for(QTreeWidgetItemIterator it(program);*it;++it) if((*it)->isExpanded()) expanded.insert((*it)->text(0));
     program->clear();

@@ -1,5 +1,6 @@
 #pragma once
 #include "syntax.hpp"
+#include "completion.hpp"
 #include <QtWidgets>
 
 namespace e::ide {
@@ -14,13 +15,18 @@ public:
 const Art &art();
 Str display(const Str &path);
 void classicStyle(QApplication &app);
-class Editor:public QStackedWidget {
+class Editor:public QWidget {
     class Sheet;
     Sheet *sheet;
-    QPlainTextEdit *plain;
     Str file;
 public:
-    Editor(const Str &file,const Str &text);
+    Editor(const Str &file,const Str &text,CompletionIndex *index=nullptr);
+    QWidget *currentWidget() const;
+    int currentIndex() const;
+    void complete();
+    void definition();
+    std::function<void(const Str &,int)> navigate;
+    std::function<void(const Str &)> describe;
     void showSource(bool on);
     Str source() const;
     void commit();
@@ -32,7 +38,7 @@ public:
     void redo();
     void transfer(int operation);
     bool search(const Str &text);
-    QPlainTextEdit *textEdit() const {return plain;}
+    QPlainTextEdit *textEdit() const;
 };
 class Designer:public QAbstractScrollArea {
     Json form;

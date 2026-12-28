@@ -106,6 +106,9 @@ void Workbench::createActions() {
     auto copy=add(edit,"复制(&C)",4,QKeySequence::Copy,[=]{transfer(1);});
     auto paste=add(edit,"粘贴(&P)",5,QKeySequence::Paste,[=]{transfer(2);});
     edit->addSeparator();
+    add(edit,"自动完成命令或变量",-1,QKeySequence("Ctrl+Space"),[this]{if(auto e=editor()) e->complete();});
+    add(edit,"转到定义",-1,QKeySequence("F12"),[this]{if(auto e=editor()) e->definition();});
+    edit->addSeparator();
     auto search=add(edit,"查找(&F)...",22,QKeySequence::Find,[this]{findText(false);});
     add(edit,"在程序中查找...",-1,QKeySequence("Ctrl+Shift+F"),[this]{findText(true);});
     auto toggle=[&](const Str &name,int ix,const QKeySequence &seq,std::function<void()> fn,bool enabled=true){
@@ -217,6 +220,7 @@ void Workbench::activate(const Str &file,int line) {
             designers.insert(file,d);
             d->changed=[this,file,d] {
                 project.files[file]=dump(d->data());
+                symbols.updateForms(project);
                 dirty();
             };
             d->selectionChanged=[this,d] {
@@ -229,9 +233,13 @@ void Workbench::activate(const Str &file,int line) {
             d->editEvent=[this](Str ev){guarded([&]{goToEvent(ev);});};
             page=d;
         } else if(project.paths("源码").contains(file)) {
-            auto e=new Editor(file,utf8(project.files.value(file)));
+            auto e=new Editor(file,utf8(project.files.value(file)),&symbols);
+            e->describe=[this](const Str &s){hint->setPlainText(s);};
+            e->navigate=[this](const Str &file,int n){activate(file,n);};
             editors.insert(file,e);
-            connect(e->textEdit(),&QPlainTextEdit::textChanged,this,[this]{dirty();});
+            connect(e->textEdit()->document(),&QTextDocument::contentsChange,this,[this](int,int removed,int added){
+                if(removed || added) dirty();
+            });
             page=e;
         } else if(project.paths("资源").contains(file)) {
             auto data=project.files[file];

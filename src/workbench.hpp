@@ -4,6 +4,7 @@
 namespace e::ide {
 class Workbench:public QMainWindow {
     Project project;
+    CompletionIndex symbols;
     Str path;
     bool modified=false;
     QTabWidget *left=nullptr,*docs=nullptr,*bottom=nullptr;

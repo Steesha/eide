@@ -1,0 +1,413 @@
+#include "completion.hpp"
+#include <QTextCodec>
+#include <algorithm>
+
+namespace e::ide {
+namespace {
+using K=TokenKind;
+const QStringList declarations=Str("版本 支持库 程序集 类 程序集变量 类变量 子程序 参数 局部变量 全局变量 数据类型 成员 DLL命令 外部命令 常量 图片 声音 长文本 外部文件").split(' ');
+const QStringList controlFlow=Str("如果 如果真 如果结束 如果真结束 否则 判断开始 判断 默认 判断结束 计次循环首 计次循环尾 变量循环首 变量循环尾 判断循环首 判断循环尾 循环判断首 循环判断尾").split(' ');
+const QStringList typeFields=Str("参数 成员 程序集变量 类变量 子程序 DLL命令 外部命令 局部变量 全局变量 类").split(' ');
+const QStringList primitives=Str("整数型 字节型 短整数型 长整数型 小数型 双精度小数型 逻辑型 文本型 字节集 日期时间型 子程序指针").split(' ');
+const QStringList constants=Str("常量 图片 声音 外部文件 长文本").split(' ');
+bool eq(const Str &a,const Str &b) {return !a.compare(b,Qt::CaseInsensitive);}
+Symbol make(Str name,Str kind,Str type={},Str owner={}) {
+    Symbol s;
+    s.name=name;s.category=kind;s.owner=owner;s.type=type;
+    s.initials=CompletionIndex::initials(name);
+    return s;
+}
+Str signature(const Symbol &s,int active=-1) {
+    auto args=s.args;
+    if(s.variadic) args<<"…";
+    if(active>=0 && active<args.size()) args[active]="【"+args[active]+"】";
+    Str result=s.name;
+    if(s.callable) result+=" ("+args.join(", ")+")";
+    if(!s.type.isEmpty()) result+="  →  "+s.type;
+    return result;
+}
+}
+Str Symbol::description() const {
+    auto where=owner.isEmpty()?unit:owner;
+    auto desc=category+"    "+signature(*this);
+    if(!where.isEmpty()) desc+="    "+where;
+    if(!file.isEmpty()) desc+="    "+file+(line>0?" ("+Str::number(line)+")":"");
+    if(!help.isEmpty()) desc+="\n"+help;
+    return desc;
+}
+Str CompletionIndex::initials(const Str &name) {
+    // GB 2312 Level 1 characters are ordered by pronunciation. Keep
+    // non-Han names, digits, underscores, and characters outside that table.
+    static constexpr int ranges[]{-20319,-20284,-19776,-19219,-18711,-18527,-18240,-17923,-17418,-16475,
+        -16213,-15641,-15166,-14923,-14915,-14631,-14150,-14091,-13319,-12839,-12557,-11848,-11056};
+    static const char letters[]="abcdefghjklmnopqrstwxyz";
+    static auto codec=QTextCodec::codecForName("GB18030");
+    Str out;
+    for(auto c:name) {
+        if(c.unicode()<128 || !codec) {out+=c.toLower();continue;}
+        auto b=codec->fromUnicode(&c,1);
+        if(b.size()==2) {
+            int key=uchar(b[0])*256+uchar(b[1])-65536;
+            if(key>=ranges[0] && key<=-10247 && uchar(b[1])>=0xa1) {
+                out+=QLatin1Char(letters[std::upper_bound(std::begin(ranges),std::end(ranges),key)-ranges-1]);
+                continue;
+            }
+        }
+        out+=c;
+    }
+    return out;
+}
+QVector<Symbol> CompletionIndex::parse(const Str &file,const Str &text) {
+    QVector<Symbol> result;
+    Str unit,owner,record,scope;
+    int method=-1,n=0;
+    for(auto line:text.split('\n')) {
+        ++n;
+        auto trimmed=line.trimmed();
+        if(!trimmed.startsWith('.') && !trimmed.startsWith("．")) continue;
+        Line l;
+        try {l=splitLine(line,n,file);} catch(const Error &) {continue;}
+        auto &tag=l.directive;
+        if(!declarations.contains(tag) || l.name().isEmpty()) continue;
+        auto &f=l.fields;
+        auto sym=make(l.name(),tag,f.value(1));
+        sym.file=file;sym.line=n;sym.help=l.comment;
+        bool saved=false;
+        if(tag=="程序集" || tag=="类") {
+            unit=sym.name;
+            owner=tag=="类"?unit:Str{};
+            method=-1;scope.clear();record.clear();
+            sym.visible=f.value(2).contains("公开");
+            sym.unit=unit;
+        } else if(tag=="子程序" || tag=="DLL命令" || tag=="外部命令") {
+            sym.unit=unit;
+            sym.owner=tag=="子程序"?owner:Str{};
+            sym.callable=true;
+            sym.visible=f.value(tag=="子程序"?2:tag=="外部命令"?5:4).contains("公开");
+            if(sym.help.isEmpty()) sym.help=f.value(tag=="子程序"?3:tag=="外部命令"?6:5);
+            scope=sym.name;
+            method=result.size();
+        } else if(tag=="参数" || tag=="局部变量" || tag=="类变量" || tag=="程序集变量" ||
+                  tag=="全局变量" || tag=="成员") {
+            if(sym.type.isEmpty()) sym.type="整数型";
+            auto flags=f.value(2);
+            if(tag=="参数" || tag=="局部变量") {
+                if(method<0) continue;
+                sym.scope=scope;sym.unit=unit;
+                if(tag=="参数") {
+                    Str arg=sym.name+" "+sym.type;
+                    if(flags.contains("参考") || flags.contains("传址")) arg+=" 参考";
+                    if(flags.contains("数组")) arg+=" 数组";
+                    if(flags.contains("可空")) arg="["+arg+"]";
+                    result[method].args<<arg;
+                }
+            } else if(tag=="成员") sym.owner=record;
+            else if(tag!="全局变量") {sym.unit=unit;sym.owner=owner;}
+            sym.visible=tag=="成员" || flags.contains("公开");
+            if(tag=="参数"?flags.contains("数组"):!f.value(3).isEmpty()) sym.type+="[]";
+            if(sym.help.isEmpty()) sym.help=f.value(tag=="参数"?3:4);
+        } else if(tag=="数据类型") {
+            record=sym.name;sym.type.clear();sym.visible=f.value(1).contains("公开");
+            if(sym.help.isEmpty()) sym.help=f.value(2);
+        } else if(constants.contains(tag)) {
+            sym.visible=f.value(2).contains("公开");
+            sym.type=(tag=="常量")?f.value(1).left(48):(tag=="长文本"?"文本型":"字节集");
+        } else saved=true;
+        if(!saved) result.append(sym);
+    }
+    return result;
+}
+void CompletionIndex::update(const Str &file,const Str &text) {sources[file]=parse(file,text);}
+void CompletionIndex::addModule(const Project &p,const Str &module) {
+    QVector<Symbol> exports;
+    for(const auto &file:p.paths("源码")) {
+        auto list=parse(file,utf8(p.files.value(file)));
+        QSet<Str> types;
+        for(auto &s:list) {
+            if(!s.visible || !s.scope.isEmpty() || s.category=="程序集") continue;
+            if(s.category=="类" || s.category=="数据类型") types.insert(s.name);
+            if(!s.owner.isEmpty() && !types.contains(s.owner)) continue;
+            s.unit=module;
+            s.file.clear();s.line=0;
+            exports<<s;
+        }
+    }
+    sources["#"+module]=std::move(exports);
+}
+void CompletionIndex::updateForms(const Project &p) {
+    forms.clear();windowUnits.clear();
+    for(auto &file:p.paths("窗口")) {
+        auto form=json(p.files.value(file));
+        auto name=form["名称"].toString();
+        auto unit=form["程序集"].toString();
+        windowUnits[unit]=name;
+        auto window=make(name,"窗口",name);
+        window.file=file;window.unit=unit;forms<<window;
+        auto self=make("本窗口","窗口",name);
+        self.file=file;self.unit=unit;self.visible=false;forms<<self;
+        for(auto c:form["组件"].toArray()) {
+            auto ctrl=c.toObject();
+            auto sym=make(ctrl["名称"].toString(),"组件",ctrl["类型"].toString(),name);
+            sym.unit=unit;sym.file=file;
+            forms<<sym;
+        }
+    }
+}
+void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
+    sources.clear();sdk.clear();windowTypes.clear();
+    for(auto &file:p.paths("源码")) update(file,utf8(p.files.value(file)));
+    updateForms(p);
+    for(auto &t:primitives) sdk<<make(t,"数据类型");
+    for(auto &t:declarations) sdk<<make(t,"声明");
+    for(auto &t:controlFlow) {
+        auto s=make(t,"流程控制");
+        s.callable=t!="否则" && t!="默认" && !t.endsWith("结束");
+        sdk<<s;
+    }
+    for(auto name:{"真","假"}) sdk<<make(name,"逻辑值","逻辑型");
+    for(auto &lib:libs) {
+        auto command=[&](int id,Str owner={}) {
+            auto name=lib.commands.value(id);
+            if(name.isEmpty()) return;
+            auto sig=lib.signatures.value(id);
+            auto s=make(name,"命令",sig.result,owner);
+            s.callable=true;s.args=sig.args;s.variadic=sig.variadic;
+            s.help=lib.help.value(id);s.unit=lib.caption;
+            sdk<<s;
+        };
+        QSet<int> members;
+        for(int i=0;i<lib.types.size();++i) {
+            auto type=lib.types[i];
+            if(type.isEmpty()) continue;
+            sdk<<make(type,"数据类型");
+            auto props=lib.props.value(i+1);
+            if(props.contains("左边") && props.contains("顶边")) windowTypes.insert(type);
+            for(int j=0;j<props.size();++j) {
+                auto name=props[j];
+                if(name.isEmpty()) continue;
+                auto kind=lib.propTypes.value(i+1).value(j);
+                if(kind.isEmpty()) {
+                    if(QStringList{"左边","顶边","宽度","高度","颜色","位置","现行选中项"}.contains(name)) kind="整数型";
+                    if(QStringList{"标题","内容","标记","被选择文本"}.contains(name)) kind="文本型";
+                    if(QStringList{"禁止","可视","选中"}.contains(name)) kind="逻辑型";
+                }
+                sdk<<make(name,"属性",kind,type);
+            }
+            for(int id:lib.members.value(i+1)) {
+                members.insert(id);command(id,type);
+            }
+        }
+        for(int i=0;i<lib.commands.size();++i)
+            if(lib.group.value(i,1)>0 && !members.contains(i) && !controlFlow.contains(lib.commands[i])) command(i);
+        for(auto &c:lib.constants) if(!c.isEmpty()) sdk<<make(c,"常量");
+    }
+}
+
+
+Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int column,bool force,bool definition) const {
+    Suggestions out;
+    column=qBound(0,column,text.size());
+    out.start=out.end=column;
+    QVector<Token> before;
+    for(auto &t:Lexer(text).all()) {
+        if(t.kind==K::End || t.offset>column) break;
+        int last=t.offset+t.length;
+        if((t.kind==K::Comment || t.kind==K::Invalid) && column>t.offset) return out;
+        if((t.kind==K::Text || t.kind==K::Date) && column>t.offset && column<last) return out;
+        if(t.trivia()) continue;
+        if((t.kind==K::Identifier || t.kind==K::Directive || t.kind==K::Boolean) && column<=last &&
+           (definition || column>t.offset)) {
+            out.directive=t.kind==K::Directive;
+            out.start=t.offset+int(out.directive);out.end=last;
+            out.prefix=text.mid(out.start,(definition?last:column)-out.start);
+            break;
+        }
+        if(t.offset>=column) break;
+        before<<t;
+    }
+    if(definition && out.prefix.isEmpty()) return out;
+    if(before.size()==1 && before.front().kind==K::Dot) {out.directive=true;before.clear();}
+    auto previous=before.isEmpty()?K::End:before.last().kind;
+    bool member=previous==K::Dot;
+    bool constant=previous==K::Hash;
+    bool pointer=previous==K::Ampersand;
+    bool typed=false,flags=false;
+    QStringList permittedFlags;
+    if(!before.isEmpty() && before.first().kind==K::Directive) {
+        auto tag=before.first().spelling.mid(1);
+        if(declarations.contains(tag)) {
+            int commas=0;
+            for(auto &t:before) if(t.kind==K::Comma) ++commas;
+            typed=commas==1 && typeFields.contains(tag);
+            if(commas==2) {
+                if(tag=="参数") permittedFlags=QStringList{"参考","可空","数组","传址"};
+                if(tag=="程序集变量" || tag=="局部变量") permittedFlags<<"静态";
+                if(tag=="成员") permittedFlags<<"参考";
+                if(tag=="全局变量" || tag=="常量" || tag=="类" || tag=="子程序") permittedFlags<<"公开";
+            }
+            if((tag=="DLL命令" && commas==4) || (tag=="外部命令" && commas==5) ||
+               (tag=="数据类型" && commas==1)) permittedFlags<<"公开";
+            if(tag=="外部命令" && commas==4) permittedFlags=QStringList{"Windows","Linux","macOS"};
+            flags=!permittedFlags.isEmpty();
+            if(!typed && !flags && !definition && tag!="常量") return out;
+        }
+    }
+    Str unit,scope;
+    QMap<Str,Str> bases;
+    for(auto it=sources.cbegin();it!=sources.cend();++it) for(auto &s:it.value()) {
+        if(s.category=="类" && !s.type.isEmpty()) bases[s.name]=s.type;
+        if(it.key()!=file || s.line>line) continue;
+        if(s.category=="程序集" || s.category=="类") {unit=s.name;scope.clear();}
+        if(s.callable) scope=s.name;
+    }
+    for(auto &name:windowUnits) bases[name]="窗口";
+    auto derive=[&](Str type) {
+        QStringList chain;
+        if(type.endsWith("[]")) type.chop(2);
+        while(!type.isEmpty() && !chain.contains(type)) {
+            chain<<type;
+            type=bases.value(type);
+        }
+        return chain;
+    };
+    auto inClass=derive(unit);
+    auto each=[&](auto visit) {
+        for(auto it=sources.cbegin();it!=sources.cend();++it)
+            for(auto &s:it.value()) visit(s);
+        for(auto &s:forms) visit(s);
+        for(auto &s:sdk) visit(s);
+    };
+    auto rank=[&](const Symbol &s,const QStringList &chain) {
+        if(!chain.isEmpty()) {
+            if(s.owner.isEmpty()) return 100;
+            if(!s.visible && !inClass.contains(s.owner)) return 100;
+            int level=chain.indexOf(s.owner);
+            if(level>=0) return level;
+            if(s.owner=="窗口" && s.callable && windowTypes.contains(chain.first())) return 20;
+            return 100;
+        }
+        if(!s.scope.isEmpty()) return s.file==file && s.unit==unit && s.scope==scope?0:100;
+        if(!s.owner.isEmpty()) {
+            if(s.category=="组件") return s.unit==unit?2:100;
+            if(!inClass.contains(s.owner)) return 100;
+            return inClass.indexOf(s.owner)+1;
+        }
+        if(s.category=="类变量" || s.category=="程序集变量") return s.unit==unit?1:100;
+        if(s.category=="窗口" && !s.visible && s.unit!=unit) return 100;
+        if(s.unit==unit && !unit.isEmpty()) return 2;
+        if(s.file==file) return 3;
+        if(!s.file.isEmpty()) return 4;
+        return 5;
+    };
+    auto resolve=[&](const Str &name,const QStringList &chain,bool call) {
+        const Symbol *best=nullptr;
+        int score=100;
+        each([&](const Symbol &s){
+            if(!eq(s.name,name) || (call && !s.callable)) return;
+            int distance=rank(s,chain);
+            if(distance<score) {score=distance;best=&s;}
+        });
+        return best;
+    };
+    // Walk backwards through a receiver, skipping balanced calls and
+    // subscripts. A name to the right of '.' is resolved only on that type.
+    auto receiver=[&](int dot) {
+        QVector<QPair<Str,bool>> parts;
+        for(int i=dot-1;i>=0 && parts.size()<32;) {
+            bool call=false;
+            while(i>=0 && (before[i].kind==K::RightParen || before[i].kind==K::RightBracket)) {
+                auto end=before[i].kind;
+                auto open=end==K::RightParen?K::LeftParen:K::LeftBracket;
+                if(end==K::RightParen) call=true;
+                int depth=1;
+                while(--i>=0) {
+                    if(before[i].kind==end) ++depth;
+                    if(before[i].kind==open && !--depth) break;
+                }
+                --i;
+            }
+            if(i<0 || before[i].kind!=K::Identifier) return QStringList{};
+            parts.prepend({before[i--].spelling,call});
+            if(i<0 || before[i].kind!=K::Dot) break;
+            --i;
+        }
+        QStringList chain;
+        for(auto &part:parts) {
+            auto found=resolve(part.first,chain,part.second);
+            if(!found || found->type.isEmpty()) return QStringList{};
+            chain=derive(found->type);
+        }
+        return chain;
+    };
+    QVector<QPair<int,int>> calls;
+    for(int i=0;i<before.size();++i) {
+        auto k=before[i].kind;
+        if(k==K::LeftParen || k==K::LeftBracket || k==K::LeftBrace) calls.append({i,0});
+        if((k==K::RightParen || k==K::RightBracket || k==K::RightBrace) && !calls.isEmpty()) calls.removeLast();
+        if(k==K::Comma && !calls.isEmpty()) ++calls.last().second;
+    }
+    Str expected;
+    for(int ix=calls.size()-1;ix>=0;--ix) {
+        int pos=calls[ix].first;
+        if(!pos || before[pos].kind!=K::LeftParen) continue;
+        auto &id=before[pos-1];
+        if(id.kind!=K::Identifier && id.kind!=K::Directive) continue;
+        QStringList chain;
+        if(pos>1 && before[pos-2].kind==K::Dot) {
+            chain=receiver(pos-2);
+            if(chain.isEmpty()) break;
+        }
+        auto sym=resolve(id.kind==K::Directive?id.spelling.mid(1):id.spelling,chain,true);
+        if(sym && (!sym->args.isEmpty() || sym->variadic)) {
+            int arg=calls[ix].second;
+            out.signature=Str("第 %1 个参数    ").arg(arg+1)+signature(*sym,sym->variadic?qMin(arg,sym->args.size()):arg);
+            expected=sym->args.value(arg).section(' ',1,1).remove(']');
+        }
+        break;
+    }
+    if(!force && !member && !constant && !pointer && !out.directive && out.prefix.isEmpty()) return out;
+    auto chain=member?receiver(before.size()-1):QStringList{};
+    if(member && chain.isEmpty()) return out;
+    auto prefix=out.prefix.toCaseFolded();
+    struct Match {int score;Symbol s;};
+    QMap<Str,Match> matches;
+    auto collect=[&](const Symbol &s) {
+        if(s.name.isEmpty()) return;
+        if(out.directive!=(s.category=="声明" || s.category=="流程控制")) return;
+        if(flags && s.category!="标志" && !definition) return;
+        if(typed && s.category!="数据类型" && s.category!="类") return;
+        if(!typed && !definition && (s.category=="数据类型" || s.category=="类" || s.category=="程序集")) return;
+        if(!out.directive && !typed && !flags && !definition && constant!=constants.contains(s.category)) return;
+        if(pointer && (!s.callable || !s.owner.isEmpty())) return;
+        int distance=rank(s,chain);
+        if(distance>=100) return;
+        int match=0;
+        auto name=s.name.toCaseFolded();
+        if(!prefix.isEmpty()) {
+            if(name==prefix) match=0;
+            else if(definition) return;
+            else if(name.startsWith(prefix)) match=1;
+            else if(s.initials==prefix) match=2;
+            else if(s.initials.startsWith(prefix)) match=3;
+            else if(name.contains(prefix)) match=4;
+            else if(prefix.size()>1 && s.initials.contains(prefix)) match=5;
+            else return;
+        }
+        int score=match*1000+distance*10+qMin(8,s.name.size());
+        if(!expected.isEmpty() && s.type==expected) score-=12;
+        if(!matches.contains(name) || matches[name].score>score) matches[name]={score,s};
+    };
+    if(flags && !definition) for(auto &name:permittedFlags) collect(make(name,"标志"));
+    else each(collect);
+    QVector<Match> sorted;
+    sorted.reserve(matches.size());
+    for(auto &m:matches) sorted<<m;
+    std::stable_sort(sorted.begin(),sorted.end(),[](auto &x,auto &y){return x.score<y.score;});
+    for(auto &m:sorted) {
+        if(!force && sorted.size()==1 && m.s.name==out.prefix && !m.s.callable) break;
+        if(pointer) m.s.callable=false;
+        out.entries<<m.s;
+    }
+    return out;
+}
+} // namespace e::ide

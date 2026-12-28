@@ -78,7 +78,7 @@ target_compile_definitions(efront PRIVATE
 add_executable(ecc src/main.cpp)
 target_link_libraries(ecc PRIVATE efront)
 add_dependencies(ecc ert)
-add_library(eclassic STATIC src/workbench.cpp src/panes.cpp src/classic.cpp src/editor.cpp src/designer.cpp)
+add_library(eclassic STATIC src/workbench.cpp src/panes.cpp src/classic.cpp src/editor.cpp src/completion.cpp src/designer.cpp)
 target_link_libraries(eclassic PUBLIC eproject Qt5::Widgets)
 add_executable(eide src/ide.cpp)
 target_link_libraries(eide PRIVATE eclassic)

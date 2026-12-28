@@ -69,7 +69,13 @@ struct Library {
     int major = 0, minor = 0;
     QStringList commands, constants, types, categories, help;
     QVector<int> group;
-    QMap<int, QStringList> props, events;
+    struct Signature {
+        Str result;
+        QStringList args;
+        bool variadic=false;
+    };
+    QMap<int, Signature> signatures;
+    QMap<int, QStringList> props, propTypes, events;
     QMap<int, QVector<int>> members;
     static const QStringList &commonEvents();
     int eventIndex(int type,const Str &name) const;
