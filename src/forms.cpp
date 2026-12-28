@@ -1,4 +1,5 @@
 #include "legacy.hpp"
+#include "hierarchy.hpp"
 #include <array>
 
 namespace e::legacy {
@@ -190,11 +191,15 @@ struct TabNames {
     }
     Bytes update(Bytes data,const List &titles) const {
         if(titles==names) return data;
-        require(titles.size()==names.size(),"更改子夹数时需要重新分配组件所属的页");
+        require(!titles.isEmpty() && titles.size()<=4096,"子夹数量必须在 1 至 4096 之间");
         Bytes entries;
-        for(int i=0;i<titles.size();++i) entries+=string(titles.at(i).toString())+details[i];
+        for(int i=0;i<titles.size();++i)
+            entries+=string(titles.at(i).toString())+details.value(i,details.last());
         data.replace(offset,tail-offset,entries);
-        if(advanced) data.replace(80,4,dword(entries.size()+8));
+        if(advanced) {
+            data.replace(80,4,dword(entries.size()+8));
+            data.replace(offset-4,4,dword(titles.size()));
+        } else data.replace(offset-2,2,word(titles.size()));
         return data;
     }
 };
@@ -511,6 +516,30 @@ void registerForms(State &st,Project &p) {
             auto type=meta.contains("类型号")?id(meta["类型号"]):st.names.findType(c["类型"].toString());
             st.names.define(id(c["编号"]),c["名称"].toString(),unit?unit:id(f["窗口编号"]),type);
             controls.append(c);
+        }
+        // Convert named references only on the export copy. Preserve the original
+        // child order and zero separators for every untouched legacy form.
+        Hierarchy hierarchy(controls);
+        for(int i=0;i<controls.size();++i) {
+            auto c=controls.at(i).toObject();
+            if(c["父组件"].toString().isEmpty()) continue;
+            auto node=hierarchy.nodes.at(i);
+            require(hierarchy.valid && node.parent>=0,"父组件不存在或存在循环 "+c["名称"].toString());
+            auto parent=controls.at(node.parent).toObject();
+            auto children=parent["子组件编号"].toArray();
+            auto tabs=parent["页标题"].toArray();
+            require(node.page>=0 && node.page<qMax(tabs.size(),1),"所属子夹不存在 "+c["名称"].toString());
+            int pages=1;
+            for(auto v:children) if(!v.toDouble()) ++pages;
+            while(pages<tabs.size()) {children.append(0);++pages;}
+            int page=0,at=0;
+            for(;at<children.size();++at)
+                if(!children.at(at).toDouble() && page++==node.page) break;
+            children.insert(at,c["编号"]);
+            parent["子组件编号"]=children;
+            c["父组件编号"]=parent["编号"];
+            controls[i]=c;
+            controls[node.parent]=parent;
         }
         f["组件"]=controls;
         p.files[path]=dump(f);

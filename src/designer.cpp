@@ -15,6 +15,16 @@ QVector<QPoint> handles(QRect r) {
     return {r.topLeft(),{r.center().x(),r.top()},r.topRight(),{r.right(),r.center().y()},
             r.bottomRight(),{r.center().x(),r.bottom()},r.bottomLeft(),{r.left(),r.center().y()}};
 }
+QVector<QRect> headings(const Json &c,QRect r,const QFontMetrics &font) {
+    QVector<QRect> result;
+    int x=r.left()+2;
+    for(auto item:c["页标题"].toArray()) {
+        int width=qBound(34,font.horizontalAdvance(item.toString())+18,512);
+        result.append(QRect(x,r.top()+1,width,21));
+        x+=width;
+    }
+    return result;
+}
 QRect box(const Json &c) {
     return {qBound(-10000,c["左边"].toInt(),10000),qBound(-10000,c["顶边"].toInt(),10000),
             qBound(1,c["宽度"].toInt(),16384),qBound(1,c["高度"].toInt(),16384)};
@@ -76,7 +86,22 @@ void Designer::setPropertyValue(const Str &name,const QJsonValue &value) {
         }
     }
     if(name=="宽度" || name=="高度") require(value.toInt()>=1 && value.toInt()<=16384,"尺寸必须在 1 到 16384 之间");
+    if(name=="现行子夹")
+        require(value.toInt()>=0 && value.toInt()<j["页标题"].toArray().size(),"现行子夹超出范围");
+    if(name=="页标题") {
+        require(!value.toArray().isEmpty() && value.toArray().size()<=4096,"子夹数量超出范围");
+        for(auto node:hierarchy.nodes)
+            if(node.parent==current) require(node.page<value.toArray().size(),"要移除的子夹中仍有组件");
+    }
     beginEdit();
+    if(name=="名称" && current>=0) {
+        auto list=form["组件"].toArray();
+        for(int i=0;i<list.size();++i) if(hierarchy.nodes[i].parent==current) {
+            auto child=list.at(i).toObject();
+            if(child.contains("父组件")) {child["父组件"]=value;list[i]=child;}
+        }
+        form["组件"]=list;
+    }
     j[name]=value;
     if(name=="列表项目" && j["现行选中项"].toInt(-1)>=value.toArray().size()) j["现行选中项"]=-1;
     if(name=="页标题" && j["现行子夹"].toInt()>=value.toArray().size()) j["现行子夹"]=0;
@@ -86,6 +111,23 @@ void Designer::setPropertyValue(const Str &name,const QJsonValue &value) {
 void Designer::setTool(const Str &s) {
     addType=s=="指针"?Str{}:s;
     viewport()->setCursor(addType.isEmpty()?Qt::ArrowCursor:Qt::CrossCursor);
+}
+void Designer::attach(Json &c,QRect bounds) const {
+    auto point=frame().topLeft()+QPoint(3,26)+bounds.topLeft();
+    auto controls=form["组件"].toArray();
+    for(auto it=hierarchy.order.crbegin();it!=hierarchy.order.crend();++it) {
+        int index=*it;
+        auto parent=controls.at(index).toObject();
+        if(!parent.contains("页标题") && parent["类型"]!="分组框") continue;
+        auto rect=rectFor(index);
+        if(!hierarchy.nodes[index].active || !clipFor(index).contains(point)) continue;
+        if(parent.contains("页标题") && point.y()<rect.top()+22) continue;
+        c["父组件"]=parent["名称"];
+        if(parent.contains("页标题")) c["所属子夹"]=parent["现行子夹"].toInt();
+        bounds.moveTopLeft(point-rect.topLeft());
+        break;
+    }
+    setBox(c,bounds);
 }
 void Designer::add(const Str &type,QRect r) {
     beginEdit();
@@ -109,7 +151,7 @@ void Designer::add(const Str &type,QRect r) {
     else if(type=="时钟") c["时钟周期"]=1000;
     else c["标题"]=QStringList{"按钮","选择框","单选框","标签","分组框"}.contains(type)?type:Str{};
     if(r.width()<5 || r.height()<5) r.setSize(type=="时钟"?QSize(36,36):type=="画板"?QSize(176,120):QSize(88,32));
-    setBox(c,r);
+    attach(c,r);
     a.append(c);
     form["组件"]=a;
     select(a.size()-1);
@@ -121,7 +163,21 @@ void Designer::removeSelected() {
     if(current<0) return;
     beginEdit();
     auto a=form["组件"].toArray();
-    for(int i=a.size()-1;i>=0;--i) if(selection.contains(i)) a.removeAt(i);
+    QSet<qint64> removed;
+    for(int i:hierarchy.order) {
+        if(selection.contains(hierarchy.nodes[i].parent)) selection.insert(i);
+        auto id=qint64(a.at(i).toObject()["编号"].toDouble());
+        if(id && selection.contains(i)) removed.insert(id);
+    }
+    for(int i=a.size()-1;i>=0;--i) {
+        if(selection.contains(i)) {a.removeAt(i);continue;}
+        auto c=a.at(i).toObject();
+        auto children=c["子组件编号"].toArray();
+        if(children.isEmpty()) continue;
+        for(int j=children.size()-1;j>=0;--j)
+            if(removed.contains(qint64(children.at(j).toDouble()))) children.removeAt(j);
+        c["子组件编号"]=children;a[i]=c;
+    }
     form["组件"]=a;
     select(-1);
     endEdit();
@@ -137,7 +193,9 @@ void Designer::paste(Json c) {
     int n=1;
     while(names.contains(type+Str::number(n))) ++n;
     c["名称"]=type+Str::number(n);
-    c.remove("原格式");c.remove("编号");
+    for(auto key:{"原格式","编号","子组件编号","父组件编号","父组件","所属子夹"}) c.remove(key);
+    if(current>=0) area.translate(hierarchy.nodes[current].offset);
+    attach(c,area);
     beginEdit();
     a.append(c);
     form["组件"]=a;
@@ -199,11 +257,21 @@ QRect Designer::frame() const {
     return QRect(12-horizontalScrollBar()->value(),12-verticalScrollBar()->value(),size.width(),size.height());
 }
 QRect Designer::rectFor(int i) const {
-    return i<0?frame():box(form["组件"].toArray().at(i).toObject()).translated(frame().topLeft()+QPoint(3,26));
+    return i<0?frame():box(form["组件"].toArray().at(i).toObject()).translated(
+        frame().topLeft()+QPoint(3,26)+hierarchy.nodes.value(i).offset);
+}
+QRect Designer::clipFor(int i) const {
+    auto r=rectFor(i);
+    for(int j=hierarchy.nodes[i].parent;j>=0;j=hierarchy.nodes[j].parent) {
+        auto parent=rectFor(j);
+        if(form["组件"].toArray().at(j).toObject().contains("页标题")) parent.adjust(2,22,-2,-2);
+        r=r.intersected(parent);
+    }
+    return r.intersected(frame().adjusted(3,26,-3,-3));
 }
 int Designer::hit(QPoint p) const {
-    auto a=form["组件"].toArray();
-    for(int i=0;i<a.size();++i) if(rectFor(i).contains(p)) return i;
+    for(auto it=hierarchy.order.crbegin();it!=hierarchy.order.crend();++it)
+        if(hierarchy.nodes[*it].active && clipFor(*it).contains(p)) return *it;
     return -1;
 }
 int Designer::handleAt(QPoint p) const {
@@ -213,6 +281,7 @@ int Designer::handleAt(QPoint p) const {
     return -1;
 }
 void Designer::refresh() {
+    hierarchy=Hierarchy(form["组件"].toArray());
     horizontalScrollBar()->setPageStep(viewport()->width());
     verticalScrollBar()->setPageStep(viewport()->height());
     auto size=box(form).size()+QSize(32,32);
@@ -269,6 +338,21 @@ void Designer::drawControl(QPainter &p,const Json &c,const QRect &r) const {
         o.state=QStyle::State_Enabled|(c["选中"].toBool()?QStyle::State_On:QStyle::State_Off);
         style()->drawPrimitive(kind=="选择框"?QStyle::PE_IndicatorCheckBox:QStyle::PE_IndicatorRadioButton,&o,&p);
         p.drawText(r.adjusted(18,0,-1,0),Qt::AlignVCenter,text);
+    } else if(kind=="选择夹" || kind=="高级选择夹") {
+        auto body=r.adjusted(0,21,0,0);
+        edge(p,body);
+        auto titles=c["页标题"].toArray();
+        auto tabs=headings(c,r,p.fontMetrics());
+        for(int i=0;i<tabs.size();++i) {
+            auto tab=tabs.at(i);
+            bool active=i==c["现行子夹"].toInt();
+            if(!active) tab.adjust(0,2,0,-1);
+            p.fillRect(tab,active?QColor("#efefef"):QColor("#ddd"));
+            edge(p,tab);
+            if(active) p.fillRect(tab.adjusted(2,tab.height()-2,-2,1),QColor("#efefef"));
+            p.setPen(Qt::black);
+            p.drawText(tab,Qt::AlignCenter,titles.at(i).toString());
+        }
     } else if(kind=="进度条") {
         edge(p,r,false);
         for(int x=r.left()+2;x<r.center().x();x+=9) p.fillRect(x,r.top()+2,7,r.height()-4,QColor("#000080"));
@@ -305,13 +389,17 @@ void Designer::paintEvent(QPaintEvent *) {
     for(int x=area.left()+((visible.left()-area.left())/8)*8;x<=visible.right();x+=8)
         for(int y=area.top()+((visible.top()-area.top())/8)*8;y<=visible.bottom();y+=8) p.drawPoint(x,y);
     auto a=form["组件"].toArray();
-    for(int i=a.size()-1;i>=0;--i) {
-        auto r=rectFor(i);
-        if(visible.intersects(r)) drawControl(p,a[i].toObject(),r);
+    for(auto i:hierarchy.order) {
+        if(!hierarchy.nodes[i].active) continue;
+        auto clip=clipFor(i);
+        if(!visible.intersects(clip)) continue;
+        p.save();p.setClipRect(clip,Qt::IntersectClip);
+        drawControl(p,a.at(i).toObject(),rectFor(i));
+        p.restore();
     }
     p.restore();
     if(selection.isEmpty()) drawHandles(p,frame());
-    else for(int i:selection) drawHandles(p,rectFor(i));
+    else for(int i:selection) if(hierarchy.nodes.value(i).active) drawHandles(p,rectFor(i));
     if(dragging==10) {
         p.setBrush(Qt::NoBrush);p.setPen(QPen(Qt::black,1,Qt::DashLine));
         p.drawRect(geometry);
@@ -332,6 +420,13 @@ void Designer::mousePressEvent(QMouseEvent *e) {
         }
         select(i);
         if(i<0) return;
+        if(selected().contains("页标题")) {
+            auto tabs=headings(selected(),rectFor(i),fontMetrics());
+            for(int page=0;page<tabs.size();++page) if(tabs[page].contains(start)) {
+                setPropertyValue("现行子夹",page);
+                return;
+            }
+        }
         dragging=8;
     }
     beginEdit();

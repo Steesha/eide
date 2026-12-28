@@ -22,14 +22,22 @@ public:
     bool valid=true;
     explicit Hierarchy(const QJsonArray &items):nodes(items.size()) {
         QMap<qint64,int> byId;
+        QMap<QString,int> byName;
         for(int i=0;i<items.size();++i) {
             auto id=qint64(items.at(i).toObject()["编号"].toDouble());
             if(id) byId[id]=i;
+            auto name=items.at(i).toObject()["名称"].toString();
+            if(!name.isEmpty()) byName[name.toCaseFolded()]=i;
             order.append(i);
         }
         for(int i=0;i<items.size();++i) {
             auto c=items.at(i).toObject();
             nodes[i].parent=byId.value(qint64(c["父组件编号"].toDouble()),-1);
+            if(!c["父组件"].toString().isEmpty()) {
+                // New UTF-8 forms need no allocated legacy identifiers.
+                nodes[i].parent=byName.value(c["父组件"].toString().toCaseFolded(),-1);
+                if(nodes[i].parent<0) valid=false;
+            }
             int page=0;
             for(auto v:c["子组件编号"].toArray()) {
                 auto n=qint64(v.toDouble());
@@ -37,6 +45,9 @@ public:
                 auto j=byId.value(n,-1);
                 if(j>=0) nodes[j].page=page;
             }
+        }
+        for(int i=0;i<items.size();++i) {
+            if(items.at(i).toObject().contains("所属子夹")) nodes[i].page=items.at(i).toObject()["所属子夹"].toInt();
         }
         for(int i=0;i<items.size();++i) {
             auto &node=nodes[i];

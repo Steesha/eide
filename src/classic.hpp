@@ -1,6 +1,7 @@
 #pragma once
 #include "syntax.hpp"
 #include "completion.hpp"
+#include "hierarchy.hpp"
 #include <QtWidgets>
 
 namespace e::ide {
@@ -42,6 +43,7 @@ public:
 };
 class Designer:public QAbstractScrollArea {
     Json form;
+    Hierarchy hierarchy{List{}};
     int current=-1;
     QSet<int> selection;
     QPoint start,offset;
@@ -54,6 +56,8 @@ class Designer:public QAbstractScrollArea {
     void drawHandles(QPainter &,const QRect &) const;
     QRect frame() const;
     QRect rectFor(int index) const;
+    QRect clipFor(int index) const;
+    void attach(Json &control,QRect bounds) const;
     int hit(QPoint p) const;
     int handleAt(QPoint pos) const;
     void beginEdit();

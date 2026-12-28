@@ -15,6 +15,44 @@ public:
         check(temp.isValid(),"创建临时工程");
         auto path=temp.filePath("问候.eproj");
         Project::read("examples/窗口问候/窗口问候.eproj").write(path);
+        Designer pages({{"名称","窗口"},{"宽度",460},{"高度",340}});
+        pages.resize(600,420);
+        pages.show();flush();
+        pages.add("选择夹",{40,40,260,204});
+        pages.add("按钮",{60,72,80,30});
+        check(pages.selected()["父组件"]=="选择夹1" && pages.selected()["左边"]==20 &&
+              pages.selected()["顶边"]==32 && pages.selected()["所属子夹"]==0,"按相对坐标创建子组件");
+        pages.select(0);pages.setPropertyValue("现行子夹",1);
+        pages.add("编辑框",{60,72,80,30});
+        check(pages.selected()["所属子夹"]==1,"添加组件到第二页");
+        auto clickPage=[&](QPoint pos){QTest::mouseClick(pages.viewport(),Qt::LeftButton,Qt::NoModifier,pos);flush();};
+        clickPage({95,121});
+        check(pages.selected()["类型"]=="编辑框","第二页命中编辑框");
+        clickPage({70,89});
+        check(pages.selected()["现行子夹"]==0,"单击选择夹切页");
+        clickPage({95,121});
+        check(pages.selected()["类型"]=="按钮","切页后命中重叠的按钮");
+        pages.select(0);
+        pages.setPropertyValue("名称","容器");
+        check(pages.data()["组件"].toArray().at(2).toObject()["父组件"]=="容器","更改父组件名称");
+        pages.removeSelected();
+        check(pages.data()["组件"].toArray().isEmpty(),"删除容器同时移除子组件");
+        pages.undo();
+        check(pages.data()["组件"].toArray().size()==3,"还原组件层级");
+        auto sample=Project::create("嵌套",true);
+        auto layout=pages.data();
+        layout["程序集"]="窗口程序集1";layout["名称"]="_启动窗口";
+        auto formPath=sample.paths("窗口").first();
+        sample.files[formPath]=dump(layout);
+        sample.files[sample.paths("源码").first()]=".版本 2\n.程序集 窗口程序集1\n";
+        auto nested=encodeLegacy(sample,libraryPath());
+        auto decoded=decodeLegacy(nested,libraryPath());
+        auto children=json(decoded.files[decoded.paths("窗口").first()])["组件"].toArray();
+        Hierarchy tree(children);
+        check(tree.valid && tree.nodes.size()==3 && tree.nodes[1].parent==0 && tree.nodes[2].parent==0 &&
+              tree.nodes[2].page==1 && tree.nodes[1].active && !tree.nodes[2].active &&
+              encodeLegacy(decoded,libraryPath())==nested,"页号、父子关系和旧格式往返");
+        pages.close();
         Workbench w;
         w.open(path);w.show();flush();
         check(w.editor() && w.docs->count()==2 && !w.palettePane->isVisible(),"启动与代码页");
