@@ -137,7 +137,8 @@ struct LibraryUse {
         QStringList missing;
         for(const auto &name:lib.types) {
             if(!name.isEmpty() && types.contains(name.toCaseFolded()) && !nativeWidgets().contains(name) &&
-               !port.enums.contains(port.types.indexOf(name)+1))
+               !port.enums.contains(port.types.indexOf(name)+1) &&
+               !port.nativeTypes.contains(port.types.indexOf(name)+1))
                 missing<<"类型 "+name;
         }
         for(int i=0;i<lib.commands.size();++i) {

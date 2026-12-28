@@ -23,7 +23,10 @@ T Generator::resolve(const Str &name,bool result) const {
     require(i>0 && i<int(Array),"LLVM 暂不支持此类型 "+name);
     return T(i);
 }
-Str Generator::typeName(T t) const {return t>=Named?aggregates[t].name:types.value(t);}
+Str Generator::typeName(T t) const {
+    if(nativeObject(t)) return nativeTypes[t].name;
+    return t>=Named?aggregates[t].name:types.value(t);
+}
 Type *Generator::type(T t) {
     switch(t) {
     case Void:return b.getVoidTy();
@@ -82,12 +85,15 @@ Value *Generator::indices(const QVector<Value*> &values) {
 void Generator::initArray(const Slot &a) {
     QVector<Value*> dims;
     for(auto d:a.dims) dims.append(b.getInt32(d));
-    auto make=a.elem>=Named?static_cast<Value*>(aggregates[a.elem].create):zero(Pointer);
+    Value *make=zero(Pointer);
+    if(a.elem>=Named) make=aggregates[a.elem].create;
+    else if(nativeObject(a.elem)) make=nativeTypes[a.elem].create;
     auto v=runtime("e_array",type(Array),{b.getInt32(managed(a.elem)),b.getInt32(dims.size()),indices(dims),make});
     b.CreateStore(v,a.addr);
 }
 void Generator::initialize(const Slot &a) {
     if(a.t==Array) initArray(a);
+    else if(nativeObject(a.t) && !a.refField) b.CreateStore(b.CreateCall(nativeTypes[a.t].create),a.addr);
     else if(a.t>=Named && !a.refField) b.CreateStore(b.CreateCall(aggregates[a.t].create),a.addr);
     else b.CreateStore(zero(a.t),a.addr);
 }
@@ -272,7 +278,7 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object,bool di
         auto x=args.value(i);
         if(x.empty()) {
             require(p.optional,"缺少参数 "+p.name);
-            if(p.ref || p.t==Array || p.t>=Named) {
+            if(p.ref || p.t==Array || p.t>=Native) {
                 Slot slot(p.t,alloc(type(p.t),"omitted"),p.elem);
                 if(p.t==Array) slot.dims<<0;
                 initialize(slot);
@@ -370,7 +376,7 @@ void Generator::mainFunction() {
     fn=Function::Create(sig,Function::ExternalLinkage,"main",module);
     at(block("entry"));
     runtime("e_start",type(Void),{fn->getArg(0),fn->getArg(1)});
-    for(auto &a:globals) if(a.t==Array || a.t>=Named) initialize(a);
+    for(auto &a:globals) if(a.t==Array || a.t>=Native) initialize(a);
     if(!forms.isEmpty()) {
         auto json=QJsonDocument(forms).toJson(QJsonDocument::Compact);
         runtime("e_ui_init",type(Void),{fn->getArg(0),fn->getArg(1),b.CreateGlobalString(json.toStdString())});

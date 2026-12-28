@@ -289,6 +289,7 @@ public:
                             for(Id j=0;j<ne;++j) {
                                 int entry=fields+28*j;
                                 auto item=name(entry+8);
+                                x.enumOrder[i+1]<<item;
                                 if(!item.isEmpty()) x.enums[i+1].insert(item,qint32(u(entry+24)));
                             }
                     }
@@ -406,14 +407,16 @@ Json Library::references(const QSet<Str> &used) const {
     record("签名",typespec);
     record("常量",select(constants));
     record("类型",select(types));
-    Json enumeration;
+    Json enumeration,order;
     for(auto it=enums.cbegin();it!=enums.cend();++it) {
         if(!used.contains(types.value(it.key()-1))) continue;
         Json values;
         for(auto entry=it->cbegin();entry!=it->cend();++entry) values[entry.key()]=entry.value();
         enumeration[Str::number(it.key())]=values;
+        if(enumOrder.contains(it.key())) order[Str::number(it.key())]=List::fromStringList(enumOrder[it.key()]);
     }
     record("枚举",enumeration);
+    record("枚举顺序",order);
     Json properties;
     for(auto it=props.cbegin();it!=props.cend();++it) {
         if(!used.contains(types.value(it.key()-1))) continue;
@@ -469,6 +472,8 @@ void Library::applyReferences(const Json &reference) {
         auto entries=it->toObject();
         if(enums.contains(id)) continue;
         for(auto e=entries.begin();e!=entries.end();++e) enums[id][e.key()]=e->toInt();
+        for(auto name:reference["枚举顺序"].toObject()[it.key()].toArray())
+            enumOrder[id]<<name.toString();
     }
     auto fields=reference["属性"].toObject();
     for(auto it=fields.begin();it!=fields.end();++it)

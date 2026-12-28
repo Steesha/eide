@@ -312,7 +312,10 @@ struct Decoder {
             auto t=r.u32(),v=r.u32();
             int lib=int(t>>16)-1;
             if(lib>=0 && lib<symbols.libs.size()) {
-                auto item=symbols.libs.at(lib).enums.value(int(t&65535)).key(qint32(v));
+                auto &api=symbols.libs.at(lib);
+                auto id=int(t&65535);
+                auto names=api.enumOrder.value(id);
+                auto item=names.isEmpty()?api.enums.value(id).key(qint32(v)):names.value(int(v-1));
                 if(!item.isEmpty()) {
                     x={Expr::Constant,symbols.type(t)+"."+item};
                     break;
@@ -483,7 +486,11 @@ struct Encoder {
                 auto name=x.text.section('.',1);
                 require(lib>=0 && lib<s.libs.size() && s.libs[lib].enums.value(t&65535).contains(name),
                         "未知枚举项 "+x.text);
-                b+='\x23'+dword(t)+dword(s.libs[lib].enums.value(t&65535).value(name));
+                auto &library=s.libs[lib];
+                auto order=library.enumOrder.value(t&65535);
+                int ordinal=order.indexOf(name)+1;
+                require(ordinal || order.isEmpty(),"枚举顺序缺少 "+x.text);
+                b+='\x23'+dword(t)+dword(ordinal?ordinal:library.enums.value(t&65535).value(name));
             } else if(auto n=constantId(x.text)) {
                 mark(code.constants); b+='\x1b'+dword(n);
             } else {

@@ -405,13 +405,31 @@ V Generator::builtin(const Expr &call) {
         for(int i=0;i<3;++i) value=b.CreateOr(value,b.CreateShl(b.CreateAnd(n(i),255),8*i));
         return {Int,value};
     }
-    if(name=="调试输出" || name=="输出调试文本" || name=="标准输出") {
-        bool standard=name=="标准输出";
-        int start=standard && args.size()>1?1:0;
-        for(int i=start;i<args.size();++i) {
-            if(i>start && !standard)
+    if(name=="标准输入") {
+        arity(0,1);
+        return managedCall("e_console_input",{n(0,1)});
+    }
+    if(name=="标准输出") {
+        arity(1,4096);
+        int first=args.size()>1?1:0;
+        auto device=first?n(0,1):b.getInt32(1);
+        for(int i=first;i<args.size();++i) runtime("e_console",type(Void),{s(i),device});
+        return {};
+    }
+    if(name=="检查" || name=="暂停") {
+        bool check=name=="检查";
+        arity(check,check);
+        if(check) {
+            auto failed=b.CreateNot(convert(arg(0),Bool).v);
+            runtime("e_check",type(Void),{b.CreateZExt(failed,type(Int)),str(proc?proc->method->head.location():Str())});
+        }
+        return {};
+    }
+    if(name=="调试输出" || name=="输出调试文本") {
+        for(int i=0;i<args.size();++i) {
+            if(i)
                 runtime("e_print",type(Void),{literal(" ").v,b.getInt32(0)});
-            runtime("e_print",type(Void),{s(i),b.getInt32(!standard && i+1==args.size())});
+            runtime("e_print",type(Void),{s(i),b.getInt32(i+1==args.size())});
         }
         return {};
     }

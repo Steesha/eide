@@ -78,7 +78,7 @@ struct Library {
         bool variadic=false;
         // The typed interface is read from the SDK or the native implementation.
         // A project only stores an editing snapshot.
-        struct Parameter { Id type,flags; };
+        struct Parameter { Id type,flags; int initial=0; };
         struct Abi {
             Id result=0, flags=0;
             QVector<Parameter> parameters;
@@ -90,8 +90,12 @@ struct Library {
     };
     QMap<int, Signature> signatures;
     QMap<int,Str> nativeSymbols;
+    // One-based SDK type ordinal -> trusted, zero-argument native constructor.
+    QMap<int,Str> nativeTypes;
     QMap<Str,QJsonValue> constantValues;
     QMap<int,QMap<Str,int>> enums;
+    // .e stores one-based entry ordinals, not the enum's numeric values.
+    QMap<int,QStringList> enumOrder;
     struct Translation {Str name, owner, help;};
     QVector<Translation> completions;
     Str interfaceData;

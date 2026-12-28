@@ -101,6 +101,12 @@ V Generator::command(const Expr &call) {
     auto args=call.args.mid(1);
     auto name=call.text;
     auto object=expr(call.args[0]);
+    if(nativeObject(object.t)) {
+        const auto &methods=nativeTypes[object.t].methods;
+        auto cmd=methods.constFind(key(name));
+        require(cmd!=methods.cend(),"未移植支持库方法 "+typeName(object.t)+"."+name);
+        return invokeNative(*cmd,args,object.v);
+    }
     if(object.t>=Named) {
         auto f=member(object.t,name);
         require(f,"未声明方法 "+typeName(object.t)+"."+name);

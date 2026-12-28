@@ -2,7 +2,27 @@
 
 namespace e::ir {
 void Generator::line(const Line &l) {
-    if(l.text.isEmpty() || l.directive=="禁用" || l.directive=="草稿") return;
+    if(l.text.isEmpty() || l.directive=="草稿") return;
+    if(l.directive=="禁用" || (!flow.isEmpty() && !flow.last().end)) {
+        // Disabling a header removes the branch, not the statements inside
+        // it. Binary .e files have no disable flag on .否则 or .如果真结束.
+        auto disabled=l.directive=="禁用";
+        auto inner=disabled?splitLine(l.text.mid(3),l.number,l.file):l;
+        auto tag=inner.directive;
+        if(disabled && (tag=="如果" || tag=="如果真" || tag=="判断开始" ||
+           tag=="计次循环首" || tag=="变量循环首" || tag=="判断循环首" || tag=="循环判断首")) {
+            flow.append(Flow(inner));
+            return;
+        }
+        if(!flow.isEmpty() && !flow.last().end) {
+            auto open=flow.last().tag;
+            if((tag=="否则" && open=="如果") || ((tag=="判断" || tag=="默认") && open=="判断开始")) return;
+            auto close=open.endsWith("首")?open.left(open.size()-1)+"尾":
+                       open=="判断开始"?Str("判断结束"):open+"结束";
+            if(tag==close) {flow.removeLast();return;}
+        }
+        if(disabled) return;
+    }
     if(!l.directive.isEmpty()) {controlFlow(l);return;}
     auto x=l.parse();
     if(x.kind==Expr::Operator && x.text=="＝") {

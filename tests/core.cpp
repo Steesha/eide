@@ -21,7 +21,7 @@ Project console(const Str &body) {
     p.files[p.paths("源码").first()]=(".版本 2\n.程序集 主程序\n.子程序 _启动子程序, 整数型\n"+body+"\n").toUtf8();
     return p;
 }
-Str run(const Project &p,QStringList arguments={},int code=0) {
+Str run(const Project &p,QStringList arguments={},int code=0,Bytes input={}) {
     BuildDirectory temp;
     test(temp.isValid(),"创建临时目录");
     auto file=temp.filePath("本机程序");
@@ -34,6 +34,8 @@ Str run(const Project &p,QStringList arguments={},int code=0) {
     env.insert("QT_QPA_PLATFORM","offscreen");process.setProcessEnvironment(env);
     process.start(file,arguments);
     test(process.waitForStarted(),"启动失败 "+process.errorString());
+    if(!input.isEmpty()) process.write(input);
+    process.closeWriteChannel();
     if(!process.waitForFinished(15000)) {
         process.kill();process.waitForFinished();
         fail("程序执行超时");
@@ -448,11 +450,94 @@ void testExtendedControls() {
 树型框1.项目 ＝ 数据
 标签1.标题 ＝ 结果 ＋ “/” ＋ 到文本 (树型框1.取检查框状态 (1)) ＋ “/” ＋ 到文本 (树型框1.是否已加粗 (0)))ecc","目录/3/2/0/0/1/真\n");
 }
+void testRegularExpressions() {
+    auto p=console(R"ecc(.局部变量 甲, 正则表达式
+.局部变量 乙, 搜索结果
+.局部变量 文, 文本型
+.局部变量 位, 整数型
+.局部变量 结果, 文本型
+.局部变量 模式, 正则表达式DEELX
+.局部变量 匹配, 搜索结果DEELX
+.局部变量 匹配表, 搜索结果DEELX, , "0"
+.局部变量 副本, 正则表达式DEELX, , "2"
+.局部变量 文本表, 文本型, , "0"
+.局部变量 数组, 搜索结果, , "0"
+.局部变量 宽, 字节集
+.局部变量 宽表, 字节集, , "0"
+.局部变量 模型, 匹配器
+文 ＝ “易a12,B4a34Z”
+甲.创建 (“a([0-9]+)”, )
+乙 ＝ 甲.搜索 (文, 1, )
+结果 ＝ 乙.取匹配文本 (文, 位) ＋ “:” ＋ 到文本 (位) ＋ “,” ＋ 乙.取子匹配文本 (文, 1, 位) ＋ “:” ＋ 到文本 (位) ＋ “,” ＋ 甲.替换 (文, “[$1]”, 3, 5, 真, 真)
+乙 ＝ 甲.搜索 (文, 5, )
+结果 ＝ 结果 ＋ “/” ＋ 乙.取匹配文本 (文, 位) ＋ “:” ＋ 到文本 (位)
+模式.创建 (“(?<x>[a-z])(\d+)”, #正则常量.忽略大小写, )
+匹配 ＝ 模式.搜索 (文, )
+结果 ＝ 结果 ＋ “/” ＋ 到文本 (模式.获取命名分组编号 (“x”)) ＋ “:” ＋ 匹配.取子匹配文本 (1) ＋ “,” ＋ 匹配.取子匹配文本 (2) ＋ “:” ＋ 模式.取结果文本 (1, 4)
+匹配 ＝ 模式.搜索下一个 ()
+调试输出 (结果 ＋ “/” ＋ 匹配.取匹配文本 () ＋ “/” ＋ 模式.替换 (文, “${x}-$1”, , ))
+数组 ＝ 甲.搜索全部 (文)
+调试输出 (取数组成员数 (数组), 数组 [2].取子匹配文本 (文, 1, 位), 位)
+匹配表 ＝ 模式.搜索全部 (文, )
+副本 [2] ＝ 模式
+模式.创建 (“,”, , )
+调试输出 (取数组成员数 (匹配表), 匹配表 [1].取子匹配文本 (“x”), 匹配表 [2].取子匹配文本 (1), 匹配表 [3].获取结束位置 ())
+调试输出 (副本 [2].测试匹配 (“A30”), 副本 [2].测试匹配 (“A30!”), 副本 [2].获取命名分组编号 (“x”))
+文本表 ＝ 模式.分割 (“a,b,,c,d,”, 2)
+调试输出 (取数组成员数 (文本表), 文本表 [2])
+模式.创建 (“a”, , )
+宽 ＝ 模式.取表达式文本W ()
+调试输出 (取字节集长度 (宽), 模式.创建W (宽, ), 模式.测试匹配W (宽))
+宽表 ＝ 模式.取所有匹配文本W (宽, )
+调试输出 (取数组成员数 (宽表), 宽表 [1] ＝ 宽)
+模式.创建 (“(\d+)”, #正则常量.从右向左, )
+文 ＝ “a12b34c56”
+匹配 ＝ 模式.查找匹配 (文, 9)
+结果 ＝ 匹配.取匹配文本 ()
+匹配 ＝ 模式.搜索下一个 ()
+匹配表 ＝ 模式.搜索全部 (文, 9)
+调试输出 (结果, 匹配.取匹配文本 (), 取数组成员数 (匹配表), 模式.替换 (文, “[$1]”, , 1))
+甲.创建 (“(<)|(>)”, )
+调试输出 (甲.替换 (“<a>”, “(?1&lt;)(?2&gt;)”, 1, , 真, 真))
+模型.规则.创建 (“(abc)”, 假)
+调试输出 (模型.规则.匹配 (“ABC”), 模型.规则.匹配 (“aBc123”))
+.禁用 .如果 (假)
+    标准输出 (, “真”)
+.否则
+    标准输出 (, “假”)
+.如果结束
+.禁用 .计次循环首 (3, )
+    标准输出 (, “次”)
+.禁用 .计次循环尾 ()
+调试输出 (标准输入 (假))
+返回 (0))ecc");
+    p.add("源码","库.ecc",".版本 2\n.支持库 RegEx\n.支持库 DeelxRegEx\n.数据类型 匹配器\n.成员 规则, 正则表达式\n");
+    auto deps=Dependencies::inspect(p);
+    test(deps.nativeTargets()==allPlatforms(),"两种正则支持库支持本机编译");
+    auto raw=encodeLegacy(p,{});
+    auto reopened=decodeLegacy(raw,{});
+    test(encodeLegacy(reopened,{})==raw && raw.contains(Bytes::fromHex("230600030004000000")),
+         "枚举按表中序号编码，忽略大小写为第 4 项，运行值为 8");
+    const Str expected="a12:2,12:3,[12],B/a34:8/2:12,a:a12/B4/易a-12,B-4a-34Z\n"
+                       "2 34 9\n3 a 4 10\n真 假 2\n2 b\n4 真 真\n1 真\n56 56 1 a12b34c[56]\n&lt;a&gt;\n真 假\n真假次输入\n";
+    for(const auto &project:{p,reopened}) {
+        auto output=run(project,{},0,"输入\r\n");
+        test(output==expected,"原版正则结果、按值复制、禁用控制语句及标准输入 "+output);
+    }
+    auto sample=Str("installed/e/samples/DEELX正则表达式/DEELX_搜索链接和标题.e");
+    if(QFileInfo::exists(sample)) {
+        auto page=e::open(sample);
+        auto actual=run(page,{"--ecc-test","--set=组合框1.内容=([A-Z]+)([0-9]+)","--set=编辑框2.内容=AB1 和 CD22",
+                              "--click=按钮1","--read=编辑框3.内容"});
+        test(actual.contains("【匹配到文本】1：AB1") && actual.contains("【匹配到子文本】2：22"),"原版 DEELX 例程 "+actual);
+    }
+}
 void testNativeLibraries() {
     QTemporaryDir empty;
     test(empty.isValid(),"空库目录");
     auto previous=qgetenv("ECC_LIB");
     qputenv("ECC_LIB",empty.path().toUtf8());
+    testRegularExpressions();
     auto binary=console(R"ecc(.局部变量 数据, 字节集
 .局部变量 另存, 字节集
 .局部变量 下标, 整数型

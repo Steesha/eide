@@ -13,6 +13,9 @@
 #include <qt_windows.h>
 #include <fcntl.h>
 #include <io.h>
+#else
+#include <termios.h>
+#include <unistd.h>
 #endif
 
 #include "rt_array.hpp"
@@ -42,6 +45,7 @@ struct Record: Object {
     }
 };
 Object *copyObject(Object *o) {
+    if(auto native=dynamic_cast<NativeObject*>(o)) return native->clone();
     if(auto blob=dynamic_cast<Text*>(o)) return new Text(blob->data);
     if(auto a=dynamic_cast<Array*>(o)) {
         auto result=new Array(a->managed);
@@ -417,6 +421,55 @@ void e_print(Object *value,i32 end) {
     std::fwrite(b.data(),1,size_t(b.size()),stdout);
     if(end) std::fputc('\n',stdout);
     std::fflush(stdout);
+}
+void e_console(Object *value,i32 device) {
+    auto out=device==2?stderr:stdout;
+#ifdef Q_OS_WIN
+    HANDLE handle=GetStdHandle(device==2?STD_ERROR_HANDLE:STD_OUTPUT_HANDLE);
+    DWORD mode=0,n=0;
+    if(GetConsoleMode(handle,&mode)) {
+        auto line=str(value);
+        WriteConsoleW(handle,line.utf16(),DWORD(line.size()),&n,nullptr);
+        return;
+    }
+#endif
+    auto b=bytes(value);
+    std::fwrite(b.constData(),1,size_t(b.size()),out);
+    std::fflush(out);
+}
+Object *e_console_input(i32 echo) {
+#ifdef Q_OS_WIN
+    auto input=GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode=0,n=0;
+    if(GetConsoleMode(input,&mode)) {
+        bool quiet=!echo && SetConsoleMode(input,(mode|ENABLE_LINE_INPUT)&~ENABLE_ECHO_INPUT);
+        wchar_t buf[2050];
+        bool ok=ReadConsoleW(input,buf,2050,&n,nullptr);
+        if(quiet) SetConsoleMode(input,mode);
+        if(!ok) return text("");
+        while(n && (buf[n-1]=='\r' || buf[n-1]=='\n')) --n;
+        return text(QString::fromWCharArray(buf,int(qMin<DWORD>(2048,n))));
+    }
+#else
+    termios mode{};
+    bool quiet=!echo && tcgetattr(STDIN_FILENO,&mode)==0;
+    if(quiet) {
+        auto settings=mode;
+        settings.c_lflag&=~ECHO;
+        quiet=tcsetattr(STDIN_FILENO,TCSANOW,&settings)==0;
+    }
+#endif
+    QByteArray inputBytes;
+    for(int c;(c=std::getc(stdin))!=EOF && c!='\n';)
+        if(inputBytes.size()<8192) inputBytes+=char(c);
+#ifndef Q_OS_WIN
+    if(quiet) tcsetattr(STDIN_FILENO,TCSANOW,&mode);
+#endif
+    if(inputBytes.endsWith('\r')) inputBytes.chop(1);
+    return text(QString::fromUtf8(inputBytes).left(2048));
+}
+void e_check(i32 failed,const char *location) {
+    if(failed) std::fprintf(stderr,"%s  检查条件未成立\n",location);
 }
 i32 e_len(Object *s,i32 binary) {return binary?bytes(s).size():ansi(str(s)).size();}
 Object *e_slice(Object *s,i32 pos,i32 length,i32 op) {

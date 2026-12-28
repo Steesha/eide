@@ -15,6 +15,11 @@ struct Object {
     int refs=1;
     virtual ~Object()=default;
 };
+struct NativeObject: Object {
+    NativeObject()=default;
+    NativeObject(const NativeObject &):Object(){}
+    virtual NativeObject *clone() const=0;
+};
 struct Text: Object {
     QByteArray data;
     explicit Text(QByteArray s):data(std::move(s)){}

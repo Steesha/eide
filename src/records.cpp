@@ -26,7 +26,7 @@ void Generator::declareTypes() {
         auto base=a.head.fields.value(1);
         if(a.isClass && !base.isEmpty()) {
             a.base=userTypes.value(key(base));
-            if(!a.base || !aggregates[a.base].isClass) a.head.error("未找到基类 "+base);
+            if(a.base<Named || !aggregates[a.base].isClass) a.head.error("未找到基类 "+base);
         }
     }
 }
@@ -58,7 +58,7 @@ Slot Generator::field(V object,const Str &name) {
 V Generator::copyValue(V x) {
     // Class instances have identity. User data types and arrays have value
     // semantics. Immutable strings may share their underlying storage.
-    if(x.t==Array || x.t==Binary || (x.t>=Named && !aggregates[x.t].isClass))
+    if(x.t==Array || x.t==Binary || nativeObject(x.t) || (x.t>=Named && !aggregates[x.t].isClass))
         return managedCall("e_copy",{x.v},x.t,x.elem);
     return x;
 }
@@ -138,7 +138,7 @@ void Generator::constructor(T t) {
                          table,b.getInt32(a.vtable.size()),drop});
     for(int i=0;i<a.fields.size();++i) {
         auto s=a.fields[i];
-        if(s.t!=Array && s.t<Named) continue;
+        if(s.t!=Array && s.t<Native) continue;
         s.addr=runtime("e_field",b.getPtrTy(),{object,b.getInt32(i)});
         initialize(s);
     }

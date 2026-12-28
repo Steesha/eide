@@ -8,8 +8,9 @@
 namespace e::ir {
 using namespace llvm;
 enum T : unsigned { Void, Byte, Short, Int, Long, Float, Real, Bool, Date, Text, Binary,
-                    Array, Pointer, Widget, Named=256 };
-inline bool managed(T t) {return t==Text || t==Binary || t==Array || t>=Named;}
+                    Array, Pointer, Widget, Native=32, Named=65536 };
+inline bool nativeObject(T t) {return t>=Native && t<Named;}
+inline bool managed(T t) {return t==Text || t==Binary || t==Array || t>=Native;}
 inline bool fp(T t) {return t==Float || t==Real || t==Date;}
 inline bool numeric(T t) {return t>=Byte && t<=Real;}
 inline Str key(const Str &s) {return s.toCaseFolded();}
@@ -54,6 +55,12 @@ struct Foreign {
 struct NativeCommand {
     Str symbol,lib,name;
     Library::Signature::Abi abi;
+    QMap<Id,T> types;
+};
+struct NativeType {
+    Str name;
+    Function *create=nullptr;
+    QMap<Str,NativeCommand> methods;
 };
 struct Aggregate {
     Str name;
@@ -86,6 +93,7 @@ struct Generator {
     QMap<Str,Proc> methods;
     QMap<Str,Foreign> imports;
     QMap<Str,NativeCommand> nativeCommands;
+    QMap<T,NativeType> nativeTypes;
     QMap<Str,QJsonValue> libraryConstants;
     QMap<Str,Str> unported;
     QMap<Str,T> userTypes;
@@ -138,7 +146,7 @@ struct Generator {
     void declareImports();
     V invokeExternal(const Foreign &target,const QVector<Expr> &args);
     void addLibrary(const Library &lib);
-    V invokeNative(const NativeCommand &command,const QVector<Expr> &args);
+    V invokeNative(const NativeCommand &command,const QVector<Expr> &args,Value *object=nullptr);
     void body(Proc &f);
     void mainFunction();
     void generate();
