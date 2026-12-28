@@ -147,6 +147,8 @@ struct Generator {
     V binary(const Str &op,V a,V c);
     V operation(const Str &op,const QVector<Expr> &args);
     V builtin(const Expr &call);
+    V toBinary(V value);
+    V readBinary(const QVector<Expr> &args);
     V invoke(Proc &target,const QVector<Expr> &args,Value *object=nullptr,bool direct=false);
     Proc *function(const Str &name);
     Control control(const Expr &x);

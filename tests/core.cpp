@@ -215,6 +215,71 @@ void testNativeLibraries() {
     test(empty.isValid(),"空库目录");
     auto previous=qgetenv("ECC_LIB");
     qputenv("ECC_LIB",empty.path().toUtf8());
+    auto binary=console(R"ecc(.局部变量 数据, 字节集
+.局部变量 另存, 字节集
+.局部变量 下标, 整数型
+.局部变量 字组, 字节集, , "0"
+.局部变量 整组, 短整数型, , "3"
+数据 ＝ 到字节集 (“AB”) ＋ 取空白字节集 (1) ＋ 到字节集 (67)
+下标 ＝ 1
+调试输出 (取字节集数据 (数据, #文本型, 下标), 下标, 取字节集数据 (数据, #整数型, 下标), 下标)
+调试输出 (取字节集长度 (数据), 取字节集数据 (数据, #短整数型), 数据[4])
+另存 ＝ 数据
+另存[2] ＝ 68
+调试输出 (数据[2], 另存[2], 取字节集数据 (另存, #字节型, 2))
+调试输出 (取字节集长度 (到字节集 (真)), 取字节集数据 (到字节集 (真), #逻辑型), 取字节集数据 (到字节集 (1.25), #双精度小数型))
+数据 ＝ 取重复字节集 (3, 到字节集 (“ab”))
+调试输出 (倒找字节集 (数据, 到字节集 (“ab”), 3), 寻找字节集 (数据, 到字节集 (“ab”), 2))
+调试输出 (到文本 (字节集替换 (数据, 7, 2, 到字节集 (“C”))), 到文本 (子字节集替换 (数据, 到字节集 (“ab”), 到字节集 (“C”), 2, 1)))
+复制数组 (字组, 分割字节集 (数据, 到字节集 (“b”), 2))
+调试输出 (取数组成员数 (字组), 到文本 (字组[1]), 到文本 (取字节集中间 (数据, 2, 3)))
+整组 ＝ {1, 2, -1}
+数据 ＝ 到字节集 (整组)
+调试输出 (取字节集长度 (数据), 取字节集数据 (数据, #短整数型, 5), 数据[6])
+返回 (0))ecc");
+    auto byteResult=run(binary);
+    test(byteResult=="AB 4 67 -1\n7 16961 67\n66 68 68\n4 真 1.25\n1 3\nabababC abCab\n2 a bab\n6 -1 255\n",
+         "字节集读写、索引、复制与切片 "+byteResult);
+    auto data=console(R"ecc(.局部变量 缓冲, 字节集
+.局部变量 编码器, 整数型
+.局部变量 成功, 逻辑型
+缓冲 ＝ 到字节集 (“abc”)
+调试输出 (到文本 (解压数据 (#原版压缩包)), 压缩数据 (缓冲) ＝ #原版压缩包, 取数据摘要 (缓冲))
+调试输出 (取字节集长度 (压缩数据 (到字节集 (“”))), 取字节集长度 (解压数据 (缓冲)))
+缓冲 ＝ 到字节集 (“A易”)
+编码器 ＝ 编码转换_打开 (#编码_GBK, #编码_UTF_16)
+调试输出 (编码转换_转换 (编码器, 缓冲, 成功) ＝ #有标记, 成功)
+调试输出 (编码转换_转换 (编码器, 缓冲, 成功) ＝ #无标记, 成功)
+调试输出 (编码转换_关闭 (编码器), 编码转换_关闭 (编码器))
+调试输出 (取字节集长度 (编码转换_转换 (编码器, 缓冲, 成功)), 成功)
+调试输出 (编码转换 (缓冲, #编码_GBK, #编码_UTF_8) ＝ #八位)
+调试输出 (到文本 (编码转换 (#八位, #编码_UTF_8, #编码_GBK, 成功)), 成功)
+调试输出 (取字节集长度 (编码转换 (#八位, #编码_UTF_8, #编码_ASCII, 成功)), 成功)
+调试输出 (取字节集长度 (编码转换 (#断字, #编码_UTF_8, #编码_GBK, 成功)), 成功)
+调试输出 (编码转换_打开 (“not_an_encoding”, #编码_GBK))
+返回 (0))ecc");
+    Str assets=".支持库 dp1\n.支持库 iconv\n";
+    auto blob=[&](const Str &name,const Bytes &hex) {
+        auto file="资源/"+name+".bin";
+        data.add("资源",file,Bytes::fromHex(hex));
+        assets+=".图片 "+name+", “"+file+"”\n";
+    };
+    blob("原版压缩包","0D0F3E0303000000789C4B4C4A0600024D0127");
+    blob("有标记","FEFF00416613");
+    blob("无标记","00416613");
+    blob("八位","41E69893");
+    blob("断字","E5");
+    data.add("源码","库.ecc",assets.toUtf8());
+    auto content=compile(data,Output::IR);
+    test(content.contains("@e_transcode_run(") && content.contains("@e_compress(") &&
+         !content.contains("@e_native_symbol(") && !content.contains(".fne"),"支持库使用本机 ABI");
+    auto output=run(data);
+    test(output=="abc 真 900150983cd24fb0d6963f7d28e17f72\n8 0\n真 真\n真 真\n真 假\n0 假\n真\nA易 真\n0 假\n0 假\n-1\n",
+         "原版压缩格式和编码转换  "+output);
+    auto offline=encodeLegacy(data,{});
+    auto restored=decodeLegacy(offline,{});
+    test(encodeLegacy(restored,{})==offline && compile(restored,Output::IR).contains("@e_transcode("),
+         "多库离线常量及命令编号往返");
     auto p=Project::read("examples/农历日期/农历日期.eproj");
     auto deps=Dependencies::inspect(p);
     test(deps.targets==allPlatforms() && deps.problems().isEmpty() && deps.items.last().builtin,

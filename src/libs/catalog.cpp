@@ -38,6 +38,7 @@ Catalog calendar() {
     Catalog c("CnCalendar","{18C0788E-59AE-4112-B452-6BF0C1B727FB}","农历日期支持库",2,0,53);
     c.types=Str("农历日期框 天干 地支 属相 节气      农历月历").split(' ');
     c.constants<<"支持库代号";
+    c.constantValues["支持库代号"]="CnCalendar";
     auto enumeration=[&](int index,QString values) {
         int n=0;
         for(auto &value:values.split(' ')) c.enums[index][value]=++n;
@@ -77,10 +78,62 @@ Library widgets(int index) {
                 index==2?Catalog("iext2","AF6AD80AA4244A59AFB3D83ECF5173CC","扩展界面支持库二",2,0,118):
                          Catalog("iext3","{B6F7542F-B8FE-46a8-9605-98856A687097}","扩展界面支持库三",3,1,111);
     widgetInterface(lib);
+    if(index==1) {
+        const int values[]{0,1,2,0,1,2,3,4,1,2,4,8,16,0,1,2};
+        for(int i=0;i<16;++i) lib.constantValues[lib.constants.at(i)]=values[i];
+    }
+    if(index==3) lib.constantValues["支持库代号"]="iext3";
     if(index==2) {
         lib.categories=QStringList{"文档转换","图片组"};
         for(int i=23;i<=32;++i) lib.group[i]=i==23 || i==32?1:2;
     }
+    return lib;
+}
+Catalog encodings() {
+    Catalog lib("iconv","{A0005538-9391-4dd9-B4D6-8EB7B9360F08}","编码转换支持库",2,0,4);
+    const auto codecs=Str(
+        "GB2312 EUC-CN HZ GBK GB18030 EUC-TW BIG5 CP950 "
+        "BIG5-HKSCS ISO-2022-CN ISO-2022-CN-EXT EUC-JP SHIFT_JIS CP932 ISO-2022-JP ISO-2022-JP-2 "
+        "ISO-2022-JP-1 EUC-JISX0213 Shift_JISX0213 ISO-2022-JP-3 EUC-KR CP949 ISO-2022-KR JOHAB "
+        "UTF-8 UCS-2 UCS-2BE UCS-2LE UCS-4 UCS-4BE UCS-4LE UTF-16 "
+        "UTF-16BE UTF-16LE UTF-32 UTF-32BE UTF-32LE UTF-7 C99 JAVA "
+        "UCS-2-INTERNAL UCS-4-INTERNAL ASCII ISO-8859-1 ISO-8859-2 ISO-8859-3 ISO-8859-4 ISO-8859-5 "
+        "ISO-8859-7 ISO-8859-9 ISO-8859-10 ISO-8859-13 ISO-8859-14 ISO-8859-15 ISO-8859-16 KOI8-R "
+        "KOI8-U KOI8-RU CP1250 CP1251 CP1252 CP1253 CP1254 CP1257 "
+        "CP850 CP866 MacRoman MacCentralEurope MacIceland MacCroatian MacRomania MacCyrillic "
+        "MacUkraine MacGreek MacTurkish Macintosh CP437 CP737 CP775 CP852 "
+        "CP853 CP855 CP857 CP858 CP860 CP861 CP863 CP865 "
+        "CP869 CP1125 ISO-8859-6 ISO-8859-8 CP1255 CP1256 CP862 MacHebrew "
+        "MacArabic CP864 ARMSCII-8 Georgian-Academy Georgian-PS KOI8-T TIS-620 CP874 "
+        "MacThai MuleLao-1 CP1133 VISCII TCVN CP1258 TDS565 HP-ROMAN8 "
+        "NEXTSTEP RISCOS-LATIN1 char wchar_t").split(' ');
+    for(auto codec:codecs) {
+        auto name="编码_"+Str(codec).replace('-','_');
+        lib.constants<<name;
+        lib.constantValues[name]=codec;
+    }
+    Parameter data{"被转换数据",binary},from{"转换前的数据编码",string},to{"转换后的数据编码",string};
+    Parameter ok{"执行结果",boolean,optional|ref},handle{"转换句柄",integer};
+    lib.command(0,"编码转换","e_transcode",binary,{data,from,to,ok},"编码不支持或数据无效时返回空字节集，并将执行结果置为假。");
+    lib.command(1,"编码转换_打开","e_transcode_open",integer,{from,to},"创建可重复使用的转换句柄，失败返回 -1。");
+    lib.command(2,"编码转换_转换","e_transcode_run",binary,{handle,data,ok});
+    lib.command(3,"编码转换_关闭","e_transcode_close",boolean,{handle});
+    return lib;
+}
+Catalog dataProcessing() {
+    Catalog lib("dp1","4BB4003860154917BC7D8230BF4FA58A","数据操作支持库一",2,0,7);
+    lib.constants<<"DES算法"<<"RC4算法";
+    lib.constantValues["DES算法"]=1;
+    lib.constantValues["RC4算法"]=2;
+    Parameter data{"字节集数据",binary},password{"密码文本",string},algorithm{"加密算法",integer,optional};
+    lib.command(0,"压缩数据","e_compress",binary,{data});
+    lib.command(1,"解压数据","e_uncompress",binary,{data});
+    lib.command(2,"取数据摘要","e_md5",string,{data},"返回与原版兼容的 MD5 十六进制文本。");
+    lib.command(3,"加密数据",nullptr,binary,{data,password,algorithm});
+    lib.command(4,"解密数据",nullptr,binary,{data,password,algorithm});
+    lib.command(5,"数字签名",nullptr,string,{{"待签署字节集数据",binary},{"签署者私钥文本",string},{"签署者公共模数",string}});
+    lib.command(6,"签名验证",nullptr,boolean,{{"待验证被签署字节集",binary},{"签署结果文本",string},
+                                            {"签署者公钥文本",string},{"签署者公共模数",string}});
     return lib;
 }
 Str compactGuid(Str s) {return s.remove('-').remove('{').remove('}').toLower();}
@@ -94,7 +147,7 @@ const QSet<Str> &nativeWidgets() {
 }
 
 Library nativeLibrary(const Str &name,const Str &guid) {
-    static const QVector<Library> catalog{calendar(),widgets(1),widgets(2),widgets(3)};
+    static const QVector<Library> catalog{calendar(),widgets(1),widgets(2),widgets(3),encodings(),dataProcessing()};
     for(const auto &lib:catalog)
         if(!name.compare(lib.name,Qt::CaseInsensitive) && (guid.isEmpty() || compactGuid(guid)==compactGuid(lib.guid)))
             return lib;

@@ -66,6 +66,7 @@ struct Record: Object {
     }
 };
 Object *copyObject(Object *o) {
+    if(auto blob=dynamic_cast<Text*>(o)) return new Text(blob->data);
     if(auto a=dynamic_cast<Array*>(o)) {
         auto result=new Array(a->managed);
         result->data=a->data;
@@ -359,6 +360,7 @@ Object *e_cat(Object *a,Object *b) {return new Text(bytes(a)+bytes(b));}
 Object *e_int_text(i64 n) {return text(QString::number(qlonglong(n)));}
 Object *e_real_text(double d) {return text(QString::number(d,'g',15));}
 Object *e_bool_text(i32 b) {return text(b?"真":"假");}
+i32 e_binary_cmp(Object *a,Object *b) {return bytes(a).compare(bytes(b));}
 i32 e_cmp(Object *a,Object *b) {return ansi(str(a)).compare(ansi(str(b)));}
 i32 e_similar(Object *a,Object *b) {return bytes(a).startsWith(bytes(b));}
 double e_to_number(Object *a) {
@@ -476,6 +478,37 @@ Object *e_array(i32 managed,i32 count,i32 *dims,Object *(*make)()) {
     a->make=make;
     a->resize(false,count,dims);
     return a;
+}
+Object *e_array_bytes(Object *object,i32 width,i32 boolean) {
+    auto a=static_cast<Array*>(object);
+    if(!a) return nullptr;
+    QByteArray result;
+    result.reserve(int(a->data.size())*width);
+    for(auto &slot:a->data) {
+        quint64 bits=0;
+        std::memcpy(&bits,&slot,sizeof(bits));
+        if(boolean) bits&=1;
+        result.append(reinterpret_cast<const char*>(&bits),width);
+    }
+    return new Text(std::move(result));
+}
+Object *e_split_bytes(Object *s,Object *sep,i32 limit) {
+    auto input=bytes(s);
+    auto part=sep?bytes(sep):QByteArray(1,0);
+    auto list=new Array(true);
+    if(!input.isEmpty()) {
+        int start=0;
+        while(limit<=0 || int(list->data.size())<limit) {
+            if(list->data.size()>=32000000) error("分割字节集的成员过多");
+            int end=part.isEmpty()?-1:input.indexOf(part,start);
+            list->data.emplace_back();
+            list->data.back().object=new Text(input.mid(start,end<0?-1:end-start));
+            if(end<0) break;
+            start=end+part.size();
+        }
+    }
+    list->dims.push_back(int(list->data.size()));
+    return list;
 }
 void e_resize(Object *o,i32 preserve,i32 count,i32 *dims) {
     if(!o) error("没有数组");

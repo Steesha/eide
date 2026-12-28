@@ -58,7 +58,7 @@ Slot Generator::field(V object,const Str &name) {
 V Generator::copyValue(V x) {
     // Class instances have identity. User data types and arrays have value
     // semantics. Immutable strings may share their underlying storage.
-    if(x.t==Array || (x.t>=Named && !aggregates[x.t].isClass))
+    if(x.t==Array || x.t==Binary || (x.t>=Named && !aggregates[x.t].isClass))
         return managedCall("e_copy",{x.v},x.t,x.elem);
     return x;
 }

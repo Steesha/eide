@@ -52,7 +52,7 @@ V Generator::binary(const Str &op,V a,V c) {
         if(id==19) return managedCall("e_cat",{a.v,c.v},a.t);
         if(id==44) return convert({Int,runtime("e_similar",type(Int),{a.v,c.v})},Bool);
         require(id>=38 && id<=43,"此运算符不支持文本或字节集");
-        a={Int,runtime("e_cmp",type(Int),{a.v,c.v})};
+        a={Int,runtime(a.t==Binary?"e_binary_cmp":"e_cmp",type(Int),{a.v,c.v})};
         c=integer(0);
     }
     if(id==17 || id==18) {
@@ -172,6 +172,56 @@ V Generator::expr(const Expr &x) {
     }
     default:fail("缺少参数值");
     }
+}
+namespace {
+// 易语言的数值宽度由数据类型决定，逻辑型的文件表示固定为四字节。
+int storedWidth(T t) {
+    switch(t) {
+    case Byte:return 1;
+    case Short:return 2;
+    case Int:case Float:case Bool:return 4;
+    case Long:case Real:case Date:return 8;
+    default:return 0;
+    }
+}
+}
+V Generator::toBinary(V x) {
+    if(x.t==Binary) return x;
+    if(x.t==Text) return managedCall("e_string",{b.getInt32(102),x.v,b.getInt32(0)},Binary);
+    if(x.t==Array) {
+        auto size=storedWidth(x.elem);
+        require(size,"到字节集需要数值、逻辑或日期数组");
+        return managedCall("e_array_bytes",{x.v,b.getInt32(size),b.getInt32(x.elem==Bool)},Binary);
+    }
+    auto size=storedWidth(x.t);
+    require(size,"不支持转换为字节集的类型 "+typeName(x.t));
+    auto bits=fp(x.t)?b.CreateBitCast(x.v,size==8?type(Long):type(Int)):x.v;
+    return managedCall("e_pack",{b.CreateZExtOrTrunc(bits,type(Long)),b.getInt32(size)},Binary);
+}
+V Generator::readBinary(const QVector<Expr> &args) {
+    auto data=convert(expr(args[0]),Binary);
+    auto code=dyn_cast<ConstantInt>(convert(expr(args[1]),Int).v);
+    require(code,"取字节集数据的类型需要常量，如 #整数型");
+    auto id=code->getSExtValue();
+    require((id>=1 && id<=8) || id==10,"不支持读取的字节集数据类型 "+args[1].format());
+    Value *index=zero(Pointer),*pos=b.getInt32(1);
+    if(args.size()>2 && !args[2].empty()) {
+        const auto &x=args[2];
+        if(x.kind==Expr::Name && lookup(x.text).t==Int) {
+            index=variable(x.text).addr;
+            pos=b.CreateLoad(type(Int),index);
+        } else pos=convert(expr(x),Int).v;
+    }
+    if(id==10) return managedCall("e_unpack_string",{data.v,pos,index});
+    auto result=T(id);
+    auto size=storedWidth(result);
+    auto raw=runtime("e_unpack",type(Long),{data.v,b.getInt32(size),pos,index});
+    if(result==Bool) return convert({Long,raw},Bool);
+    if(fp(result)) {
+        auto bits=size==8?raw:b.CreateTrunc(raw,type(Int));
+        return {result,b.CreateBitCast(bits,type(result))};
+    }
+    return {result,b.CreateTruncOrBitCast(raw,type(result))};
 }
 V Generator::builtin(const Expr &call) {
     const Str &name=call.text;
@@ -316,6 +366,34 @@ V Generator::builtin(const Expr &call) {
     if(name=="是否运算正确") {arity(1,1);return convert({Int,runtime("e_finite",type(Int),{real(0)})},Bool);}
     if(name=="置随机数种子") {arity(0,1);runtime("e_seed",type(Void),{n(0)});return {};}
     if(name=="取随机数") {arity(0,2);return {Int,runtime("e_rand",type(Int),{n(0),n(1,INT32_MAX)})};}
+    auto blob=[&](int i)->Value* {return exists(i)?convert(arg(i),Binary).v:zero(Binary);};
+    if(name=="到字节集") {arity(1,1);return toBinary(arg(0));}
+    if(name=="取字节集数据") {arity(2,3);return readBinary(args);}
+    if(name=="取字节集左边" || name=="取字节集右边" || name=="取字节集中间") {
+        bool mid=name=="取字节集中间";
+        arity(mid?3:2,mid?3:2);
+        return managedCall("e_byte_slice",{blob(0),mid?n(1):integer(1).v,n(mid?2:1),
+                                            b.getInt32(name=="取字节集右边")},Binary);
+    }
+    if(name=="寻找字节集" || name=="倒找字节集") {
+        arity(2,3);
+        bool reverse=name=="倒找字节集";
+        return {Int,runtime("e_byte_find",type(Int),{blob(0),blob(1),n(2,reverse?INT32_MAX:1),b.getInt32(reverse)})};
+    }
+    if(name=="字节集替换") {
+        arity(3,4);return managedCall("e_byte_splice",{blob(0),n(1),n(2),blob(3)},Binary);
+    }
+    if(name=="子字节集替换") {
+        arity(2,5);return managedCall("e_byte_replace",{blob(0),blob(1),blob(2),n(3,1),n(4,-1)},Binary);
+    }
+    if(name=="取空白字节集" || name=="取重复字节集") {
+        bool blank=name=="取空白字节集";
+        arity(blank?1:2,blank?1:2);
+        return managedCall("e_byte_repeat",{n(0),blob(1),b.getInt32(blank)},Binary);
+    }
+    if(name=="分割字节集") {
+        arity(1,3);return managedCall("e_split_bytes",{blob(0),blob(1),n(2)},Array,Binary);
+    }
     if(name=="取文本长度" || name=="取字节集长度") {
         arity(1,1);auto x=arg(0);
         require(x.t==Text || x.t==Binary,"取长度需要文本或字节集");
@@ -327,12 +405,12 @@ V Generator::builtin(const Expr &call) {
         return managedCall("e_slice",{s(0),mid?n(1):integer(1).v,n(mid?2:1),b.getInt32(name=="取文本右边"?78:77)});
     }
     static const QMap<Str,int> ops{{"到大写",84},{"到小写",85},{"到全角",86},{"到半角",87},{"删首空",91},
-        {"删尾空",92},{"删首尾空",93},{"删全部空",94},{"到字节集",102},{"字符",80},{"取空白文本",97},{"取重复文本",98}};
+        {"删尾空",92},{"删首尾空",93},{"删全部空",94},{"字符",80},{"取空白文本",97},{"取重复文本",98}};
     if(ops.contains(name)) {
         int op=ops[name];
         arity(op==98?2:1,op==98?2:1);
         bool count=op==97 || op==98 || op==80;
-        return managedCall("e_string",{b.getInt32(op),s(count?1:0),count?n(0):integer(0).v},op==102?Binary:Text);
+        return managedCall("e_string",{b.getInt32(op),s(count?1:0),count?n(0):integer(0).v});
     }
     if(name=="到时间") {
         arity(1,1);

@@ -154,6 +154,10 @@ Slot Generator::address(const Expr &x) {
         auto root=&x;
         while(root->kind==Expr::Index) {path.prepend(&root->args[1]);root=&root->args[0];}
         auto a=expr(*root);
+        if(a.t==Binary) {
+            require(path.size()==1,"字节集只支持一个下标");
+            return {Byte,runtime("e_byte_slot",type(Pointer),{a.v,convert(expr(*path.first()),Int).v})};
+        }
         require(a.t==Array,"需要数组 "+root->format());
         QVector<Value*> values;
         for(auto idx:path) values<<convert(expr(*idx),Int).v;
