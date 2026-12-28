@@ -98,7 +98,7 @@ struct Generator {
     QMap<Str,Str> windows;
     List forms;
     Proc *proc=nullptr;
-    Value *self=nullptr;
+    Value *self=nullptr,*searchCursor=nullptr;
     Function *fn=nullptr;
     QVector<Value*> temps,owned;
     QVector<Flow> flow;

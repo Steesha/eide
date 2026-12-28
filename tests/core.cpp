@@ -271,6 +271,91 @@ void testExamples() {
     test(!compile(imported,Output::IR).contains("@main("),"易模块不含入口");
     test(compile(imported,Output::Object).size()>64,"易模块目标文件");
 }
+void testFiles() {
+    auto p=Project::create("内存文件",false);
+    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+.程序集 文件测试
+.子程序 _启动子程序, 整数型
+.局部变量 文件, 整数型
+.局部变量 数, 整数型
+.局部变量 中文, 文本型
+.局部变量 逻辑, 逻辑型
+.局部变量 日期, 日期时间型
+.局部变量 资料, 字节集
+.局部变量 顺序, 整数型, , "2,3"
+.局部变量 结果, 整数型, , "2,3"
+文件 ＝ 打开内存文件 ()
+顺序 [2] [3] ＝ 12
+调试输出 (写出数据 (文件, 12345, “易语言”, 真, [2015年10月23日], 取字节集左边 (到字节集 (197121), 3)))
+调试输出 (取读写位置 (文件), 取文件长度 (文件))
+移到文件首 (文件)
+资料 ＝ 读入字节集 (文件, 256)
+调试输出 (资料 ＝ #对照数据)
+移到文件首 (文件)
+调试输出 (读入数据 (文件, 数, 中文, 逻辑, 日期, 资料))
+调试输出 (数, 中文, 逻辑, 日期, 取字节集长度 (资料), 是否在文件尾 (文件))
+移到文件首 (文件)
+调试输出 (写出数据 (文件, 顺序), 取读写位置 (文件))
+移到文件首 (文件)
+调试输出 (读入数据 (文件, 结果), 结果 [2] [3])
+关闭文件 (文件)
+文件 ＝ 打开内存文件 ()
+写文本行 (文件, “你好”, “世界”, 42, 真)
+移到文件首 (文件)
+调试输出 (读入一行 (文件), 取读写位置 (文件), 读入一行 (文件), 读入一行 (文件), 读入一行 (文件))
+调试输出 (是否在文件尾 (文件), 移动读写位置 (文件, #文件尾, -4), 读入文本 (文件, 2))
+关闭所有文件 ()
+返回 (0)
+.图片 对照数据, “资源/格式.bin”
+)ecc";
+    // Same typeless byte sequence as the original SDK, including GBK text,
+    // one NUL terminator, a 32-bit boolean and length-prefixed binary data.
+    p.add("资源","资源/格式.bin",Bytes::fromHex("39300000D2D7D3EFD1D400010000000000000080A7E44003000000010203"));
+    auto memory=run(p);
+    test(memory=="真\n30 30\n真\n真\n12345 易语言 真 2015年10月23日 3 真\n真 24\n真 12\n你好 6 世界 42 真\n真 真 真\n","内存文件格式 "+memory);
+    auto disk=Project::create("磁盘文件",false);
+    disk.files[disk.paths("源码").first()]=R"ecc(.版本 2
+.程序集 磁盘测试
+.子程序 _启动子程序, 整数型
+.局部变量 路径, 文本型
+.局部变量 号, 整数型
+.局部变量 新, 文本型
+路径 ＝ 取运行目录 () ＋ “\数据”
+调试输出 (创建目录 (路径), 文件是否存在 (路径))
+新 ＝ 路径 ＋ “\中文.txt”
+号 ＝ 打开文件 (新, #改读, #禁止读写)
+调试输出 (号 ＞ 0, 打开文件 (新, #读入, ) ＝ 0)
+调试输出 (写出文本 (号, “中文”), 写文本行 (号, 123), 取读写位置 (号), 取文件长度 (号))
+调试输出 (移到文件首 (号), 读入一行 (号), 是否在文件尾 (号))
+关闭文件 (号)
+调试输出 (文件是否存在 (新), 取文件尺寸 (新), 位与 (取文件属性 (路径), #子目录))
+调试输出 (复制文件 (新, 路径 ＋ “\二.txt”), 文件更名 (路径 ＋ “\二.txt”, 路径 ＋ “\备份.bak”))
+调试输出 (寻找文件 (路径 ＋ “\*.txt”, ))
+调试输出 (递归 (路径))
+调试输出 (寻找文件 (路径 ＋ “\*.bak”, ))
+调试输出 (删除文件 (新), 删除目录 (路径), 文件是否存在 (新))
+返回 (0)
+.子程序 递归, 整数型
+.参数 路径, 文本型
+.局部变量 项, 文本型
+.局部变量 次数, 整数型
+项 ＝ 寻找文件 (路径 ＋ “\*.*”, )
+.判断循环首 (项 ≠ “”)
+次数 ＝ 次数 ＋ 1
+.如果真 (文件是否存在 (路径 ＋ “\子”) ＝ 假)
+创建目录 (路径 ＋ “\子”)
+结果 (路径 ＋ “\子”)
+.如果真结束
+项 ＝ 寻找文件 (, )
+.判断循环尾 ()
+返回 (次数)
+.子程序 结果
+.参数 路径, 文本型
+寻找文件 (路径 ＋ “\*”, )
+)ecc";
+    auto result=run(disk);
+    test(result=="真 真\n真 真\n真 真 9 9\n真 中文123 真\n真 9 16\n真 真\n中文.txt\n2\n备份.bak\n真 真 假\n","磁盘文件和递归查找 "+result);
+}
 void testExtendedControls() {
     auto p=Project::create("扩展控件",true);
     auto window=p.paths("窗口").first();
@@ -701,7 +786,7 @@ int main(int argc,char **argv) {
         testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
-        testExamples();testExtendedControls();testNativeLibraries();testDependencies();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
+        testExamples();testFiles();testExtendedControls();testNativeLibraries();testDependencies();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;
     } catch(const std::exception &ex) {logOut<<Str::fromUtf8(ex.what())<<Qt::endl;return 1;}

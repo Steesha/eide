@@ -58,7 +58,7 @@ add_library(eproject STATIC src/project.cpp src/gb.cpp src/libs/iext_rows.cpp sr
     src/legacy.cpp src/module_io.cpp src/forms.cpp src/iext_forms.cpp src/bytecode.cpp)
 target_link_libraries(eproject PUBLIC Qt5::Core)
 target_include_directories(eproject PUBLIC src)
-add_library(ert STATIC src/runtime.cpp src/gb.cpp src/libs/iext_rows.cpp src/libs/items.cpp src/libs/images.cpp src/libs/window.cpp src/libs/filecontrols.cpp src/libs/pinyin.cpp src/libs/bytes.cpp src/libs/data.cpp src/libs/calendar.cpp src/libs/dates.cpp src/libs/datecontrols.cpp src/libs/events.cpp src/libs/extra.cpp src/libs/lists.cpp)
+add_library(ert STATIC src/runtime.cpp src/gb.cpp src/libs/iext_rows.cpp src/libs/items.cpp src/libs/images.cpp src/libs/window.cpp src/libs/filecontrols.cpp src/libs/files.cpp src/libs/pinyin.cpp src/libs/bytes.cpp src/libs/data.cpp src/libs/calendar.cpp src/libs/dates.cpp src/libs/datecontrols.cpp src/libs/events.cpp src/libs/extra.cpp src/libs/lists.cpp)
 target_link_libraries(ert PRIVATE Qt5::Widgets)
 add_library(efront STATIC src/compiler.cpp src/expressions.cpp src/flow.cpp src/gui.cpp src/widget_commands.cpp src/records.cpp src/foreign.cpp src/ports.cpp)
 target_include_directories(efront SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})

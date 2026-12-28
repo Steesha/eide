@@ -336,6 +336,15 @@ void Generator::body(Proc &f) {
         }
         locals[p.name]=a;
     }
+    searchCursor=nullptr;
+    for(auto &line:f.method->body) if(line.text.contains("寻找文件")) {
+        // A new enumeration belongs to a single invocation, so recursive
+        // directory walkers can resume their outer loop after a nested call.
+        searchCursor=alloc(type(Pointer),"search");
+        b.CreateStore(zero(Pointer),searchCursor);
+        owned.append(searchCursor);
+        break;
+    }
     for(auto &v:f.method->locals) slot(v,false,{});
     for(auto &l:f.method->body) {
         try {line(l);cleanup();}

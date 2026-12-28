@@ -308,6 +308,75 @@ V Generator::builtin(const Expr &call) {
         arity(1,3);
         return convert({Int,runtime("e_run_command",type(Int),{s(0),n(1),n(2)})},Bool);
     }
+    static const auto fileCommands=[] {
+        Library core;coreSymbols(core);
+        QMap<Str,int> table;
+        for(int i=134;i<=175;++i) table[core.commands[i]]=i;
+        return table;
+    }();
+    const int op=fileCommands.value(name);
+    if(op>=134 && op<=153 && op!=140) {
+        int lo=(op<=136 || op==148 || op==153)?0:(op==137 || op==143 || op==144 || op==146 || op==152)?2:1;
+        int hi=op==148?2:qMax(lo,1);
+        arity(lo,hi);
+        for(int i=0;i<lo;++i) if(op!=137 || i!=0) require(exists(i),name+" 需要第 "+Str::number(i+1)+" 个参数");
+        auto path=s(0);
+        if(op==136) return managedCall("e_volume",{path});
+        if(op==148) {
+            require(searchCursor,"寻找文件需要在子程序内调用");
+            return managedCall("e_find_file",{searchCursor,path,n(1,-1)});
+        }
+        if(op==149) return {Date,runtime("e_file_time",type(Date),{path})};
+        if(op==153) return managedCall("e_temp_name",{path});
+        auto result=runtime("e_file_action",type(Int),{b.getInt32(op),path,op==152?zero(Text):s(1),op==152?n(1):b.getInt32(0)});
+        return op<=135 || op==150 || op==151?V{Int,result}:convert({Int,result},Bool);
+    }
+    if(op==156 || op==157) {
+        if(op==157) arity(0,0);
+        else {arity(1,3);require(exists(0),"打开文件需要文件名");}
+        return {Int,runtime("e_open",type(Int),{s(0),n(1,3),n(2,1),b.getInt32(op==157)})};
+    }
+    if(op>=158 && op<=175) {
+        int lo=op==159?0:op>=160 && op<=162?3:op==165 || op==166 || (op>=168 && op<=172 && op!=169)?2:1;
+        int hi=op==160?4:op==167 || op==173?2:op==166 || op==168 || (op>=170 && op<=172)?4096:lo;
+        arity(lo,hi);
+        if(lo) require(exists(0),name+" 需要文件号");
+        auto file=n(0);
+        if(op==165 || op==167 || op==169) {
+            if(op==165) require(exists(1),"读入字节集需要指定长度");
+            return managedCall("e_stream_read",{file,b.getInt32(op),n(1,-1)},op==165?Binary:Text);
+        }
+        if(op==166 || op==168 || op==170 || op==171 || op==172) {
+            Value *success=b.getTrue();
+            for(int i=1;i<args.size();++i) {
+                require(exists(i),name+" 参数不能为空");
+                Value *result;
+                if(op==171 || op==172) {
+                    Slot a;
+                    if(op==171) a=address(args[i]);
+                    else {
+                        auto v=arg(i);
+                        require(v.t!=Void,"写出数据需要有效数据");
+                        a={v.t,alloc(type(v.t),"file.value"),v.elem};
+                        b.CreateStore(v.v,a.addr);
+                    }
+                    auto t=a.t==Array?a.elem:a.t;
+                    int kind=t==Text?10:t==Binary?11:t==Bool?9:storedWidth(t);
+                    require(kind,name+" 不支持 "+typeName(t));
+                    result=runtime("e_stream_value",type(Int),{file,b.getInt32(op==171),b.getInt32(kind),b.getInt32(a.t==Array),a.addr});
+                } else {
+                    auto value=op==166?convert(arg(i),Binary):toText(arg(i));
+                    result=runtime("e_stream_write",type(Int),{file,b.getInt32(op),value.v});
+                }
+                success=b.CreateAnd(success,b.CreateICmpNE(result,zero(Int)));
+            }
+            return {Bool,success};
+        }
+        if(op>=160 && op<=162) require((op==162 || exists(1)) && exists(2),name+" 缺少参数");
+        auto value=runtime("e_stream",type(Int),{file,b.getInt32(op),n(1,op==162?1:0),n(2),n(3)});
+        if(op==158 || op==159) return {};
+        return op>=174?V{Int,value}:convert({Int,value},Bool);
+    }
     if(name=="读入文件") {arity(1,1);return managedCall("e_file_read",{s(0)},Binary);}
     if(name=="写到文件") {
         arity(2,1024);
