@@ -200,6 +200,25 @@ void testExamples() {
     test(encodeLegacy(q,{})==raw,"新建工程离线往返");
     test(run(q,{"--ecc-test","--set=编辑框1.内容= 小易 ","--click=按钮1","--read=标签1.标题",
                 "--set=编辑框1.内容=","--click=按钮1","--read=标签1.标题"})=="你好，小易！\n你好，朋友！\n","跨程序集按钮事件");
+    auto list=Project::create("项目操作",true);
+    auto window=list.paths("窗口").first();
+    auto form=json(list.files[window]);
+    auto items=form["组件"].toArray();
+    for(auto kind:QStringList{"组合框","列表框","选择列表框"})
+        items.append(Json{{"类型",kind},{"名称",kind+"1"},{"宽度",100},{"高度",75},{"列表项目",List{"苹果","梨子","西瓜"}}});
+    form["组件"]=items;list.files[window]=dump(form);
+    list.files[list.paths("源码").first()]=R"ecc(.版本 2
+.程序集 窗口程序集1
+.子程序 _按钮1_被单击
+.局部变量 序号, 整数型
+序号 ＝ 列表框1.加入项目 (“易语言”, 35)
+选择列表框1.选中项目 (1, 真)
+标签1.标题 ＝ 组合框1.取项目文本 (1) ＋ “/” ＋ 到文本 (列表框1.取项目数 ()) ＋ “/” ＋ 列表框1.取项目文本 (序号) ＋ “/” ＋ 到文本 (列表框1.取项目数值 (序号)) ＋ “/” ＋ 到文本 (选择列表框1.是否被选中 (1))
+)ecc";
+    auto sample=encodeLegacy(list,{});
+    auto decoded=decodeLegacy(sample,{});
+    test(encodeLegacy(decoded,{})==sample &&
+         run(decoded,{"--ecc-test","--click=按钮1","--read=标签1.标题"})=="梨子/4/易语言/35/真\n","原版列表和组合框");
     auto sum=Project::read("examples/循环求和/循环求和.eproj");
     test(run(sum)=="合计为 28\n","多文件控制台程序");
     auto module=Project::create("模块",false);module.index["类型"]="易模块";
@@ -485,6 +504,9 @@ void testLegacy() {
     test(run(shapes,{"--ecc-test","--click=绘画按钮","--set=填充颜色选择器.颜色=255",
                      "--pixel=画板1,90,60","--pixel=画板1,11,11","--pixel=画板1,211,11"})==
         "255\n16777215\n255\n","原版基类数组、多态绘图及颜色事件");
+    auto primes=e::open("installed/e/samples/经典数学算法集/001.求素数.e");
+    test(run(primes,{"--ecc-test","--set=输入编辑框.内容=100","--click=计算图形按钮",
+                     "--read=素数个数编辑框.内容","--read=最大素数编辑框.内容"})=="25\n97\n","求素数例程");
     auto strokes=e::open("installed/e/samples/易模块/取汉字笔划_例程.e");
     test(Dependencies::inspect(strokes).modules.size()==1,"旧式模块引用");
     test(run(strokes,{"--ecc-test","--set=汉字编辑框.内容=易","--read=笔画编辑框.内容",

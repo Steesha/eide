@@ -70,6 +70,7 @@ V Generator::get(const Expr &x) {
         return {Date,runtime("e_date",type(Date),{s.v})};
     if(QStringList{"农历年份","农历月份","农历日份","属相","节气","格式化文本","显示文本","日期文本"}.contains(x.text)) return s;
     if(x.text=="是否闰月" || x.text=="是否显示表头") return binary("＝",s,literal("真"));
+    if(x.text=="允许选择多项" || x.text=="自动排序" || x.text=="单选") return binary("＝",s,literal("真"));
     if(x.text=="标题" || x.text=="内容" || x.text=="标记" || x.text=="地址") return s;
     if(x.text=="只读" || x.text=="是否已更改" || x.text=="自动换行") return binary("＝",s,literal("真"));
     if(x.text=="可视" || x.text=="禁止" || x.text=="选中") return binary("＝",s,literal("真"));
@@ -91,7 +92,42 @@ V Generator::command(const Expr &call) {
         return invoke(*f,args,object.v);
     }
     require(object.t==Widget,"需要类对象或组件 "+name);
-    if(isControl(call.args[0])) {
+    static const QMap<Str,int> lists{
+        {"取项目数",236},{"取项目数值",237},{"置项目数值",238},{"取项目文本",239},{"置项目文本",240},
+        {"加入项目",241},{"插入项目",242},{"删除项目",243},{"清空",244},{"选择",245},{"取顶端可见项目",246},
+        {"置顶端可见项目",247},{"取已选择项目数",253},{"取所有被选择项目",254},{"是否被选择",255},
+        {"选择项目",256},{"取焦点项目",257},{"置焦点项目",258},{"是否被选中",276},{"选中项目",277},
+        {"是否被允许",278},{"允许",279}};
+    auto kind=isControl(call.args[0])?control(call.args[0]).kind:Str{};
+    if(kind=="列表框" || kind=="组合框" || kind=="选择列表框" || (kind.isEmpty() && name!="清空")) {
+        auto op=lists.value(name);
+        if(op) {
+            auto n=[&](int i,int def=0)->Value* {
+                return i<args.size() && !args[i].empty()?convert(expr(args[i]),Int).v:b.getInt32(def);
+            };
+            auto s=[&](int i)->Value* {
+                return i<args.size() && !args[i].empty()?toText(expr(args[i])).v:zero(Text);
+            };
+            switch(op) {
+            case 236:case 244:case 246:case 253:case 254:case 257:require(args.isEmpty(),name+" 不需要参数");break;
+            case 238:case 240:require(args.size()==2,name+" 需要两个参数");break;
+            case 241:case 256:case 277:case 279:require(args.size()>=1 && args.size()<=2,name+" 需要一至两个参数");break;
+            case 242:require(args.size()>=2 && args.size()<=3,name+" 需要两至三个参数");break;
+            default:require(args.size()==1,name+" 需要一个参数");
+            }
+            if(op==239) return managedCall("e_list_text",{object.v,n(0)});
+            if(op==254) return managedCall("e_list_selection",{object.v},Array,Int);
+            auto index=(op==241 || op==245)?b.getInt32(0):n(0);
+            auto value=(op==241 || op==245)?s(0):(op==240 || op==242)?s(1):zero(Text);
+            auto number=op==242?n(2):(op==241 || op==238)?n(1):(op==256 || op==277 || op==279)?n(1,1):b.getInt32(0);
+            auto result=runtime("e_list",type(Int),{object.v,b.getInt32(op),index,value,number});
+            if(op==244) return {};
+            if(op==238 || op==240 || op==243 || op==247 || op==255 || op==256 || op==258 || op>=276)
+                return convert({Int,result},Bool);
+            return {Int,result};
+        }
+    }
+    if(!kind.isEmpty()) {
         auto ctl=control(call.args[0]);
         auto f=methods.find(ctl.unit+"."+key(name));
         if(ctl.kind=="窗口" && f!=methods.end()) return invoke(f.value(),args);
@@ -140,13 +176,12 @@ V Generator::command(const Expr &call) {
         runtime("e_draw_text",type(Void),{object.v,x,y,text.v});
         return {};
     }
-    static const QStringList names{"滚动写行","写文本行","写出","滚动写出","加入文本","加入项目","清空","清除","获取焦点","销毁","关闭","刷新显示","调整层次"};
+    static const QStringList names{"滚动写行","写文本行","写出","滚动写出","加入文本","清空","清除","获取焦点","销毁","关闭","刷新显示","调整层次"};
     require(names.contains(name),"尚未移植组件命令 "+name);
     auto value=literal("");
     for(auto &x:args) {
         if(x.empty()) continue;
         value=binary("＋",value,toText(expr(x)));
-        if(name=="加入项目") break;
     }
     runtime("e_command",type(Void),{object.v,str(name),value.v});
     return {};

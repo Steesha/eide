@@ -19,6 +19,7 @@
 #include "libs/dates.hpp"
 #include "libs/datecontrols.hpp"
 #include "libs/extra.hpp"
+#include "libs/lists.hpp"
 using namespace e::rt;
 namespace {
 Object *copyObject(Object *o);
@@ -160,6 +161,7 @@ QString Interface::read(const QString &name,const QString &key) {
     auto obj=get(name);
     if(auto date=readDateControl(obj,key)) return *date;
     if(auto extra=readExtraControl(obj,key)) return *extra;
+    if(auto list=readList(obj,key)) return *list;
     if(auto c=dynamic_cast<ColorButton*>(obj);c && key=="颜色") return QString::number(c->value);
     if(auto c=dynamic_cast<Canvas*>(obj)) {
         if(key=="刷子颜色") return QString::number(c->brush);
@@ -186,10 +188,6 @@ QString Interface::read(const QString &name,const QString &key) {
     if(key=="禁止") return w->isEnabled()?"假":"真";
     if(key=="标记") return w->property("tag").toString();
     if(key=="选中" && qobject_cast<QAbstractButton*>(w)) return qobject_cast<QAbstractButton*>(w)->isChecked()?"真":"假";
-    if(key=="现行选中项") {
-        if(auto x=qobject_cast<QComboBox*>(w)) return QString::number(x->currentIndex());
-        if(auto x=qobject_cast<QListWidget*>(w)) return QString::number(x->currentRow());
-    }
     if(key=="位置") {
         if(auto x=qobject_cast<QAbstractSlider*>(w)) return QString::number(x->value());
         if(auto x=qobject_cast<QProgressBar*>(w)) return QString::number(x->value());
@@ -209,6 +207,7 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
     auto obj=get(name);
     if(writeDateControl(obj,key,s)) return;
     if(writeExtraControl(obj,key,s)) return;
+    if(writeList(obj,key,s)) return;
     if(auto c=dynamic_cast<ColorButton*>(obj);c && key=="颜色") return c->set(s.toInt());
     if(auto c=dynamic_cast<Canvas*>(obj)) {
         if(key=="刷子颜色") {c->brush=s.toInt();return;}
@@ -236,10 +235,6 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
     if(key=="禁止") return w->setDisabled(yes);
     if(key=="标记") {w->setProperty("tag",s);return;}
     if(key=="选中") if(auto x=qobject_cast<QAbstractButton*>(w)) return x->setChecked(yes);
-    if(key=="现行选中项") {
-        if(auto x=qobject_cast<QComboBox*>(w)) return x->setCurrentIndex(s.toInt());
-        if(auto x=qobject_cast<QListWidget*>(w)) return x->setCurrentRow(s.toInt());
-    }
     if(key=="位置") {
         if(auto x=qobject_cast<QAbstractSlider*>(w)) return x->setValue(s.toInt());
         if(auto x=qobject_cast<QProgressBar*>(w)) return x->setValue(s.toInt());
@@ -645,18 +640,6 @@ void e_ui_init(i32 argc,char **argv,const char *forms) {
             else if(kind=="选择框") control=new QCheckBox(title,w);
             else if(kind=="单选框") control=new QRadioButton(title,w);
             else if(kind=="分组框") control=new QGroupBox(title,w);
-            else if(kind=="组合框") {
-                auto box=new QComboBox(w);
-                box->setEditable(c["类型值"].toInt()!=2);
-                for(auto value:c["列表项目"].toArray()) box->addItem(value.toString());
-                box->setCurrentIndex(c["现行选中项"].toInt(-1));
-                if(box->isEditable() && c.contains("内容")) box->setEditText(c["内容"].toString());
-                control=box;
-            } else if(kind=="列表框") {
-                auto box=new QListWidget(w);
-                for(auto value:c["列表项目"].toArray()) box->addItem(value.toString());
-                box->setCurrentRow(c["现行选中项"].toInt(-1));control=box;
-            }
             else if(kind=="进度条") control=new QProgressBar(w);
             else if(kind=="滑块条") control=new QSlider(Qt::Horizontal,w);
             else if(kind=="横向滚动条" || kind=="纵向滚动条")
@@ -680,6 +663,7 @@ void e_ui_init(i32 argc,char **argv,const char *forms) {
                 continue;
             } else control=makeDateControl(kind,c,w);
             if(!control) control=makeExtraControl(kind,c,w);
+            if(!control) control=makeListControl(kind,c,w);
             if(!control) error("未知组件类型 "+kind);
             if(parent!=w) control->setParent(parent);
             control->setObjectName(c["名称"].toString());
@@ -711,6 +695,7 @@ void e_bind(const char *target,const char *event,EventHandler handler) {
     auto obj=ui.get(name);
     if(bindDateControl(obj,evt,handler)) return;
     if(bindExtraControl(obj,evt,handler)) return;
+    if(bindListControl(obj,evt,handler)) return;
     if(auto button=dynamic_cast<ColorButton*>(obj);button && evt=="颜色被改变") {button->changed=func;return;}
     if(evt=="创建完毕") {ui.loaded.append({name,func});return;}
     if(evt=="将被销毁" && !qobject_cast<QWidget*>(obj)) {QObject::connect(ui.app.get(),&QCoreApplication::aboutToQuit,func);return;}
@@ -725,10 +710,6 @@ void e_bind(const char *target,const char *event,EventHandler handler) {
         if(auto e=qobject_cast<QLineEdit*>(obj)) {QObject::connect(e,&QLineEdit::textChanged,func);return;}
         if(auto e=qobject_cast<QPlainTextEdit*>(obj)) {QObject::connect(e,&QPlainTextEdit::textChanged,func);return;}
         if(auto e=qobject_cast<QComboBox*>(obj)) {QObject::connect(e,&QComboBox::editTextChanged,func);return;}
-    }
-    if(evt=="列表项被选择") {
-        if(auto x=qobject_cast<QComboBox*>(obj)) {QObject::connect(x,QOverload<int>::of(&QComboBox::currentIndexChanged),func);return;}
-        if(auto x=qobject_cast<QListWidget*>(obj)) {QObject::connect(x,&QListWidget::currentRowChanged,func);return;}
     }
     if(evt=="位置被改变") {
         if(auto x=qobject_cast<QAbstractSlider*>(obj)) {QObject::connect(x,&QAbstractSlider::valueChanged,func);return;}
@@ -764,6 +745,20 @@ void e_draw_text(const char *target,i32 x,i32 y,Object *arg) {
     p.drawText(x,y+p.fontMetrics().ascent(),str(arg));
     canvas->transcript+=str(arg);
     if(!canvas->property("drawing").toBool()) canvas->viewport()->update();
+}
+i32 e_list(const char *name,i32 op,i32 index,Object *value,i32 number) {
+    return listCommand(ui.get(QString::fromUtf8(name)),op,index,str(value),number).toInt();
+}
+Object *e_list_text(const char *name,i32 index) {
+    return text(listCommand(ui.get(QString::fromUtf8(name)),239,index,{},0).toString());
+}
+Object *e_list_selection(const char *name) {
+    auto rows=listCommand(ui.get(QString::fromUtf8(name)),254,0,{},0).toList();
+    auto array=new Array(false);
+    array->dims.push_back(rows.size());
+    array->data.resize(size_t(rows.size()));
+    for(int i=0;i<rows.size();++i) array->data[i].value=rows.at(i).toInt();
+    return array;
 }
 Object *e_status_cmd(const char *target,i32 op,i32 index,Object *value,i32 width,Object *tip,i32 icon,i32 style) {
     return text(statusCommand(ui.get(QString::fromUtf8(target)),op,index,str(value),width,str(tip),icon,style));

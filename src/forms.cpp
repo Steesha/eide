@@ -119,8 +119,10 @@ QVector<Property> fields(Id type) {
     case 0x1000a:return {{"效果",1},{"边框",2},{"文本颜色",7},{"背景颜色",8},{"横向对齐方式",14},{"是否自动折行",15,true},{"纵向对齐方式",16}};
     case 0x1000b:return {{"横向对齐方式",2},{"纵向对齐方式",3}};
     case 0x1000c:case 0x1000d:return {{"文本颜色",6},{"背景颜色",7},{"选中",8,true}};
-    case 0x1000e:return {{"类型值",1},{"文本颜色",7},{"背景颜色",8},{"现行选中项",9}};
-    case 0x1000f:return {{"文本颜色",5},{"背景颜色",6},{"现行选中项",8}};
+    case 0x1000e:return {{"类型值",1},{"最大文本长度",2},{"自动排序",5,true},{"行间距",6},{"文本颜色",7},{"背景颜色",8},{"现行选中项",9}};
+    case 0x1000f:return {{"边框",1},{"自动排序",2,true},{"多列",3,true},{"行间距",4},{"文本颜色",5},{"背景颜色",6},
+                          {"允许选择多项",7,true},{"现行选中项",8}};
+    case 0x10010:return {{"边框",1},{"自动排序",2,true},{"多列",3,true},{"行间距",4},{"单选",5,true},{"现行选中项",6}};
     case 0x10011:case 0x10012:return {{"最小位置",1},{"最大位置",2},{"位置",5}};
     case 0x10013:return {{"最大位置",5},{"位置",6}};
     case 0x10015:return {{"表头方向",1},{"允许多行表头",2,true},{"现行子夹",3}};
@@ -254,9 +256,10 @@ struct Collection {
                     items.append(Json{{"宽度",qint32(sub.u32())},{"类型",qint32(sub.u32())},
                         {"图片",qint32(sub.u32())},{"文本",sub.zstr()},{"提示",sub.zstr()}});
                 sub.done();
-            } else if(type=="组合框" || type=="列表框") {
-                if(r.u32()!=3) return false;
-                r.skip(type=="组合框"?40:32);r.blob();
+            } else if(type=="组合框" || type=="列表框" || type=="选择列表框") {
+                auto version=r.u32();
+                if(!version || version>(type=="选择列表框"?1u:3u)) return false;
+                r.skip(type=="组合框"?40:type=="列表框"?32:24);r.blob();
                 start=r.pos;
                 content=r.text();
                 int count=r.u16();
@@ -374,6 +377,9 @@ Bytes standardProps(Id type,const Str &text) {
             return props+string(text)+dword(0);
         case 0x10009: return pack({1,0,0,0xff000000,0})+string(text);
         case 0x1000c:case 0x1000d: return pack({1,0,0,0,0,1,0,0xff000000,0,0,0})+string(text);
+        case 0x1000e: return pack({3,1,0,0,0,0,1,0,0xffffff,0xffffffff,0,0,0})+word(0)+Bytes(12,0);
+        case 0x1000f: return pack({3,1,0,0,1,0,0xffffff,0,0xffffffff,0,0})+word(0)+Bytes(12,0);
+        case 0x10010: return pack({1,1,0,0,0,0,0xffffffff,0,0})+word(0);
         case 0x10020: return pack({1,1000});
         case 0x1001c: return pack({1,0xffffff,0});
         case 0x10015: return pack({2,0,0,0,0,0})+word(2)+string("子夹1")+string("子夹2");
@@ -415,7 +421,7 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
         int date=dateOffset(kind);
         auto value=c[kind=="日期框"?"今天":"公历日期"];
         if(date>=0 && props.size()>=date+8 && value.isDouble()) props.replace(date,8,real(value.toDouble()));
-        if(c.contains("栏目") || c.contains("列表项目")) {
+        if(c.contains("栏目") || c.contains("列表项目") || (kind=="组合框" && c.contains("内容"))) {
             Collection items;
             if(items.parse(props,kind)) items.put(props,c);
         }
@@ -435,7 +441,7 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
     }
     auto props=join(p,meta["属性"].toArray());
     Str original=type==0x1000b?"按钮":"";
-    bool defaults=meta.isEmpty() && (type==0x1000a || type==0x10005 || type==0x1000b ||
+    bool defaults=meta.isEmpty() && (type==0x1000e || type==0x1000f || type==0x10010 || type==0x1000a || type==0x10005 || type==0x1000b ||
         type==0x10009 || type==0x1000c || type==0x1000d || type==0x10020 || type==0x1001c || type==0x10015);
     if(title!=original || defaults) {
         int remaining=meta.isEmpty() || meta["通用属性"].toBool()?0:57;

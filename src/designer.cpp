@@ -78,6 +78,8 @@ void Designer::setPropertyValue(const Str &name,const QJsonValue &value) {
     if(name=="宽度" || name=="高度") require(value.toInt()>=1 && value.toInt()<=16384,"尺寸必须在 1 到 16384 之间");
     beginEdit();
     j[name]=value;
+    if(name=="列表项目" && j["现行选中项"].toInt(-1)>=value.toArray().size()) j["现行选中项"]=-1;
+    if(name=="页标题" && j["现行子夹"].toInt()>=value.toArray().size()) j["现行子夹"]=0;
     setSelected(j);
     endEdit();
 }
@@ -93,7 +95,17 @@ void Designer::add(const Str &type,QRect r) {
     int index=1;
     while(names.contains(type+Str::number(index))) ++index;
     Json c{{"名称",type+Str::number(index)},{"类型",type},{"备注",""}};
-    if(type=="编辑框") c["内容"]="";
+    if(type=="列表框" || type=="选择列表框" || type=="组合框") {
+        c["列表项目"]=List{};
+        c["现行选中项"]=-1;
+        if(type=="组合框") {c["内容"]="";c["类型值"]=1;}
+        else if(r.width()<5 || r.height()<5) r.setSize({120,96});
+    }
+    else if(type=="选择夹" || type=="高级选择夹") {
+        c["页标题"]=List{"子夹1","子夹2"};c["现行子夹"]=0;
+        if(r.width()<5 || r.height()<5) r.setSize({232,144});
+    }
+    else if(type=="编辑框") c["内容"]="";
     else if(type=="时钟") c["时钟周期"]=1000;
     else c["标题"]=QStringList{"按钮","选择框","单选框","标签","分组框"}.contains(type)?type:Str{};
     if(r.width()<5 || r.height()<5) r.setSize(type=="时钟"?QSize(36,36):type=="画板"?QSize(176,120):QSize(88,32));
@@ -224,9 +236,24 @@ void Designer::drawControl(QPainter &p,const Json &c,const QRect &r) const {
     p.fillRect(r,QColor("#efefef"));
     if(kind=="按钮" || kind=="图形按钮") {
         edge(p,r);p.setPen(Qt::black);p.drawText(r,Qt::AlignCenter,text);
-    } else if(kind=="编辑框" || kind=="列表框" || kind=="组合框" || kind=="画板") {
+    } else if(kind=="编辑框" || kind=="列表框" || kind=="选择列表框" || kind=="组合框" || kind=="画板") {
         p.fillRect(r,Qt::white);edge(p,r,false);
-        p.setPen(Qt::black);p.drawText(r.adjusted(4,3,-4,-3),Qt::AlignTop,c["内容"].toString());
+        auto items=c["列表项目"].toArray();
+        int current=c["现行选中项"].toInt(-1);
+        if(kind=="列表框" || kind=="选择列表框") {
+            int h=qMax(16,p.fontMetrics().height()+2);
+            for(int i=0;i<items.size() && i*h<r.height()-4;++i) {
+                QRect row(r.left()+3,r.top()+2+i*h,r.width()-6,h);
+                if(i==current) p.fillRect(row,QColor("#000080"));
+                p.setPen(i==current?Qt::white:Qt::black);
+                if(kind=="选择列表框") {p.drawRect(row.left()+1,row.center().y()-5,10,10);row.setLeft(row.left()+15);}
+                p.drawText(row.adjusted(2,0,0,0),Qt::AlignVCenter|Qt::AlignLeft,items.at(i).toString());
+            }
+        } else {
+            auto value=c["内容"].toString();
+            if(value.isEmpty() && kind=="组合框") value=items.at(current).toString();
+            p.setPen(Qt::black);p.drawText(r.adjusted(4,3,-4,-3),Qt::AlignTop,value);
+        }
         if(kind=="组合框") {
             auto b=QRect(r.right()-16,r.top()+2,15,qMin(r.height()-4,19));
             p.fillRect(b,QColor("#eee"));edge(p,b);p.setPen(Qt::black);p.drawText(b,Qt::AlignCenter,"▼");

@@ -45,8 +45,8 @@ QVBoxLayout *dock(QWidget *pane,QAction *action,bool grip=true) {
     return layout;
 }
 const auto baseKeys=Str("名称 备注 左边 顶边 宽度 高度 标记 可视 禁止 鼠标指针").split(' ');
-const auto boolKeys=Str("可视 禁止 选中 允许选择多项 是否允许多行 隐藏选择 控制按钮 最大化按钮 最小化按钮 总在最前 可否移动").split(' ');
-const auto numericKeys=Str("左边 顶边 宽度 高度 时钟周期 位置 最小位置 最大位置 现行选中项 最大允许长度").split(' ');
+const auto boolKeys=Str("可视 禁止 选中 允许选择多项 自动排序 单选 多列 是否允许多行 隐藏选择 控制按钮 最大化按钮 最小化按钮 总在最前 可否移动").split(' ');
+const auto numericKeys=Str("左边 顶边 宽度 高度 时钟周期 位置 最小位置 最大位置 现行选中项 现行子夹 类型值 最大文本长度 最大允许长度 行间距").split(' ');
 }
 void Workbench::createPanes() {
     auto all=new QSplitter(Qt::Vertical);
@@ -230,9 +230,13 @@ void Workbench::refreshProps() {
     for(const auto &dep:dependencies.items) if(dep.library.types.contains(type)) {lib=dep.library;break;}
     auto index=lib.types.indexOf(type)+1;
     auto keys=baseKeys;
-    for(auto k:lib.props.value(index)) if(!k.isEmpty() && !keys.contains(k)) keys<<k;
+    for(auto k:lib.props.value(index)) {
+        if(k=="类型" && type=="组合框") k="类型值";
+        if(!k.isEmpty() && k!="类型" && !keys.contains(k)) keys<<k;
+    }
+    for(auto k:{"列表项目","页标题"}) if(c.contains(k) && !keys.contains(k)) keys<<k;
     for(auto k:{"标题","内容","时钟周期"}) if(c.contains(k) && !keys.contains(k)) keys<<k;
-    props->clearContents();props->setRowCount(keys.size());
+    props->setRowCount(0);props->setRowCount(keys.size());
     for(int i=0;i<keys.size();++i) {
         auto caption=new QTableWidgetItem(keys[i]);
         caption->setFlags(Qt::ItemIsEnabled);
@@ -240,11 +244,49 @@ void Workbench::refreshProps() {
         caption->setBackground(QColor("#d4e4ec"));
         props->setItem(i,0,caption);
         auto v=c[keys[i]];
+        if(keys[i]=="列表项目" || keys[i]=="页标题") {
+            auto button=new QPushButton(Str("(%1 项) ...").arg(v.toArray().size()));
+            button->setObjectName("edit_"+keys[i]);
+            auto key=keys[i];
+            connect(button,&QPushButton::clicked,this,[this,key]{
+                auto d=designer();
+                if(!d) return;
+                QStringList lines;
+                for(auto item:d->selected()[key].toArray()) lines<<item.toString();
+                QDialog dialog(this);
+                dialog.setWindowTitle("编辑"+key);
+                dialog.resize(364,300);
+                auto layout=new QVBoxLayout(&dialog);
+                layout->addWidget(new QLabel("每行输入一个"+Str(key=="页标题"?"子夹标题":"项目")));
+                auto edit=new QPlainTextEdit(lines.join('\n'));
+                edit->setObjectName("listEditor");
+                edit->setLineWrapMode(QPlainTextEdit::NoWrap);
+                layout->addWidget(edit,1);
+                auto buttons=new QDialogButtonBox;
+                auto accept=buttons->addButton("确定",QDialogButtonBox::AcceptRole);
+                accept->setDefault(true);
+                buttons->addButton("取消",QDialogButtonBox::RejectRole);
+                layout->addWidget(buttons);
+                connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+                connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+                edit->setFocus();
+                if(!dialog.exec()) return;
+                guarded([&]{
+                    Str contents=edit->toPlainText();
+                    auto list=contents.isEmpty()?QStringList{}:contents.split('\n');
+                    require(list.size()<=65535,"项目过多");
+                    require(key!="页标题" || !list.isEmpty(),"选择夹至少需要一页");
+                    d->setPropertyValue(key,List::fromStringList(list));
+                });
+            });
+            props->setCellWidget(i,1,button);
+            continue;
+        }
         Str value=v.toVariant().toString();
         if(boolKeys.contains(keys[i])) value=v.toBool(keys[i]=="可视" || keys[i]=="控制按钮" || keys[i]=="可否移动")?"真":"假";
         auto item=new QTableWidgetItem(value);
-        if(!c.contains(keys[i]) && !baseKeys.contains(keys[i]) && !boolKeys.contains(keys[i]) &&
-            !numericKeys.contains(keys[i]) && !QStringList{"内容","标题","图片"}.contains(keys[i])) {
+        if(v.isArray() || v.isObject() || (!c.contains(keys[i]) && !baseKeys.contains(keys[i]) && !boolKeys.contains(keys[i]) &&
+            !numericKeys.contains(keys[i]) && !QStringList{"内容","标题","图片"}.contains(keys[i]))) {
             item->setFlags(item->flags()&~Qt::ItemIsEditable);
             item->setToolTip("此属性暂未提供编辑");
             item->setBackground(QColor("#f1f1f1"));

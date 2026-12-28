@@ -154,6 +154,22 @@ public:
         check(!w.modified,"启动程序不应改动源码");
         w.removePage(w.docs->currentIndex());
         check(w.designer(),"切换回设计页");
+        w.designer()->add("选择列表框",{15,40,125,70});flush();
+        auto listButton=w.props->findChild<QPushButton*>("edit_列表项目");
+        check(listButton,"列表项目编辑按钮");
+        bool edited=false;
+        QTimer::singleShot(0,&w,[&]{
+            auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dialog) return;
+            if(auto items=dialog->findChild<QPlainTextEdit*>("listEditor")) {
+                items->setPlainText("苹果\n梨子\n西瓜");
+                edited=true;
+            }
+            dialog->accept();
+        });
+        listButton->click();flush();
+        check(edited && w.designer()->selected()["列表项目"].toArray().size()==3,"属性表编辑列表项目");
+        w.designer()->undo();w.designer()->undo();
         w.designer()->select(count);
         w.goToEvent("鼠标左键被按下");flush();
         check(w.editor()->source().contains("_按钮2_鼠标左键被按下, 逻辑型\n.参数 横向位置, 整数型\n.参数 纵向位置, 整数型\n.参数 功能键状态, 整数型"),
