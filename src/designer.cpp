@@ -166,6 +166,14 @@ void Designer::add(const Str &type,QRect r) {
     }
     else if(type=="编辑框") c["内容"]="";
     else if(type=="时钟") c["时钟周期"]=1000;
+    else if(type=="通用对话框") {
+        c["类型值"]=0;c["过滤器"]="所有文件 (*.*)|*.*";
+        r.setSize({36,36});
+    } else if(type=="目录框" || type=="文件框" || type=="驱动器框") {
+        if(type=="驱动器框") c["类型值"]=0;
+        if(type=="文件框") c["通配符"]="*.*";
+        if(r.width()<5 || r.height()<5) r.setSize({168,type=="驱动器框"?25:112});
+    }
     else c["标题"]=QStringList{"按钮","选择框","单选框","标签","分组框"}.contains(type)?type:Str{};
     if(r.width()<5 || r.height()<5) r.setSize(type=="时钟"?QSize(36,36):type=="画板"?QSize(176,120):QSize(88,32));
     attach(c,r);

@@ -128,7 +128,13 @@ QVector<Property> fields(Id type) {
     case 0x10011:case 0x10012:return {{"最小位置",1},{"最大位置",2},{"位置",5}};
     case 0x10013:return {{"最大位置",5},{"位置",6}};
     case 0x10015:return {{"表头方向",1},{"允许多行表头",2,true},{"现行子夹",3}};
+    case 0x1001a:return {{"边框",1},{"背景颜色",2}};
+    case 0x1001b:return {{"允许选择多项",1,true},{"通常",2,true},{"存档",3,true},{"只读",4,true},{"系统",5,true},
+        {"隐藏",6,true},{"边框",11},{"文本颜色",12},{"背景颜色",13}};
     case 0x1001c:return {{"颜色",1}};
+    case 0x1001f:return {{"类型值",1},{"初始过滤器",2},{"创建时提示",3,true},{"文件必须存在",4,true},
+        {"文件覆盖提示",5,true},{"目录必须存在",6,true},{"不改变目录",7,true},{"字体颜色",8},{"加粗",9,true},
+        {"倾斜",10,true},{"删除线",11,true},{"下划线",12,true},{"字体大小",13},{"帮助命令",14},{"帮助标志值",15}};
     case 0x10020:return {{"时钟周期",1}};
     default:return {};
     }
@@ -244,6 +250,62 @@ int caption(const Bytes &q,Id type,const Str &name) {
     }
     return -1;
 }
+struct FileOptions {
+    int offset=0,tail=0;
+    QMap<int,Str> labels;
+    QVector<Bytes> strings;
+    bool parse(const Bytes &data,Id type) {
+        if(type==0x1001f) {
+            offset=64;
+            labels={{0,"标题"},{1,"文件名"},{2,"过滤器"},{3,"初始目录"},{4,"默认文件后缀"},{5,"字体名称"},{6,"帮助文件名"}};
+        } else if(type==0x1001b) {offset=56;labels={{0,"通配符"}};}
+        else return false;
+        if(data.size()<offset || at(data,0)!=1) return false;
+        try {
+            Reader r(data);r.skip(offset);
+            for(int i=0;i<labels.size();++i) strings.append(r.blob());
+            tail=r.pos;
+            return true;
+        } catch(const Error &) {return false;}
+    }
+    void read(Json &c,const Bytes &data,Id type) {
+        if(parse(data,type)) {
+            for(int i=0;i<labels.size();++i) c[labels[i]]=gb(strings[i]);
+            if(type==0x1001b) {
+                Reader r(data);r.skip(28);
+                for(auto name:{"最小日期","最大日期"}) {
+                    double value=r.f64();
+                    if(value>=-657434 && value<2958466 && value!=0) c[name]=value;
+                }
+            }
+        } else if(type==0x10019 && data.size()>=21 && at(data,0)==1) {
+            c["类型值"]=qint32(at(data,5));
+            c["文本颜色"]=qint32(at(data,9));
+            c["背景颜色"]=qint32(at(data,13));
+            if(data[4]>='A' && data[4]<='Z') c["驱动器"]=QString(QChar::fromLatin1(data[4]));
+        }
+    }
+    void write(const Json &c,Bytes &data,Id type) {
+        if(parse(data,type)) {
+            Bytes body;
+            for(int i=0;i<labels.size();++i) {
+                auto key=labels[i];
+                auto value=c[key].toString();
+                body+=blob(!c.contains(key) || gb(strings[i])==value?strings[i]:toGb(value));
+            }
+            data.replace(offset,tail-offset,body);
+            if(type==0x1001b) for(auto name:{"最小日期","最大日期"}) {
+                int pos=Str(name)=="最小日期"?28:36;
+                if(c[name].isDouble()) data.replace(pos,8,real(c[name].toDouble()));
+            }
+        } else if(type==0x10019 && data.size()>=21 && at(data,0)==1) {
+            if(c.contains("驱动器")) data[4]=c["驱动器"].toString().toUpper().toLatin1().leftJustified(1,0)[0];
+            if(c.contains("类型值")) data.replace(5,4,dword(c["类型值"].toInt()));
+            if(c.contains("文本颜色")) data.replace(9,4,dword(c["文本颜色"].toInt()));
+            if(c.contains("背景颜色")) data.replace(13,4,dword(c["背景颜色"].toInt()));
+        }
+    }
+};
 struct Collection {
     int start=0,end=0;
     List items;
@@ -377,7 +439,10 @@ Json control(State &st, Project &p, Id id, const Bytes &payload, const Str &wind
         } else {
             c[textKey]=type==0x1000b?"按钮":"";
             layout["属性"]=parts(p,window+"_"+name,q);
-            if(layout["通用属性"].toBool()) readExtended(c,q,p,layout["属性"].toArray());
+            if(layout["通用属性"].toBool()) {
+                readExtended(c,q,p,layout["属性"].toArray());
+                FileOptions().read(c,q,type);
+            }
         }
     }
     c["原格式"]=layout;
@@ -395,6 +460,10 @@ Bytes standardProps(Id type,const Str &text) {
         case 0x1000e: return pack({3,1,0,0,0,0,1,0,0xffffff,0xffffffff,0,0,0})+word(0)+Bytes(12,0);
         case 0x1000f: return pack({3,1,0,0,1,0,0xffffff,0,0xffffffff,0,0})+word(0)+Bytes(12,0);
         case 0x10010: return pack({1,1,0,0,0,0,0xffffffff,0,0})+word(0);
+        case 0x10019: return dword(1)+Bytes(1,0)+pack({0,0,0xffffff,0});
+        case 0x1001a: return pack({1,1,0xffffff,0});
+        case 0x1001b: return pack({1,0,1,1,1,0,0,0,0,0,0,1,0,0xffffff,0,0});
+        case 0x1001f: return pack({1,0,0,0,1,1,1,0,0,0,0,0,0,0,0,0})+Bytes(28,0);
         case 0x10020: return pack({1,1000});
         case 0x1001c: return pack({1,0xffffff,0});
         case 0x10015: return pack({2,0,0,0,0,0})+word(2)+string("子夹1")+string("子夹2");
@@ -446,6 +515,7 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
         auto value=c[kind=="日期框"?"今天":"公历日期"];
         if(date>=0 && props.size()>=date+8 && value.isDouble()) props.replace(date,8,real(value.toDouble()));
         props=writeExtended(c,p,props);
+        FileOptions().write(c,props,type);
         if(c.contains("栏目") || c.contains("列表项目") || (kind=="组合框" && c.contains("内容"))) {
             Collection items;
             if(items.parse(props,kind)) items.put(props,c);
@@ -468,7 +538,10 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
     Str original=type==0x1000b?"按钮":"";
     bool defaults=meta.isEmpty() && (type==0x1000e || type==0x1000f || type==0x10010 || type==0x1000a || type==0x10005 || type==0x1000b ||
         type==0x10009 || type==0x1000c || type==0x1000d || type==0x10020 || type==0x1001c || type==0x10015);
-    if(title!=original || defaults) {
+    bool fileWidget=(type>=0x10019 && type<=0x1001b) || type==0x1001f;
+    if(fileWidget && props.isEmpty() && (meta.isEmpty() || !title.isEmpty() || c.contains("过滤器") || c.contains("通配符") || c.contains("类型值")))
+        props=standardProps(type,title);
+    if(!fileWidget && (title!=original || defaults)) {
         int remaining=meta.isEmpty() || meta["通用属性"].toBool()?0:57;
         require(props.size()==remaining, "尚未识别该组件的标题字段 "+name);
         props+=standardProps(type,title);

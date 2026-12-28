@@ -81,12 +81,16 @@ V Generator::get(const Expr &x) {
         "自动排列图标","标题自动换行","无表头","表头可单击","整行选择","显示表格线","表列可拖动","热点跟踪",
         "手形指针","标注非热点","标注热点","平面滚动条","单一选择","平面","上边线","列表方式","允许多行"}.contains(x.text))
         return binary("＝",s,literal("真"));
-    if(x.text=="结束编辑文本") return s;
+    if(QStringList{"结束编辑文本","驱动器","目录","被选择文件","通配符","文件名","过滤器","初始目录",
+        "默认文件后缀","字体名称","帮助文件名"}.contains(x.text)) return s;
+    if(QStringList{"通常","存档","系统","隐藏","创建时提示","文件必须存在","文件覆盖提示","目录必须存在",
+        "不改变目录","加粗","倾斜","删除线","下划线"}.contains(x.text)) return binary("＝",s,literal("真"));
     if(x.text=="允许选择多项" || x.text=="自动排序" || x.text=="单选") return binary("＝",s,literal("真"));
     if(x.text=="标题" || x.text=="内容" || x.text=="标记" || x.text=="地址") return s;
     if(x.text=="只读" || x.text=="是否已更改" || x.text=="自动换行") return binary("＝",s,literal("真"));
     if(x.text=="可视" || x.text=="禁止" || x.text=="选中") return binary("＝",s,literal("真"));
     if(QStringList{"农历年","农历月","农历日","星期","主视图","农历本月天数","农历本年天数",
+                 "初始过滤器","字体颜色","字体大小","帮助命令","帮助标志值",
                  "边框","行高","检查框状态数","类型","图标对齐方式","排序方式","文本背景色","起始空白",
                  "左边","顶边","宽度","高度","现行选中项","现行子夹","位置","时钟周期","颜色","刷子颜色","画笔颜色",
                  "文本颜色","文本背景颜色","背景颜色","画板背景色","画笔粗细","画板宽度","画板高度"}.contains(x.text))
@@ -112,6 +116,10 @@ V Generator::command(const Expr &call) {
         {"选择项目",256},{"取焦点项目",257},{"置焦点项目",258},{"是否被选中",276},{"选中项目",277},
         {"是否被允许",278},{"允许",279}};
     auto kind=object.widget;
+    if(kind=="通用对话框" && name=="打开") {
+        require(args.isEmpty(),"通用对话框.打开 不需要参数");
+        return convert({Int,runtime("e_dialog",type(Int),{object.v})},Bool);
+    }
     if(name=="弹出菜单") {
         require(args.size()>=1 && args.size()<=3,"弹出菜单需要菜单和可选的坐标");
         auto menu=expr(args[0]);

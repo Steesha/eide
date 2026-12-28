@@ -22,6 +22,7 @@
 #include "libs/lists.hpp"
 #include "libs/items.hpp"
 #include "libs/window.hpp"
+#include "libs/filecontrols.hpp"
 #include "libs/pinyin.hpp"
 using namespace e::rt;
 namespace {
@@ -188,6 +189,7 @@ QString Interface::read(const QString &name,const QString &key) {
         if(key=="可视") return menu->isVisible()?"真":"假";
         error("菜单属性不可读 "+key);
     }
+    if(auto file=readFileControl(obj,key)) return *file;
     if(auto date=readDateControl(obj,key)) return *date;
     if(auto extra=readExtraControl(obj,key)) return *extra;
     if(auto items=readItems(obj,key)) return *items;
@@ -245,6 +247,7 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
         if(auto owner=dynamic_cast<Window*>(menu->parent())) owner->layoutBody();
         return;
     }
+    if(writeFileControl(obj,key,s)) return;
     if(writeDateControl(obj,key,s)) return;
     if(writeExtraControl(obj,key,s)) return;
     if(writeItems(obj,key,s)) return;
@@ -728,6 +731,7 @@ static void constructWindow(const QString &window) {
             if(!control) control=makeExtraControl(kind,c,w);
             if(!control) control=makeListControl(kind,c,w);
             if(!control) control=makeItems(kind,c,w);
+            if(!control) control=makeFileControl(kind,c,w);
             if(!control) error("未知组件类型 "+kind);
             if(parent!=w) control->setParent(parent);
             control->setObjectName(c["名称"].toString());
@@ -740,7 +744,7 @@ static void constructWindow(const QString &window) {
                 canvas->fg=c["文本颜色"].toInt(0);
                 canvas->pen=c["画笔颜色"].toInt(0);
             }
-            control->setHidden(!c["可视"].toBool(true));
+            control->setHidden(kind=="通用对话框" || !c["可视"].toBool(true));
             control->setDisabled(c["禁止"].toBool(false));
             if(auto b=qobject_cast<QAbstractButton*>(control)) b->setChecked(c["选中"].toBool(false));
             ui.items[name]=control;
@@ -768,6 +772,7 @@ static void bindEvent(const QString &name,const QString &evt,EventHandler handle
         QObject::connect(menu,&QAction::triggered,menu,func);
         return;
     }
+    if(bindFileControl(obj,evt,handler)) return;
     if(bindDateControl(obj,evt,handler)) return;
     if(bindExtraControl(obj,evt,handler)) return;
     if(bindListControl(obj,evt,handler)) return;
@@ -802,6 +807,7 @@ static void bindEvent(const QString &name,const QString &evt,EventHandler handle
     }
     error("无法绑定事件 "+name+"."+evt);
 }
+i32 e_dialog(const char *target) {return openDialog(ui.get(QString::fromUtf8(target)),ui.options);}
 i32 e_created(const char *name) {return name && ui.items.contains(QString::fromUtf8(name));}
 i32 e_load_window(const char *target,const char *owner,i32 modal) {
     if(!target) return 0;

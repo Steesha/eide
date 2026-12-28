@@ -219,6 +219,37 @@ void testExamples() {
     auto decoded=decodeLegacy(sample,{});
     test(encodeLegacy(decoded,{})==sample &&
          run(decoded,{"--ecc-test","--click=按钮1","--read=标签1.标题"})=="梨子/4/易语言/35/真\n","原版列表和组合框");
+    auto files=Project::create("文件选择",true);
+    auto path=files.paths("窗口").first();
+    auto shell=json(files.files[path]);
+    auto data=shell["组件"].toArray();
+    auto choices=QJsonDocument::fromJson(R"json([{"名称":"对话框1","类型":"通用对话框","类型值":1,"标题":"存储","文件名":"无标题","过滤器":"文本|*.txt|字节集|*.bin","初始过滤器":1,"初始目录":"","默认文件后缀":"txt","文件必须存在":false,"不改变目录":true,"左边":40,"顶边":90,"宽度":36,"高度":36},
+{"名称":"文件框1","类型":"文件框","通配符":"*.eproj;*.ecc","允许选择多项":true,"左边":300,"顶边":87,"宽度":200,"高度":160},
+{"名称":"目录框1","类型":"目录框","左边":52,"顶边":120,"宽度":190,"高度":130},
+{"名称":"驱动器框1","类型":"驱动器框","左边":52,"顶边":86,"宽度":190,"高度":26}])json").array();
+    for(auto option:choices) data.append(option);
+    shell["组件"]=data;
+    files.files[path]=dump(shell);
+    files.files[files.paths("源码").first()]=R"ecc(.版本 2
+.程序集 窗口程序集1
+.子程序 _按钮1_被单击
+标签1.标题 ＝ 到文本 (对话框1.类型) ＋ “/” ＋ 对话框1.标题 ＋ “/” ＋ 对话框1.文件名 ＋ “/” ＋ 到文本 (对话框1.初始过滤器) ＋ “/” ＋ 对话框1.默认文件后缀 ＋ “/” ＋ 到文本 (对话框1.文件必须存在) ＋ “/” ＋ 到文本 (对话框1.不改变目录) ＋ “/” ＋ 文件框1.通配符 ＋ “/” ＋ 到文本 (文件框1.允许选择多项)
+.如果真 (对话框1.打开 ())
+    标签1.标题 ＝ 对话框1.文件名
+.如果真结束
+.子程序 _目录框1_目录被改变
+文件框1.目录 ＝ 目录框1.目录
+.子程序 _文件框1_选择文件被改变
+标签1.标题 ＝ 文件框1.被选择文件
+)ecc";
+    auto saved=encodeLegacy(files,{});
+    auto controls=decodeLegacy(saved,{});
+    test(encodeLegacy(controls,{})==saved,"文件框和通用对话框属性往返");
+    test(run(controls,{"--ecc-test","--click=按钮1","--read=标签1.标题","--set=目录框1.目录=examples/通讯录",
+        "--set=文件框1.被选择文件=通讯录.eproj","--read=标签1.标题"})==
+        "1/存储/无标题/1/txt/假/真/*.eproj;*.ecc/真\n通讯录.eproj\n","文件选择及事件、取消对话框");
+    auto pick=run(controls,{"--ecc-test","--file=文本示例","--click=按钮1","--read=标签1.标题"});
+    test(QDir::fromNativeSeparators(pick).endsWith("/文本示例.txt\n"),"默认后缀与完整文件名");
     auto contacts=Project::read("examples/通讯录/通讯录.eproj");
     auto book=encodeLegacy(contacts,{});
     auto reopened=decodeLegacy(book,{});

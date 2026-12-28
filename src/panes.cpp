@@ -47,9 +47,10 @@ QVBoxLayout *dock(QWidget *pane,QAction *action,bool grip=true) {
 const auto baseKeys=Str("名称 备注 左边 顶边 宽度 高度 标记 可视 禁止 鼠标指针").split(' ');
 const auto boolKeys=Str("可视 禁止 选中 允许选择多项 自动排序 单选 多列 是否允许多行 隐藏选择 控制按钮 最大化按钮 最小化按钮 总在最前 可否移动 "
     "显示加减框 显示连线 显示根部线 允许编辑 始终显示选择项 是否有检查框 自动排列图标 标题自动换行 无表头 表头可单击 "
-    "整行选择 显示表格线 表列可拖动 热点跟踪 手形指针 标注非热点 标注热点 平面滚动条 单一选择 平面 上边线 列表方式 允许多行 尺寸调节器").split(' ');
+    "整行选择 显示表格线 表列可拖动 热点跟踪 手形指针 标注非热点 标注热点 平面滚动条 单一选择 平面 上边线 列表方式 允许多行 尺寸调节器 "
+    "通常 存档 只读 系统 隐藏 创建时提示 文件必须存在 文件覆盖提示 目录必须存在 不改变目录 加粗 倾斜 删除线 下划线").split(' ');
 const auto numericKeys=Str("左边 顶边 宽度 高度 时钟周期 位置 最小位置 最大位置 现行选中项 现行子夹 类型值 最大文本长度 最大允许长度 行间距 "
-    "图标对齐方式 排序方式 行高 检查框状态数 边框 起始空白 层次 快捷键 文本颜色 文本背景色 背景颜色").split(' ');
+    "图标对齐方式 排序方式 行高 检查框状态数 边框 起始空白 层次 快捷键 文本颜色 文本背景色 背景颜色 初始过滤器 字体颜色 字体大小 帮助命令 帮助标志值").split(' ');
 }
 void Workbench::createPanes() {
     auto all=new QSplitter(Qt::Vertical);
@@ -264,7 +265,7 @@ void Workbench::refreshProps() {
     if(type=="窗口") keys<<"菜单";
     if(type=="状态条") keys<<"栏目";
     for(auto k:lib.props.value(index)) {
-        if(k=="类型" && (type=="组合框" || type=="超级列表框")) k="类型值";
+        if(k=="类型" && (type=="组合框" || type=="超级列表框" || type=="通用对话框" || type=="驱动器框")) k="类型值";
         if(k=="项目" && type=="状态条") k="栏目";
         if(!k.isEmpty() && k!="类型" && !keys.contains(k)) keys<<k;
     }
@@ -331,12 +332,12 @@ void Workbench::refreshProps() {
         }
         Str value=v.toVariant().toString();
         if(boolKeys.contains(keys[i])) {
-            static const auto defaults=Str("可视 控制按钮 可否移动 单一选择 表头可单击 显示加减框 显示连线 自动排列图标 标题自动换行 手形指针 标注非热点 标注热点 平面 上边线 允许多行 尺寸调节器").split(' ');
+            static const auto defaults=Str("可视 控制按钮 可否移动 单一选择 表头可单击 显示加减框 显示连线 自动排列图标 标题自动换行 手形指针 标注非热点 标注热点 平面 上边线 允许多行 尺寸调节器 通常 存档 只读 文件必须存在 文件覆盖提示 目录必须存在").split(' ');
             value=v.toBool(defaults.contains(keys[i]))?"真":"假";
         }
         auto item=new QTableWidgetItem(value);
         if(v.isArray() || v.isObject() || (!c.contains(keys[i]) && !baseKeys.contains(keys[i]) && !boolKeys.contains(keys[i]) &&
-            !numericKeys.contains(keys[i]) && !QStringList{"内容","标题","图片"}.contains(keys[i]))) {
+            !numericKeys.contains(keys[i]) && !QStringList{"内容","标题","图片","过滤器","初始目录","文件名","默认文件后缀","字体名称","帮助文件名","通配符","驱动器"}.contains(keys[i]))) {
             item->setFlags(item->flags()&~Qt::ItemIsEditable);
             item->setToolTip("此属性暂未提供编辑");
             item->setBackground(QColor("#f1f1f1"));
