@@ -5,12 +5,13 @@ namespace e {
 enum class DependencyKind { Library, Module, External };
 struct Dependency {
     DependencyKind kind=DependencyKind::Library;
-    Str name,owner,path,requested,key,problem,description;
+    Str name,owner,path,requested,key,problem,description,nativeIssue;
     QStringList platforms;
     Library library;
     bool builtin=false;
     bool missing() const {return !problem.isEmpty();}
     Str label() const;
+    Str implementation() const;
 };
 struct Dependencies {
     QVector<Dependency> items;
@@ -20,6 +21,7 @@ struct Dependencies {
     QVector<Module> modules;
     static Dependencies inspect(const Project &p);
     QStringList problems(const Str &target={}) const;
+    QStringList nativeTargets() const;
     Str summary() const;
     void check(const Str &target) const;
     Project link(const Project &p) const;

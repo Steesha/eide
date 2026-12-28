@@ -86,6 +86,13 @@ Library widgets(int index) {
 Str compactGuid(Str s) {return s.remove('-').remove('{').remove('}').toLower();}
 } // namespace
 
+const QSet<Str> &nativeWidgets() {
+    static const QSet<Str> supported{"按钮","图形按钮","标签","编辑框","选择框","单选框","分组框","组合框","列表框",
+        "进度条","滑块条","纵向滚动条","横向滚动条","画板","图片框","时钟","颜色选择器","选择夹","高级选择夹",
+        "农历日期框","农历月历","日期框","月历","状态条","超级按钮","分隔条","透明标签","超级编辑框","IP编辑框","外形框"};
+    return supported;
+}
+
 Library nativeLibrary(const Str &name,const Str &guid) {
     static const QVector<Library> catalog{calendar(),widgets(1),widgets(2),widgets(3)};
     for(const auto &lib:catalog)

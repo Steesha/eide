@@ -343,7 +343,20 @@ void testDependencies() {
         auto example=console("返回 (0)");
         Dependencies::addLibrary(example,libDir+"/iext.fne");
         auto report=Dependencies::inspect(example);
-        test(report.problems().isEmpty() && report.targets==QStringList{"Windows"},"FNE 静态加载和平台限制");
+        test(report.problems().isEmpty() && report.nativeTargets()==allPlatforms(),"未用的组件不限制目标平台");
+        auto sample=Project::read("examples/窗口问候/窗口问候.eproj");
+        Dependencies::addLibrary(sample,libDir+"/iext2.fne");
+        auto form=sample.paths("窗口").first();
+        sample.files[form].replace("\"按钮\"","\"超级按钮\"");
+        test(Dependencies::inspect(sample).nativeTargets()==allPlatforms(),"按用到的组件检查部分移植的支持库");
+        sample.files[form].replace("\"超级按钮\"","\"高级影像框\"");
+        auto unsupported=Dependencies::inspect(sample);
+        test(unsupported.nativeTargets().isEmpty() && unsupported.problems().isEmpty() &&
+             unsupported.summary().contains("类型 高级影像框"),"区分接口可用和原生组件未移植");
+        reject([&]{unsupported.check("Windows");},"64 位原生实现");
+        auto onlyType=console(".局部变量 影像, 高级影像框\n返回 (0)");
+        onlyType.add("源码","库.ecc",".支持库 iext2\n");
+        test(Dependencies::inspect(onlyType).nativeTargets().isEmpty(),"识别变量类型的原生需求");
         reject([&]{report.locate(example,report.items.size()-1,libDir+"/krnln.fne");},"标识不匹配");
     }
 }
@@ -418,7 +431,8 @@ void testLegacy() {
     auto reports=e::open("installed/e/samples/行业控件/Grid++report报表控件/例程/ManualFillRecord.e");
     auto com=Dependencies::inspect(reports);
     test(com.problems().isEmpty() && com.items.last().name=="gregn45.npk" &&
-         !com.items.last().library.completions.isEmpty() && com.targets==QStringList{"Windows"},
+         !com.items.last().library.completions.isEmpty() && com.targets==QStringList{"Windows"} &&
+         com.nativeTargets().isEmpty() && com.problems("Windows").join("").contains("COM 包接口"),
          "原版相邻 NPK 的接口及平台");
     test(Library::fromFile("installed/e/lib/vclbase.fne").commands.contains("置单元格文本") &&
          Library::fromFile("installed/e/lib/jedi.fne").commands.size()==9,"动态登记的库命令表");

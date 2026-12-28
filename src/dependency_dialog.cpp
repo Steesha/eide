@@ -16,12 +16,12 @@ Str folder(const Project &p,bool module) {
 }
 }
 void Workbench::refreshPlatforms() {
-    auto enabled=dependencies.targets;
+    auto enabled=dependencies.nativeTargets();
     auto missing=dependencies.problems();
     Str text;
     if(!missing.isEmpty()) text=Str("缺少 %1 项依赖    Alt+L").arg(missing.size());
-    else if(enabled.isEmpty()) text="依赖没有共同目标平台";
-    else if(enabled.size()==allPlatforms().size()) text="依赖平台    "+enabled.join(" / ");
+    else if(enabled.isEmpty()) text=dependencies.targets.isEmpty()?"依赖没有共同目标平台":"缺少 64 位原生实现    Alt+L";
+    else if(enabled.size()==allPlatforms().size()) text="原生目标    "+enabled.join(" / ");
     else text="仅支持    "+enabled.join(" / ");
     platforms->setText(text+"    本机    "+hostPlatform()+"    ");
     platforms->setStyleSheet(!missing.isEmpty() || !enabled.contains(hostPlatform())?"color:#990000;":"");
@@ -97,6 +97,7 @@ bool Workbench::manageDependencies(bool missingOnly) {
         remove->setToolTip(canRemove?"保留文件，仅移除工程中的引用":"旧格式的引用包含固定编号，导出时需要保留");
         QStringList lines;
         if(!d.problem.isEmpty()) lines<<d.problem;
+        if(!d.nativeIssue.isEmpty()) lines<<d.nativeIssue;
         if(!d.description.isEmpty()) lines<<d.description;
         if(!d.owner.isEmpty()) lines<<"引用位置    "+d.owner;
         if(!d.requested.isEmpty()) lines<<"所需文件    "+d.requested;
@@ -114,8 +115,8 @@ bool Workbench::manageDependencies(bool missingOnly) {
         int row=0;
         for(int i=0;i<deps.items.size();++i) {
             auto &d=deps.items[i];
-            if(!d.owner.isEmpty() && d.builtin) continue;
-            auto location=d.missing()?d.problem:d.builtin?"内置实现":d.path.isEmpty()?d.description:QDir::toNativeSeparators(d.path);
+            if(!d.owner.isEmpty() && d.builtin && d.nativeIssue.isEmpty()) continue;
+            auto location=d.implementation();
             auto item=new QTreeWidgetItem(table,{d.name,d.label(),d.platforms.join("、"),location});
             item->setData(0,Qt::UserRole,i);item->setToolTip(3,location);
             item->setIcon(0,art().strip(146,d.kind==DependencyKind::Library?0:d.kind==DependencyKind::Module?2:3));
@@ -124,12 +125,14 @@ bool Workbench::manageDependencies(bool missingOnly) {
                 if(firstMissing<0) firstMissing=row;
             }
             if(!d.platforms.contains(hostPlatform())) item->setForeground(2,Qt::darkRed);
+            if(!d.nativeIssue.isEmpty()) item->setForeground(3,Qt::darkRed);
             ++row;
         }
         table->setCurrentItem(table->topLevelItem(qMax(0,firstMissing)));
-        auto targets=deps.targets.isEmpty()?"无共同目标":deps.targets.join("、");
-        auto info=Str("本机    ")+hostPlatform()+"      依赖允许    "+targets;
+        auto targets=deps.nativeTargets();
+        auto info=Str("本机    ")+hostPlatform()+"      64 位原生目标    "+(targets.isEmpty()?"暂无":targets.join("、"));
         if(!errors.isEmpty()) info+=Str("\n有 %1 项依赖尚未定位。双击红色项目选择文件，也可以先编辑源码。").arg(errors.size());
+        else if(targets.isEmpty() && !deps.targets.isEmpty()) info+="\n可继续编辑和补全。编译前需要移植下方标出的支持库或组件。";
         else info+=deps.legacyErrors.isEmpty()?"\n原版易语言只能在 Windows 上编译导出的 .e、.ec。":"\n"+deps.legacyErrors.first();
         message->setText(info);
         ok->setText(errors.isEmpty()?"确定":"继续编辑");

@@ -3,10 +3,7 @@
 
 namespace e::ir {
 void Generator::initForms() {
-    const QStringList supported{"按钮","图形按钮","标签","编辑框","选择框","单选框","分组框","组合框","列表框",
-        "进度条","滑块条","纵向滚动条","横向滚动条","画板","图片框","时钟","颜色选择器","选择夹","高级选择夹",
-        "农历日期框","农历月历","日期框","月历","状态条","超级按钮","分隔条","透明标签","超级编辑框","IP编辑框","外形框"};
-    widgetTypes=QSet<Str>(supported.cbegin(),supported.cend());
+    widgetTypes=nativeWidgets();
     widgetTypes.insert("窗口");
     for(auto &path:project.paths("窗口")) {
         auto f=json(project.files[path]);
@@ -19,7 +16,7 @@ void Generator::initForms() {
         for(auto item:f["组件"].toArray()) {
             auto c=item.toObject();
             Str type=c["类型"].toString(),n=c["名称"].toString();
-            require(supported.contains(type),path+" 尚未移植组件 "+type+" "+n);
+            require(widgetTypes.contains(type) && type!="窗口",path+" 尚未移植组件 "+type+" "+n);
             auto k=key(name+"."+n);
             require(!n.isEmpty() && !controls.contains(k),path+" 缺少组件名称或名称重复 "+n);
             controls[k]={name+"."+n,type,unit};

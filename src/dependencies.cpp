@@ -93,18 +93,57 @@ bool builtin(const Json &ref) {
     if(core(ref)) return true;
     auto port=nativeLibrary(ref["名称"].toString(),ref["标识"].toString());
     if(!port.name.isEmpty()) {
-        if(port.name.startsWith("iext")) {
-            static const QSet<Str> available{"高级选择夹","超级按钮","状态条","透明标签","分隔条","超级编辑框","IP编辑框"};
-            auto types=ref["引用"].toObject()["类型"].toObject();
-            if(types.isEmpty()) return false;
-            for(auto it=types.begin();it!=types.end();++it) if(!available.contains(it.value().toString())) return false;
-        }
         auto v=ref["版本"].toString().split('.');
         int major=v.value(0).toInt();
         return major<port.major || (major==port.major && v.value(1).toInt()<=port.minor);
     }
     return false;
 }
+// .elib contains an interface snapshot, often of the *entire* library.
+// Only declared types, controls and actual calls constrain a partial port.
+struct LibraryUse {
+    QSet<Str> types,calls;
+    explicit LibraryUse(const Project &p) {
+        for(const auto &file:p.paths("窗口"))
+            for(auto item:json(p.files.value(file))["组件"].toArray())
+                types.insert(item.toObject()["类型"].toString().toCaseFolded());
+        for(const auto &file:p.editableSources()) {
+            Lexer lexer(utf8(p.files.value(file)));
+            Token previous,before;
+            bool declaration=false;
+            int field=0;
+            for(;;) {
+                auto token=lexer.next();
+                if(token.kind==TokenKind::End) break;
+                if(token.kind==TokenKind::Newline) {
+                    previous=before={};field=0;declaration=false;
+                }
+                if(token.trivia()) continue;
+                if(token.kind==TokenKind::Directive) declaration=true;
+                if(token.kind==TokenKind::Comma) ++field;
+                if(declaration && field==1 && token.kind==TokenKind::Identifier)
+                    types.insert(token.spelling.toCaseFolded());
+                if(token.kind==TokenKind::LeftParen && previous.kind==TokenKind::Identifier &&
+                   before.kind!=TokenKind::Dot) calls.insert(previous.spelling.toCaseFolded());
+                before=previous;previous=token;
+            }
+        }
+    }
+    Str unsupported(const Library &lib,const Library &port) const {
+        QStringList missing;
+        for(const auto &name:lib.types) {
+            if(!name.isEmpty() && types.contains(name.toCaseFolded()) && !nativeWidgets().contains(name) &&
+               !port.enums.contains(port.types.indexOf(name)+1))
+                missing<<"类型 "+name;
+        }
+        for(int i=0;i<lib.commands.size();++i) {
+            auto name=lib.commands.at(i);
+            if(lib.group.value(i)>0 && calls.contains(name.toCaseFolded()) &&
+               (port.nativeSymbols.value(i).isEmpty() || port.commands.value(i)!=name)) missing<<"命令 "+name;
+        }
+        return missing.isEmpty()?Str{}:"缺少 64 位原生实现    "+missing.join("、");
+    }
+};
 Library verifyLibrary(const Json &ref,const Str &path) {
     auto lib=Library::fromFile(path);
     auto id=guid(ref["标识"].toString());
@@ -279,7 +318,8 @@ void externalItems(Dependencies &deps,const Project &p,const Str &owner,QVector<
 Dependencies Dependencies::inspect(const Project &p) {
     Dependencies deps;
     deps.targets=allPlatforms();
-    QSet<Str> done,active;
+    QMap<Str,QStringList> done;
+    QSet<Str> active;
     auto overrides=p.index.value("依赖位置").toObject();
     auto overridePath=[&](const Str &key) {
         auto s=overrides[key].toString();
@@ -297,6 +337,7 @@ Dependencies Dependencies::inspect(const Project &p) {
         externalItems(deps,project,owner,declared);
         auto paths=project.paths("支持库");
         QSet<Str> seen;
+        std::optional<LibraryUse> use;
         auto addLib=[&](Json ref,Str key) {
             Dependency d;
             d.owner=owner;d.key=key;d.kind=DependencyKind::Library;
@@ -306,8 +347,6 @@ Dependencies Dependencies::inspect(const Project &p) {
             d.requested=ref["路径"].toString();
             d.builtin=builtin(ref);
             d.platforms=libraryTargets(ref);
-            intersect(deps.targets,d.platforms);
-            if(!d.platforms.contains("Windows")) deps.legacyErrors<<"支持库 "+d.name+" 缺少 Windows 版本";
             if(d.builtin) d.library=Library::load(folder,d.name,ref["标识"].toString());
             else {
                 try {
@@ -318,6 +357,17 @@ Dependencies Dependencies::inspect(const Project &p) {
                 } catch(const Error &error) {d.problem=error.message;d.library.name=d.name;}
             }
             d.library.applyReferences(ref["引用"].toObject());
+            if(d.builtin && !core(ref)) {
+                if(!use) use.emplace(project);
+                d.nativeIssue=use->unsupported(d.library,nativeLibrary(d.name,d.library.guid));
+            } else if(!d.builtin && !d.missing()) {
+                d.nativeIssue=d.name.endsWith(".npk",Qt::CaseInsensitive)
+                    ?"仅可读取 COM 包接口，缺少 64 位原生实现"
+                    :"仅可读取原版支持库接口，缺少 64 位原生实现";
+            }
+            if(!d.nativeIssue.isEmpty() && !ref.contains("平台")) d.platforms=QStringList{"Windows"};
+            intersect(deps.targets,d.platforms);
+            if(!d.platforms.contains("Windows")) deps.legacyErrors<<"支持库 "+d.name+" 缺少 Windows 版本";
             deps.items<<d;
         };
         bool hasCore=false;
@@ -348,9 +398,9 @@ Dependencies Dependencies::inspect(const Project &p) {
                     int start=deps.items.size();
                     visit(module,d.path);
                     for(int k=start;k<deps.items.size();++k) intersect(d.platforms,deps.items[k].platforms);
-                    active.remove(d.path);done.insert(d.path);
+                    active.remove(d.path);done.insert(d.path,d.platforms);
                     deps.modules.append({d.path,std::move(module)});
-                }
+                } else d.platforms=done.value(d.path);
             } catch(const Error &error) {d.problem=error.message;}
             deps.items<<d;
         }
@@ -366,6 +416,7 @@ QStringList Dependencies::problems(const Str &target) const {
         auto where=d.owner.isEmpty()?Str{}:QFileInfo(d.owner).fileName()+" 引用的";
         auto label=where+d.label()+" "+d.name;
         if(d.missing()) result<<label+"  "+d.problem;
+        if(!target.isEmpty() && !d.nativeIssue.isEmpty()) result<<label+"  "+d.nativeIssue;
         if(!target.isEmpty() && !d.platforms.isEmpty() && !d.platforms.contains(target)) {
             auto location=d.kind==DependencyKind::External?"  "+d.key+"  "+d.description:Str{};
             result<<label+"  仅支持 "+d.platforms.join("、")+"，当前目标为 "+target+location;
@@ -373,6 +424,16 @@ QStringList Dependencies::problems(const Str &target) const {
     }
     result.removeDuplicates();
     return result;
+}
+QStringList Dependencies::nativeTargets() const {
+    for(const auto &d:items) if(d.missing() || !d.nativeIssue.isEmpty()) return {};
+    return targets;
+}
+Str Dependency::implementation() const {
+    if(missing()) return problem;
+    if(!nativeIssue.isEmpty()) return nativeIssue;
+    if(builtin) return "内置原生实现";
+    return path.isEmpty()?description:QDir::toNativeSeparators(path);
 }
 void Dependencies::check(const Str &target) const {
     auto errors=problems(target);
@@ -383,11 +444,14 @@ Str Dependencies::summary() const {
     QStringList lines;
     lines<<"当前目标    "+hostPlatform();
     bool missing=!problems().isEmpty();
-    lines<<Str("依赖允许的平台    ")+(targets.isEmpty()?"无共同目标":targets.join("、"))+(missing?"  （依赖未齐，待核实）":"");
+    auto native=nativeTargets();
+    lines<<Str("依赖声明的平台    ")+(targets.isEmpty()?"无共同目标":targets.join("、"));
+    lines<<Str("64 位原生目标    ")+(missing?"依赖未齐，待核实":native.isEmpty()?"暂无可用目标":native.join("、"));
     lines<<(legacyErrors.isEmpty()?"原格式    Windows 版易语言，导出时检查格式兼容性":"无法导出原格式    "+legacyErrors.join("\n"));
     for(auto &d:items) {
         auto label=d.label()+"    "+d.name;
-        auto status=d.missing()?d.problem:d.builtin?"内置":d.path.isEmpty()?d.description:d.path;
+        auto status=d.implementation();
+        if(!d.path.isEmpty() && !d.nativeIssue.isEmpty()) status+="    "+QDir::toNativeSeparators(d.path);
         if(!d.owner.isEmpty()) label=QFileInfo(d.owner).fileName()+" → "+label;
         lines<<label+"    "+d.platforms.join("、")+"    "+status;
     }

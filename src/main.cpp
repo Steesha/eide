@@ -146,7 +146,7 @@ int run(QStringList args) {
     if(cmd=="targets" || cmd=="deps") {
         auto deps=Dependencies::inspect(p);
         out<<deps.summary()<<Qt::endl;
-        return deps.problems().isEmpty() && !deps.targets.isEmpty()?0:1;
+        return !deps.nativeTargets().isEmpty()?0:1;
     }
     if(cmd=="add") {
         require(path.endsWith(".eproj",Qt::CaseInsensitive),"请指定 .eproj 工程");
