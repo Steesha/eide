@@ -126,6 +126,31 @@ Str clean(const Str &v,Id n) {
     if(v.isEmpty() || v.contains(QRegularExpression("[\\s,，'\"“”\\x00]"))) return "_符号_"+hex(n);
     return v;
 }
+// Section 5 starts with the last output path and an optional table of
+// IDs, hashes, name offsets and NUL-terminated GB strings. Saved programs
+// can still contain an older parameter ID in their instruction stream.
+void readRetiredLocals(State &st,const Bytes &data) {
+    Reader r(data);
+    if(r.left()<12) return;
+    auto path=r.u32();
+    if(path>Id(r.left()-8)) return;
+    r.skip(path);
+    auto count=r.u32(),size=r.u32();
+    if(size>Id(r.left()) || count>size/12) return;
+    int base=r.pos+int(count*12),end=r.pos+int(size);
+    for(Id j=0;j<count;++j) {
+        auto n=r.u32();
+        if((n>>24)!=0x25 || st.names.items.contains(n)) continue;
+        auto offset=qFromLittleEndian<Id>(data.constData()+base-4*(count-j));
+        if(offset>=Id(end-base)) continue;
+        int start=base+int(offset),limit=qMin(end-start,1024);
+        if(start>base && data[start-1]) continue;
+        auto stop=static_cast<const char*>(std::memchr(data.constData()+start,0,size_t(limit)));
+        if(!stop) continue;
+        auto name=gb(data.mid(start,int(stop-(data.constData()+start))));
+        if(clean(name,n)==name) st.names.retiredLocals[n]=name;
+    }
+}
 Str readName(State &st,Json &meta,const Bytes &b,Id owner=0,Id type=0) {
     auto n=id(meta["编号"]);
     auto s=st.names.define(n,clean(gb(b),n),owner,type);
@@ -916,6 +941,7 @@ Project decodeLegacy(const Bytes &data,const Str &libDir,Stats *stats,const QMap
     Reader forms(parts[4]);
     readForms(st,p,forms);
     readResources(st,p,forms,decl);
+    readRetiredLocals(st,parts.value(5));
     globalText(st,p,decl);
     sourceText(st,p,mods,subs);
     readModuleReferences(p,st.layout,parts.value(12));

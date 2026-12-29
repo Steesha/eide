@@ -56,10 +56,23 @@ Symbols::Item Symbols::item(Id id) const {
         for(auto owner:{method,unit})
             if(auto it=scoped.constFind({owner,id});it!=scoped.cend()) return it.value();
     }
+    if(!items.contains(id) && method && retiredLocals.contains(id)) {
+        const auto old=retiredLocals.value(id);
+        Id candidate=0;
+        for(auto n:lookup.values(old.toCaseFolded())) {
+            if((n>>24)!=0x25 || !items.contains(n)) continue;
+            auto value=item(n);
+            if(value.owner!=method || !matches(value.name,old)) continue;
+            if(candidate && candidate!=n) return {};
+            candidate=n;
+        }
+        if(candidate) return item(candidate);
+    }
     return items.value(id);
 }
 Str Symbols::name(Id id) const {
-    return items.contains(id)?item(id).name:placeholder(id);
+    auto s=item(id).name;
+    return s.isEmpty()?placeholder(id):s;
 }
 Id Symbols::find(const Str &s,Id owner,int category) const {
     if(s.startsWith("_符号_")) {

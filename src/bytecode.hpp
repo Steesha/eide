@@ -13,6 +13,9 @@ struct Symbols {
     // Old projects sometimes still reference deleted components. The member
     // instruction carries the missing control's type even in stripped modules.
     mutable QMap<Id,Id> missingTypes;
+    // Historical names may resolve stale local references within the same
+    // method. They never become declarations in the live lookup table.
+    QMap<Id,Str> retiredLocals;
     QVector<Library> libs;
     mutable QSet<Str> used;
     Id unit=0, method=0;

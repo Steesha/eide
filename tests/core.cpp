@@ -1318,6 +1318,18 @@ void testEditIds() {
 void testLegacy() {
     auto folder=Str("installed/e/lib/krnln/samples/");
     if(!QFileInfo::exists(folder+"第一个程序.e")) return;
+    Str conversion="installed/e/samples/易模块/进制转换_模块.e";
+    if(QFileInfo::exists(conversion)) {
+        auto raw=readFile(conversion);
+        auto module=decodeLegacy(raw,libraryPath());
+        auto file=module.paths("源码").first();
+        auto &code=module.files[file];
+        test(code.contains("被转换进制 ＜ 2 或 转换的进制 ＜ 2") && code.contains("到半角 (被转换文本)") &&
+             !code.contains("_符号_25") && encodeLegacy(module,{})==raw,"可丢失程序段内的旧参数名及原编号");
+        code.replace("被转换进制 ＜ 2","被转换进制 ＜ 3");
+        auto changed=decodeLegacy(encodeLegacy(module,{}),libraryPath());
+        test(changed.files[file]==code,"修改后引用当前子程序声明的参数");
+    }
     auto p=e::open(folder+"第一个程序.e");
     auto src=p.paths("源码").first(),form=p.paths("窗口").first();
     p.files[src].replace("祖国，您好！","来自 UTF-8 的更长消息！");
