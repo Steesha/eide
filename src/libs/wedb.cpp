@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <type_traits>
 #include <cerrno>
@@ -757,26 +758,47 @@ int compare(const QVariant &a,const QVariant &b,int type) {
 #include "wedb_index.hpp"
 
 void totals(Table &result,const Table &db,const Selection &selection,const QVector<int> &order,
-            int index,int method) {
-    if(method<1 || method>4) fail("分类计算方法无效");
-    const auto type=db.columns[index].type;
+            const QVector<int> &indices,int method) {
+    QVector<int> destination(db.columns.size(),-1),numeric;
+    for(int i=0;i<selection.fields.size();++i) {
+        if(selection.columns[i].type>Double) continue;
+        destination[selection.fields[i]]=i;
+        numeric.append(i);
+    }
     for(int first=0;first<order.size();) {
-        int last=first+1;
-        const auto key=db.readField(order[first],index);
-        while(last<order.size() && !compare(key,db.readField(order[last],index),type)) ++last;
         selection.copy(result,db,order[first],{},true);
-        for(int i=0;i<selection.fields.size();++i) {
-            if(selection.columns[i].type>Double) continue;
-            const int col=selection.fields[i];
-            double value=db.readField(order[first],col).toDouble();
-            for(int j=first+1;j<last;++j) {
-                auto d=db.readField(order[j],col).toDouble();
-                if(method<=2) value+=d;
-                else if(method==3) value=qMax(value,d);
-                else value=qMin(value,d);
+        // Original WEDB compares the next row against the running totals
+        // of projected numeric keys. Omitted keys retain their original
+        // values. For example, summing keys 1,1,2 yields a single row 4.
+        auto sameGroup=[&](int row) {
+            for(auto col:indices) {
+                const int output=destination.at(col);
+                const auto key=output>=0?result.readField(result.position,output):db.readField(order[first],col);
+                if(compare(key,db.readField(row,col),db.columns.at(col).type)) return false;
             }
-            if(method==1) value/=last-first;
-            result.put(result.position,i,value);
+            return true;
+        };
+        int last=first+1;
+        while(last<order.size() && sameGroup(order[last])) {
+            for(auto i:std::as_const(numeric)) {
+                const int type=selection.columns[i].type;
+                const auto a=result.readField(result.position,i),b=db.readField(order[last],selection.fields[i]);
+                if(method>=3) {
+                    const int cmp=compare(a,b,type);
+                    if(method==3?cmp<0:cmp>0) result.put(result.position,i,b);
+                } else if(type<=Long) {
+                    // Add in unsigned storage to avoid signed overflow or
+                    // precision loss on large 64-bit integer columns.
+                    auto bits=quint64(a.toLongLong())+quint64(b.toLongLong());
+                    result.put(result.position,i,loadValue<qlonglong>(&bits));
+                } else result.put(result.position,i,a.toDouble()+b.toDouble());
+            }
+            ++last;
+        }
+        if(method==1 && last-first>1) for(auto i:std::as_const(numeric)) {
+            auto sum=result.readField(result.position,i);
+            if(selection.columns[i].type<=Long) result.put(result.position,i,sum.toLongLong()/(last-first));
+            else result.put(result.position,i,sum.toDouble()/(last-first));
         }
         first=last;
     }
@@ -786,11 +808,12 @@ struct SortSpec {
     i32 fieldType=0;
     const void *directions=nullptr;
     i32 directionType=0;
-    int sort(const Table &db,QVector<int> &rows) const {
+    QVector<int> sort(const Table &db,QVector<int> &rows) const {
         QVector<int> indices;
         QVector<bool> increasing;
         Arguments{1,&fields,&fieldType}.eachName([&](const QString &field) {
-            int index=db.column(field);
+            int index=db.column(field,false);
+            if(index<0) fail("指定字段不存在",-71);
             if(indices.contains(index)) fail("排序字段重复");
             indices.append(index);
         });
@@ -813,12 +836,14 @@ struct SortSpec {
             }
             return a>b;
         });
-        return indices.first();
+        return indices;
     }
 };
 i32 copyTo(Object *name,Arguments range,bool rows,Scan *scan=nullptr,SortSpec sort={},
-           bool ascending=true,int method=0) {
+           bool ascending=true,std::optional<int> method={}) {
     return action([&] {
+        if(method && (*method<1 || *method>4)) fail("分类计算方法无效");
+        if(method && !sort.fieldType) fail("未指定分类字段");
         const auto &db=session.table();
         Selection selection(db,range);
         auto result=Table::schema(filePath(str(name)),selection.columns);
@@ -826,8 +851,8 @@ i32 copyTo(Object *name,Arguments range,bool rows,Scan *scan=nullptr,SortSpec so
             QVector<int> order;
             each(db,scan,false,[&](int row){order.append(row);});
             if(sort.fieldType) {
-                int index=sort.sort(db,order);
-                if(method) totals(result,db,selection,order,index,method);
+                auto indices=sort.sort(db,order);
+                if(method) totals(result,db,selection,order,indices,*method);
             } else if(scan && scan->op==379) {
                 verify(scan->values.size()==order.size());
                 QVector<double> keys(db.count()+1);
@@ -1086,8 +1111,13 @@ i32 e_wedb_sort(Object *name,const void *fields,i32 fieldType,const void *direct
 i32 e_wedb_csort(Object *name,Scan *scan,i32 ascending,i32 n,const void *const *slots,const i32 *types) {
     return copyTo(name,{n,slots,types},true,scan,{},ascending);
 }
+i32 e_wedb_total_fields(Object *name,const void *fields,i32 fieldType,i32 method,Scan *scan,
+                        i32 n,const void *const *slots,const i32 *types) {
+    return copyTo(name,{n,slots,types},true,scan,{fields,fieldType},true,method);
+}
+// Retain the scalar ABI used by already generated native object files.
 i32 e_wedb_total(Object *name,Object *field,i32 method,Scan *scan,i32 n,const void *const *slots,const i32 *types) {
-    return copyTo(name,{n,slots,types},true,scan,{&field,ir::Text},true,method);
+    return e_wedb_total_fields(name,&field,ir::Text,method,scan,n,slots,types);
 }
 i32 e_wedb_add(Object *alias,Scan *scan,i32 n,const void *const *slots,const i32 *types) {
     return update([&](Table &db) {

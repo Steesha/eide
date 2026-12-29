@@ -80,7 +80,7 @@ Library wedbLibrary() {
                                             condition,fields},true);
     command(380,"排序","e_wedb_sort",boolean,{name,{"排序字段",string,tagged|64},{"排序方向",boolean,optional|tagged|64,1},
                                             condition,fields},true);
-    command(381,"分类计算","e_wedb_total",boolean,{name,{"分类字段",string},{"计算方法",integer,optional,2},
+    command(381,"分类计算","e_wedb_total_fields",boolean,{name,{"分类字段",string,tagged|64},{"计算方法",integer,optional,2},
                                             condition,fields},true);
     command(382,"添加","e_wedb_add",boolean,{{"数据库别名或名称",string},condition,fields},true);
     command(383,"加记录","e_wedb_append",boolean,{{"记录数据",any,tagged|optional|64}},true);
@@ -122,10 +122,13 @@ Library wedbLibrary() {
     for(int op:{376,378,380,382})
         c.help[op]="记录条件按每条记录求逻辑值。省略条件时处理全部记录。";
     c.help[379]="记录条件按每条记录求逻辑值。排序表达式应返回数值，默认按升序排列。";
-    c.help[381]="记录条件按每条记录求逻辑值。";
+    c.help[381]="分类字段可指定字段名或文本数组。记录条件按每条记录求逻辑值。"
+                "与原版一致，求和或求平均值时，参与输出的数值分类字段按累计和与下一条记录比较。";
     for(int op:{385,387,389})
         c.help[op]="范围表达式按每条记录求逻辑值。省略范围时只处理当前记录。";
     c.help[399]="从当前记录开始逐条求查找条件的逻辑值，在首条符合条件的记录处停止。";
+    for(int op:{339,377,378,379,380,381})
+        c.help[op]+="请选择尚不存在的目标文件，已有文件不会被覆盖。";
     addDataSource(c);
     addEndpoints(c);
     return c;
