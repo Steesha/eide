@@ -155,7 +155,7 @@ V Generator::command(const Expr &call) {
     if(object.t>=Named) {
         auto f=member(object.t,name);
         require(f,"未声明方法 "+typeName(object.t)+"."+name);
-        require(f->method->head.fields.value(2).contains("公开") || (proc && derives(proc->owner,f->owner)),
+        require(f->method->head.fields.value(2).contains("公开"),
             "不能访问未公开的方法 "+name);
         return invoke(*f,args,object.v);
     }
@@ -349,6 +349,7 @@ void Generator::bind() {
                 }
                 if(p.optional) parameters.push_back(b.CreateICmpSGT(runtime("e_event_count",type(Int),{context}),index));
             }
+            eventHandlers.append(f.fn);
             auto answer=b.CreateCall(f.fn,parameters);
             cleanup();
             b.CreateRet(f.ret==Void?b.getInt32(-1):convert({f.ret,answer},Int).v);

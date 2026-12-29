@@ -662,11 +662,15 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
             // Even a distant inherited method precedes a free function.
             const auto &owners=chain.isEmpty()?inClass:chain;
             int level=owners.indexOf(owner);
-            if(level<0 || (!s.visible && !inClass.contains(owner))) return 100;
+            if(level<0 || (!s.visible && !chain.isEmpty())) return 100;
             auto name=s.name.toCaseFolded();
             for(int i=0;i<level;++i)
                 if(methods.value(owners[i]).contains(name)) return 100;
             return chain.isEmpty()?1:0;
+        }
+        if((s.category=="类变量" || s.category=="程序集变量") && !owner.isEmpty()) {
+            if(chain.isEmpty()) return eq(s.unit,unit)?1:100;
+            if(chain.first()!=owner) return 100;
         }
         if(!chain.isEmpty()) {
             if(owner.isEmpty()) return 100;
@@ -681,7 +685,7 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
             if(s.category=="组件") return eq(s.unit,unit)?2:100;
             int level=inClass.indexOf(owner);
             if(level<0) return 100;
-            return s.category=="类变量" || s.category=="程序集变量"?1:level+1;
+            return level+1;
         }
         if(s.category=="类变量" || s.category=="程序集变量") return eq(s.unit,unit)?1:100;
         if(s.category=="窗口" && !s.visible && !eq(s.unit,unit)) return 100;

@@ -51,15 +51,10 @@ Object *copyObject(Object *o) {
         return result;
     }
     auto r=dynamic_cast<Record*>(o);
-    if(!r || r->destroy) return retain(o);
-    auto result=new Record(int(r->fields.size()),r->kinds.data(),nullptr,0,nullptr);
-    result->fields=r->fields;
-    for(size_t i=0;i<result->fields.size();++i) {
-        auto &value=result->fields[i].object;
-        if(r->kinds[i]==1) value=copyObject(value);
-        else if(r->kinds[i]==2) retain(value);
-    }
-    return result;
+    if(!r) return retain(o);
+    // Preserve the dynamic class when a derived object is copied through
+    // a base variable or array. A copy owns its own fields and destructor.
+    return new Record(*r,copyObject);
 }
 QColor color(int value) {return QColor(value&255,(value>>8)&255,(value>>16)&255);}
 int colorValue(QColor c) {return c.red()+(c.green()<<8)+(c.blue()<<16);}
@@ -433,10 +428,6 @@ Object *e_copy(Object *o) {return copyObject(o);}
 Object *e_record(i32 count,const char *kinds,void **table,i32 methods,Record::Destructor destroy) {
     return new Record(count,kinds,table,methods,destroy);
 }
-void e_set_vtable(Record *r,void **table,i32 methods) {
-    r->vtable=table;
-    r->methods=methods;
-}
 void *e_field(Record *r,i32 index) {
     if(!r || index<0 || index>=int(r->fields.size())) error("无效的成员引用");
     return &r->fields[index];
@@ -712,7 +703,7 @@ void e_remove(Object *o,i32 pos,i32 count) {
     if(!a || a->dims.size()!=1 || pos<1 || pos>int(a->data.size())+1) error("删除位置越界");
     int first=pos-1;
     int n=std::clamp<int>(count,0,int(a->data.size())-first);
-    if(a->managed) for(int i=first+n;i>first;--i) release(a->data[i-1].object);
+    a->releaseRange(size_t(first),size_t(first+n));
     a->data.erase(a->data.begin()+first,a->data.begin()+first+n);
     a->dims[0]-=n;
 }

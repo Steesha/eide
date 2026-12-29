@@ -72,7 +72,7 @@ void Generator::releaseSlot(Value *address) {
     runtime("e_release",type(Void),{value});
 }
 void Generator::cleanupLocals() {
-    for(auto it=owned.crbegin();it!=owned.crend();++it) releaseSlot(*it);
+    for(auto address:owned) releaseSlot(address);
 }
 Value *Generator::alloc(Type *t,const Str &name) {
     auto &entry=fn->getEntryBlock();
@@ -139,8 +139,14 @@ Slot Generator::slot(const Line &l,bool global,const Str &scope) {
         if(f.value(2).contains("静态")) a=slot(l,true,proc->unit+"."+proc->method->name()+".");
         else {
             a.addr=alloc(type(a.t),name);
-            initialize(a);
-            if(managed(a.t)) owned.append(a.addr);
+            if(instanceFactory(a)) {
+                // Resolve use order once the constant branches are known.
+                b.CreateStore(zero(a.t),a.addr);
+                localInstances.insert(a.addr,a);
+            } else {
+                initialize(a);
+                if(managed(a.t)) owned.append(a.addr);
+            }
         }
         locals[name]=a;
     }
@@ -148,11 +154,12 @@ Slot Generator::slot(const Line &l,bool global,const Str &scope) {
 }
 Slot Generator::lookup(const Str &name) {
     auto k=key(name);
-    if(locals.contains(k)) return locals[k];
+    if(locals.contains(k)) return used(locals[k]);
     if(proc && proc->owner && aggregates[proc->owner].index.contains(k))
         return field({proc->owner,self},k);
-    if(proc && globals.contains(proc->unit+"."+k)) return globals[proc->unit+"."+k];
-    if(globals.contains(k)) return globals[k];
+    if(proc && globals.contains(proc->unit+"."+k)) return used(globals[proc->unit+"."+k]);
+    if(globals.contains(k)) return used(globals[k]);
+    if(proc && proc->owner) checkBaseField(proc->owner,name);
     return {};
 }
 Slot Generator::variable(const Str &name) {
@@ -160,12 +167,12 @@ Slot Generator::variable(const Str &name) {
     if(s.addr) return s;
     fail("未声明的变量 "+name);
 }
-Slot Generator::windowField(const Expr &x) const {
+Slot Generator::windowField(const Expr &x) {
     if(x.kind!=Expr::Member || x.args[0].kind!=Expr::Name) return {};
     auto owner=key(x.args[0].text);
     auto unit=proc && owner=="本窗口"?proc->unit:windows.value(owner);
     if(unit.isEmpty() || controls.contains(key(x.format()))) return {};
-    return globals.value(unit+"."+key(x.text));
+    return used(globals.value(unit+"."+key(x.text)));
 }
 Slot Generator::address(const Expr &x) {
     if(auto a=windowField(x);a.addr) return a;
@@ -264,8 +271,9 @@ void Generator::declarations() {
                 try {param.t=resolve(fields.value(1));}
                 catch(const Error &x) {l.error(x.message);}
                 if(flags.contains("数组")) {param.elem=param.t;param.t=Array;}
+                param.indirect=param.ref || param.t>=Named || param.t==Array;
                 f.params.append(param);
-                argTypes.push_back(param.ref?b.getPtrTy():type(param.t));
+                argTypes.push_back(param.indirect?b.getPtrTy():type(param.t));
                 if(param.optional) argTypes.push_back(type(Bool));
             }
             auto sig=FunctionType::get(type(f.ret),argTypes,false);
@@ -306,17 +314,29 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
         auto x=args.value(i);
         if(x.empty()) {
             require(p.optional,"缺少参数 "+p.name);
-            if(p.ref || p.t==Array || p.t>=Native) {
+            if(p.indirect || nativeObject(p.t)) {
                 Slot slot(p.t,alloc(type(p.t),"omitted"),p.elem);
                 if(p.t==Array) slot.dims<<0;
                 initialize(slot);
-                values.push_back(p.ref?slot.addr:b.CreateLoad(type(p.t),slot.addr));
+                if(proc) if(auto factory=instanceFactory(slot)) instanceUses.append({b.GetInsertBlock(),factory});
+                values.push_back(p.indirect?slot.addr:b.CreateLoad(type(p.t),slot.addr));
                 if(managed(p.t)) omitted.push_back(slot.addr);
             } else values.push_back(zero(p.t));
-        } else if(p.ref) {
-            auto a=address(x);
-            require(a.t==p.t && a.elem==p.elem,"参考参数类型不符合 "+p.name);
-            values.push_back(a.addr);
+        } else if(p.indirect) {
+            // Class variables are passed by address even without an explicit
+            // 参考 flag. An expression needs its own slot for the call.
+            Slot actual;
+            if(p.ref || x.kind==Expr::Name || x.kind==Expr::Member || x.kind==Expr::Index) actual=address(x);
+            if(actual.addr && actual.t==p.t && actual.elem==p.elem) values.push_back(actual.addr);
+            else {
+                require(!p.ref,"参考参数类型不符合 "+p.name);
+                auto value=convert(actual.addr?load(actual):expr(x),p.t);
+                require(value.elem==p.elem,"数组参数类型不符合 "+p.name);
+                auto local=alloc(type(p.t),"argument");
+                b.CreateStore(runtime("e_retain",type(p.t),{value.v}),local);
+                values.push_back(local);
+                omitted.push_back(local);
+            }
         } else {
             auto arg=p.t==Binary?binaryLiteral(x):convert(expr(x),p.t);
             require(arg.elem==p.elem,"数组参数类型不符合 "+p.name);
@@ -324,20 +344,23 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
         }
         if(p.optional) values.push_back(b.getInt1(!x.empty()));
     }
+    if(proc) instanceUses.append({b.GetInsertBlock(),target.fn});
     Value *callee=target.fn;
     if(object && target.dispatch>=0)
         callee=runtime("e_virtual",b.getPtrTy(),{object,b.getInt32(target.dispatch)});
     auto v=b.CreateCall(target.fn->getFunctionType(),callee,values);
     for(auto it=omitted.rbegin();it!=omitted.rend();++it) releaseSlot(*it);
     if(managed(target.ret)) temps.append(v);
-    return {target.ret,v};
+    V result{target.ret,v};
+    result.classTemporary=target.ret>=Named && aggregates[target.ret].isClass;
+    return result;
 }
 void Generator::finish(V result) {
     auto ret=proc->ret;
     if(ret!=Void) {
         if(!result.v) result={ret,zero(ret)};
         // A local destructor may mutate the source after this point. Take
-        // the same value snapshot as an assignment, preserving class identity.
+        // the same value snapshot as an assignment.
         result=copyValue(convert(result,ret));
         if(managed(ret)) runtime("e_retain",type(ret),{result.v});
     } else require(!result.v,"该子程序未声明返回值类型");
@@ -346,12 +369,14 @@ void Generator::finish(V result) {
     cleanup();
     cleanupLocals();
     if(debug) runtime("e_trace_leave",type(Void));
-    if(ret==Void) b.CreateRetVoid();else b.CreateRet(result.v);
+    auto end=ret==Void?b.CreateRetVoid():b.CreateRet(result.v);
+    if(!localInstances.isEmpty()) exits.append(debug?end->getPrevNode():end);
 }
 void Generator::body(Proc &f) {
     proc=&f;
     fn=f.fn;
     locals.clear();owned.clear();temps.clear();flow.clear();
+    localInstances.clear();instanceUses.clear();exits.clear();
     at(block("entry"));
     unsigned j=0;
     self=f.owner?fn->getArg(j++):nullptr;
@@ -369,7 +394,7 @@ void Generator::body(Proc &f) {
         if(p.t==Widget || p.elem==Widget) a.widget=f.method->params[parameterIndex].fields.value(1);
         ++parameterIndex;
         if(p.optional) a.present=fn->getArg(j++);
-        if(!p.ref) {
+        if(!p.indirect) {
             a.addr=alloc(type(p.t),p.name);
             if(managed(p.t)) {
                 runtime("e_retain",type(p.t),{&arg});
@@ -389,6 +414,12 @@ void Generator::body(Proc &f) {
         break;
     }
     for(auto &v:f.method->locals) slot(v,false,{});
+    Instruction *entry=nullptr;
+    if(!localInstances.isEmpty()) {
+        auto start=block("statements");
+        entry=b.CreateBr(start);
+        at(start);
+    }
     if(debug) debugVariables();
     for(auto &l:f.method->body) {
         statement=&l;
@@ -406,6 +437,7 @@ void Generator::body(Proc &f) {
         fail(top.location+"  缺少 ."+expected);
     }
     finish({});
+    initializeInstances(entry);
     proc=nullptr;
     self=nullptr;
     locals.clear();owned.clear();
@@ -422,7 +454,9 @@ void Generator::mainFunction() {
         bind();
     }
     if(debug) debugInit();
-    for(auto &a:managedGlobals) if(a.t==Array || a.t>=Native) initialize(a);
+    auto instances=globalInstances();
+    for(auto &a:managedGlobals) if(!instanceFactory(a) && (a.t==Array || a.t>=Native)) initialize(a);
+    for(auto &a:instances) initialize(a);
     for(auto entry:project.index["模块初始化"].toArray()) {
         auto init=function(entry.toString());
         require(init,"缺少模块初始化子程序 "+entry.toString());
@@ -438,7 +472,8 @@ void Generator::mainFunction() {
         cleanup();
     }
     if(!forms.isEmpty()) status={Int,runtime("e_ui_run",type(Int))};
-    for(auto it=managedGlobals.crbegin();it!=managedGlobals.crend();++it) releaseSlot(it->addr);
+    for(auto &a:instances) releaseSlot(a.addr);
+    for(auto &a:managedGlobals) if(!instanceFactory(a)) releaseSlot(a.addr);
     if(debug) runtime("e_trace_end",type(Void));
     b.CreateRet(status.v);
 }

@@ -281,7 +281,9 @@ void testInheritedNames() {
          symbols.find("同名",0,4)==0x04000005,"最近的基类方法编号和子程序指针");
     symbols.define(0x1500000a,"属性",unrelated);
     symbols.define(0x1500000c,"属性",base);
-    test(symbols.find("属性")==0x1500000c,"从当前类继承的字段优先于无关成员");
+    test(symbols.find("属性")==0x1500000c,"诊断时定位基类的字段而非其他类的同名成员");
+    symbols.define(0x05000011,"属性");
+    test(symbols.find("属性")==0x05000011,"基类私有字段不会遮蔽可访问的全局变量");
     symbols.define(0x2500000e,"属性",symbols.method);
     test(symbols.find("属性")==0x2500000e,"局部变量仍优先于继承的字段");
 }
@@ -370,7 +372,13 @@ void testTypes() {
 返回 (名字 () ＋ “同学”)
 .子程序 _销毁
 调试输出 (姓))ecc");
-    test(run(classes)=="张老师 张同学\n张\n张\n","构造、销毁及虚方法分派");
+    test(run(classes)=="张老师 张同学\n张\n张\n张\n张\n","数组持有独立副本，构造、销毁及虚方法分派");
+    reject([&]{compile(console(R"ecc(.局部变量 目标, 整数型, , "2"
+写入 (目标)
+返回 (0)
+.子程序 写入
+.参数 资料, 文本型, 数组
+调试输出 (“匹配”))ecc"),Output::Check);},"数组参数类型不符合");
     auto cyclic=console("返回 (0)\n.类 甲, 乙\n.类 乙, 甲");
     reject([&]{compile(cyclic,Output::Check);},"循环包含");
     reject([&]{compile(console("返回 (0)\n.数据类型 圈\n.成员 成员1, 圈"),Output::Check);},"循环包含");

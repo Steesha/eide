@@ -14,9 +14,10 @@ struct Array: Object {
     Object *(*make)()=nullptr;
     bool managed;
     explicit Array(bool owns):managed(owns){}
-    void clear(int start) {
-        if(managed) for(size_t i=data.size();i>size_t(start);--i) release(data[i-1].object);
+    void releaseRange(size_t first,size_t end) {
+        if(managed) for(size_t i=first;i<end;++i) release(data[i].object);
     }
+    void clear(int start) {releaseRange(size_t(start),data.size());}
     ~Array() override {clear(0);}
     void resize(bool preserve,int count,const i32 *sizes) {
         if(count<1 || count>32) error("数组维数超出范围");

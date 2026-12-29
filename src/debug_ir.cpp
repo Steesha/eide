@@ -12,7 +12,7 @@ void Generator::debugInit() {
         List fields;
         for(int n=0;n<i->fields.size();++n) {
             auto &slot=i->fields.at(n);
-            fields.append(Json{{"name",i->index.key(n)},{"type",int(slot.t)},{"element",int(slot.elem)}});
+            fields.append(Json{{"name",i->fieldNames.at(n)},{"type",int(slot.t)},{"element",int(slot.elem)}});
         }
         types[Str::number(i.key())]=Json{{"name",i->name},{"fields",fields}};
     }
@@ -42,8 +42,8 @@ void Generator::debugVariables() {
         bind(l.name(),l.fields.value(2).contains("静态")?"静态局部变量":"局部变量",locals.value(key(l.name())));
     if(self) {
         auto &record=aggregates[proc->owner];
-        for(int n=0;n<record.fields.size();++n) {
-            auto name=record.index.key(n);
+        for(const auto &member:record.members) {
+            auto name=member.name();
             bind(name,"类变量",field({proc->owner,self},name));
         }
     }

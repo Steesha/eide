@@ -51,6 +51,9 @@ void Generator::line(const Line &l) {
                 auto p=runtime("e_slot",type(Text),{ptr,b.getInt32(1),indices({b.getInt32(i+1)})});
                 assign({a.elem,p},v);
             }
+        } else if(target.kind==Expr::Name) {
+            auto dest=address(target);
+            assign(dest,expr(value));
         } else store(target,expr(value));
     } else if(x.kind==Expr::Call && x.args[0].empty() && x.text=="返回") {
         require(x.args.size()<=2,"返回只能有一个参数");

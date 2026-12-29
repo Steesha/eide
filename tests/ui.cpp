@@ -110,6 +110,7 @@ class UiTest {
 .参数 来源, 文本型
 .子程序 Show, , 公开
 .类 Mid, bAse
+.类变量 aj_基类字段, 整数型
 .子程序 SHOW, , 重写
 .类 后代, child
 .类 封闭, , 公开　FINAL
@@ -131,7 +132,10 @@ class UiTest {
         check(fromModule.imported && fromModule.owner=="ModuleBase" && fromModule.unit=="外部.ec",
               "从模块公开类继承方法");
         check(query("x.show",6,true).entries.isEmpty() && query("x.show").entries.isEmpty() &&
-              query("x.show",10,true).entries.value(0).owner=="Mid","非公开重写遮蔽祖先的同名公开方法");
+              query("x.show",10,true).entries.isEmpty() && query("show",10,true).entries.value(0).owner=="Mid",
+              "非公开重写只能在类内隐式调用，并遮蔽祖先的同名公开方法");
+        check(query("aj_基类字段",10,true).entries.isEmpty() && query("x.aj_基类字段",10,true).entries.isEmpty(),
+              "派生类的名称和成员补全不显示基类变量");
         QSet<Str> bases;
         for(const auto &entry:query(".类 CHILD, ",7).entries) bases<<entry.name;
         check(bases==QSet<Str>{"Base","Mid","ModuleBase"},"基类栏排除自身、后代、终结类和非类类型");
@@ -1332,11 +1336,11 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
 #if 0
 调试输出 (“跳过”)
 #endif
-返回 (0)
+返回 (局部资源.使用 () ＋ 全局资源.使用 ())
 .作用域结束
 )ecc";
         auto cleanup=Str("源码/记录.ecc");
-        resources.add("源码",cleanup,".版本 2\n.类 记录\n.析构\n调试输出 (“析构”)\n");
+        resources.add("源码",cleanup,".版本 2\n.类 记录\n.析构\n调试输出 (“析构”)\n.子程序 使用, 整数型, 公开\n返回 (0)\n");
         w.setProject(resources,{});flush();
         w.activate(entry,6);
         auto start=w.editor();

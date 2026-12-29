@@ -97,7 +97,12 @@ Id Symbols::find(const Str &s,Id owner,int category) const {
     // global names. An unrelated class may own a lower numeric method id.
     if(!owner && unit && baseClasses.contains(unit) && (category==4 || !category)) {
         if(!category && method) if(auto n=find(s,method)) return n;
-        if(auto n=findInHierarchy(unit,s,category)) return n;
+        if(auto n=findInHierarchy(unit,s,category)) {
+            // An inaccessible base field cannot shadow a real global.
+            if((n>>24)==0x15 && item(n).owner!=unit)
+                if(auto global=find(s,0,5)) return global;
+            return n;
+        }
     }
     int best=-1;
     Id match=0;
@@ -181,7 +186,11 @@ Id Symbols::findProperty(Id tp,const Str &prop) const {
             if(auto child=find(prop,owner?owner:tp,kind)) return child;
         tp=0x10001;
     }
-    if(auto id=findInHierarchy(tp,prop)) return id;
+    if(auto id=findInHierarchy(tp,prop)) {
+        if((tp>>24)==0x49 && (id>>24)==0x15 && item(id).owner!=tp)
+            fail("基类变量 "+prop+" 只能在声明它的类中直接使用，请通过基类方法访问");
+        return id;
+    }
     int lib=int(tp>>16)-1;
     if(lib>=0 && lib<libs.size()) {
         int i=indexOf(libs[lib].props.value(tp&65535),prop);
@@ -573,6 +582,8 @@ struct Encoder {
         case Expr::Name:{
             auto v=s.find(x.text);
             require(v,"未声明的对象 "+x.text);
+            if((v>>24)==0x15 && (s.item(v).owner>>24)==0x49 && s.item(v).owner!=s.unit)
+                fail("基类变量 "+x.text+" 只能在声明它的类中直接使用，请通过基类方法访问");
             b+='\x38'+dword(v);
             return (v>>24)==0x52?v:s.missingTypes.value(v,s.item(v).type);
         }
@@ -683,6 +694,8 @@ struct Encoder {
             } else {
                 auto pair=s.findCommand(x.text,objectType(object));
                 lib=pair.first;index=pair.second;
+                if(lib==-2 && !object.empty() && s.privateMethods.contains(index))
+                    fail("不能访问未公开的方法 "+x.text);
             }
         }
         if(lib==-2 || lib==-3) mark(code.methods);

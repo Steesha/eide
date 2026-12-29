@@ -373,6 +373,7 @@ void readCode(State &st,Reader &r,QVector<Module> &mods,QVector<Procedure> &subs
         auto owner=r.u32(),flags=r.u32(),ret=r.u32();
         Json v{{"编号",double(n)},{"所属",double(owner)},{"标志",double(flags)}};
         auto name=readName(st,v,r.blob(),owner,ret);
+        if((owner>>24)==0x49 && !(flags&8)) st.names.privateMethods.insert(n);
         auto doc=note(v,r.blob());
         auto locals=readVars(st,r,n,"局部变量"),params=readVars(st,r,n,"参数");
         subs.append({v,name,doc,ret,locals,params,Code::read(r)});
@@ -762,6 +763,8 @@ void registerDecls(State &st,const Source &src,const Globals &g,const Project &p
             auto &method=u.methods[j];
             auto sub=ensure(st,prev[j],4);
             st.names.define(get(sub),method.name(),get(m),st.names.findType(method.head.fields.value(1)));
+            if(u.head.directive=="类" && !method.head.fields.value(2).contains("公开"))
+                st.names.privateMethods.insert(get(sub));
             sub["参数"]=assignVars(st,get(sub),method.params,sub["参数"].toArray(),0x25);
             sub["变量"]=assignVars(st,get(sub),method.locals,sub["变量"].toArray(),0x25);
             subs.append(sub);

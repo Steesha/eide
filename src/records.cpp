@@ -1,7 +1,110 @@
 #include "frontend.hpp"
 #include "font.hpp"
+#include <llvm/IR/PatternMatch.h>
 
 namespace e::ir {
+// Records and arrays may themselves own class instances.
+Function *Generator::instanceFactory(const Slot &slot) const {
+    auto t=slot.t==Array?slot.elem:slot.t;
+    return t>=Named && !slot.refField?aggregates.constFind(t)->create:nullptr;
+}
+Slot Generator::used(Slot slot) {
+    if(proc && instanceFactory(slot)) instanceUses.append({b.GetInsertBlock(),slot.addr});
+    return slot;
+}
+// E 5.9 constructs referenced variables at entry, in first reference order,
+// and destroys them in the same order. A constant-dead branch does not count.
+// Record actual slot uses during lowering, so a comment, a shadowed global,
+// or a method with the same spelling cannot start an object's lifetime.
+void Generator::initializeInstances(Instruction *entry) {
+    if(instanceUses.isEmpty()) return;
+    QSet<BasicBlock*> reachable;
+    QVector<BasicBlock*> pending{&fn->getEntryBlock()};
+    while(!pending.isEmpty()) {
+        auto block=pending.takeLast();
+        if(reachable.contains(block)) continue;
+        reachable.insert(block);
+        auto end=block->getTerminator();
+        using namespace llvm::PatternMatch;
+        BasicBlock *yes,*no;
+        ConstantInt *condition;
+        if(match(end,m_Br(m_ConstantInt(condition),yes,no))) {
+            pending.append(condition->isZero()?no:yes);
+            continue;
+        }
+        for(unsigned i=0;i<end->getNumSuccessors();++i) pending.append(end->getSuccessor(i));
+    }
+    QVector<Value*> ordered;
+    QSet<Value*> seen;
+    for(const auto &use:instanceUses) {
+        auto value=use.second;
+        if(!reachable.contains(use.first) || seen.contains(value)) continue;
+        seen.insert(value);
+        if(auto local=localInstances.constFind(value);local!=localInstances.cend()) {
+            ordered.append(value);
+            proc->instanceUses.append(instanceFactory(*local));
+        } else if(isa<GlobalValue>(value)) proc->instanceUses.append(value);
+    }
+    if(ordered.isEmpty()) return;
+    b.SetInsertPoint(entry);
+    for(auto address:ordered) initialize(localInstances.value(address));
+    for(auto end:exits) {
+        b.SetInsertPoint(end);
+        for(auto address:ordered) releaseSlot(address);
+    }
+}
+QVector<Slot> Generator::globalInstances() {
+    QHash<Value*,Slot> objects;
+    for(const auto &slot:managedGlobals) if(instanceFactory(slot)) objects.insert(slot.addr,slot);
+    if(objects.isEmpty()) return {};
+
+    // Take roots from entry points, not from LLVM's use lists. Even an unused
+    // class has a vtable, and a dead procedure can contain ordinary calls.
+    QHash<Value*,QVector<Value*>> edges;
+    for(const auto &method:methods) edges.insert(method.fn,method.instanceUses);
+    for(const auto &a:aggregates) {
+        auto &children=edges[a.create];
+        if(a.base) children.append(aggregates[a.base].create);
+        for(const auto &field:a.fields)
+            if(auto factory=instanceFactory(field)) children.append(factory);
+    }
+    // An instantiated class keeps its methods in declaration order, including
+    // constructors, destructors and methods reached through virtual dispatch.
+    for(const auto &unit:source.units) if(unit.head.directive=="类") {
+        auto owner=key(unit.name());
+        auto &children=edges[aggregates[userTypes[owner]].create];
+        for(const auto &method:unit.methods) children.append(methods[owner+"."+key(method.name())].fn);
+    }
+    QVector<Value*> pending;
+    for(auto it=eventHandlers.crbegin();it!=eventHandlers.crend();++it) pending.append(*it);
+    if(auto start=function("_启动子程序")) pending.append(start->fn);
+    auto init=project.index["模块初始化"].toArray();
+    for(int i=init.size()-1;i>=0;--i)
+        if(auto start=function(init.at(i).toString())) pending.append(start->fn);
+    QSet<Value*> seen;
+    QVector<Slot> ordered;
+    while(!pending.isEmpty()) {
+        auto value=pending.takeLast();
+        if(seen.contains(value)) continue;
+        seen.insert(value);
+        const auto uses=edges.value(value);
+        // E 5.9 visits the globals mentioned by a procedure before descending
+        // into its callees. The order is observable from _初始化 and _销毁.
+        for(auto use:uses) {
+            auto slot=objects.constFind(use);
+            if(slot!=objects.cend() && !seen.contains(use)) {
+                seen.insert(use);
+                ordered.append(*slot);
+            }
+        }
+        for(auto it=uses.crbegin();it!=uses.crend();++it) {
+            auto slot=objects.constFind(*it);
+            if(slot==objects.cend()) pending.append(*it);
+            else pending.append(instanceFactory(*slot));
+        }
+    }
+    return ordered;
+}
 void Generator::declareTypes() {
     auto add=[&](const Line &head,bool isClass) {
         auto name=head.name();
@@ -52,12 +155,18 @@ Proc *Generator::member(T t,const Str &name) {
     }
     return nullptr;
 }
+void Generator::checkBaseField(T t,const Str &name) const {
+    while(t>=Named && (t=aggregates.constFind(t)->base)!=Void)
+        if(aggregates.constFind(t)->index.contains(key(name)))
+            fail("基类变量 "+name+" 只能在声明它的类中直接使用，请通过基类方法访问");
+}
 Slot Generator::field(V object,const Str &name) {
     require(object.t>=Named,"不能访问 "+typeName(object.t)+" 的成员 "+name);
     auto &a=aggregates[object.t];
     auto index=a.index.value(key(name),-1);
     if(index<0 && a.name=="字体" && name.startsWith("_属性_00010004_"))
         index=name.section('_',3).toInt(nullptr,16)-1;
+    if(index<0) checkBaseField(object.t,name);
     require(index<a.fields.size(),a.name+" 成员索引无效 "+name);
     require(index>=0,a.name+" 没有成员 "+name);
     auto s=a.fields[index];
@@ -65,9 +174,10 @@ Slot Generator::field(V object,const Str &name) {
     return s;
 }
 V Generator::copyValue(V x) {
-    // Class instances have identity. User data types and arrays have value
-    // semantics. Immutable strings may share their underlying storage.
-    if(x.t==Array || x.t==Binary || nativeObject(x.t) || (x.t>=Named && !aggregates[x.t].isClass))
+    // Assignment and return copy an instance without running its constructor.
+    // An object just returned by a call is already an independent value.
+    if(x.classTemporary) return x;
+    if(x.t==Array || x.t==Binary || nativeObject(x.t) || x.t>=Named)
         return managedCall("e_copy",{x.v},x.t,x.elem);
     return x;
 }
@@ -90,7 +200,8 @@ void Generator::layout(T t,QSet<T> &active) {
         layout(a.base,active);
         auto &base=aggregates[a.base];
         a.fields=base.fields;
-        a.index=base.index;
+        // Keep base storage at the same offsets, but not its private names.
+        a.fieldNames=base.fieldNames;
         a.vtable=base.vtable;
     }
     for(const auto &l:a.members) {
@@ -100,6 +211,7 @@ void Generator::layout(T t,QSet<T> &active) {
         if(!s.refField && s.t>=Named) layout(s.t,active);
         if(s.elem>=Named && !s.dims.contains(0)) layout(s.elem,active);
         a.index[n]=a.fields.size();
+        a.fieldNames.append(l.name());
         a.fields.append(s);
     }
     for(auto &f:methods) {
@@ -151,39 +263,22 @@ void Generator::constructor(T t) {
         auto f=methods.find(key(aggregates[n].name+"."+name));
         if(f!=methods.end()) b.CreateCall(f->fn,{instance});
     };
-    // A base constructor (or destructor) may call a helper that calls a
-    // virtual method. Dispatch must never reach an uninitialized or already
-    // destroyed derived subobject, including through such indirect calls.
-    auto select=[&](const Aggregate &part,Value *instance) {
-        if(a.base) runtime("e_set_vtable",type(Void),{instance,part.table,b.getInt32(part.vtable.size())});
-    };
-    for(auto n:chain) {
-        auto &part=aggregates[n];
-        select(part,object);
-        for(int i=part.fields.size()-part.members.size();i<part.fields.size();++i) {
-            auto s=part.fields[i];
-            if(s.t!=Array && s.t<Native) continue;
-            s.addr=runtime("e_field",b.getPtrTy(),{object,b.getInt32(i)});
-            initialize(s);
-        }
-        if(a.isClass) special(n,"_初始化",object);
+    // The original runtime prepares every field before entering any
+    // _初始化 method. Virtual calls use the final object's method table
+    // throughout construction and destruction, including in a base method.
+    for(int i=0;i<a.fields.size();++i) {
+        auto s=a.fields[i];
+        if(s.t!=Array && s.t<Native) continue;
+        s.addr=runtime("e_field",b.getPtrTy(),{object,b.getInt32(i)});
+        initialize(s);
     }
+    if(a.isClass) for(auto n:chain) special(n,"_初始化",object);
     b.CreateRet(object);
     if(a.destroy) {
         fn=a.destroy;
         at(block("entry"));
         auto instance=fn->getArg(0);
-        for(auto it=chain.crbegin();it!=chain.crend();++it) {
-            auto &part=aggregates[*it];
-            select(part,instance);
-            special(*it,"_销毁",instance);
-            // The runtime releases the root class's fields after this
-            // callback. Derived fields must go before their base destructor.
-            if(!part.base) continue;
-            int first=part.fields.size()-part.members.size();
-            for(int i=part.fields.size()-1;i>=first;--i)
-                if(managed(part.fields[i].t)) releaseSlot(runtime("e_field",b.getPtrTy(),{instance,b.getInt32(i)}));
-        }
+        for(auto it=chain.crbegin();it!=chain.crend();++it) special(*it,"_销毁",instance);
         b.CreateRetVoid();
     }
     fn=nullptr;

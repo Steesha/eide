@@ -10,6 +10,7 @@ struct Symbols {
     Item item(Id id) const;
     QMultiMap<Str,Id> lookup;
     QMap<Id,Id> formOfUnit, baseClasses;
+    QSet<Id> privateMethods;
     // Old projects sometimes still reference deleted components. The member
     // instruction carries the missing control's type even in stripped modules.
     mutable QMap<Id,Id> missingTypes;

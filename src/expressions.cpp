@@ -8,7 +8,7 @@ namespace e::ir {
 V Generator::convert(V x,T t) {
     require(x.t!=Void && x.v,"需要有返回值的表达式");
     if(t==x.t) return x;
-    if(t>=Named && derives(x.t,t)) return {t,x.v};
+    if(t>=Named && derives(x.t,t)) {x.t=t;return x;}
     if(t==Bool && (numeric(x.t)||x.t==Date))
         return {Bool,fp(x.t)?b.CreateFCmpONE(x.v,zero(x.t)):b.CreateICmpNE(x.v,zero(x.t))};
     if((numeric(x.t) || x.t==Bool || x.t==Date) && (numeric(t) || t==Date)) {
@@ -173,6 +173,7 @@ V Generator::expr(const Expr &x) {
     case Expr::Pointer:{
         auto f=function(x.text);
         require(f && !f->owner,"需要普通子程序 "+x.text);
+        if(proc) instanceUses.append({b.GetInsertBlock(),f->fn});
         return {Pointer,f->fn};
     }
     default:fail("缺少参数值");

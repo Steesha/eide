@@ -16,6 +16,7 @@ struct V {
     T elem=Void;
     Str widget;
     Value *fontOwner=nullptr;
+    bool classTemporary=false;
     V()=default;
     V(T t,Value *v,T elem=Void,Str kind={}):t(t),v(v),elem(elem),widget(std::move(kind)){}
 };
@@ -34,6 +35,7 @@ struct Parameter {
     Str name;
     T t, elem;
     bool ref,optional;
+    bool indirect=false; // Explicit references, arrays and user-defined types.
 };
 struct Proc {
     const Method *method=nullptr;
@@ -43,6 +45,7 @@ struct Proc {
     T owner=Void;
     int dispatch=-1;
     QVector<Parameter> params;
+    QVector<Value*> instanceUses; // Global slots, class factories and calls in source order.
 };
 struct Foreign {
     Line head;
@@ -65,7 +68,8 @@ struct Aggregate {
     T base=Void;
     QVector<Line> members;
     QVector<Slot> fields;
-    QMap<Str,int> index;
+    QMap<Str,int> index; // Only fields declared by this class can be named here.
+    QStringList fieldNames;
     QVector<Proc*> vtable;
     Constant *table=nullptr;
     Function *create=nullptr,*destroy=nullptr;
@@ -107,6 +111,10 @@ struct Generator {
     Value *self=nullptr,*searchCursor=nullptr;
     Function *fn=nullptr;
     QVector<Value*> temps,owned;
+    QHash<Value*,Slot> localInstances;
+    QVector<Function*> eventHandlers;
+    QVector<QPair<BasicBlock*,Value*>> instanceUses;
+    QVector<Instruction*> exits;
     QVector<Flow> flow;
     int exprDepth=0;
     bool debug=false;
@@ -132,7 +140,11 @@ struct Generator {
     Slot slot(const Line &l,bool global,const Str &scope);
     Slot lookup(const Str &name);
     Slot variable(const Str &name);
-    Slot windowField(const Expr &x) const;
+    Function *instanceFactory(const Slot &slot) const;
+    Slot used(Slot slot);
+    void initializeInstances(Instruction *entry);
+    QVector<Slot> globalInstances();
+    Slot windowField(const Expr &x);
     Slot address(const Expr &x);
     V load(const Slot &a);
     void assign(const Slot &a,V x);
@@ -145,6 +157,7 @@ struct Generator {
     void constructor(T t);
     bool derives(T t,T parent) const;
     Proc *member(T t,const Str &name);
+    void checkBaseField(T t,const Str &name) const;
     Slot field(V object,const Str &name);
     V copyValue(V x);
     void declarations();
