@@ -123,6 +123,12 @@ QStringList Project::editableSources() const {
         for(auto f:v.toObject()["接口源码"].toArray()) list.removeAll(f.toString());
     return list;
 }
+QStringList Project::localResources() const {
+    auto list=paths("资源");
+    for(auto ref:index.value("模块").toArray())
+        for(auto name:ref.toObject()["接口"].toObject()["资源"].toArray()) list.removeAll(name.toString());
+    return list;
+}
 void Project::validate() const {
     require(index["格式"] == "易工程" && index["版本"].toInt() == 1, "不支持的工程格式或版本");
     require(!index.contains("模块") || index["模块"].isArray(),"易模块引用应为数组");

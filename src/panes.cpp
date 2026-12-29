@@ -557,7 +557,7 @@ void Workbench::refreshIndex() {
             entries[i]=leaf;
         }
     }
-    for(auto &f:project.paths("资源")) node(assets,QFileInfo(f).fileName(),7,f);
+    for(auto &f:project.localResources()) node(assets,QFileInfo(f).fileName(),7,f);
     if(project.paths("支持库").size()>1) {
         auto libs=node(root,"支持库",0);
         libs->setData(0,Qt::UserRole+4,true);

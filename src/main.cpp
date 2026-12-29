@@ -228,7 +228,10 @@ int run(QStringList args) {
                 auto ref=entry.toObject();
                 out<<Str("引用易模块    ")<<ref["名称"].toString()<<"    "<<ref["路径"].toString(entry.toString())<<Qt::endl;
             }
-            for(auto key:{"支持库","源码","窗口","资源"}) for(auto &name:p.paths(key)) out<<name<<"  "<<p.files[name].size()<<'\n';
+            for(Str key:{"支持库","源码","窗口","资源"}) {
+                auto list=key=="资源"?p.localResources():key=="源码"?p.editableSources():p.paths(key);
+                for(auto &name:list) out<<name<<"  "<<p.files[name].size()<<'\n';
+            }
         } else {
             for(auto &src:p.editableSources()) out<<utf8(p.files[src]);
         }

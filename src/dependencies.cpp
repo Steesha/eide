@@ -670,6 +670,11 @@ void Dependencies::rebase(Project &p,const Str &directory) {
 
 namespace {
 void stripInterfaces(Project &p) {
+    // Copied module assets are needed to reconstruct .e. At link time the
+    // actual module supplies its own assets under the module directory.
+    auto local=p.localResources();
+    for(const auto &file:p.paths("资源")) if(!local.contains(file)) p.files.remove(file);
+    p.index["资源"]=List::fromStringList(local);
     QSet<Str> skip,types;
     for(auto item:p.index.value("模块").toArray()) {
         auto ref=moduleRef(item);

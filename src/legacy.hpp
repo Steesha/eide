@@ -14,7 +14,12 @@ struct State {
     }
 };
 struct ModuleImports {
-    struct Pending {Str title,path; QByteArray stamp; QVector<int> units,types;};
+    struct Pending {
+        Str title,path;
+        QByteArray stamp;
+        QVector<int> units;
+        QMap<Str,QVector<int>> declarations;
+    };
     QVector<Pending> added;
     QSet<int> stubs;
     // Per table, bind a restored interface row to its original record even
@@ -22,8 +27,10 @@ struct ModuleImports {
     QMap<Str,QMap<int,int>> positions;
     void restore(const Project &p,Source &src);
     void declare(Project &p,Source &src);
+    void markDeclarations(Json &layout) const;
     void sections(List &order,const Source &src,const State &st) const;
 };
+Str declarationTable(const Str &tag);
 Str field(const Str &value);
 Str unfield(const Str &value);
 Str physicalName(const Str &name,Id id);

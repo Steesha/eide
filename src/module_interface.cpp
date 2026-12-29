@@ -7,10 +7,6 @@ namespace {
 // tables. Keep their original ordinal, including interleaved local entries.
 // These records are not the module implementation or editable project code.
 const QStringList groups{"全局变量","数据类型","DLL命令","常量资源"};
-Str category(const Str &tag) {
-    if(tag=="常量" || tag=="图片" || tag=="声音") return "常量资源";
-    return groups.contains(tag)?tag:Str{};
-}
 void append(Json &snapshot,const Str &kind,int index,const Str &text) {
     auto list=snapshot.take(kind).toArray();
     list.append(List{index,text});
@@ -27,6 +23,11 @@ QMap<int,Str> blocks(const Json &snapshot,const Str &kind) {
     return result;
 }
 }
+Str legacy::declarationTable(const Str &tag) {
+    if(tag=="常量" || tag=="图片" || tag=="声音") return "常量资源";
+    return groups.contains(tag)?tag:Str{};
+}
+
 void detachModuleInterfaces(Project &p,const Json &layout,Stats *stats) {
     auto refs=p.index["模块"].toArray();
     QMap<Str,int> files;
@@ -72,7 +73,7 @@ void detachModuleInterfaces(Project &p,const Json &layout,Stats *stats) {
             bool removed=false,hasContent=false;
             for(int at=0;at<lines.size();) {
                 auto row=splitLine(lines[at],at+1,file);
-                auto kind=category(row.directive);
+                auto kind=legacy::declarationTable(row.directive);
                 if(!kind.isEmpty()) {
                     auto &pending=positions[kind][row.name().toCaseFolded()];
                     if(!pending.isEmpty()) {
@@ -82,7 +83,13 @@ void detachModuleInterfaces(Project &p,const Json &layout,Stats *stats) {
                             auto begin=at++;
                             auto child=kind=="数据类型"?"成员":kind=="DLL命令"?"参数":"";
                             if(*child) while(at<lines.size() && splitLine(lines[at],at+1,file).directive==child) ++at;
-                            append(snapshots[declarations.value(id)],kind,position,lines.mid(begin,at-begin).join('\n'));
+                            auto &snapshot=snapshots[declarations.value(id)];
+                            append(snapshot,kind,position,lines.mid(begin,at-begin).join('\n'));
+                            if(row.directive=="图片" || row.directive=="声音") {
+                                auto assets=snapshot.take("资源").toArray();
+                                assets.append(legacy::unfield(row.fields.value(1)));
+                                snapshot["资源"]=assets;
+                            }
                             removed=true;
                             continue;
                         }
@@ -188,7 +195,7 @@ void legacy::ModuleImports::restore(const Project &p,Source &src) {
             auto records=blocks(snapshot,kind);
             for(auto it=records.cbegin();it!=records.cend();++it) {
                 auto lines=sourceLines(*it,path);
-                require(!lines.isEmpty() && category(lines.first().directive)==kind,"模块接口声明类型错误 "+path);
+                require(!lines.isEmpty() && declarationTable(lines.first().directive)==kind,"模块接口声明类型错误 "+path);
                 auto &items=declarations[kind];
                 require(!items.contains(it.key()),"模块声明位置重复 "+path);
                 items.insert(it.key(),std::move(lines));
@@ -204,7 +211,7 @@ void legacy::ModuleImports::restore(const Project &p,Source &src) {
     QVector<Line> result;
     QMap<Str,int> positionsForKind;
     for(auto &line:src.declarations) {
-        auto kind=category(line.directive);
+        auto kind=declarationTable(line.directive);
         if(!kind.isEmpty()) {
             auto &items=declarations[kind];
             auto &pos=positionsForKind[kind];

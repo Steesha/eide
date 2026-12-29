@@ -55,6 +55,7 @@ struct Project {
     Str uniquePath(const Str &dir, const Str &stem, const Str &ext) const;
     QStringList paths(const Str &kind) const;
     QStringList editableSources() const;
+    QStringList localResources() const;
     static Project read(const Str &path);
     void write(const Str &path, bool overwrite = false) const;
     void validate() const;

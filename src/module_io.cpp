@@ -44,8 +44,11 @@ void ModuleImports::declare(Project &p,Source &src) {
     if(!fresh) return;
     auto deps=Dependencies::inspect(p);
     require(deps.legacyErrors.isEmpty(),deps.legacyErrors.join("\n"));
-    int type=0;
-    for(auto &line:src.declarations) if(line.directive=="数据类型") ++type;
+    QMap<Str,int> count;
+    for(auto &line:src.declarations) {
+        auto table=declarationTable(line.directive);
+        if(!table.isEmpty()) ++count[table];
+    }
     for(auto &dep:deps.items) {
         if(dep.kind!=DependencyKind::Module || !dep.owner.isEmpty()) continue;
         auto ref=refs.at(dep.key.toInt()).toObject();
@@ -65,17 +68,33 @@ void ModuleImports::declare(Project &p,Source &src) {
             record.units<<src.units.size();
             stubs.insert(src.units.size());src.units<<u;
         };
-        bool exporting=false;
-        for(auto &d:module.declarations) {
-            if(d.directive=="数据类型") {
-                exporting=d.fields.value(1).contains("公开");
-                if(exporting) {
-                    auto item=d;
-                    item.fields[1].clear();
-                    record.types<<type++;src.declarations<<item;
-                }
-            } else if(exporting && d.directive=="成员") src.declarations<<d;
-            else exporting=false;
+        Str child;
+        for(const auto &d:module.declarations) {
+            if(!child.isEmpty() && d.directive==child) {
+                src.declarations<<d;
+                continue;
+            }
+            child.clear();
+            auto table=declarationTable(d.directive);
+            if(table.isEmpty()) continue;
+            int visibility=d.directive=="数据类型"?1:d.directive=="DLL命令"?4:2;
+            if(!d.fields.value(visibility).contains("公开")) continue;
+            auto item=d;
+            // Imported types retain their public flag. The other record
+            // kinds have distinct forwarding flags in the legacy tables.
+            if(d.directive!="数据类型") item.fields[visibility].clear();
+            if(d.directive=="数据类型") child="成员";
+            if(d.directive=="DLL命令") child="参数";
+            if(d.directive=="图片" || d.directive=="声音") {
+                auto path=unfield(item.fields.value(1));
+                require(project.paths("资源").contains(path),"易模块缺少资源 "+path);
+                auto info=QFileInfo(path);
+                auto dest=p.uniquePath("资源",info.completeBaseName(),"."+info.suffix());
+                p.add("资源",dest,project.files.value(path));
+                item.fields[1]=quote(dest);
+            }
+            record.declarations[table]<<count[table]++;
+            src.declarations<<item;
         }
         for(auto &unit:module.units) {
             bool cls=unit.head.directive=="类";
@@ -94,13 +113,25 @@ void ModuleImports::declare(Project &p,Source &src) {
             if(cls) append(klass);
         }
         if(!plain.methods.isEmpty()) append(plain);
-        require(!record.units.isEmpty() || !record.types.isEmpty(),"易模块没有可供原格式引用的公开声明 "+dep.name);
+        require(!record.units.isEmpty() || !record.declarations.isEmpty(),"易模块没有可供原格式引用的公开声明 "+dep.name);
         added<<record;
+    }
+}
+void ModuleImports::markDeclarations(Json &layout) const {
+    if(added.isEmpty()) return;
+    const QMap<Str,int> flags{{"全局变量",0x200},{"DLL命令",4},{"常量资源",4}};
+    for(auto it=flags.cbegin();it!=flags.cend();++it) {
+        auto records=layout.take(it.key()).toArray();
+        for(const auto &module:added) for(int i:module.declarations.value(it.key())) {
+            auto entry=records.at(i).toObject();
+            entry["标志"]=entry["标志"].toInt()|it.value();
+            records[i]=entry;
+        }
+        layout[it.key()]=records;
     }
 }
 void ModuleImports::sections(List &order,const Source &src,const State &st) const {
     auto units=st.layout["程序集"].toArray();
-    auto types=st.layout["数据类型"].toArray();
     if(!added.isEmpty()) {
         int index=findRecord(order,12);
         Bytes old=index<0?Bytes{}:bytes(order[index].toObject()["内容"]);
@@ -112,7 +143,10 @@ void ModuleImports::sections(List &order,const Source &src,const State &st) cons
                 if(!first.isEmpty() && first.last()+length.last()==n) ++length.last();
                 else {first<<n;length<<1;}
             };
-            for(auto i:record.types) range(id(types[i].toObject()["编号"]));
+            for(auto table:{"数据类型","全局变量","DLL命令","常量资源"}) {
+                auto records=st.layout[table].toArray();
+                for(auto i:record.declarations.value(table)) range(id(records.at(i).toObject()["编号"]));
+            }
             for(auto i:record.units) range(id(units[i].toObject()["编号"]));
             for(auto i:record.units) for(auto m:units[i].toObject()["子程序"].toArray()) range(id(m.toObject()["编号"]));
             data+=dword(2)+record.stamp+string(record.title)+string(record.path)+blob(pack(first))+blob(pack(length));

@@ -1577,6 +1577,72 @@ void testModuleInterfaces() {
          cached==contents(moduleInterface(edited.index.value("模块").toArray().first().toObject())),
          "编辑本地声明不改变模块接口");
 }
+void testNewModuleExports() {
+    QTemporaryDir dir;
+    auto add=[&](Project &project,Str name,const Bytes &source,bool asset=false) {
+        auto module=Project::create(name,false);
+        module.index["类型"]="易模块";
+        module.files[module.paths("源码").first()]=source;
+        if(asset) module.add("资源","资源/点.bin",Bytes("\x02\x04\x06",3));
+        auto file=dir.filePath(name+".ec");
+        saveFile(file,encodeLegacy(module,{}));
+        Dependencies::addModule(project,file);
+    };
+    auto client=console(R"ecc(.局部变量 数, 项目值
+数.值 ＝ #起始数
+调整值 ＝ 数.值 ＋ #增量
+调试输出 (取结果 ())
+返回 (0))ecc");
+    client.root=dir.path();
+    client.add("源码","源码/常量.ecc",".版本 2\n.常量 本地值, 5\n.图片 点, “资源/点.bin”\n");
+    client.add("资源","资源/点.bin",Bytes("\x01\x03",2));
+    add(client,"计算",R"ecc(.版本 2
+.数据类型 项目值, 公开
+.成员 值, 整数型
+.全局变量 调整值, 整数型, 公开
+.全局变量 私有值, 整数型
+.常量 起始数, 30, 公开
+.图片 小点, “资源/点.bin”, 公开
+.程序集 计算
+.子程序 取结果, 整数型, 公开
+返回 (调整值 ＋ 2)
+)ecc",true);
+    add(client,"增量",R"ecc(.版本 2
+.常量 私有常量, 1
+.常量 增量, 10, 公开
+.程序集 设置
+)ecc");
+    auto encoded=encodeLegacy(client,{});
+    auto back=decodeLegacy(encoded,{});
+    back.root=dir.path();
+    auto refs=back.index.value("模块").toArray();
+    test(refs.size()==2 && refs[0].toObject()["接口"].toObject()["常量资源"].toArray().size()==2 &&
+         refs[1].toObject()["接口"].toObject()["常量资源"].toArray().size()==1,"两个模块分别保存常量和资源");
+    auto api=moduleInterface(refs[0].toObject());
+    auto text=utf8(api.files.first());
+    test(text.contains("项目值") && text.contains(".成员 值") && text.contains("调整值") && text.contains("起始数") &&
+         text.contains("小点") && !text.contains("私有值") && !text.contains("增量"),"模块只导出公开声明及其成员");
+    test(back.localResources().size()==1 && back.paths("资源").size()==2 &&
+         back.files[back.localResources().first()]==Bytes("\x01\x03",2),"模块资源单独保留，避免覆盖本地同名资源");
+    test(encodeLegacy(back,{})==encoded,"含多模块声明及资源的原格式往返");
+    auto linked=Dependencies::inspect(back).link(back);
+    test(linked.paths("资源").size()==2 && run(back)=="42\n","重新定位两个模块后使用真实实现和资源");
+    auto other=console("返回 (0)");
+    other.root=dir.path();
+    add(other,"外部声明",R"ecc(.版本 2
+.DLL命令 取绝对值, 整数型, “msvcrt.dll”, “abs”, 公开
+.参数 数值, 整数型
+.DLL命令 隐藏声明, 整数型, “msvcrt.dll”, “abs”
+.程序集 数学
+)ecc");
+    auto raw=encodeLegacy(other,{});
+    auto copy=decodeLegacy(raw,{});
+    copy.root=dir.path();
+    auto decl=Source::parse(moduleInterface(copy.index.value("模块").toArray()[0].toObject())).declarations;
+    test(decl.size()==2 && decl.first().name()=="取绝对值" && decl.last().name()=="数值" &&
+         Source::parse(copy).declarations.isEmpty() && Dependencies::inspect(copy).targets==QStringList{"Windows"} &&
+         encodeLegacy(copy,{})==raw,"外部命令的参数和平台归属于模块");
+}
 void testDependencies() {
     auto cross=Project::read("examples/跨平台外部命令/跨平台外部命令.eproj");
     auto allowed=Dependencies::inspect(cross);
@@ -1877,7 +1943,7 @@ int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);logOut.setCodec("UTF-8");
     try {
         testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
-        testProject();testModuleInterfaces();logOut<<Str("工程读写与校验通过")<<Qt::endl;
+        testProject();testModuleInterfaces();testNewModuleExports();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
         testEditBoxes();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testLegacyLocations();testVariableExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;

@@ -690,6 +690,7 @@ void registerDecls(State &st,const Source &src,const Globals &g,const Project &p
     st.layout["常量资源"]=res;
     st.layout["DLL命令"]=dlls;
     st.layout["全局变量"]=assignVars(st,0,g.vars,st.layout["全局变量"].toArray(),5,imports.positions.value("全局变量"));
+    imports.markDeclarations(st.layout);
     for(auto &pending:imports.added) for(int i:pending.units) {
         auto m=metaAt(units,i);
         List methods;
