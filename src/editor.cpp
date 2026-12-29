@@ -291,6 +291,7 @@ class Editor::Sheet final:public QPlainTextEdit {
     Str highlighted;
     int executionLine=0;
     QTreeWidget *popup;
+    QPoint popupPointer;
     QLabel *tip;
     Suggestions choices;
     bool picking=false,manual=false;
@@ -1096,6 +1097,14 @@ class Editor::Sheet final:public QPlainTextEdit {
         describe(popup->indexOfTopLevelItem(item));
     }
     bool popupKey(QKeyEvent *e) {
+        // A fast typist may press the selection key before the queued
+        // completion refresh. Resolve the current token, never the old list.
+        if(delay.isActive() && !raw && !(e->modifiers()&(Qt::ControlModifier|Qt::MetaModifier|Qt::AltModifier))) {
+            switch(e->key()) {
+            case Qt::Key_Space:case Qt::Key_Tab:case Qt::Key_Up:case Qt::Key_Down:
+            case Qt::Key_PageUp:case Qt::Key_PageDown:complete(false);break;
+            }
+        }
         if(e->key()==Qt::Key_Escape && (popup->isVisible() || tip->isVisible())) {closePopup();return true;}
         if(!popup->isVisible()) return false;
         int i=popup->indexOfTopLevelItem(popup->currentItem());
@@ -1868,9 +1877,11 @@ public:
         connect(popup,&QTreeWidget::itemClicked,this,[this](QTreeWidgetItem *item){accept(popup->indexOfTopLevelItem(item),manual);});
         popup->setMouseTracking(true);
         connect(popup,&QTreeWidget::itemEntered,this,[this](QTreeWidgetItem *item){
-            selectCandidate(popup->indexOfTopLevelItem(item));
+            // Showing the popup under a stationary pointer may itself emit
+            // itemEntered. That must not turn a normal Enter into selection.
+            if(QCursor::pos()!=popupPointer) selectCandidate(popup->indexOfTopLevelItem(item));
         });
-        delay.setInterval(42);delay.setSingleShot(true);
+        delay.setInterval(20);delay.setSingleShot(true);
         connect(&delay,&QTimer::timeout,this,[this]{if(hasFocus()) complete(false);});
         connect(this,&QPlainTextEdit::updateRequest,this,[this]{refreshGutter();});
         connect(this,&QPlainTextEdit::cursorPositionChanged,this,[this]{
@@ -2012,6 +2023,7 @@ public:
             popup->scrollToTop();
             popup->setUpdatesEnabled(true);
             if(force) selectCandidate(0);
+            popupPointer=QCursor::pos();
             positionPopup(popup,tip->isVisible()?tip->height():0);
             describe(0);
         }

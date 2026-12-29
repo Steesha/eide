@@ -79,25 +79,31 @@ class UiTest {
             std::puts(png.toBase64().constData());std::fflush(stdout);
         };
         page.go(4);edit->setFocus();
-        type("bq");QTest::qWait(100);
+        auto candidate=[&](const Str &name) {
+            return QTest::qWaitFor([&]{
+                return popup->isVisible() && popup->currentItem() && popup->currentItem()->text(0)==name;
+            },1500);
+        };
+        type("bq");
+        check(candidate("并且"),"输入 bq 弹出补全");
         check(popup->isVisible() && popup->topLevelItemCount()>1 && popup->columnCount()==1 &&
               popup->currentItem()->text(0)=="并且" && !popup->topLevelItem(1)->icon(0).isNull(),"自动首拼和图标");
         snap("bq",popup);
-        type("1.");QTest::qWait(100);
-        check(popup->isVisible() && popup->currentItem()->text(0)=="左边" && line(4).text()=="bq1.",
+        type("1.");
+        check(candidate("左边") && line(4).text()=="bq1.",
               "保留缩写的组件点号提示 "+line(4).text());
-        type("bt");QTest::qWait(100);
-        check(popup->isVisible() && popup->currentItem()->text(0)=="标题","缩写组件的属性提示");
+        type("bt");
+        check(candidate("标题"),"缩写组件的属性提示 "+line(4).text());
         type(" = \"1\"");key(Qt::Key_Return);
         check(line(4).text()=="标签1.标题 ＝ “1”" && edit->textCursor().blockNumber()==4,
               "快速输入整行 "+page.source());
         page.undo();flush();
         check(line(4).text().startsWith("bq1.") && doc->blockCount()==6,"一次撤销回车转换");
         page.redo();flush();
-        page.go(5);type("bq1.ks=jia");QTest::qWait(100);key(Qt::Key_Return);
+        page.go(5);type("bq1.ks=jia");check(candidate("假"),"赋值的逻辑候选");key(Qt::Key_Return);
         check(line(5).text()=="标签1.可视 ＝ 假" && edit->textCursor().blockNumber()==5,
               "未手选候选按回车提交语句 "+page.source());
-        type("jia");QTest::qWait(100);key(Qt::Key_Return);
+        type("jia");check(candidate("假"),"逻辑候选");key(Qt::Key_Return);
         check(line(6).text()=="假","直接输入假");
         type("xxk(dwb(1+2))");key(Qt::Key_Return,Qt::ShiftModifier);
         auto before=page.source();
@@ -176,6 +182,20 @@ class UiTest {
         page.go(3);key(Qt::Key_Return);
         check(line(4).text().trimmed()==".参数","子程序行回车插入参数");
         page.close();
+
+        Editor fast(file,header+"\n",&symbols);
+        fast.resize(720,400);fast.show();flush();
+        QApplication::setActiveWindow(&fast);
+        fast.go(4);
+        auto quick=fast.textEdit();
+        quick->setFocus();
+        QTest::keyClicks(quick,"bq1.bt ");
+        check(quick->textCursor().block().text()=="bq1.标题","连续输入时空格补齐当前属性");
+        QTest::keyClicks(quick,"=jia");
+        QTest::keyClick(quick,Qt::Key_Tab);
+        QTest::keyClick(quick,Qt::Key_Return);
+        check(quick->textCursor().block().text()=="bq1.标题=假","不等待提示窗就能用 Tab 和回车选词");
+        fast.close();
 
         Editor shortCall(file,header+"信息框 (“提示”)\n返回 ()\n",&symbols);
         shortCall.resize(700,400);shortCall.show();flush();
