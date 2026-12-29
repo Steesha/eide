@@ -196,6 +196,99 @@ void testTypes() {
     reject([&]{compile(console("返回 (0)\n.数据类型 圈\n.成员 成员1, 圈"),Output::Check);},"循环包含");
     reject([&]{compile(console("返回 (0)\n.类 甲\n.子程序 测试\n.类 乙, 甲\n.子程序 测试, 整数型"),Output::Check);},"签名不一致");
 }
+void testEditBoxes() {
+    auto p=Project::create("选区",true);
+    auto path=p.paths("窗口").first();
+    auto form=json(p.files[path]);
+    auto controls=form["组件"].toArray();
+    controls.append(Json{{"类型","编辑框"},{"名称","文字"},{"内容","abcd"},{"密码遮盖字符","@"},
+                        {"转换方式",2},{"调节器方式",2},{"调节器底限值",-42},{"调节器上限值",121},
+                        {"起始选择位置",1},{"被选择字符数",2},{"宽度",130},{"高度",40}});
+    controls.append(Json{{"类型","编辑框"},{"名称","多行"},{"是否允许多行",true},{"滚动条",3},
+                        {"对齐方式",2},{"输入方式",1},{"宽度",140},{"高度",80}});
+    controls.append(Json{{"类型","组合框"},{"名称","可输入"},{"类型值",1},{"宽度",180},{"高度",26}});
+    form["组件"]=controls;p.files[path]=dump(form);
+    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+.程序集 窗口程序集1
+.子程序 _按钮1_被单击
+调试输出 (文字.密码遮盖字符, 文字.转换方式, 文字.调节器方式, 文字.调节器底限值, 文字.调节器上限值, 文字.被选择文本)
+文字.被选择文本 ＝ “xyz”
+调试输出 (文字.内容, 文字.起始选择位置, 文字.被选择字符数)
+文字.转换方式 ＝ 0
+文字.内容 ＝ “A汉B字”
+文字.起始选择位置 ＝ -1
+调试输出 (文字.起始选择位置)
+文字.起始选择位置 ＝ 1
+文字.被选择字符数 ＝ 2
+调试输出 (文字.被选择文本)
+文字.被选择文本 ＝ “D”
+调试输出 (文字.内容, 文字.起始选择位置, 文字.被选择字符数)
+文字.被选择字符数 ＝ -1
+调试输出 (文字.被选择文本, 文字.起始选择位置, 文字.被选择字符数)
+文字.加入文本 (“追加”, “123”)
+调试输出 (文字.内容, 文字.起始选择位置, 文字.被选择字符数)
+文字.最大允许长度 ＝ 3
+文字.内容 ＝ “abcde英”
+调试输出 (文字.内容, 文字.起始选择位置, 文字.最大允许长度)
+多行.内容 ＝ “abc” ＋ #换行符 ＋ “DEF”
+多行.起始选择位置 ＝ -1
+调试输出 (多行.是否允许多行, 多行.滚动条, 多行.对齐方式, 多行.输入方式, 多行.起始选择位置)
+多行.起始选择位置 ＝ 2
+多行.被选择字符数 ＝ 4
+调试输出 (取文本长度 (多行.被选择文本), 多行.被选择文本 ＝ “c” ＋ #换行符 ＋ “D”)
+多行.起始选择位置 ＝ 1
+调试输出 (多行.起始选择位置, 多行.被选择字符数)
+多行.被选择文本 ＝ “-”
+多行.加入文本 (“G”)
+调试输出 (多行.内容, 多行.起始选择位置)
+可输入.内容 ＝ “甲乙丙”
+可输入.起始选择位置 ＝ 1
+可输入.被选择字符数 ＝ 1
+可输入.被选择文本 ＝ “二”
+调试输出 (可输入.内容, 可输入.起始选择位置)
+文字.起始选择位置 ＝ 1
+文字.被选择字符数 ＝ 2
+文字.是否允许多行 ＝ 真
+调试输出 (文字.是否允许多行, 文字.被选择文本)
+文字.被选择文本 ＝ “!”
+文字.是否允许多行 ＝ 假
+调试输出 (文字.是否允许多行, 文字.内容, 标签1.标题)
+文字.内容 ＝ “定位”
+调试输出 (文字.起始选择位置)
+.子程序 _文字_内容被改变
+标签1.标题 ＝ 文字.内容
+.如果真 (文字.内容 ＝ “定位”)
+    文字.起始选择位置 ＝ -1
+.如果真结束
+)ecc";
+    auto raw=encodeLegacy(p,libraryPath());
+    auto decoded=decodeLegacy(raw,{});
+    test(encodeLegacy(decoded,{})==raw,"编辑框非对齐属性无损往返");
+    auto out=run(decoded,{"--ecc-test","--click=按钮1"});
+    test(out=="@ 2 2 -42 121 BC\nAXYZD 4 0\n4\n汉B\nAD字 2 0\nAD字 0 3\nAD字追加123 8 0\nabcde英 0 3\n"
+              "真 3 2 1 8\n4 真\n1 4\na-DEFG 6\n甲二丙 2\n真 bc\n假 a!de英 a!de英\n2\n","编辑框选区、换行和事件\n"+out);
+    auto failed=run(decoded,{"--ecc-test","--set=文字.不存在=1"},1);
+    test(failed.contains("组件属性不可写"),"窗口程序出错时应正常报告");
+    auto local=Project::create("窗口作用域",true);
+    local.files[local.paths("源码").first()]=R"ecc(.版本 2
+.程序集 窗口程序集1
+.子程序 _按钮1_被单击
+载入 (窗口甲, _启动窗口, 假)
+载入 (窗口乙, _启动窗口, 假)
+载入 (窗口顺, _启动窗口, 假)
+)ecc";
+    for(auto suffix:QStringList{"甲","乙","顺"}) {
+        auto unit="程序集"+suffix,name="窗口"+suffix;
+        local.add("窗口","窗口/"+name+".efrm",dump({{"名称",name},{"程序集",unit},{"宽度",100},{"高度",100},
+            {"组件",List{Json{{"类型","标签"},{"名称","结果"},{"宽度",50},{"高度",20}}}}}));
+        local.add("源码","源码/"+unit+".ecc",(".版本 2\n.程序集 "+unit+"\n.子程序 _"+name+"_创建完毕\n"
+            "结果.标题 ＝ “"+suffix+"”\n本窗口.结果.标题 ＝ 结果.标题 ＋ “！”\n").toUtf8());
+    }
+    auto order=run(local,{"--ecc-test","--click=按钮1","--read=窗口甲.结果.标题","--read=窗口乙.结果.标题","--read=窗口顺.结果.标题"});
+    test(order=="甲！\n乙！\n顺！\n","所属窗口应优先于其他窗口同名组件\n"+order);
+    local.files[local.paths("源码").first()]+="结果.标题 ＝ “不确定”\n";
+    reject([&]{compile(local,Output::Check);},"组件名称不唯一");
+}
 void testExamples() {
     auto p=Project::read("examples/窗口问候/窗口问候.eproj");
     auto raw=encodeLegacy(p,libraryPath());
@@ -1637,7 +1730,7 @@ int main(int argc,char **argv) {
         testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
-        testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testVariableExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
+        testEditBoxes();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testVariableExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;
     } catch(const std::exception &ex) {logOut<<Str::fromUtf8(ex.what())<<Qt::endl;return 1;}

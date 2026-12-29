@@ -146,7 +146,19 @@ QVector<Property> fields(Id type) {
     default:return {};
     }
 }
+// The editor's password character occupies two bytes. The remaining
+// integers in its fixed prefix are unaligned, followed by a LOGFONT blob.
+constexpr const char *editorFields[]{"转换方式","调节器方式","调节器底限值","调节器上限值","起始选择位置","被选择字符数"};
+Str maskChar(const Bytes &data) {
+    auto raw=data.mid(40,2);
+    int end=raw.indexOf('\0');
+    return gb(end<0?raw:raw.left(end));
+}
 void readFields(Json &c,const Bytes &data,Id type) {
+    if(type==0x10005 && data.size()>=66) {
+        c["密码遮盖字符"]=maskChar(data);
+        for(int i=0;i<6;++i) c[editorFields[i]]=qint32(at(data,42+i*4));
+    }
     if(data.size()<4) return;
     for(auto &field:fields(type)) {
         int pos=4*field.index;
@@ -156,6 +168,16 @@ void readFields(Json &c,const Bytes &data,Id type) {
     }
 }
 Bytes writeFields(const Json &c,Bytes data,Id type) {
+    if(type==0x10005 && data.size()>=66) {
+        if(c.contains("密码遮盖字符") && c["密码遮盖字符"].toString()!=maskChar(data)) {
+            auto s=c["密码遮盖字符"].toString();
+            auto mask=toGb(s);
+            require(s.size()<=1 && mask.size()<=2 && !mask.contains('\0'),"密码遮盖字符只能设置一个可写入易程序的字符");
+            data.replace(40,2,mask.leftJustified(2,'\0'));
+        }
+        for(int i=0;i<6;++i) if(c.contains(editorFields[i]))
+            data.replace(42+i*4,4,dword(c[editorFields[i]].toInt()));
+    }
     for(auto &field:fields(type)) {
         int pos=4*field.index;
         if(pos+4>data.size()) break;
@@ -552,8 +574,8 @@ Bytes standardProps(Id type,const Str &text) {
         case 0x1000b: return pack({1,0,1,1,0,0})+string(text);
         case 0x1000a: return pack({2,0,8,0,0x808080,0xffffff,0x808080,0,0xff000000,1,0,
                             0x808080,0xffffff,0x808080,1,1,0,0,0})+string(text)+dword(0)+dword(0);
-        case 0x10005: return pack({1,1,0,0xffffff,1,0,0,0,0,0,42,0})+
-                word(0)+pack({0,100,0,0,0})+blob(zstr(text));
+        case 0x10005: return pack({1,1,0,0xffffff,1,0,0,0,0,0})+word('*')+
+                pack({0,0,0,100,0,0,0})+blob(zstr(text));
         default:fail("该组件尚不支持写入标题");
     }
 }

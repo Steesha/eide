@@ -58,20 +58,30 @@ void Generator::initForms() {
 bool Generator::isControl(const Expr &x) {
     auto k=key(x.format());
     if(k=="本窗口" || controls.contains(k)) return true;
+    if(x.kind==Expr::Member) {
+        if(!proc || !k.startsWith("本窗口.") || k.count('.')!=1) return false;
+        for(auto w=windows.cbegin();w!=windows.cend();++w)
+            if(w.value()==proc->unit && controls.contains(w.key()+"."+key(x.text))) return true;
+        return false;
+    }
     for(auto &c:controls) if(key(c.path.section('.',-1))==k) return true;
     return false;
 }
 Control Generator::control(const Expr &x) {
     auto n=key(x.format());
-    if(proc && n=="本窗口") {
-        for(auto &c:controls) if(c.kind=="窗口" && c.unit==proc->unit) return c;
+    // Resolve against the current form before considering any bare names
+    // from other forms. The map's alphabetical order has no semantic role.
+    if(proc) for(auto w=windows.cbegin();w!=windows.cend();++w) {
+        if(w.value()!=proc->unit) continue;
+        if(n=="本窗口") return controls.value(w.key());
+        auto local=w.key()+"."+(n.startsWith("本窗口.")?key(x.text):n);
+        if(controls.contains(local)) return controls.value(local);
     }
     if(controls.contains(n)) return controls[n];
     Control result;
     for(auto &c:controls) {
         if(key(c.path.section('.',-1))!=n) continue;
-        if(proc && proc->unit==c.unit) return c;
-        require(result.path.isEmpty(),"组件名称不唯一 "+n);
+        require(result.path.isEmpty(),"组件名称不唯一 "+n+"，请用窗口名限定");
         result=c;
     }
     require(!result.path.isEmpty(),"找不到组件 "+n);
@@ -111,10 +121,14 @@ V Generator::get(const Expr &x) {
     if(x.text=="是否自动折行" || x.text=="播放动画" || x.text=="自动重画" || x.text=="允许选择多项" || x.text=="自动排序" || x.text=="单选") return binary("＝",s,literal("真"));
     if(x.text=="电子信箱地址" || x.text=="Internet地址") return s;
     if(x.text=="标题" || x.text=="内容" || x.text=="标记" || x.text=="地址") return s;
+    if(x.text=="被选择文本" || x.text=="密码遮盖字符") return s;
+    if(x.text=="是否允许多行" || x.text=="隐藏选择") return binary("＝",s,literal("真"));
     if(x.text=="只读" || x.text=="是否已更改" || x.text=="自动换行") return binary("＝",s,literal("真"));
     if(x.text=="可视" || x.text=="禁止" || x.text=="选中") return binary("＝",s,literal("真"));
     if(QStringList{"农历年","农历月","农历日","星期","主视图","农历本月天数","农历本年天数",
                  "初始过滤器","字体颜色","字体大小","帮助命令","帮助标志值",
+                 "起始选择位置","被选择字符数","最大允许长度","最大文本长度","输入方式","转换方式",
+                 "调节器方式","调节器底限值","调节器上限值","滚动条","对齐方式",
                  "边框","行高","检查框状态数","类型","图标对齐方式","排序方式","文本背景色","起始空白",
                  "左边","顶边","宽度","高度","现行选中项","现行子夹","位置","时钟周期","颜色","刷子颜色","画笔颜色",
                  "文本颜色","文本背景颜色","背景颜色","透明颜色","访问后的颜色","热点颜色","显示方式","效果","渐变背景方式","渐变背景颜色1","渐变背景颜色2","渐变背景颜色3","横向对齐方式","纵向对齐方式","画板背景色","底图方式","绘画单位","画笔类型","刷子类型","画出方式","画笔粗细","画板宽度","画板高度"}.contains(x.text))

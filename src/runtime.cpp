@@ -22,6 +22,7 @@
 #include "libs/dates.hpp"
 #include "libs/datecontrols.hpp"
 #include "libs/extra.hpp"
+#include "libs/editbox.hpp"
 #include "libs/lists.hpp"
 #include "libs/items.hpp"
 #include "libs/window.hpp"
@@ -207,6 +208,7 @@ QString Interface::read(const QString &name,const QString &key) {
     }
     error("组件属性不可读 "+name+"."+key);
 }
+void changeMode(const QString &name,QWidget *widget,bool multiline);
 void Interface::write(const QString &name,const QString &key,const QString &s) {
     auto obj=get(name);
     if(auto menu=qobject_cast<QAction*>(obj)) {
@@ -222,6 +224,8 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
     if(writeAnimation(obj,key,s)) return;
     if(writeFileControl(obj,key,s)) return;
     if(writeDateControl(obj,key,s)) return;
+    if(key=="是否允许多行" && controls.value(name).attrs["类型"]=="编辑框")
+        return changeMode(name,qobject_cast<QWidget*>(obj),s=="真" || s.toInt()!=0);
     if(writeExtraControl(obj,key,s)) return;
     if(writeItems(obj,key,s)) return;
     if(setPictureProperty(obj,key,s)) return;
@@ -726,7 +730,7 @@ Object *e_split(Object *s,Object *sep,i32 limit) {
     for(int i=0;i<values.size();++i) a->data[i].object=text(values[i]);
     return a;
 }
-void e_exit(i32 code) {std::exit(code);}
+void e_exit(i32 code) {endProgram(code);}
 
 void e_ui_init(i32 argc,char **argv,const char *forms) {
     static int count=argc;
@@ -774,10 +778,6 @@ static void constructControl(const QString &name) {
     }
     else if(kind=="标签") {
         control=makePicture(kind,c,w,ui.options.contains("--ecc-test"));
-    } else if(kind=="编辑框" && !c["是否允许多行"].toBool(c["多行"].toBool())) {
-        auto edit=new QLineEdit(c["内容"].toString(),w);
-        if(c["最大允许长度"].toInt()>0) edit->setMaxLength(c["最大允许长度"].toInt());
-        control=edit;
     }
     else if(kind=="选择框") control=new QCheckBox(title,w);
     else if(kind=="单选框") control=new QRadioButton(title,w);
@@ -791,7 +791,7 @@ static void constructControl(const QString &name) {
         auto button=new ColorButton(w);
         button->set(c["颜色"].toInt());
         control=button;
-    } else if(kind=="编辑框") control=new QPlainTextEdit(c["内容"].toString(),w);
+    }
     else if(kind=="图片框" || kind=="图形按钮" || kind=="超级链接框") {
         control=makePicture(kind,c,w,ui.options.contains("--ecc-test"));
     } else if(kind=="时钟") {
@@ -845,6 +845,7 @@ i32 e_window_message(const char *name,i32 message,i32 first,i32 second,i32 post)
         case 10:widget->setEnabled(first!=0);return 0;
         case 14:{
             if(auto label=qobject_cast<QLabel*>(widget)) return ansi(label->text()).size();
+            if(auto value=readEditBox(widget,"内容")) return ansi(*value).size();
             if(auto edit=qobject_cast<QLineEdit*>(widget)) return ansi(edit->text()).size();
             return ansi(widget->windowTitle()).size();
         }
@@ -1199,6 +1200,7 @@ void e_command(const char *target,const char *cmd,Object *arg) {
     if(name=="获取焦点") if(auto w=qobject_cast<QWidget*>(obj)) return w->setFocus();
     if(name=="刷新显示") if(auto w=qobject_cast<QWidget*>(obj)) return w->repaint();
     if(name=="调整层次") if(auto w=qobject_cast<QWidget*>(obj)) return str(arg).toInt()==2?w->lower():w->raise();
+    if(name=="加入文本" && appendEditBox(obj,str(arg))) return;
     if(auto edit=qobject_cast<QPlainTextEdit*>(obj)) {
         if(name=="滚动写行" || name=="写文本行") return edit->appendPlainText(str(arg));
         if(name=="清除") return edit->clear();
@@ -1320,3 +1322,20 @@ i32 e_ui_run() {
     return ui.forms.isEmpty()?0:ui.app->exec();
 }
 } // extern "C"
+
+namespace {
+void changeMode(const QString &name,QWidget *old,bool multiline) {
+    auto w=changeEditMode(old,multiline);
+    if(old==w) return;
+    bool visible=!old->isHidden(),focused=old->hasFocus();
+    ui.items[name]=w;
+    ui.events.remove(old);
+    ui.dispatch.forget(name,false);
+    ui.dispatch.attach(name,bindEvent);
+    old->blockSignals(true);
+    old->hide();
+    old->deleteLater();
+    w->setVisible(visible);
+    if(focused) w->setFocus();
+}
+} // namespace

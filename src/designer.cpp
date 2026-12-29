@@ -167,7 +167,13 @@ void Designer::add(const Str &type,QRect r) {
         c["页标题"]=List{"子夹1","子夹2"};c["现行子夹"]=0;
         if(r.width()<5 || r.height()<5) r.setSize({232,144});
     }
-    else if(type=="编辑框") c["内容"]="";
+    else if(type=="编辑框") {
+        c["内容"]="";c["边框"]=1;c["文本颜色"]=0;c["背景颜色"]=0xffffff;
+        c["隐藏选择"]=true;c["是否允许多行"]=false;c["密码遮盖字符"]="*";
+        c["调节器上限值"]=100;
+        for(auto k:{"最大允许长度","滚动条","对齐方式","输入方式","转换方式","调节器方式",
+                    "调节器底限值","起始选择位置","被选择字符数"}) c[k]=0;
+    }
     else if(type=="时钟") c["时钟周期"]=1000;
     else if(type=="通用对话框") {
         c["类型值"]=0;c["过滤器"]="所有文件 (*.*)|*.*";
@@ -350,7 +356,7 @@ void Designer::drawControl(QPainter &p,const Json &c,const QRect &r) const {
     p.save();p.setClipRect(r,Qt::IntersectClip);
     p.setPen(Qt::black);
     p.fillRect(r,QColor("#efefef"));
-    static const auto native=Str("标签 图片框 图形按钮 超级链接框 画板 动画物体 动画框 树型框 超级列表框 状态条 工具条 外形框 分隔条 超级编辑框 超级按钮 IP编辑框 透明标签 月历 日期框 农历月历 农历日期框").split(' ');
+    static const auto native=Str("编辑框 标签 图片框 图形按钮 超级链接框 画板 动画物体 动画框 树型框 超级列表框 状态条 工具条 外形框 分隔条 超级编辑框 超级按钮 IP编辑框 透明标签 月历 日期框 农历月历 农历日期框").split(' ');
     if(native.contains(kind) && r.width()<=2048 && r.height()<=2048) {
         Json settings=c;
         for(auto field:{"原格式","左边","顶边","备注"}) settings.remove(field);

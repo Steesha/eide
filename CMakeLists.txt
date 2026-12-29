@@ -60,7 +60,7 @@ add_library(eproject STATIC src/project.cpp src/gb.cpp src/libs/iext_rows.cpp sr
     src/legacy.cpp src/module_io.cpp src/forms.cpp src/iext_forms.cpp src/bytecode.cpp)
 target_link_libraries(eproject PUBLIC Qt5::Core)
 target_include_directories(eproject PUBLIC src)
-add_library(ert STATIC src/runtime.cpp src/gb.cpp src/libs/iext_rows.cpp src/libs/items.cpp src/libs/images.cpp src/libs/window.cpp src/libs/filecontrols.cpp src/libs/files.cpp src/libs/regex.cpp src/libs/pinyin.cpp src/libs/bytes.cpp src/libs/data.cpp src/libs/calendar.cpp src/libs/dates.cpp src/libs/datecontrols.cpp src/libs/events.cpp src/libs/extra.cpp src/libs/lists.cpp)
+add_library(ert STATIC src/runtime.cpp src/gb.cpp src/libs/iext_rows.cpp src/libs/items.cpp src/libs/images.cpp src/libs/window.cpp src/libs/filecontrols.cpp src/libs/files.cpp src/libs/regex.cpp src/libs/pinyin.cpp src/libs/bytes.cpp src/libs/data.cpp src/libs/calendar.cpp src/libs/dates.cpp src/libs/datecontrols.cpp src/libs/events.cpp src/libs/editbox.cpp src/libs/extra.cpp src/libs/lists.cpp)
 target_sources(ert PRIVATE src/debug_runtime.cpp src/libs/media.cpp src/libs/picture.cpp src/libs/canvas.cpp src/libs/drawing.cpp src/libs/fonts.cpp src/libs/profile.cpp src/libs/special.cpp src/libs/sprite.cpp src/libs/animation_layout.cpp src/libs/animation.cpp)
 target_sources(ert PRIVATE src/libs/calc.cpp src/libs/matrix.cpp src/libs/fourier.cpp src/libs/fitting.cpp
                            src/libs/calculus.cpp src/libs/special_math.cpp src/libs/desktop.cpp)

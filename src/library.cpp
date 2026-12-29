@@ -125,6 +125,18 @@ void coreFallback(Library &lib) {
     }
     lib.props[4]=fontFields;
     lib.propTypes[4]=fontTypes;
+    for(int index:{5,14}) {
+        auto &types=lib.propTypes[index];
+        auto names=lib.props.value(index);
+        while(types.size()<names.size()) types<<Str{};
+        for(int i=0;i<names.size();++i) {
+            auto name=names[i];
+            if(QStringList{"标记","内容","被选择文本","密码遮盖字符"}.contains(name)) types[i]="文本型";
+            else if(QStringList{"可视","禁止","隐藏选择","是否允许多行","自动排序","除去重复"}.contains(name)) types[i]="逻辑型";
+            else if(QStringList{"列表项目","项目数值"}.contains(name)) types[i]="字节集";
+            else if(types[i].isEmpty() && !name.startsWith("数据")) types[i]="整数型";
+        }
+    }
     for(auto it=lib.props.cbegin();it!=lib.props.cend();++it) {
         int index=it->indexOf("字体");
         if(index<0) continue;

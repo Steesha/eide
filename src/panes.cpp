@@ -51,6 +51,7 @@ const auto boolKeys=Str("自动重画 播放动画 自动取透明色 旋转跟�
     "整行选择 显示表格线 表列可拖动 热点跟踪 手形指针 标注非热点 标注热点 平面滚动条 单一选择 平面 上边线 列表方式 允许多行 尺寸调节器 "
     "通常 存档 只读 系统 隐藏 创建时提示 文件必须存在 文件覆盖提示 目录必须存在 不改变目录 加粗 倾斜 删除线 下划线").split(' ');
 const auto numericKeys=Str("画板背景色 底图方式 绘画单位 画笔类型 画出方式 画笔粗细 画笔颜色 刷子类型 刷子颜色 文本背景颜色 显示方式 访问后的颜色 热点颜色 透明颜色 透明色 透明度 缩放比 动画间隔时间 动画自动销毁 趋向色 趋向程度 亮度 角度 生存时间 翻转 效果 渐变背景方式 渐变背景颜色1 渐变背景颜色2 渐变背景颜色3 横向对齐方式 纵向对齐方式 左边 顶边 宽度 高度 时钟周期 位置 最小位置 最大位置 现行选中项 现行子夹 类型值 最大文本长度 最大允许长度 行间距 "
+    "起始选择位置 被选择字符数 输入方式 转换方式 调节器方式 调节器底限值 调节器上限值 滚动条 对齐方式 "
     "图标对齐方式 排序方式 行高 检查框状态数 边框 起始空白 层次 快捷键 文本颜色 文本背景色 背景颜色 初始过滤器 字体颜色 字体大小 帮助命令 帮助标志值").split(' ');
 }
 void Workbench::createPanes() {
@@ -372,12 +373,12 @@ void Workbench::refreshProps() {
         }
         Str value=v.toVariant().toString();
         if(boolKeys.contains(keys[i])) {
-            static const auto defaults=Str("可视 播放动画 控制按钮 可否移动 单一选择 表头可单击 显示加减框 显示连线 自动排列图标 标题自动换行 手形指针 标注非热点 标注热点 平面 上边线 允许多行 尺寸调节器 通常 存档 只读 文件必须存在 文件覆盖提示 目录必须存在").split(' ');
+            static const auto defaults=Str("隐藏选择 可视 播放动画 控制按钮 可否移动 单一选择 表头可单击 显示加减框 显示连线 自动排列图标 标题自动换行 手形指针 标注非热点 标注热点 平面 上边线 允许多行 尺寸调节器 通常 存档 只读 文件必须存在 文件覆盖提示 目录必须存在").split(' ');
             value=v.toBool(defaults.contains(keys[i]))?"真":"假";
         }
         auto item=new QTableWidgetItem(value);
         if(v.isArray() || v.isObject() || (!c.contains(keys[i]) && !baseKeys.contains(keys[i]) && !boolKeys.contains(keys[i]) &&
-            !numericKeys.contains(keys[i]) && !QStringList{"内容","标题","文字","Internet地址","电子信箱地址","图片","过滤器","初始目录","文件名","默认文件后缀","字体名称","帮助文件名","通配符","驱动器"}.contains(keys[i]))) {
+            !numericKeys.contains(keys[i]) && !QStringList{"内容","密码遮盖字符","标题","文字","Internet地址","电子信箱地址","图片","过滤器","初始目录","文件名","默认文件后缀","字体名称","帮助文件名","通配符","驱动器"}.contains(keys[i]))) {
             item->setFlags(item->flags()&~Qt::ItemIsEditable);
             item->setToolTip("此属性暂未提供编辑");
             item->setBackground(QColor("#f1f1f1"));

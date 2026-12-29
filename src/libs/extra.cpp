@@ -1,4 +1,5 @@
 #include "extra.hpp"
+#include "editbox.hpp"
 #include "images.hpp"
 #include "../rt.hpp"
 
@@ -128,6 +129,7 @@ QWidget *makeExtraControl(const QString &kind,const QJsonObject &settings,QWidge
         return label;
     }
     if(kind=="分隔条") return new Divider(settings,parent);
+    if(kind=="编辑框") return makeEditBox(settings,parent);
     if(kind=="IP编辑框") {
         auto edit=new QLineEdit(settings["地址"].toString(),parent);
         edit->setProperty("ip",true);
@@ -145,6 +147,7 @@ QWidget *makeExtraControl(const QString &kind,const QJsonObject &settings,QWidge
     return nullptr;
 }
 std::optional<QString> readExtraControl(QObject *obj,const QString &key) {
+    if(auto value=readEditBox(obj,key)) return value;
     if(auto edit=qobject_cast<QLineEdit*>(obj);edit && key=="地址") return edit->text();
     if(auto edit=qobject_cast<QTextEdit*>(obj)) {
         if(key=="内容") return edit->toPlainText();
@@ -160,6 +163,7 @@ std::optional<QString> readExtraControl(QObject *obj,const QString &key) {
 }
 bool writeExtraControl(QObject *obj,const QString &key,const QString &value) {
     bool yes=value=="真" || value.toInt();
+    if(writeEditBox(obj,key,value)) return true;
     if(auto box=qobject_cast<QLineEdit*>(obj);box && key=="地址") {box->setText(value);return true;}
     if(auto edit=qobject_cast<QTextEdit*>(obj)) {
         if(key=="内容") edit->setPlainText(value);
@@ -172,6 +176,7 @@ bool writeExtraControl(QObject *obj,const QString &key,const QString &value) {
     return false;
 }
 bool bindExtraControl(QObject *obj,const QString &key,EventHandler handler) {
+    if(bindEditBox(obj,key,handler)) return true;
     auto f=[handler]{handler(nullptr);};
     if(auto edit=qobject_cast<QTextEdit*>(obj)) {
         if(key=="内容被改变") {QObject::connect(edit,&QTextEdit::textChanged,f);return true;}

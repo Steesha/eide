@@ -7,9 +7,16 @@
 namespace e::rt {
 using i32=int32_t;
 using i64=int64_t;
+// A fatal error or 结束 may be raised inside an active Qt signal. Running
+// the global widget destructors then can re-enter half-destroyed receivers.
+// Normal returns still release the windows through e_ui_run's cleanup.
+[[noreturn]] inline void endProgram(int status) {
+    std::fflush(nullptr);
+    std::_Exit(status);
+}
 [[noreturn]] inline void error(const QString &msg) {
     std::fprintf(stderr,"运行错误  %s\n",msg.toUtf8().constData());
-    std::exit(1);
+    endProgram(1);
 }
 struct Object {
     int refs=1;

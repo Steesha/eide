@@ -1,4 +1,5 @@
 #include "lists.hpp"
+#include <limits>
 #include "../rt.hpp"
 
 namespace e::rt {
@@ -96,8 +97,10 @@ QWidget *makeListControl(const QString &kind,const QJsonObject &settings,QWidget
     if(kind=="组合框") {
         auto combo=new Combo(parent);
         combo->setEditable(settings["类型值"].toInt()!=2);
-        if(combo->lineEdit() && settings["最大文本长度"].toInt()>0)
-            combo->lineEdit()->setMaxLength(settings["最大文本长度"].toInt());
+        if(auto editor=combo->lineEdit()) {
+            auto maximum=settings["最大文本长度"].toInt();
+            editor->setMaxLength(maximum>0?maximum:std::numeric_limits<int>::max());
+        }
         object=combo;
     } else if(kind=="列表框" || kind=="选择列表框") {
         auto items=new Items(parent);

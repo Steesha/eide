@@ -122,7 +122,7 @@ V Generator::expr(const Expr &x) {
         fail("未声明的变量 "+x.text);
     case Expr::Index:return load(address(x));
     case Expr::Member:
-        if(controls.contains(key(x.format()))) {auto c=control(x);return {Widget,str(c.path),Void,c.kind};}
+        if(isControl(x)) {auto c=control(x);return {Widget,str(c.path),Void,c.kind};}
         return get(x);
     case Expr::Call:return builtin(x);
     case Expr::Operator:return operation(x.text,x.args);
