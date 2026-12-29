@@ -61,6 +61,8 @@ int verify(const Str &path,bool disk) {
             }
             if(project.index["类型"]=="易模块") ++ec; else ++e;
             ++ok;
+            total.interfaceUnits+=n.interfaceUnits;
+            total.interfaceMethods+=n.interfaceMethods;
             total.units+=n.units;
             total.methods+=n.methods;
             total.windows+=n.windows;
@@ -159,7 +161,7 @@ int run(QStringList args) {
     }
     if(cmd=="tokens") {
         bool invalid=false;
-        for(auto &file:p.paths("源码")) {
+        for(auto &file:p.editableSources()) {
             auto bytes=p.files.value(file);
             auto source=utf8(bytes);
             if(bytes.startsWith("\xef\xbb\xbf")) source.prepend(QChar(0xfeff));
@@ -222,9 +224,13 @@ int run(QStringList args) {
         if(cmd=="inspect") {
             out<<p.index["名称"].toString()<<"  "<<p.index["类型"].toString()<<Qt::endl;
             if(stats.units || stats.windows) out<<stats.summary()<<Qt::endl;
+            for(auto entry:p.index["模块"].toArray()) {
+                auto ref=entry.toObject();
+                out<<Str("引用易模块    ")<<ref["名称"].toString()<<"    "<<ref["路径"].toString(entry.toString())<<Qt::endl;
+            }
             for(auto key:{"支持库","源码","窗口","资源"}) for(auto &name:p.paths(key)) out<<name<<"  "<<p.files[name].size()<<'\n';
         } else {
-            for(auto &src:p.paths("源码")) out<<utf8(p.files[src]);
+            for(auto &src:p.editableSources()) out<<utf8(p.files[src]);
         }
     } else if(cmd=="import") {
         require(path.endsWith(".e",Qt::CaseInsensitive)||path.endsWith(".ec",Qt::CaseInsensitive),"只能导入 .e 或 .ec 文件");

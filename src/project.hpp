@@ -64,6 +64,7 @@ struct Project {
 struct Stats {
     int units = 0, methods = 0, windows = 0, controls = 0, resources = 0;
     int statements = 0, undecoded = 0, preserved = 0;
+    int interfaceUnits = 0, interfaceMethods = 0;
     Str summary() const;
 };
 

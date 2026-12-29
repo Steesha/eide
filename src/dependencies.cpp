@@ -225,11 +225,20 @@ Str Dependency::label() const {
 
 // E 5 stores ranges of imported object IDs in section 12. Earlier releases
 // leave forwarding declarations in an assembly whose note names the .ec.
-void readModuleReferences(Project &p,const Json &layout,const Bytes &data) {
+void readModuleReferences(Project &p,const Json &layout,const Bytes &data,Stats *stats) {
     using namespace wire;
     List refs;
     auto units=layout["程序集"].toArray();
-    auto types=layout["数据类型"].toArray();
+    QSet<Id> hidden;
+    for(auto row:layout["段序"].toArray()) {
+        auto entry=row.toObject();
+        if(entry["段"]!=11) continue;
+        Reader flags(bytes(entry["内容"]));
+        while(flags.left()>=8) {
+            Id n=flags.u32();
+            if(flags.u32()&2) hidden.insert(n);
+        }
+    }
     if(!data.isEmpty()) {
         try {
             Reader r(data);
@@ -245,21 +254,42 @@ void readModuleReferences(Project &p,const Json &layout,const Bytes &data) {
                 auto sizes=numbers(r.blob());
                 require(first.size()==sizes.size(),"易模块引用范围无效");
                 Json ref{{"名称",name},{"路径",basename(path)},{"原路径",path},{"记录",int(i)}};
-                auto matching=[&](const List &table,const Str &field) {
-                    List names;
-                    for(auto item:table) {
-                        auto obj=item.toObject();
-                        auto number=id(obj["编号"]);
-                        for(int j=0;j<first.size();++j) if(number>=first[j] && number-first[j]<sizes[j]) {
-                            names.append(obj[field]);break;
+                auto contains=[&](Id number) {
+                    for(int j=0;j<first.size();++j)
+                        if(number>=first[j] && number-first[j]<sizes[j]) return true;
+                    return false;
+                };
+                List files;
+                for(auto value:units) {
+                    auto unit=value.toObject();
+                    auto number=id(unit["编号"]);
+                    bool owned=contains(number);
+                    // Some writers include a non-class forwarding assembly
+                    // (09xxxxxx) in the same 49xxxxxx range as their classes.
+                    // Require the independent "imported" bit or the reserved
+                    // name plus matching procedure IDs. Never mask all IDs.
+                    if(!owned && (hidden.contains(number) || unit["名称"]=="__HIDDEN_TEMP_MOD__")) {
+                        if(hidden.contains(number) && (number>>24)==9)
+                            owned=contains(number|0x40000000u);
+                        auto methods=unit["子程序"].toArray();
+                        if(!owned && !methods.isEmpty()) {
+                            owned=true;
+                            for(auto method:methods) if(!contains(id(method.toObject()["编号"]))) {
+                                owned=false;break;
+                            }
                         }
                     }
-                    return names;
-                };
-                auto files=matching(units,"文件");
+                    if(owned) files.append(unit["文件"]);
+                }
                 if(!files.isEmpty()) ref["接口源码"]=files;
-                auto items=matching(types,"名称");
-                if(!items.isEmpty()) ref["接口类型"]=items;
+                List ids;
+                for(auto field:{"全局变量","数据类型","DLL命令","常量资源"}) {
+                    for(auto it:layout[field].toArray()) {
+                        auto number=id(it.toObject()["编号"]);
+                        if(contains(number)) ids.append(double(number));
+                    }
+                }
+                if(!ids.isEmpty()) ref["接口编号"]=ids;
                 refs.append(ref);
             }
             r.done();
@@ -275,7 +305,8 @@ void readModuleReferences(Project &p,const Json &layout,const Bytes &data) {
         auto name=unit["名称"].toString();
         if(!name.startsWith("_模块_")) continue;
         auto file=unit["文件"].toString();
-        auto line=utf8(p.files[file]).section('\n',1,1);
+        if(!p.files.contains(file)) continue;
+        auto line=utf8(p.files.value(file)).section('\n',1,1);
         auto note=unquoted(splitLine(line,2,file).fields.value(3));
         Str marker="** 不要更改此处 ";
         if(!note.startsWith(marker) || !note.endsWith(".ec",Qt::CaseInsensitive)) continue;
@@ -283,7 +314,10 @@ void readModuleReferences(Project &p,const Json &layout,const Bytes &data) {
         Json ref{{"名称",name.mid(4)},{"路径",basename(path)},{"原路径",path},{"占位程序集",name},{"接口源码",List{file}}};
         refs.append(ref);
     }
-    if(!refs.isEmpty()) p.index["模块"]=refs;
+    if(!refs.isEmpty()) {
+        p.index["模块"]=refs;
+        detachModuleInterfaces(p,layout,stats);
+    }
     if(p.index["类型"]=="易模块") {
         auto cfg=bytes(layout["程序配置"]);
         if(cfg.size()<8) return;
@@ -298,7 +332,7 @@ void readModuleReferences(Project &p,const Json &layout,const Bytes &data) {
 namespace {
 QVector<Line> imports(const Project &p) {
     QVector<Line> result;
-    for(auto &file:p.paths("源码")) {
+    for(auto &file:p.editableSources()) {
         auto lines=utf8(p.files.value(file)).split('\n');
         int number=0;
         for(auto &str:lines) {
@@ -326,8 +360,11 @@ void externalItems(Dependencies &deps,const Project &p,const Str &owner,QVector<
             groups[name]=deps.items.size()-1;
         }
         auto &d=deps.items[groups[name]];
-        if(d.platforms.contains(target)) l.error("同一目标平台重复声明外部命令 "+l.name()+"  "+target);
-        d.platforms<<target;
+        // A declaration conflict must still block compilation, but must
+        // not hide other libraries or prevent the missing-module prompt.
+        if(d.platforms.contains(target))
+            d.nativeIssue=l.location()+"  同一目标平台重复声明外部命令 "+l.name()+"  "+target;
+        else d.platforms<<target;
         auto lib=unquoted(l.fields.value(2));
         auto entry=unquoted(l.fields.value(3));
         if(entry.isEmpty()) entry=l.name();
@@ -424,6 +461,8 @@ Dependencies Dependencies::inspect(const Project &p) {
             Dependency d;
             d.kind=DependencyKind::Module;d.owner=owner;d.key=Str::number(i);d.name=ref["名称"].toString();
             d.requested=ref["路径"].toString();
+            if(!ref["接口"].toObject().isEmpty())
+                d.description="已保存模块接口，可在缺少 .ec 时查看声明和补全。编译需要模块文件。";
             if(!owner.isEmpty()) d.path=overridePath(basename(d.requested));
             if(d.path.isEmpty()) d.path=findFile(project,d.requested,ref["原路径"].toString(),true);
             d.platforms=allPlatforms();

@@ -1,4 +1,5 @@
 #include "project.hpp"
+#include "dependencies.hpp"
 #include <QCoreApplication>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -158,6 +159,7 @@ Project Project::read(const Str &path) {
         }
     }
     p.validate();
+    migrateModuleInterfaces(p);
     return p;
 }
 void Project::write(const Str &path, bool overwrite) const {
@@ -202,8 +204,11 @@ Project Project::create(const Str &name, bool window) {
     return p;
 }
 Str Stats::summary() const {
-    return Str("%1 个程序集，%2 个子程序，%3 个窗口，%4 个组件，%5 项资源，%6 行，%7 行未解码，%8 个子程序含兼容数据")
-        .arg(units).arg(methods).arg(windows).arg(controls).arg(resources).arg(statements).arg(undecoded).arg(preserved);
+    auto result=Str("%1 个程序集，%2 个子程序，%3 个窗口，%4 个组件，%5 项资源，%6 行，%7 行未解码，%8 个子程序含兼容数据")
+        .arg(units-interfaceUnits).arg(methods-interfaceMethods).arg(windows).arg(controls).arg(resources)
+        .arg(statements).arg(undecoded).arg(preserved);
+    if(interfaceUnits) result+=Str("，另有 %1 个模块接口单元、%2 个模块子程序声明").arg(interfaceUnits).arg(interfaceMethods);
+    return result;
 }
 Str libraryPath(const Str &input) {
     auto custom = qEnvironmentVariable("ECC_LIB");

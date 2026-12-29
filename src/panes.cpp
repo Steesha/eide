@@ -458,18 +458,34 @@ void Workbench::fillLibrary() {
     }
     refreshPalette(sdk);
     symbols.reset(project,sdk);
-    for(auto &m:dependencies.modules) {
-        auto name=QFileInfo(m.path).fileName();
-        auto root=node(libraries->invisibleRootItem(),name,0,m.path);
-        symbols.addModule(m.project,name);
-        for(auto &u:Source::parse(m.project).units)
-            for(auto &proc:u.methods) if(proc.head.fields.value(2).contains("公开")) {
-                QStringList args;
-                for(auto &arg:proc.params) args<<arg.name()+" "+arg.fields.value(1);
-                auto doc=proc.name()+" ("+args.join(", ")+")  "+proc.head.fields.value(1)+"\n"+proc.head.fields.value(3);
-                auto item=node(root,proc.name(),3,doc);
-                item->setData(0,Qt::UserRole+2,proc.name()+" ()");
+    auto addModule=[&](const Project &api,const Str &name,const Str &location,bool cached) {
+        auto root=node(libraries->invisibleRootItem(),name+(cached?" （已保存接口）":""),0,location);
+        root->setToolTip(0,location);
+        if(cached) root->setForeground(0,Qt::darkRed);
+        auto items=symbols.addModule(api,name,cached);
+        QMap<Str,QTreeWidgetItem*> types,groups;
+        for(auto &s:items) {
+            auto group=s.owner.isEmpty()?s.category:s.owner;
+            QTreeWidgetItem *parent=root;
+            if(!s.owner.isEmpty()) parent=types.value(s.owner,root);
+            else if(s.category!="子程序") {
+                if(!groups.contains(group)) groups[group]=node(root,group,4);
+                parent=groups[group];
             }
+            auto doc=s.description();
+            if(cached) doc+="\n已保存的模块接口，定位 .ec 后可使用模块实现。";
+            auto item=node(parent,s.name,s.callable?3:6,doc);
+            if(s.category=="类" || s.category=="数据类型") types[s.name]=item;
+            if(s.owner.isEmpty() && s.callable) item->setData(0,Qt::UserRole+2,s.name+" ()");
+        }
+    };
+    for(const auto &m:dependencies.modules) addModule(m.project,QFileInfo(m.path).fileName(),m.path,false);
+    for(const auto &d:dependencies.items) {
+        if(d.kind!=DependencyKind::Module || !d.missing() || !d.owner.isEmpty() || d.key.isEmpty()) continue;
+        auto ref=project.index.value("模块").toArray().at(d.key.toInt()).toObject();
+        if(ref["接口"].toObject().isEmpty()) continue;
+        auto name=QFileInfo(d.requested).fileName();
+        addModule(moduleInterface(ref),name,d.problem,true);
     }
 }
 void Workbench::refreshIndex() {
@@ -490,7 +506,7 @@ void Workbench::refreshIndex() {
     auto external=node(root,"外部文件记录表",6);
     modules->setData(0,Qt::UserRole+4,true);
     for(auto &d:dependencies.items) if(d.owner.isEmpty() && d.kind==DependencyKind::Module) {
-        auto child=node(modules,d.name,d.missing()?8:2);
+        auto child=node(modules,d.name+(d.missing()?" （未定位）":""),d.missing()?8:2);
         child->setToolTip(0,d.missing()?d.problem:d.path);
         child->setData(0,Qt::UserRole+4,true);
         if(d.missing()) child->setForeground(0,Qt::darkRed);

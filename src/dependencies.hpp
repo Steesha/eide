@@ -38,6 +38,9 @@ Str hostPlatform();
 QStringList allPlatforms();
 Str externalPlatform(const Line &line);
 QStringList libraryTargets(const Json &ref);
-void readModuleReferences(Project &p,const Json &layout,const Bytes &data);
+void readModuleReferences(Project &p,const Json &layout,const Bytes &data,Stats *stats=nullptr);
+void migrateModuleInterfaces(Project &p);
+void detachModuleInterfaces(Project &p,const Json &layout,Stats *stats);
+Project moduleInterface(const Json &ref);
 void checkLegacyTarget(const Project &p,const Source &source);
 } // namespace e

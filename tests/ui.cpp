@@ -497,12 +497,23 @@ class UiTest {
         w.stopAction->trigger();finish();
     }
 public:
-    static void openOnly(const Str &path) {
+    static void openOnly(const Str &path,bool prompt) {
         // Exercise the same editor and designer as a user opening an external
         // sample. Do not save, build or execute anything from the project.
         Workbench w;
-        w.open(path,false);
+        bool continued=false;
+        if(prompt) QTimer::singleShot(0,&w,[&] {
+            auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dialog) return;
+            auto tree=dialog->findChild<QTreeWidget*>("references");
+            auto ok=dialog->findChild<QPushButton*>("acceptDependencies");
+            auto locate=dialog->findChild<QPushButton*>("locate");
+            continued=tree && tree->currentItem() && ok && ok->text()=="继续编辑" && locate && locate->isEnabled();
+            if(continued) ok->click();else dialog->reject();
+        });
+        w.open(path,prompt);
         w.show();flush();
+        if(prompt) check(continued && !w.dependencies.problems().isEmpty(),"缺失依赖时显示定位对话框并允许继续编辑");
         check(!w.modified && w.docs->count()>0,"载入后应有打开的文档");
         auto files=w.project.editableSources();
         if(!files.isEmpty()) check(w.editor()!=nullptr,"程序应在编辑器中打开");
@@ -914,11 +925,29 @@ public:
         module.index["类型"]="易模块";
         module.files[module.paths("源码").first()]=".版本 2\n.程序集 库\n.子程序 来自模块, 整数型, 公开\n.参数 测试参数, 整数型\n返回 (测试参数 + 5)\n";
         auto actual=temp.filePath("已找到.ec");
-        saveFile(actual,encodeLegacy(module,{}));
+        auto initial=temp.filePath("缺失.ec");
+        saveFile(initial,encodeLegacy(module,{}));
         auto client=Project::create("调用模块",false);
         client.files[client.paths("源码").first()]=".版本 2\n.程序集 测试\n.子程序 _启动子程序, 整数型\n调试输出 (来自模块 (8))\n返回 (0)\n";
-        client.index["模块"]=List{"缺失.ec"};
+        client.root=temp.path();
+        Dependencies::addModule(client,initial);
+        auto originalClient=encodeLegacy(client,{});
+        client=decodeLegacy(originalClient,{});
+        check(QFile::rename(initial,actual),"移动临时模块");
         auto testPath=temp.filePath("独立程序/调用模块.eproj");client.write(testPath);
+        w.open(testPath,false);flush();
+        constexpr auto match=Qt::MatchRecursive|Qt::MatchExactly;
+        auto missingModule=w.program->findItems(" （未定位）",Qt::MatchRecursive|Qt::MatchEndsWith);
+        check(missingModule.size()==1 && missingModule.first()->parent()->text(0)=="模块引用表" &&
+              missingModule.first()->toolTip(0).contains("缺失.ec"),"模块引用表标明缺失模块");
+        check(w.dependencies.problems().size()==1 && w.project.paths("源码").size()==1 &&
+              w.program->findItems("__HIDDEN_TEMP_MOD__",match).isEmpty() &&
+              w.program->findItems("来自模块",match).isEmpty() &&
+              w.libraries->findItems("来自模块",match).size()==1 &&
+              w.libraries->findItems("缺失.ec （已保存接口）",match).size()==1,
+              "未定位的易模块接口仅在模块引用表和支持库中出现");
+        check(contains(queries("lzmk"),"来自模块") && queries("来自模块 (").signature.contains("测试参数") &&
+              !w.modified && encodeLegacy(w.project,{})==originalClient,"缺失模块仍提供首拼补全和签名，原程序保持不变");
         bool shown=false,chooser=false;
         QTimer watchdog;
         watchdog.setInterval(2500);
@@ -953,7 +982,9 @@ public:
         });
         w.open(testPath);flush();
         check(shown && chooser && w.dependencies.problems().isEmpty() && w.modified,Str("缺失模块定位对话框 %1 %2 %3 ").arg(shown).arg(chooser).arg(w.modified)+w.dependencies.problems().join(" "));
-        check(contains(queries("来自"),"来自模块"),"已定位的模块导出命令参与补全");
+        check(contains(queries("来自"),"来自模块") && w.libraries->findItems("来自模块",match).size()==1 &&
+              w.libraries->findItems("缺失.ec （已保存接口）",match).isEmpty(),
+              "已定位的模块替换接口缓存，只提供一次补全");
         check(w.save(false),"保存模块路径");
         w.open(testPath);flush();
         check(!w.modified && w.dependencies.problems().isEmpty(),"重新打开后记住模块位置");
@@ -985,7 +1016,8 @@ int main(int argc,char **argv) {
     e::ide::classicStyle(app);
     try {
         auto args=app.arguments();
-        if(args.size()==3 && args[1]=="--open-only") e::ide::UiTest::openOnly(args[2]);
+        if(args.size()==3 && (args[1]=="--open-only" || args[1]=="--open-prompt"))
+            e::ide::UiTest::openOnly(args[2],args[1]=="--open-prompt");
         else {e::ide::UiTest::run();std::puts("窗口设计、表格、事件、编译运行通过");}
         return 0;
     }

@@ -186,13 +186,22 @@ Json metaAt(const List &list,int index) {return list.at(index).toObject();}
 // Reserve exact matches before considering renames. Inserting a declaration at
 // the start of a file must not shift every object ID or reassign button events.
 template<typename T>
-QVector<Json> alignLayout(const List &previous,const QVector<T> &current) {
+QVector<Json> alignLayout(const List &previous,const QVector<T> &current,const QMap<int,int> &reserved={}) {
     QVector<Json> records(current.size());
     QMap<Str,QList<int>> byName;
-    for(int i=0;i<previous.size();++i)
-        byName[metaAt(previous,i)["名称"].toString().toCaseFolded()].append(i);
     QSet<int> used;
+    for(auto it=reserved.cbegin();it!=reserved.cend();++it) {
+        auto i=it.key(),j=it.value();
+        require(i>=0 && i<current.size() && j>=0 && j<previous.size() && !used.contains(j),
+                "模块接口记录位置无效");
+        records[i]=metaAt(previous,j);
+        require(records[i]["名称"]==current[i].name(),"模块接口名称与原记录不一致 "+current[i].name());
+        used.insert(j);
+    }
+    for(int i=0;i<previous.size();++i) if(!used.contains(i))
+        byName[metaAt(previous,i)["名称"].toString().toCaseFolded()].append(i);
     for(int i=0;i<current.size();++i) {
+        if(!records[i].isEmpty()) continue;
         auto &hits=byName[current[i].name().toCaseFolded()];
         if(hits.isEmpty()) continue;
         int j=hits.takeFirst();
@@ -591,9 +600,9 @@ struct Globals {
         }
     }
 };
-List assignVars(State &st,Id owner,const QVector<Line> &lines,List previous,int kind) {
+List assignVars(State &st,Id owner,const QVector<Line> &lines,List previous,int kind,const QMap<int,int> &reserved={}) {
     List result;
-    auto old=alignLayout(previous,lines);
+    auto old=alignLayout(previous,lines,reserved);
     for(int i=0;i<lines.size();++i) {
         auto meta=ensure(st,old[i],kind);
         const auto &f=lines[i].fields;
@@ -640,10 +649,10 @@ void registerDecls(State &st,const Source &src,const Globals &g,const Project &p
     List units,types,dlls,res;
     QSet<Str> windowUnits;
     for(auto &file:p.paths("窗口")) windowUnits.insert(json(p.files[file])["程序集"].toString().toCaseFolded());
-    auto old=alignLayout(st.layout["程序集"].toArray(),src.units);
-    auto oldTypes=alignLayout(st.layout["数据类型"].toArray(),g.types);
-    auto oldRes=alignLayout(st.layout["常量资源"].toArray(),g.res);
-    auto oldDlls=alignLayout(st.layout["DLL命令"].toArray(),g.dlls);
+    auto old=alignLayout(st.layout["程序集"].toArray(),src.units,imports.positions.value("程序集"));
+    auto oldTypes=alignLayout(st.layout["数据类型"].toArray(),g.types,imports.positions.value("数据类型"));
+    auto oldRes=alignLayout(st.layout["常量资源"].toArray(),g.res,imports.positions.value("常量资源"));
+    auto oldDlls=alignLayout(st.layout["DLL命令"].toArray(),g.dlls,imports.positions.value("DLL命令"));
     for(int i=0;i<src.units.size();++i) {
         auto &u=src.units[i];
         auto m=old[i];
@@ -680,7 +689,7 @@ void registerDecls(State &st,const Source &src,const Globals &g,const Project &p
     st.layout["数据类型"]=types;
     st.layout["常量资源"]=res;
     st.layout["DLL命令"]=dlls;
-    st.layout["全局变量"]=assignVars(st,0,g.vars,st.layout["全局变量"].toArray(),5);
+    st.layout["全局变量"]=assignVars(st,0,g.vars,st.layout["全局变量"].toArray(),5,imports.positions.value("全局变量"));
     for(auto &pending:imports.added) for(int i:pending.units) {
         auto m=metaAt(units,i);
         List methods;
@@ -962,7 +971,7 @@ Project decodeLegacy(const Bytes &data,const Str &libDir,Stats *stats,const QMap
     readRetiredLocals(st,parts.value(5));
     globalText(st,p,decl);
     sourceText(st,p,mods,subs);
-    readModuleReferences(p,st.layout,parts.value(12));
+    readModuleReferences(p,st.layout,parts.value(12),&st.stats);
     List orphaned;
     for(auto i=st.names.missingTypes.cbegin();i!=st.names.missingTypes.cend();++i)
         orphaned.append(List{double(i.key()),double(i.value())});
@@ -996,6 +1005,7 @@ Bytes encodeLegacy(const Project &input,const Str &libDir) {
     Dependencies::materializeLibraries(p);
     checkLegacyTarget(p,src);
     ModuleImports imports;
+    imports.restore(p,src);
     imports.declare(p,src);
     Globals globals(src);
     auto header=writeLibraries(st,p,libDir);

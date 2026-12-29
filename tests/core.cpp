@@ -1467,6 +1467,116 @@ void testNativeLibraries() {
     test(run(mouse,{"--ecc-test","--mouse=标签1,25,9","--read=标签1.标题"})=="25,9,0\n","带参数及返回值的鼠标事件");
     if(previous.isNull()) qunsetenv("ECC_LIB");else qputenv("ECC_LIB",previous);
 }
+void testModuleInterfaces() {
+    using namespace wire;
+    // Reproduce an E 5 client with a mixture of local and imported
+    // declarations, including the same DLL alias in both tables.
+    auto original=console(R"ecc(返回 (0)
+.类 公开类
+.子程序 取长度, 整数型, 公开
+.参数 内容, 文本型
+
+.程序集 __HIDDEN_TEMP_MOD__
+.子程序 模块命令, 整数型
+.参数 数, 整数型
+
+.程序集 末尾
+.子程序 本地命令
+返回 ()
+)ecc");
+    original.add("源码","源码/声明.ecc",R"ecc(.版本 2
+.全局变量 本地甲, 整数型
+.全局变量 模块值, 整数型
+.全局变量 本地乙, 整数型
+.数据类型 模块类型
+.成员 标题, 文本型
+.DLL命令 同名, 整数型, “local.dll”, “local”
+.参数 本地参数, 整数型
+.DLL命令 同名, 整数型, “example.dll”, “other”
+.参数 外部参数, 文本型
+.常量 常量甲, 1
+.常量 模块常量, 2
+.常量 常量乙, 3
+)ecc");
+    auto old=decodeLegacy(encodeLegacy(original,{}),{});
+    auto layout=old.index.value("原格式").toObject();
+    auto units=layout["程序集"].toArray();
+    auto number=[&](Str kind,int i){return id(layout[kind].toArray().at(i).toObject()["编号"]);};
+    auto method=[&](int i){return id(units.at(i).toObject()["子程序"].toArray().at(0).toObject()["编号"]);};
+    Id cls=number("程序集",1),plain=number("程序集",2);
+    test((cls>>24)==0x49 && (plain>>24)==9 && (plain|0x40000000)==cls+1,"类与普通转发程序集连续编号");
+    QVector<Id> first{number("全局变量",1),number("数据类型",0),number("DLL命令",1),
+                      number("常量资源",1),cls,method(1),method(2)};
+    auto record=dword(1)+dword(2)+Bytes(16,0)+wire::string("测试接口")+wire::string("示例依赖.ec")+
+                blob(pack(first))+blob(pack({1,1,1,1,2,1,1}));
+    auto order=layout["段序"].toArray();
+    auto section=[&](int kind,const Bytes &data) {
+        Json v{{"段",kind},{"内容",bin(data)}};
+        for(int i=0;i<order.size();++i) if(order.at(i).toObject()["段"]==kind) {
+            order[i]=v;return;
+        }
+        order.insert(order.size()-1,v);
+    };
+    section(12,record);
+    section(11,dword(cls)+dword(2)+dword(plain)+dword(2));
+    layout["段序"]=order;old.index["原格式"]=layout;
+    auto bytes=encodeLegacy(old,{});
+    Stats stats;
+    auto p=decodeLegacy(bytes,{},&stats);
+    test(stats.interfaceUnits==2 && stats.interfaceMethods==2 && stats.methods==4 && stats.units==4,
+         "模块类和普通转发命令都要从本地统计中分离 "+stats.summary());
+    auto source=Source::parse(p);
+    test(source.units.size()==2 && source.units[0].name()=="主程序" && source.units[1].name()=="末尾",
+         "保留模块前后的本地程序集");
+    auto ref=p.index.value("模块").toArray().at(0).toObject();
+    const auto api=moduleInterface(ref);
+    auto declarations=Source::parse(api);
+    test(declarations.units.size()==2 && declarations.units[0].name()=="公开类" &&
+         declarations.units[1].methods.first().name()=="模块命令" &&
+         declarations.units[1].methods.first().params.first().name()=="数","保存模块类与普通命令的签名");
+    auto contents=[](const Project &proj) {
+        Str data;
+        for(auto &file:proj.paths("源码")) data+=utf8(proj.files.value(file));
+        return data;
+    };
+    auto local=contents(p),cached=contents(api);
+    for(auto text:{"模块值","模块类型","标题","外部参数","模块常量","__HIDDEN_TEMP_MOD__","模块命令"})
+        test(!local.contains(text) && cached.contains(text),Str("模块接口归属 ")+text);
+    test(local.contains("本地甲") && local.contains("本地乙") && local.contains("本地参数") &&
+         local.contains("常量乙") && local.count(".DLL命令")==1 && !local.contains("example.dll") &&
+         p.paths("源码")==p.editableSources() && p.paths("源码").size()==5,"剥离接口后保留本地声明");
+    auto deps=Dependencies::inspect(p);
+    test(deps.problems().size()==1 && deps.problems().first().contains("示例依赖.ec"),"重名模块导入不影响依赖诊断");
+    test(encodeLegacy(p,{})==bytes,"各类接口按原顺序恢复");
+    auto conflict=p;
+    conflict.add("源码","源码/冲突.ecc",".版本 2\n.DLL命令 同名, 整数型, “second.dll”, “item”\n");
+    auto incomplete=Dependencies::inspect(conflict);
+    auto problems=incomplete.problems("Windows").join(" ");
+    test(problems.contains("重复声明外部命令") && problems.contains("示例依赖.ec"),
+         "本地声明冲突和未定位模块应分别报告");
+    reject([&]{incomplete.check("Windows");},"重复声明外部命令");
+    QTemporaryDir folder;
+    auto file=folder.filePath("工程/分离.eproj");
+    p.write(file);
+    test(encodeLegacy(Project::read(file),{})==bytes && !QFileInfo::exists(folder.filePath("工程/源码/公开类.ecc")),
+         "工程落盘只写本地源码并可还原接口");
+    auto oldFile=folder.filePath("旧工程/原有.eproj");
+    ref.remove("接口");
+    ref["路径"]="目录/示例依赖.ec";
+    ref["接口源码"]=List{units.at(1).toObject()["文件"]};
+    ref["接口类型"]=List{"模块类型"};
+    old.index["模块"]=List{ref};
+    old.write(oldFile);
+    auto upgraded=Project::read(oldFile);
+    test(contents(upgraded)==local && upgraded.index.value("模块").toArray().first().toObject()["路径"]=="目录/示例依赖.ec" &&
+         encodeLegacy(upgraded,{})==bytes,"旧工程在内存中分离接口并保留定位信息");
+    for(auto &name:p.editableSources())
+        p.files[name].replace("本地乙","本地丙").replace("同名","本地新名称");
+    auto edited=decodeLegacy(encodeLegacy(p,{}),{});
+    test(contents(edited).contains("本地丙") && contents(edited).contains("本地新名称") &&
+         cached==contents(moduleInterface(edited.index.value("模块").toArray().first().toObject())),
+         "编辑本地声明不改变模块接口");
+}
 void testDependencies() {
     auto cross=Project::read("examples/跨平台外部命令/跨平台外部命令.eproj");
     auto allowed=Dependencies::inspect(cross);
@@ -1767,7 +1877,7 @@ int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);logOut.setCodec("UTF-8");
     try {
         testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
-        testProject();logOut<<Str("工程读写与校验通过")<<Qt::endl;
+        testProject();testModuleInterfaces();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
         testEditBoxes();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testLegacyLocations();testVariableExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;

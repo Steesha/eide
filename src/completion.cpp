@@ -150,13 +150,20 @@ QVector<Symbol> CompletionIndex::parse(const Str &file,const Str &text) {
     return result;
 }
 void CompletionIndex::update(const Str &file,const Str &text) {sources[file]=parse(file,text);}
-void CompletionIndex::addModule(const Project &p,const Str &module) {
+QVector<Symbol> CompletionIndex::addModule(const Project &p,const Str &module,bool savedInterface) {
     QVector<Symbol> exports;
     for(const auto &file:p.editableSources()) {
         auto list=parse(file,utf8(p.files.value(file)));
         QSet<Str> types;
         for(auto &s:list) {
-            if(!s.visible || !s.scope.isEmpty() || s.category=="程序集") continue;
+            if(!s.scope.isEmpty() || s.category=="程序集") continue;
+            // A client stores its module's public API as forwarders. The
+            // public bit is deliberately cleared for imported declarations.
+            if(savedInterface) {
+                if(s.category=="类变量" || s.category=="程序集变量") continue;
+                s.visible=true;
+            }
+            if(!s.visible) continue;
             if(s.category=="类" || s.category=="数据类型") types.insert(s.name);
             if(!s.owner.isEmpty() && !types.contains(s.owner)) continue;
             s.unit=module;
@@ -164,7 +171,8 @@ void CompletionIndex::addModule(const Project &p,const Str &module) {
             exports<<s;
         }
     }
-    sources["#"+module]=std::move(exports);
+    sources["#"+module]=exports;
+    return exports;
 }
 void CompletionIndex::updateForms(const Project &p) {
     forms.clear();windowUnits.clear();

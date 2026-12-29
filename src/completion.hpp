@@ -41,7 +41,7 @@ public:
     void reset(const Project &p,const QVector<Library> &libs);
     void update(const Str &file,const Str &text);
     void updateForms(const Project &p);
-    void addModule(const Project &p,const Str &module);
+    QVector<Symbol> addModule(const Project &p,const Str &module,bool savedInterface=false);
     Suggestions lookup(const Str &file,int line,const Str &text,int column,bool force=false,
                        bool definition=false,bool exact=false) const;
     std::optional<Symbol> resolve(const Str &file,int line,const Str &text,int end,bool call=false) const;

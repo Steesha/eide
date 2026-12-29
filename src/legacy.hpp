@@ -17,6 +17,10 @@ struct ModuleImports {
     struct Pending {Str title,path; QByteArray stamp; QVector<int> units,types;};
     QVector<Pending> added;
     QSet<int> stubs;
+    // Per table, bind a restored interface row to its original record even
+    // when a homonymous local declaration has been deleted or renamed.
+    QMap<Str,QMap<int,int>> positions;
+    void restore(const Project &p,Source &src);
     void declare(Project &p,Source &src);
     void sections(List &order,const Source &src,const State &st) const;
 };
