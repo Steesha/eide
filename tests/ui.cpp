@@ -404,6 +404,22 @@ class UiTest {
         w.stopAction->trigger();finish();
     }
 public:
+    static void openOnly(const Str &path) {
+        // Exercise the same editor and designer as a user opening an external
+        // sample. Do not save, build or execute anything from the project.
+        Workbench w;
+        w.open(path,false);
+        w.show();flush();
+        check(!w.modified && w.docs->count()>0,"载入后应有打开的文档");
+        auto files=w.project.editableSources();
+        if(!files.isEmpty()) check(w.editor()!=nullptr,"程序应在编辑器中打开");
+        w.sync();
+        check(!w.modified,"打开原程序不应产生修改");
+        if(path.endsWith(".e",Qt::CaseInsensitive) || path.endsWith(".ec",Qt::CaseInsensitive))
+            check(encodeLegacy(w.project,{})==readFile(path),"编辑器同步后原文件数据应一致");
+        std::printf("IDE 打开成功，%d 个源码文件，%d 个窗口，%d 项未解析依赖，文档未修改\n",
+                    files.size(),w.project.paths("窗口").size(),w.dependencies.problems().size());
+    }
     static void run() {
         QTemporaryDir temp;
         check(temp.isValid(),"创建临时工程");
@@ -826,6 +842,11 @@ public:
 int main(int argc,char **argv) {
     QApplication app(argc,argv);
     e::ide::classicStyle(app);
-    try {e::ide::UiTest::run();std::puts("窗口设计、表格、事件、编译运行通过");return 0;}
+    try {
+        auto args=app.arguments();
+        if(args.size()==3 && args[1]=="--open-only") e::ide::UiTest::openOnly(args[2]);
+        else {e::ide::UiTest::run();std::puts("窗口设计、表格、事件、编译运行通过");}
+        return 0;
+    }
     catch(const std::exception &e) {std::fprintf(stderr,"%s\n",e.what());return 1;}
 }

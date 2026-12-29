@@ -1245,6 +1245,40 @@ void testDependencies() {
         reject([&]{report.locate(example,report.items.size()-1,libDir+"/krnln.fne");},"标识不匹配");
     }
 }
+void testVariableExtensions() {
+    auto p=decodeLegacy(encodeLegacy(console(
+        "返回 (0)\n.子程序 处理\n.参数 值, 整数型\n.参数 备注, 文本型"),{}),{});
+    auto args=[](const Project &p) {
+        return p.index["原格式"].toObject()["程序集"].toArray().first().toObject()
+            ["子程序"].toArray().last().toObject()["参数"].toArray();
+    };
+    // A small synthetic record with the four trailing zeroes observed on
+    // module parameters, plus a nonzero extension to catch normalization.
+    auto layout=p.index["原格式"].toObject();
+    auto units=layout["程序集"].toArray();
+    auto unit=units.first().toObject();
+    auto procs=unit["子程序"].toArray();
+    auto proc=procs.last().toObject();
+    auto params=args(p);
+    auto first=params.at(0).toObject(),second=params.at(1).toObject();
+    first["附加数据"]="00000000";
+    second["附加数据"]="0a00bcff00";
+    proc["参数"]=List{first,second};
+    procs.replace(procs.size()-1,proc);
+    unit["子程序"]=procs;
+    units.replace(0,unit);
+    layout["程序集"]=units;
+    p.index["原格式"]=layout;
+    auto raw=encodeLegacy(p,{});
+    auto decoded=decodeLegacy(raw,{});
+    test(args(decoded)==args(p) && encodeLegacy(decoded,{})==raw,"保留原版参数记录尾部扩展");
+    auto file=decoded.paths("源码").first();
+    decoded.files[file].replace(".参数 值, 整数型\n.参数 备注, 文本型",
+                                ".参数 新增, 整数型\n.参数 备注, 文本型\n.参数 值, 整数型");
+    auto moved=args(decodeLegacy(encodeLegacy(decoded,{}),{}));
+    test(moved.size()==3 && !moved.at(0).toObject().contains("附加数据") &&
+         moved.at(1).toObject()==second && moved.at(2).toObject()==first,"调换参数位置时扩展随原声明移动");
+}
 void testEditIds() {
     auto source=Project::read("examples/窗口问候/窗口问候.eproj");
     auto roundtrip=[](const Project &project) {return decodeLegacy(encodeLegacy(project,{}),{});};
@@ -1368,7 +1402,7 @@ int main(int argc,char **argv) {
         testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
-        testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
+        testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testVariableExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;
     } catch(const std::exception &ex) {logOut<<Str::fromUtf8(ex.what())<<Qt::endl;return 1;}

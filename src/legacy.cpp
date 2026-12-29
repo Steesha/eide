@@ -187,7 +187,11 @@ List readVars(State &st,Reader &r,Id owner) {
         v["名称"]=name;
         v["数组"]=dimensions.join(",");
         v["备注"]=note(v,x.zero());
-        x.done();
+        // Some newer writers append an extension after the NUL-terminated
+        // comment (including four zero bytes on imported module parameters).
+        // The enclosing table already bounds this record. Keep the suffix
+        // attached to its declaration, including when declarations move.
+        if(x.left()) v["附加数据"]=bin(x.take(x.left()));
         result.append(v);
     }
     return result;
@@ -597,6 +601,7 @@ Bytes writeVars(const QVector<Line> &lines,const List &layout,const State &st) {
             if(!ok) lines[i].error("数组定义错误");
         }
         data+=encodedName(j,f.value(0))+'\0'+writeNote(j,f.value(doc))+'\0';
+        if(j.contains("附加数据")) data+=bytes(j["附加数据"]);
         out.append({get(j),data});
     }
     return table(out);
