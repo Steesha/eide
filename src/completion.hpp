@@ -51,7 +51,7 @@ class CompletionIndex {
 public:
     EditorSettings settings;
     void reset(const Project &p,const QVector<Library> &libs);
-    CompletionIndex forLibrary(const Str &file,const Str &source) const;
+    CompletionIndex forLibrary(const Str &file,const Str &source,const Json &macros={}) const;
     bool update(const Str &file,const Str &text);
     bool excluded(const Str &file,int line) const {
         auto it=inactive.constFind(file);

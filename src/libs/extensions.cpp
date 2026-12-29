@@ -1,5 +1,7 @@
 #include "extensions.hpp"
 #include "grid.hpp"
+#include "figures.hpp"
+#include "codeedit.hpp"
 #include "iext5.hpp"
 #include "iext6.hpp"
 #include "logo.hpp"
@@ -10,6 +12,8 @@
 namespace e::rt {
 namespace {
 const Extension implementations[]{
+    {makeCodeEdit,readCodeEdit,writeCodeEdit,bindCodeEdit,codeeditCommand},
+    {makeFigures,readFigures,writeFigures,bindFigures,figuresCommand,readFiguresBytes,writeFiguresBytes},
     {makeIext5,readIext5,writeIext5,bindIext5,iext5Command,readIext5Bytes,writeIext5Bytes},
     {makeIext6,readIext6,writeIext6,bindIext6,iext6Command,readIext6Bytes,writeIext6Bytes},
     {makeLogo,readLogo,writeLogo,bindLogo,logoCommand,readLogoBytes,writeLogoBytes},

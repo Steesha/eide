@@ -1,5 +1,6 @@
 #include "dependencies.hpp"
 #include "preprocessor.hpp"
+#include "support.hpp"
 #include "wire.hpp"
 #include <QRegularExpression>
 #include <functional>
@@ -154,6 +155,8 @@ struct LibraryUse {
                 if(classHead && field==1 && previous.kind==TokenKind::Comma &&
                    token.kind==TokenKind::Identifier && !owner.isEmpty())
                     bases[owner]=token.spelling.toCaseFolded();
+                if(token.kind==TokenKind::Identifier && previous.kind==TokenKind::Ampersand)
+                    requests[owner].insert(token.spelling.toCaseFolded());
                 if(token.kind==TokenKind::Identifier && previous.kind==TokenKind::Hash)
                     constants.insert(token.spelling.toCaseFolded());
                 if(token.kind==TokenKind::Comma) ++field;
@@ -433,12 +436,23 @@ QStringList activeLibraries(const Project &p,const QVector<Line> &declarations) 
     }
     return result;
 }
-void externalItems(Dependencies &deps,const Project &p,const Str &owner,QVector<Line> &libraries) {
+void externalItems(Dependencies &deps,const Project &p,const Str &owner,QVector<Line> &libraries,std::optional<LibraryUse> &use) {
     QMap<Str,int> groups;
     QMap<Str,QSet<Str>> seen;
-    for(auto &l:imports(p)) {
+    auto entries=imports(p);
+    QMap<Str,int> declarations;
+    for(const auto &l:entries) if(l.directive!="支持库") ++declarations[l.name().toCaseFolded()];
+    for(auto &l:entries) {
         if(l.directive=="支持库") {libraries<<l;continue;}
         auto name=l.name().toCaseFolded();
+        // Legacy templates often ship an entire private Win32 declaration
+        // table. Keep it for editing and export, but only link referenced
+        // entries. Public declarations can be called from another module.
+        if(p.index.contains("原格式") && declarations.value(name)==1 &&
+           l.directive=="DLL命令" && !l.fields.value(4).contains("公开")) {
+            if(!use) use.emplace(p);
+            if(!use->calls.contains(name)) continue;
+        }
         auto target=externalPlatform(l);
         if(l.directive=="外部命令") deps.legacyErrors<<l.location()+"  .外部命令 "+l.name()+" 无法写入传统 .e 或 .ec";
         if(!groups.contains(name)) {
@@ -507,10 +521,10 @@ static Dependencies inspectResolved(const Project &p,const MacroTarget &target=M
             deps.items<<d;
         }
         QVector<Line> declared;
-        externalItems(deps,project,owner,declared);
+        std::optional<LibraryUse> use;
+        externalItems(deps,project,owner,declared,use);
         auto paths=activeLibraries(project,declared);
         QSet<Str> seen;
-        std::optional<LibraryUse> use;
         auto addLib=[&](Json ref,Str key) {
             Dependency d;
             d.owner=owner;d.key=key;d.kind=DependencyKind::Library;
@@ -551,6 +565,27 @@ static Dependencies inspectResolved(const Project &p,const MacroTarget &target=M
             } else if(d.builtin) {
                 if(!use) use.emplace(project);
                 const auto port=nativeLibrary(d.name,d.library.guid);
+                if(!port.sourceProject.isEmpty()) {
+                    // Keep SDK-only ordinals for reading old projects, and
+                    // supplement the interface with source-defined additions.
+                    d.library.implementations=port.implementations;
+                    d.library.sourceProject=port.sourceProject;
+                    for(int i=0;i<port.commands.size();++i) {
+                        if(port.commands[i].isEmpty()) continue;
+                        while(d.library.commands.size()<=i) d.library.commands<<Str{};
+                        if(!d.library.commands[i].isEmpty() && d.library.commands[i]!=port.commands[i]) continue;
+                        d.library.commands[i]=port.commands[i];
+                        if(d.library.group.size()<=i) d.library.group.resize(i+1);
+                        d.library.group[i]=port.group[i];
+                        d.library.signatures[i]=port.signatures.value(i);
+                        d.library.nativeSymbols[i]=port.nativeSymbols.value(i);
+                    }
+                    for(auto it=port.constantValues.begin();it!=port.constantValues.end();++it)
+                        d.library.constantValues[it.key()]=it.value();
+                    for(auto &name:port.extensionCommands) if(use->calls.contains(name))
+                        deps.legacyErrors<<"原版支持库不含扩展命令 "+name;
+                }
+                if(port.name=="ePlatform") deps.legacyErrors<<"跨平台系统接口 ePlatform 不能导出到原格式";
                 d.nativeIssue=use->unsupported(d.library,port);
                 use->restrictTargets(d,port);
             } else if(!d.builtin && !d.missing()) {
@@ -568,6 +603,29 @@ static Dependencies inspectResolved(const Project &p,const MacroTarget &target=M
         for(auto &file:paths) if(core(json(project.files[file]))) hasCore=true;
         if(!hasCore) addLib(Json{{"名称","krnln"}},{});
         for(auto &file:paths) addLib(json(project.files[file]),file);
+        auto supports=project.index["源码支持库"].toArray();
+        for(int i=0;i<supports.size();++i) {
+            Dependency d;
+            d.kind=DependencyKind::Library;
+            d.owner=owner;
+            d.requested=supports[i].toString();
+            d.name=QFileInfo(d.requested).completeBaseName();
+            d.key="@support/"+Str::number(i);
+            d.platforms=allPlatforms();
+            try {
+                auto file=QFileInfo(QDir(project.root),d.requested);
+                d.library=loadSupport(file.absoluteFilePath(),target);
+                d.name=d.library.name;
+                d.path=d.library.sourceProject;
+                d.description=d.library.caption;
+                require(!seen.contains(d.name.toCaseFolded()),"支持库重复 "+d.name);
+                require(d.name.compare("krnln",Qt::CaseInsensitive) && d.name.compare("ePlatform",Qt::CaseInsensitive),
+                        "不可替换系统接口 "+d.name);
+            } catch(const Error &error) {d.problem=error.message;}
+            seen.insert(d.name.toCaseFolded());
+            deps.legacyErrors<<"源码支持库 "+d.name+" 没有原版支持库接口";
+            deps.items<<d;
+        }
         for(auto &line:declared) {
             auto name=libraryName(line);
             if(!name.isEmpty() && !seen.contains(name.toCaseFolded())) addLib(Json{{"名称",name}},{});
@@ -716,6 +774,12 @@ QStringList Dependencies::inputs(const Project &p,const Str &entry) const {
             for(auto member:index[kind].toArray())
                 result<<QDir(p.root).absoluteFilePath(member.toString());
     }
+    for(auto &file:sourceProjects(p,true)) {
+        result<<file;
+        const auto lib=Project::read(file);
+        for(auto category:{"源码","资源","支持库"})
+            for(auto &member:lib.paths(category)) result<<QDir(lib.root).absoluteFilePath(member);
+    }
     for(const auto &item:items) {
         if(item.kind==DependencyKind::External) continue;
         auto file=item.path;
@@ -776,6 +840,7 @@ QStringList Dependencies::nativeTargets() const {
 Str Dependency::implementation() const {
     if(missing()) return problem;
     if(!nativeIssue.isEmpty()) return nativeIssue;
+    if(!library.sourceProject.isEmpty()) return "易语言源码    "+QDir::toNativeSeparators(library.sourceProject);
     if(builtin) return restrictions.isEmpty()?Str("内置原生实现"):"内置原生实现    "+restrictions.join("，");
     return path.isEmpty()?description:QDir::toNativeSeparators(path);
 }
@@ -811,11 +876,25 @@ Str Dependencies::summary() const {
     lines<<"平台筛选仅检查依赖。使用“检查程序”验证 LLVM 前端是否支持所用命令。";
     return lines.join("\n");
 }
-void checkLegacyTarget(const Project &p,const Source &source) {
+void prepareLegacyTarget(Project &p,const Source &source) {
+    require(!isSupport(p),"源码支持库请通过 CMake 构建，不能导出成原格式程序");
+    for(const auto &unit:source.units)
+        for(const auto &method:unit.methods) if(method.head.fields.value(1).endsWith("[]"))
+            method.head.error("原版不支持子程序直接返回数组，请使用参考数组参数");
+    require(p.index["源码支持库"].toArray().isEmpty(),"源码支持库依赖没有原版接口，不能导出为 .e 或 .ec");
+    Dependencies::materializeLibraries(p);
+    std::optional<LibraryUse> use;
     for(auto &l:source.declarations) if(l.directive=="外部命令")
         l.error(".外部命令 "+l.name()+" 不能导出到 .e 或 .ec，原格式仅支持 Windows 的 .DLL命令");
     for(auto &file:p.paths("支持库")) {
         auto ref=json(p.files.value(file));
+        auto port=nativeLibrary(ref["名称"].toString(),ref["标识"].toString());
+        require(port.name!="ePlatform","跨平台系统接口 ePlatform 不能导出为 .e 或 .ec");
+        if(!port.extensionCommands.isEmpty()) {
+            if(!use) use.emplace(p);
+            for(const auto &name:port.extensionCommands) if(use->calls.contains(name))
+                fail("原版支持库 "+port.name+" 不含扩展命令 "+name);
+        }
         require(libraryTargets(ref).contains("Windows"),"支持库 "+ref["名称"].toString()+" 缺少 Windows 实现，不能导出到原格式");
     }
 }
@@ -830,6 +909,7 @@ static void saveLibrary(Project &p,const Library &lib,const Str &file,bool fromS
     p.add("支持库",p.uniquePath("支持库",lib.name,".elib"),dump(full));
 }
 void Dependencies::addLibrary(Project &p,const Str &file) {
+    if(file.endsWith(".eproj",Qt::CaseInsensitive)) return addSupport(p,file);
     saveLibrary(p,Library::fromFile(file),file,false);
 }
 void Dependencies::addNativeLibrary(Project &p,const Str &name) {
@@ -905,6 +985,14 @@ void Dependencies::locate(Project &p,int index,const Str &file) const {
         auto ref=moduleRef(refs.at(i));
         ref["路径"]=relative(p,file);refs[i]=ref;p.index["模块"]=refs;
     } else if(d.kind==DependencyKind::Library) {
+        if(d.key.startsWith("@support/")) {
+            auto lib=loadSupport(file,MacroTarget::host());
+            if(!d.missing()) require(!lib.name.compare(d.name,Qt::CaseInsensitive),"支持库名称不匹配 "+lib.name);
+            auto refs=p.index["源码支持库"].toArray();
+            refs[d.key.section('/',1).toInt()]=relative(p,file);
+            p.index["源码支持库"]=refs;
+            return;
+        }
         if(!d.owner.isEmpty() || d.key.isEmpty()) {
             Json ref{{"名称",d.name}};
             if(!d.owner.isEmpty() && !d.key.isEmpty())
@@ -964,6 +1052,10 @@ void Dependencies::rebase(Project &p,const Str &directory) {
     Project destination;
     destination.root=root.absolutePath();
     rememberLocalLibraries(p,destination);
+    auto support=p.index.value("源码支持库").toArray();
+    for(int i=0;i<support.size();++i)
+        support[i]=root.relativeFilePath(QDir(p.root).absoluteFilePath(support.at(i).toString()));
+    if(!support.isEmpty()) p.index["源码支持库"]=support;
     auto move=[&](const Str &path,const Str &fallback,bool module) {
         auto loc=findFile(p,path,fallback,module);
         if(loc.isEmpty()) return path;

@@ -165,15 +165,16 @@ void Workbench::createDebugPanes() {
 }
 void Workbench::debugActions(bool idle) {
     if(idle) {runToFile.clear();runToLine=0;}
-    runAction->setEnabled(idle || paused);
+    const bool run=runnable() && (idle || paused);
+    runAction->setEnabled(run);
     runAction->setText(paused?"继续运行(&R)":"运行(&R)");
     stopAction->setEnabled(!idle);
-    stepIntoAction->setEnabled(idle || paused);
-    stepOverAction->setEnabled(idle || paused);
-    runToAction->setEnabled(idle || paused);
+    stepIntoAction->setEnabled(run);
+    stepOverAction->setEnabled(run);
+    runToAction->setEnabled(run);
     executionAction->setEnabled(paused);
     applyShortcuts();
-    deleteLineAction->setEnabled(idle);
+    deleteLineAction->setEnabled(idle && !libraryPages.contains(currentFile()));
     stepOutAction->setEnabled(paused && frames.size()>1);
     pauseAction->setEnabled(!idle && !paused && debugSocket);
     checkAction->setEnabled(idle);

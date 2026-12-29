@@ -1,5 +1,6 @@
 #include "frontend.hpp"
 #include "dependencies.hpp"
+#include "support.hpp"
 #include "preprocessor.hpp"
 #include <QCoreApplication>
 #include <QProcess>
@@ -239,6 +240,10 @@ void Generator::declarations() {
     initForms();
     declareTypes();
     declareImports();
+    const auto exports=isSupport(project)?sourceInterface(project):Library{};
+    for(auto it=exports.enums.cbegin();it!=exports.enums.cend();++it)
+        for(auto member=it->cbegin();member!=it->cend();++member)
+            libraryConstants[key(exports.types.value(it.key()-1)+"."+member.key())]=member.value();
     for(auto &line:source.declarations) {
         auto f=line.fields;
         if(line.directive=="全局变量") slot(line,true,{});
@@ -261,7 +266,15 @@ void Generator::declarations() {
             if(m.name().isEmpty() || methods.contains(name)) m.head.error("子程序名称为空或重复 "+name);
             Proc f;
             f.unit=id; f.method=&m; f.owner=owner;
-            try {f.ret=resolve(m.head.fields.value(1),true);}
+            try {
+                auto result=m.head.fields.value(1);
+                if(result.endsWith("[]")) {
+                    result.chop(2);
+                    require(!result.isEmpty(),"返回数组需要指定成员类型");
+                    f.ret=Array;
+                    f.returnElement=resolve(result);
+                } else f.ret=resolve(result,true);
+            }
             catch(const Error &x) {m.head.error(x.message);}
             SmallVector<Type*,8> argTypes;
             if(owner) argTypes.push_back(b.getPtrTy());
@@ -278,9 +291,13 @@ void Generator::declarations() {
                 if(param.optional) argTypes.push_back(type(Bool));
             }
             auto sig=FunctionType::get(type(f.ret),argTypes,false);
-            auto link=project.index["类型"]=="易模块" && m.head.fields.value(2).contains("公开")?
+            bool publicMethod=m.head.fields.value(2).contains("公开");
+            bool exportCommand=isSupport(project) && !owner && publicMethod;
+            auto link=exportCommand || (project.index["类型"]=="易模块" && publicMethod)?
                 Function::ExternalLinkage:Function::InternalLinkage;
-            f.fn=Function::Create(sig,link,name.toStdString(),module);
+            auto symbol=exportCommand?exports.nativeSymbols.value(exports.commands.indexOf(m.name())):name;
+            require(!symbol.isEmpty(),"找不到公开命令 "+name);
+            f.fn=Function::Create(sig,link,symbol.toStdString(),module);
             methods[name]=f;
         }
     }
@@ -305,6 +322,7 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
     require(args.size()<=target.params.size(),"参数过多 "+target.method->name());
     SmallVector<Value*,8> values;
     SmallVector<Value*,4> omitted;
+    QVector<QPair<Slot,Value*>> writeback;
     if(target.owner) {
         if(!object) object=self;
         require(object,"需要类对象 "+target.method->name());
@@ -323,6 +341,30 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
                 values.push_back(p.indirect?slot.addr:b.CreateLoad(type(p.t),slot.addr));
                 if(managed(p.t)) omitted.push_back(slot.addr);
             } else values.push_back(zero(p.t));
+        } else if(p.t==Pointer && !p.indirect && target.fn->hasExternalLinkage()) {
+            values.push_back(checkedCallback(x));
+        } else if(p.flexible) {
+            auto dst=p.ref?address(x):Slot{};
+            if(p.ref && dst.t==Array) {
+                require(dst.elem==p.elem,"数组参数类型不符合 "+p.name);
+                values.push_back(dst.addr);
+            } else {
+                if(p.ref) require(dst.t==p.elem,"参考参数类型不符合 "+p.name);
+                auto value=p.ref?load(dst):x.kind==Expr::Array?arrayLiteral(x,p.elem):expr(x);
+                if(value.t!=Array) {
+                    auto array=managedCall("e_array",{b.getInt32(managed(p.elem)),b.getInt32(1),
+                        indices({b.getInt32(1)}),zero(Pointer)},Array,p.elem);
+                    auto first=runtime("e_slot",type(Pointer),{array.v,b.getInt32(1),indices({b.getInt32(1)})});
+                    assign({p.elem,first},value);
+                    value=array;
+                }
+                require(value.elem==p.elem,"数组参数类型不符合 "+p.name);
+                auto slot=alloc(type(Array),"single.or.array");
+                b.CreateStore(runtime("e_retain",type(Array),{value.v}),slot);
+                values.push_back(slot);
+                omitted.push_back(slot);
+                if(p.ref) writeback.append({dst,slot});
+            }
         } else if(p.indirect) {
             // Class variables are passed by address even without an explicit
             // 参考 flag. An expression needs its own slot for the call.
@@ -331,7 +373,8 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
             if(actual.addr && actual.t==p.t && actual.elem==p.elem) values.push_back(actual.addr);
             else {
                 require(!p.ref,"参考参数类型不符合 "+p.name);
-                auto value=convert(actual.addr?load(actual):expr(x),p.t);
+                auto value=p.t==Array && x.kind==Expr::Array?arrayLiteral(x,p.elem):
+                    convert(actual.addr?load(actual):expr(x),p.t);
                 require(value.elem==p.elem,"数组参数类型不符合 "+p.name);
                 auto local=alloc(type(p.t),"argument");
                 b.CreateStore(runtime("e_retain",type(p.t),{value.v}),local);
@@ -350,16 +393,26 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
     if(object && target.dispatch>=0)
         callee=runtime("e_virtual",b.getPtrTy(),{object,b.getInt32(target.dispatch)});
     auto v=b.CreateCall(target.fn->getFunctionType(),callee,values);
+    for(auto &out:writeback) {
+        auto array=b.CreateLoad(type(Array),out.second);
+        auto first=runtime("e_slot",type(Pointer),{array,b.getInt32(1),indices({b.getInt32(1)})});
+        assign(out.first,load({out.first.t,first}));
+    }
     for(auto it=omitted.rbegin();it!=omitted.rend();++it) releaseSlot(*it);
     if(managed(target.ret)) temps.append(v);
-    V result{target.ret,v};
+    V result{target.ret,v,target.returnElement};
     result.classTemporary=target.ret>=Named && aggregates[target.ret].isClass;
     return result;
 }
 void Generator::finish(V result) {
     auto ret=proc->ret;
     if(ret!=Void) {
-        if(!result.v) result={ret,zero(ret)};
+        if(!result.v) {
+            if(ret==Array) result=arrayLiteral(Expr{Expr::Array,{}},proc->returnElement);
+            else result={ret,zero(ret)};
+        }
+        if(ret==Array) require(result.t==Array && result.elem==proc->returnElement,
+                              "返回数组成员类型应为 "+typeName(proc->returnElement));
         // A local destructor may mutate the source after this point. Take
         // the same value snapshot as an assignment.
         result=copyValue(convert(result,ret));
@@ -444,8 +497,41 @@ void Generator::body(Proc &f) {
     self=nullptr;
     locals.clear();owned.clear();
 }
+void Generator::supportLifetime() {
+    const auto prefix=supportPrefix(project.index["名称"].toString().trimmed());
+    auto count=new GlobalVariable(module,type(Int),false,GlobalValue::InternalLinkage,zero(Int),"library.users");
+    const auto instances=globalInstances();
+    // A library may be shared by several other libraries. Construct it once,
+    // after the application exists, and destroy it after its last client.
+    for(bool start:{true,false}) {
+        auto symbol=(prefix+(start?"init":"finish")).toStdString();
+        fn=Function::Create(FunctionType::get(type(Void),{},false),Function::ExternalLinkage,symbol,module);
+        at(block("entry"));
+        auto old=b.CreateLoad(type(Int),count);
+        auto next=b.CreateAdd(old,b.getInt32(start?1:-1));
+        b.CreateStore(next,count);
+        auto work=block("perform"),done=block("done");
+        b.CreateCondBr(b.CreateIsNull(start?static_cast<Value*>(old):next),work,done);
+        at(work);
+        if(start) {
+            for(auto &lib:sourceLibraries) runtime((supportPrefix(lib)+"init").toLatin1().constData(),type(Void));
+            for(auto &slot:managedGlobals)
+                if(!instanceFactory(slot) && (slot.t==Array || slot.t>=Native)) initialize(slot);
+            for(auto &slot:instances) initialize(slot);
+        } else {
+            for(auto &slot:instances) releaseSlot(slot.addr);
+            for(auto &slot:managedGlobals) if(!instanceFactory(slot)) releaseSlot(slot.addr);
+            for(auto it=sourceLibraries.crbegin();it!=sourceLibraries.crend();++it)
+                runtime((supportPrefix(*it)+"finish").toLatin1().constData(),type(Void));
+        }
+        b.CreateBr(done);
+        at(done);
+        b.CreateRetVoid();
+    }
+}
 void Generator::mainFunction() {
     if(project.index["类型"]=="易模块") return;
+    if(isSupport(project)) return supportLifetime();
     auto sig=FunctionType::get(type(Int),{type(Int),b.getPtrTy()},false);
     fn=Function::Create(sig,Function::ExternalLinkage,"main",module);
     at(block("entry"));
@@ -454,6 +540,7 @@ void Generator::mainFunction() {
         auto json=QJsonDocument(forms).toJson(QJsonDocument::Compact);
         runtime("e_ui_init",type(Void),{fn->getArg(0),fn->getArg(1),b.CreateGlobalString(json.toStdString())});
     } else runtime("e_core_init",type(Void),{fn->getArg(0),fn->getArg(1)});
+    for(auto &lib:sourceLibraries) runtime((supportPrefix(lib)+"init").toLatin1().constData(),type(Void));
     for(auto &a:managedGlobals) if(!instanceFactory(a) && (a.t==Array || a.t>=Native)) initialize(a);
     if(!forms.isEmpty()) bind();
     if(debug) debugInit();
@@ -477,6 +564,8 @@ void Generator::mainFunction() {
     if(threads) runtime("e_threads_shutdown",type(Void),{status.v});
     for(auto &a:instances) releaseSlot(a.addr);
     for(auto &a:managedGlobals) if(!instanceFactory(a)) releaseSlot(a.addr);
+    for(auto it=sourceLibraries.crbegin();it!=sourceLibraries.crend();++it)
+        runtime((supportPrefix(*it)+"finish").toLatin1().constData(),type(Void));
     if(debug) runtime("e_trace_end",type(Void));
     b.CreateRet(status.v);
 }
@@ -554,7 +643,7 @@ Toolchain toolchain(bool debug) {
     return kit;
 }
 void build(const Project &project,const Str &output,bool debug) {
-    require(project.index["类型"]!="易模块","易模块请生成对象文件，不能直接运行");
+    require(project.index["类型"]!="易模块" && !isSupport(project),"易模块和支持库请生成对象文件，不能直接运行");
     QTemporaryDir d;
     require(d.isValid(),"无法创建临时链接目录");
     auto obj=d.filePath("program.o");
@@ -563,7 +652,13 @@ void build(const Project &project,const Str &output,bool debug) {
     require(QFileInfo::exists(kit.runtime),"找不到运行库 "+kit.runtime);
     auto dest=QFileInfo(output).absoluteFilePath();
     QProcess linker;
-    QStringList args{obj,kit.runtime};
+    QStringList args{obj};
+    for(const auto &file:sourceProjects(project,true)) {
+        auto object=d.filePath("support-"+Str::number(args.size())+".o");
+        saveFile(object,compile(Project::read(file),Output::Object));
+        args<<object;
+    }
+    args<<kit.runtime;
     args<<kit.libraries;
 #ifdef Q_OS_WIN
     args<<"/Fe:"+dest;

@@ -2,9 +2,12 @@
 
 namespace e::ide {
 namespace {
-Str choose(QWidget *parent,bool module,Str folder,const Str &name={}) {
-    auto title=module?"选择易模块":"选择支持库";
-    auto filter=module?"易模块 (*.ec *.EC)":"易语言支持库 (*.fne *.FNE *.npk *.NPK)";
+enum class Reference { Library, Legacy, Source, Module };
+Str choose(QWidget *parent,Reference kind,Str folder,const Str &name={}) {
+    auto title=kind==Reference::Module?"选择易模块":kind==Reference::Source?"选择源码支持库工程":"选择支持库";
+    const Str source="源码支持库工程 (*.eproj *.EPROJ)",legacy="易语言支持库 (*.fne *.FNE *.npk *.NPK)";
+    auto filter=kind==Reference::Module?Str("易模块 (*.ec *.EC)"):kind==Reference::Source?source:
+                kind==Reference::Legacy?legacy:"所有支持库 (*.eproj *.EPROJ *.fne *.FNE *.npk *.NPK);;"+source+";;"+legacy;
     if(!name.isEmpty()) folder=QDir(folder).filePath(name);
     return QFileDialog::getOpenFileName(parent,title,folder,filter);
 }
@@ -37,22 +40,25 @@ void Workbench::refreshPlatforms() {
         hint->setPlainText(info);
     hint->setProperty("dependencySummary",info);
 }
-void Workbench::addLibrary() {
-    auto file=choose(this,false,folder(project,false));
+void Workbench::addLibrary(bool sourceOnly) {
+    auto file=choose(this,sourceOnly?Reference::Source:Reference::Library,sourceOnly?project.root:folder(project,false));
     if(file.isEmpty()) return;
-    sync();Dependencies::addLibrary(project,file);
-    dirty();fillLibrary();refreshIndex();left->setCurrentIndex(0);
+    sync();
+    auto next=project;
+    Dependencies::addLibrary(next,file);
+    if(next.index!=project.index || next.files!=project.files) {project=std::move(next);dirty();}
+    fillLibrary();refreshIndex();left->setCurrentIndex(0);
     showInfo(dependencies.summary());
 }
 void Workbench::addModule() {
-    auto file=choose(this,true,folder(project,true));
+    auto file=choose(this,Reference::Module,folder(project,true));
     if(file.isEmpty()) return;
     sync();Dependencies::addModule(project,file);
     dirty();fillLibrary();refreshIndex();left->setCurrentIndex(0);
     if(!dependencies.problems().isEmpty()) manageDependencies(true);
     showInfo(dependencies.summary());
 }
-bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
+bool Workbench::manageDependencies(bool missingOnly,const Str &referenceKey) {
     sync();
     Project draft=project;
     auto local=Dependencies::inspect(draft);
@@ -61,7 +67,7 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
     QDialog dialog(this);
     dialog.setObjectName("dependencies");
     dialog.setWindowTitle(missingOnly?"请指定支持库或易模块的位置":"支持库和易模块配置");
-    dialog.resize(750,450);
+    dialog.resize(820,450);
     auto layout=new QVBoxLayout(&dialog);
     auto targetRow=new QHBoxLayout;layout->addLayout(targetRow);
     auto target=new QComboBox;
@@ -85,7 +91,7 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
     auto table=new QTreeWidget;
     table->setObjectName("references");
     table->setHeaderLabels({"名称","类型","目标平台","文件位置或说明"});
-    table->setColumnWidth(0,178);table->setColumnWidth(1,76);table->setColumnWidth(2,161);
+    table->setColumnWidth(0,178);table->setColumnWidth(1,96);table->setColumnWidth(2,161);
     table->setRootIsDecorated(false);table->setUniformRowHeights(true);
     table->setSelectionMode(QAbstractItemView::SingleSelection);
     table->setStyleSheet("QTreeWidget::item {height:20px;}");
@@ -105,6 +111,8 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
     addNative->setMenu(native);
     auto addLib=button("选择支持库...","addLibrary");
     addLib->setToolTip("为整个工程添加支持库。只在指定分支使用的库请在源码中声明，并用“定位文件”指定位置。");
+    auto addSource=button("源码支持库...","addSourceLibrary");
+    addSource->setToolTip("引用 .eproj 支持库工程。公开子程序和常量可直接使用，CMake 会自动构建依赖。");
     auto addModule=button("添加易模块...","addModule");
     auto remove=button("移除引用","removeDependency");
     bar->addStretch();
@@ -119,15 +127,19 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
         int i=selected();
         bool valid=i>=0 && i<deps.items.size();
         auto d=valid?deps.items[i]:Dependency{};
+        bool source=sourceReference(d);
         browse->setEnabled(valid && !d.builtin && d.kind!=DependencyKind::External &&
-                           (d.kind==DependencyKind::Library || !d.key.isEmpty()));
+                           (d.kind==DependencyKind::Library || !d.key.isEmpty()) && (!source || d.owner.isEmpty()));
         bool canRemove=valid && d.owner.isEmpty() && !d.key.isEmpty() && d.kind!=DependencyKind::External &&
-                       !draft.index.contains("原格式") && d.name.compare("krnln",Qt::CaseInsensitive);
+                       (source || (!draft.index.contains("原格式") && d.name.compare("krnln",Qt::CaseInsensitive)));
         remove->setEnabled(canRemove);
         remove->setToolTip(canRemove?"保留文件，仅移除工程中的引用":"旧格式的引用包含固定编号，导出时需要保留");
         QStringList lines;
-        if(valid && d.kind==DependencyKind::Library && d.owner.isEmpty() &&
-           (d.key.isEmpty()?!d.builtin:json(draft.files.value(d.key))["按源码引用"].toBool())) {
+        if(source) {
+            lines<<"引用 .eproj 源码支持库，CMake 自动构建静态库。可用 Ctrl+B 或 Shift+双击查看公开命令的实现。";
+            if(!d.owner.isEmpty()) lines<<"请在引用此库的工程中修改位置。";
+        } else if(valid && d.kind==DependencyKind::Library && d.owner.isEmpty() &&
+           (d.key.isEmpty()?!d.builtin:draft.files.contains(d.key) && json(draft.files.value(d.key))["按源码引用"].toBool())) {
             lines<<"此库随源码中的 .支持库 声明生效。“定位文件”只为该声明保存接口和位置。";
             remove->setToolTip(canRemove?"仅移除接口和定位信息，源码仍保留该声明。":"要取消引用，请编辑源码中的 .支持库 声明。");
         }
@@ -140,7 +152,7 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
         if(!d.path.isEmpty()) lines<<QDir::toNativeSeparators(d.path);
         if(d.kind==DependencyKind::External) lines<<d.key;
         if(d.name.endsWith(".npk",Qt::CaseInsensitive)) lines<<"COM 包装库需要 Windows 和已安装的 COM 组件。";
-        else if(d.kind==DependencyKind::Library && !d.builtin)
+        else if(d.kind==DependencyKind::Library && !source && !d.builtin && d.library.sourceProject.isEmpty())
             lines<<"原版 FNE 使用 Windows x86 接口。识别命令表可用于编辑，运行还需要目标平台的实现。";
         detail->setPlainText(lines.join("\n"));
     };
@@ -164,10 +176,10 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
         for(int i=0;i<deps.items.size();++i) {
             const auto &d=deps.items.at(i);
             if(!d.owner.isEmpty() && d.builtin && d.nativeIssue.isEmpty() && d.restrictions.isEmpty()) continue;
-            if(!moduleKey.isEmpty() && d.kind==DependencyKind::Module && d.owner.isEmpty() && d.key==moduleKey)
+            if(!referenceKey.isEmpty() && d.owner.isEmpty() && d.key==referenceKey)
                 requested=row;
             auto location=original && !d.missing() && !d.path.isEmpty()?QDir::toNativeSeparators(d.path):d.implementation();
-            auto item=new QTreeWidgetItem(table,{d.name,d.label(),d.platforms.join("、"),location});
+            auto item=new QTreeWidgetItem(table,{d.name,sourceReference(d)?Str("源码支持库"):d.label(),d.platforms.join("、"),location});
             item->setData(0,Qt::UserRole,i);item->setToolTip(3,location);
             item->setIcon(0,art().strip(146,d.kind==DependencyKind::Library?0:d.kind==DependencyKind::Module?2:3));
             if(d.missing()) {
@@ -223,20 +235,27 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
         if(i<0 || !browse->isEnabled()) return;
         auto d=deps.items.at(i);
         bool module=d.kind==DependencyKind::Module;
+        bool source=sourceReference(d);
         auto name=QFileInfo(d.requested).fileName();
-        if(name.isEmpty()) name=d.name+(module?".ec":d.name.endsWith(".npk",Qt::CaseInsensitive)?"":".fne");
-        auto file=choose(&dialog,module,folder(draft,module),name);
+        if(name.isEmpty()) name=d.name+(source?".eproj":module?".ec":d.name.endsWith(".npk",Qt::CaseInsensitive)?"":".fne");
+        auto base=source?QFileInfo(QDir(draft.root),d.requested).absolutePath():folder(draft,module);
+        auto file=choose(&dialog,source?Reference::Source:module?Reference::Module:Reference::Legacy,
+                         QDir(base).exists()?base:draft.root,name);
         if(!file.isEmpty()) apply([&](Project &next){deps.locate(next,i,file);});
     };
     connect(table,&QTreeWidget::currentItemChanged,&dialog,change);
     connect(browse,&QPushButton::clicked,&dialog,locate);
     connect(table,&QTreeWidget::itemDoubleClicked,&dialog,locate);
     connect(addLib,&QPushButton::clicked,&dialog,[&] {
-        auto file=choose(&dialog,false,folder(draft,false));
+        auto file=choose(&dialog,Reference::Library,folder(draft,false));
+        if(!file.isEmpty()) apply([&](Project &next){Dependencies::addLibrary(next,file);});
+    });
+    connect(addSource,&QPushButton::clicked,&dialog,[&] {
+        auto file=choose(&dialog,Reference::Source,draft.root);
         if(!file.isEmpty()) apply([&](Project &next){Dependencies::addLibrary(next,file);});
     });
     connect(addModule,&QPushButton::clicked,&dialog,[&] {
-        auto file=choose(&dialog,true,folder(draft,true));
+        auto file=choose(&dialog,Reference::Module,folder(draft,true));
         if(!file.isEmpty()) apply([&](Project &next){Dependencies::addModule(next,file);});
     });
     connect(remove,&QPushButton::clicked,&dialog,[&] {
@@ -245,6 +264,13 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
         apply([&](Project &next){
             if(d.kind==DependencyKind::Module) {
                 auto list=next.index.value("模块").toArray();list.removeAt(d.key.toInt());next.index["模块"]=list;
+            } else if(sourceReference(d)) {
+                auto list=next.index.value("源码支持库").toArray();
+                int index=d.key.section('/',1).toInt();
+                require(index>=0 && index<list.size(),"需要刷新源码支持库引用");
+                list.removeAt(index);
+                if(list.isEmpty()) next.index.remove("源码支持库");
+                else next.index["源码支持库"]=list;
             } else {
                 auto paths=next.paths("支持库");paths.removeAll(d.key);next.files.remove(d.key);
                 next.index["支持库"]=List::fromStringList(paths);
@@ -259,11 +285,11 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
         if(!modified && (path.endsWith(".e",Qt::CaseInsensitive) || path.endsWith(".ec",Qt::CaseInsensitive))) {
             QMap<Str,Library> loaded;
             for(auto &d:local.items)
-                if(d.kind==DependencyKind::Library && d.owner.isEmpty() && !d.missing()) loaded[d.name]=d.library;
+                if(d.kind==DependencyKind::Library && !sourceReference(d) && d.owner.isEmpty() && !d.missing()) loaded[d.name]=d.library;
             auto original=decodeLegacy(readFile(path),libraryPath(path),nullptr,loaded,draft.root);
             original.root=draft.root;
             original.index["名称"]=draft.index["名称"];
-            for(auto key:{"模块","依赖位置"}) if(draft.index.contains(key)) original.index[key]=draft.index[key];
+            for(auto key:{"模块","源码支持库","依赖位置"}) if(draft.index.contains(key)) original.index[key]=draft.index[key];
             for(auto &file:draft.paths("支持库")) {
                 if(original.files.contains(file)) original.files[file]=draft.files[file];
                 else original.add("支持库",file,draft.files[file]);

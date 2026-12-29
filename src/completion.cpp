@@ -273,11 +273,12 @@ bool CompletionIndex::update(const Str &file,const Str &text) {
     sources[file]=parse(file,text);
     return !previous.isEmpty();
 }
-CompletionIndex CompletionIndex::forLibrary(const Str &file,const Str &source) const {
+CompletionIndex CompletionIndex::forLibrary(const Str &file,const Str &source,const Json &macros) const {
     // Share SDK tables, but never resolve a library's private calls against
     // the application's declarations or leak its helpers into completion.
     CompletionIndex result=*this;
     result.sources.clear();
+    result.definitions=macros;
     result.forms.clear();
     result.windowUnits.clear();
     result.inactive.clear();

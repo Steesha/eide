@@ -131,6 +131,7 @@ QStringList Project::localResources() const {
 }
 void Project::validate() const {
     require(index["格式"] == "易工程" && index["版本"].toInt() == 1, "不支持的工程格式或版本");
+    require(!index.contains("源码支持库") || index["源码支持库"].isArray(),"源码支持库应为工程路径数组");
     require(!index.contains("模块") || index["模块"].isArray(),"易模块引用应为数组");
     QSet<Str> seen;
     for (auto &k : kinds) {
@@ -201,8 +202,9 @@ Str Project::writeCMake(const Str &path) const {
         return "["+equal+"["+value+"]"+equal+"]";
     };
     bool module=index["类型"]=="易模块";
-    auto target=Str(module?"module":"app");
-    auto command=Str(module?"easy_add_module":"easy_add_executable");
+    bool support=index["类型"]=="支持库";
+    auto target=Str(module?"module":support?"support":"app");
+    auto command=Str(module?"easy_add_module":support?"easy_add_support_library":"easy_add_executable");
     auto text=Str("cmake_minimum_required(VERSION 3.20)\n"
                   "project(EasyProject LANGUAGES CXX)\n"
                   "find_package(EasyLanguage CONFIG REQUIRED)\n\n")+
@@ -240,6 +242,12 @@ Project Project::createModule(const Str &name) {
     auto p=create(name,false);
     p.index["类型"]="易模块";
     p.files[p.paths("源码").first()]=".版本 2\n.程序集 程序集1\n.子程序 命令1, 整数型, 公开\n返回 (0)\n";
+    return p;
+}
+Project Project::createSupport(const Str &name) {
+    auto p=createModule(name);
+    p.index["类型"]="支持库";
+    p.index["库版本"]="1.0";
     return p;
 }
 Str Stats::summary() const {

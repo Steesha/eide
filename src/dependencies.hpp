@@ -52,5 +52,5 @@ void readModuleReferences(Project &p,const Json &layout,const Bytes &data,Stats 
 void migrateModuleInterfaces(Project &p);
 void detachModuleInterfaces(Project &p,const Json &layout,Stats *stats);
 Project moduleInterface(const Json &ref);
-void checkLegacyTarget(const Project &p,const Source &source);
+void prepareLegacyTarget(Project &p,const Source &source);
 } // namespace e

@@ -1066,8 +1066,7 @@ Bytes encodeLegacy(const Project &input,const Str &libDir) {
     bool module=p.index["类型"]=="易模块";
     if(st.layout.contains("最后编号")) st.next=id(st.layout["最后编号"]);
     auto src=Source::parse(p,originalLines);
-    Dependencies::materializeLibraries(p);
-    checkLegacyTarget(p,src);
+    prepareLegacyTarget(p,src);
     ModuleImports imports;
     imports.restore(p,src);
     imports.declare(p,src);

@@ -24,6 +24,7 @@ struct Catalog : Library {
         auto typeName=[&](Id id) {
             if(id && id<=Id(types.size())) return types.value(int(id)-1);
             if(id==0x80000000) return Str("通用型");
+            if(id==0x10004) return Str("字体");
             return basicType(id);
         };
         sig.result=typeName(result);
@@ -63,7 +64,7 @@ Library bitmapLibrary();
 Library zipLibrary();
 Library consoleLibrary();
 Library imageconvertLibrary();
-Library cncnvLibrary();
+Library platformLibrary();
 Library edbLibrary();
 Library ipcLibrary();
 Library threadsLibrary();
@@ -73,4 +74,6 @@ Library chartLibrary();
 Library logoLibrary();
 Library iext6Library();
 Library iext5Library();
+Library figuresLibrary();
+Library codeeditLibrary();
 } // namespace e::catalog

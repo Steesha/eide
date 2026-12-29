@@ -5,12 +5,15 @@
 namespace e::ide {
 namespace {
 const Str filter="易语言程序和工程 (*.eproj *.ecc *.e *.ec);;易工程 (*.eproj);;易源码 (*.ecc);;易程序 (*.e);;易模块 (*.ec)";
-const Str nativeSuffix=
 #ifdef Q_OS_WIN
-    ".exe";
+const Str nativeSuffix=".exe",objectSuffix=".obj";
 #else
-    "";
+const Str nativeSuffix,objectSuffix=".o";
 #endif
+bool validSupportName(const Str &name) {
+    return !name.isEmpty() && name.size()<=128 && name==safeName(name) &&
+           !name.contains(QRegularExpression("[,，\\s]"));
+}
 Str droppedFile(const QMimeData &data) {
     auto urls=data.urls();
     if(urls.size()!=1 || !urls.first().isLocalFile()) return {};
@@ -168,7 +171,7 @@ void Workbench::createActions() {
     auto saveAction=add(file,"保存(&S)",2,QKeySequence::Save,[this]{save(false);});
     add(file,"另存为工程(&A)...",-1,QKeySequence::SaveAs,[this]{save(true);});
     file->addSeparator();
-    add(file,"导出为易语言原格式...",-1,{},[this]{exportOriginal();});
+    add(file,"导出为易语言原格式...",-1,{},[this]{exportOriginal();})->setObjectName("exportOriginal");
     original(add(file,"打印源码...",-1,{},[this]{printSource();}),{"Ctrl+P"});
     file->addSeparator();
     auto exitAction=original(add(file,"退出(&X)",-1,QKeySequence::Quit,[this]{close();}),{});
@@ -296,7 +299,7 @@ void Workbench::createActions() {
     add(insert,"类...",-1,{},[this]{newClass();})->setObjectName("insertClass");
     writingActions<<add(insert,"重写基类方法...",-1,{},[this]{overrideMethod();});
     writingActions.last()->setObjectName("overrideMethod");
-    add(insert,"窗口...",-1,{},[this]{addSource(true);});
+    add(insert,"窗口...",-1,{},[this]{addSource(true);})->setObjectName("insertWindow");
     original(add(insert,"菜单编辑器...",-1,QKeySequence("Ctrl+Shift+E"),[this]{
         if(!designer()) formView();
         if(auto d=designer()) d->editCollection("菜单");
@@ -310,6 +313,7 @@ void Workbench::createActions() {
     insert->addSeparator();
     add(insert,"置入资源...",-1,{},[this]{addResource();});
     add(insert,"引入支持库...",-1,{},[this]{addLibrary();});
+    add(insert,"引用源码支持库...",-1,{},[this]{addLibrary(true);})->setObjectName("importSourceLibrary");
     add(insert,"引用易模块...",-1,{},[this]{addModule();});
     add(data,"查看数据库命令",-1,{},[this]{
         showLeft->setChecked(true);leftPane->show();left->setCurrentIndex(0);
@@ -359,12 +363,11 @@ void Workbench::createActions() {
         bool ok;
         auto p=QInputDialog::getText(this,"运行参数","使用双引号包围含空格的参数",QLineEdit::Normal,runArguments.join(' '),&ok);
         if(ok) runArguments=QProcess::splitCommand(p);
-    });
+    })->setObjectName("runArguments");
     checkAction=add(build,"检查程序(&K)",15,QKeySequence("Ctrl+F7"),[this]{step(false,true);});
     buildAction=add(build,"编译(&C)...",-1,QKeySequence("F8"),[this]{step(false,false);});
     original(checkAction,{"Ctrl+Shift+B"});
     original(buildAction,{"F7","Shift+F7"});
-    buildAction->setToolTip("编译本机程序，静态链接易语言运行库，Qt 仍使用动态库。");
     original(add(options,"在模块及支持库中查找...",-1,{},[this]{findLibrarySymbol();}),{"Ctrl+Shift+F"});
     add(options,"支持库和易模块配置...",-1,QKeySequence("Alt+L"),[this]{manageDependencies();});
     add(build,"检查目标平台...",-1,{},[this]{
@@ -508,10 +511,25 @@ CompletionIndex &Workbench::activeSymbols() {
     if(auto external=libraryPages.value(currentFile())) return *external->names;
     return symbols;
 }
+CompletionIndex Workbench::librarySymbols(const Str &file,const Str &text) const {
+    // A caller can define different macros from the library it links.
+    // Read only the trusted library entry that supplied this source location.
+    Json macros;
+    for(const auto &dependency:dependencies.items) {
+        const auto &lib=dependency.library;
+        if(lib.sourceProject.isEmpty() || !dependency.owner.isEmpty()) continue;
+        if(std::none_of(lib.implementations.cbegin(),lib.implementations.cend(),
+                        [&](const Library::Implementation &impl){return impl.file==file;})) continue;
+        try {macros=json(readFile(lib.sourceProject)).value("宏定义").toObject();}
+        catch(const Error &) {} // Keep an already open page readable after a move.
+        break;
+    }
+    return symbols.forLibrary(file,text,macros);
+}
 void Workbench::refreshLibraryPages() {
     for(auto it=libraryPages.cbegin();it!=libraryPages.cend();++it) {
         auto page=it.value();
-        *page->names=symbols.forLibrary(it.key(),page->source());
+        *page->names=librarySymbols(it.key(),page->source());
         page->refreshColors();
     }
 }
@@ -535,7 +553,7 @@ void Workbench::openImplementation(const Str &file,const Str &library,int line,c
         require(info.isAbsolute() && info.suffix().compare("ecc",Qt::CaseInsensitive)==0 &&
                 info.isFile() && info.isReadable(),"无法读取支持库源码 "+file);
         source=utf8(readFile(file));
-        names=std::make_unique<CompletionIndex>(symbols.forLibrary(file,source));
+        names=std::make_unique<CompletionIndex>(librarySymbols(file,source));
     }
     if(!command.isEmpty()) {
         const auto declarations=(page?page->names:names)->fileSymbols(file);
@@ -794,7 +812,7 @@ void Workbench::goToEvent(const Str &event) {
 void Workbench::updateTitle() {
     Str state=paused?" [运行暂停]":stopAction->isEnabled()?((launching || cmake.task!=CMakeTask::Idle)?" [正在编译]":" [正在运行]"):"";
     if(!projectOpen) {setWindowTitle("易语言");return;}
-    setWindowTitle(project.index["名称"].toString()+(modified?" *":"")+state+" - 易语言  ["+
+    setWindowTitle(project.index["名称"].toString()+(modified?" *":"")+(isSupport(project)?" [支持库]":"")+state+" - 易语言  ["+
                    (currentFile().isEmpty()?"程序":display(currentFile()))+"]");
 }
 void Workbench::dirty() {if(!projectOpen) return;modified=true;updateTitle();reindex.start();}
@@ -855,6 +873,11 @@ void Workbench::setProject(Project p,Str file) {
     project=std::move(p);path=std::move(file);projectOpen=true;
     resetCMake();
     projectActions->setEnabled(true);
+    findChild<QAction*>("exportOriginal")->setEnabled(!isSupport(project));
+    findChild<QAction*>("insertWindow")->setEnabled(!isSupport(project));
+    findChild<QAction*>("runArguments")->setEnabled(runnable());
+    buildAction->setToolTip(isSupport(project)?"直接编译生成目标文件，使用 CMake 构建静态库。":
+                            runnable()?"编译本机程序，静态链接易语言运行库，Qt 仍使用动态库。":"直接编译生成目标文件。");
     findChild<QToolBar*>("navigationTools")->setEnabled(true);
     debugActions(true);
     fillLibrary();refreshIndex();
@@ -972,6 +995,7 @@ bool Workbench::save(bool choose) {
             name=QInputDialog::getText(this,"另存为工程","工程名",QLineEdit::Normal,name,&ok);
             if(!ok) return false;
             require(!name.isEmpty() && name==safeName(name),"无效的工程名");
+            require(!isSupport(project) || validSupportName(name),"支持库名称不能含空白和逗号，最长 128 个字符");
             target=QDir(folder).filePath(name+"/"+name+".eproj");
             auto copy=project;
             copy.index["名称"]=name;
@@ -991,6 +1015,7 @@ bool Workbench::save(bool choose) {
     return true;
 }
 void Workbench::exportOriginal() {
+    require(!isSupport(project),"源码支持库无法导出为 .e 或 .ec。请通过 CMake 构建静态库。");
     sync();
     Str ext=project.index["类型"]=="易模块"?".ec":".e";
     auto windows=Dependencies::inspect(preprocess(project,MacroTarget::legacy()));
@@ -1005,18 +1030,35 @@ void Workbench::exportOriginal() {
 }
 void Workbench::newProject() {
     QDialog dialog(this);
+    dialog.setObjectName("newProject");
     dialog.setWindowTitle("新建程序");
     auto layout=new QVBoxLayout(&dialog);
     auto choices=new QListWidget;
-    for(auto title:{"窗口程序","控制台程序","易模块"}) {
+    choices->setObjectName("projectTypes");
+    for(auto title:{"窗口程序","控制台程序","易模块","支持库"}) {
         auto row=new QListWidgetItem(art().strip(146,choices->count()),title,choices);
         row->setSizeHint({305,25});
     }
-    choices->setCurrentRow(0);choices->setFixedHeight(98);layout->addWidget(choices);
+    choices->setCurrentRow(0);choices->setFixedHeight(110);layout->addWidget(choices);
     auto name=new QLineEdit("未命名");
+    name->setObjectName("projectName");
     auto form=new QFormLayout;
     form->addRow("程序名称",name);layout->addLayout(form);
     auto buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    auto info=new QLabel;
+    info->setWordWrap(true);
+    layout->addWidget(info);
+    auto update=[&] {
+        const bool support=choices->currentRow()==3;
+        const bool valid=!support || validSupportName(name->text());
+        info->setVisible(support);
+        info->setText(valid?"公开子程序和常量供其他工程引用。直接编译生成目标文件，使用 CMake 构建静态库。":
+                            "请输入有效的支持库名称，不能含空白和逗号，最长 128 个字符。");
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(valid);
+    };
+    connect(choices,&QListWidget::currentRowChanged,&dialog,update);
+    connect(name,&QLineEdit::textChanged,&dialog,update);
+    update();
     buttons->button(QDialogButtonBox::Ok)->setText("确定");
     buttons->button(QDialogButtonBox::Cancel)->setText("取消");
     connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
@@ -1024,11 +1066,13 @@ void Workbench::newProject() {
     layout->addWidget(buttons);
     if(!dialog.exec() || !canClose()) return;
     int type=choices->currentRow();
-    auto p=type==2?Project::createModule(name->text()):Project::create(name->text(),type==0);
+    auto p=type==3?Project::createSupport(name->text()):type==2?Project::createModule(name->text()):Project::create(name->text(),type==0);
     setProject(std::move(p),{});
     if(type==0) formView();
+    if(type==3) showInfo("把子程序或常量设为公开，即可由其他工程通过“插入 → 引用源码支持库”使用。\n"+buildAction->toolTip());
 }
 void Workbench::addSource(bool form) {
+    require(!form || !isSupport(project),"支持库工程不支持窗口");
     bool ok;
     auto label=Str(form?"窗口":"程序集");
     int n=1;
@@ -1110,6 +1154,7 @@ void Workbench::showError(const Str &s) {
 }
 void Workbench::step(bool compileAndRun,bool checkOnly) {
     if(!projectOpen || process.state()!=QProcess::NotRunning) return;
+    require(!compileAndRun || runnable(),project.index["类型"].toString()+"不能单独运行");
     if(useCMake->isChecked()) {
         cmakeStart(checkOnly?CMakeTask::Check:compileAndRun?CMakeTask::Run:CMakeTask::Build);
         return;
@@ -1126,15 +1171,14 @@ void Workbench::step(bool compileAndRun,bool checkOnly) {
     Dependencies::rebase(copy,buildDir->path());
     copy.write(temp);
     launching=compileAndRun;stopping=false;
-    auto module=project.index["类型"]=="易模块";
-    require(!module || !compileAndRun,"易模块不能单独运行");
-    Str cmd=checkOnly?"check":module?"object":"build";
+    Str cmd=checkOnly?"check":runnable()?"build":"object";
     QStringList args{cmd,temp};
     if(!checkOnly) {
         executable=buildDir->filePath("program"+nativeSuffix);
         if(!compileAndRun) {
-            executable=QFileDialog::getSaveFileName(this,"编译",safeName(project.index["名称"].toString())+(module?".o":nativeSuffix));
-            if(executable.isEmpty()) return;
+            executable=QFileDialog::getSaveFileName(this,runnable()?"编译":"编译为目标文件",
+                            safeName(project.index["名称"].toString())+(runnable()?nativeSuffix:objectSuffix));
+            if(executable.isEmpty()) {buildDir.reset();return;}
             require(!QFileInfo::exists(executable),"文件已存在，请选择其他输出文件名");
         }
         args<<executable;

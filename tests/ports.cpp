@@ -33,6 +33,10 @@ void expectRun(const Str &libraries,const Str &body,const Str &expected,const By
     p.files[p.paths("源码").first()]=(source+".程序集 主程序\n.子程序 _启动子程序, 整数型\n"+body+"\n").toUtf8();
     expectProject(p,expected,input);
 }
+void expectNative(const Project &p,const Str &expected) {
+    const auto actual=run(p,{});
+    require(actual==expected,"源码支持库调用输出不符\n"+actual+"预期输出\n"+expected);
+}
 void expectProject(const Project &p,const Str &expected,const Bytes &input) {
     auto libraries=p.index["名称"].toString();
     auto check=[&](const Project &program,const Str &mode) {
@@ -101,6 +105,12 @@ int main(int argc,char **argv) {
             {"logo",logoTests},
             {"iext6",iext6Tests},
             {"iext5",iext5Tests},
+            {"eapi",eapiTests},
+            {"support",supportTests},
+            {"xp",xpTests},
+            {"shellex",shellexTests},
+            {"figures",figuresTests},
+            {"codeedit",codeeditTests},
             {"xml",xmlTests},
         };
         auto names=app.arguments().mid(1);

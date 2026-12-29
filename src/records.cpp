@@ -77,6 +77,8 @@ QVector<Slot> Generator::globalInstances() {
     }
     QVector<Value*> pending;
     for(auto it=eventHandlers.crbegin();it!=eventHandlers.crend();++it) pending.append(*it);
+    for(const auto &method:methods)
+        if(method.fn->hasExternalLinkage()) pending.append(method.fn);
     if(auto start=function("_启动子程序")) pending.append(start->fn);
     auto init=project.index["模块初始化"].toArray();
     for(int i=init.size()-1;i>=0;--i)
@@ -183,7 +185,7 @@ V Generator::copyValue(V x) {
 }
 namespace {
 bool sameSignature(const Proc &a,const Proc &b) {
-    if(a.ret!=b.ret || a.params.size()!=b.params.size()) return false;
+    if(a.ret!=b.ret || a.returnElement!=b.returnElement || a.params.size()!=b.params.size()) return false;
     for(int i=0;i<a.params.size();++i) {
         auto &x=a.params[i],&y=b.params[i];
         if(x.t!=y.t || x.ref!=y.ref || x.elem!=y.elem || x.optional!=y.optional) return false;

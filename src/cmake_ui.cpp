@@ -42,6 +42,8 @@ void Workbench::resetCMake() {
     cmake=CMakeState{};
     cmakeMenu->setEnabled(projectOpen && process.state()==QProcess::NotRunning);
     useCMake->setChecked(false);
+    cmakeMenu->findChild<QAction*>("cmakeRun")->setEnabled(runnable());
+    useCMake->setText(runnable()?"本次打开期间用 CMake 检查、编译和运行":"本次打开期间用 CMake 检查和构建");
     if(!projectOpen) return;
     cmake.tool=QStandardPaths::findExecutable("cmake");
     if(cmake.tool.isEmpty()) cmake.tool=ECC_CMAKE;
@@ -86,7 +88,8 @@ void Workbench::cmakeSettings() {
     targets->addItem(Str{});
     for(auto name:cmake.targets.keys()) {
         targets->addItem(name);
-        targets->setItemData(targets->count()-1,cmake.entries.value(name),Qt::ToolTipRole);
+        auto label=Str(cmake.targets.value(name)=="support"?"支持库":cmake.targets.value(name)=="module"?"易模块":"程序");
+        targets->setItemData(targets->count()-1,label+"    "+cmake.entries.value(name),Qt::ToolTipRole);
     }
     targets->setCurrentText(cmake.target);
     targets->lineEdit()->setPlaceholderText("留空自动匹配，也可输入自定义构建目标");
@@ -127,11 +130,11 @@ void Workbench::cmakeSettings() {
 }
 void Workbench::cmakeStart(CMakeTask task) {
     if(!projectOpen || process.state()!=QProcess::NotRunning) return;
+    require(task!=CMakeTask::Run || runnable(),project.index["类型"].toString()+"不能单独运行");
     require(path.endsWith(".eproj",Qt::CaseInsensitive),"请先保存为 .eproj 工程。");
     require(QFileInfo(cmake.source+"/CMakeLists.txt").isFile(),"没有找到 CMakeLists.txt。请先创建或在构建设置中指定源码目录。");
     require(!cmake.tool.isEmpty(),"请在构建设置中指定 CMake 程序。");
     require(!cmake.target.startsWith('-') && !cmake.target.contains(QRegularExpression("[\\r\\n;]")),"无效的 CMake 目标");
-    require(task!=CMakeTask::Run || project.index["类型"]!="易模块","易模块不能单独运行");
     if(task==CMakeTask::Run && cmake.config!="Debug")
         require(debugMode=="run","请在 CMake 构建设置中选择 Debug 后再单步调试。");
     sync();
@@ -188,7 +191,7 @@ void Workbench::cmakeBuild() {
         if(kind!="program") return reject("只能运行当前工程的 easy_add_executable 目标。");
         target+="_ecc_path";
     } else if(cmake.task==CMakeTask::Check) {
-        if(kind=="program") target+="_ecc_check";
+        if(kind=="program" || kind=="support") target+="_ecc_check";
         else if(kind!="module") return reject("只能检查当前工程的易语言目标。");
     }
     QStringList args{"--build",cmake.build,"--config",cmake.config,"--target",target};
@@ -218,7 +221,7 @@ bool Workbench::cmakeFinished(int result,QProcess::ExitStatus status) {
     bool success=!stopping && !result && status==QProcess::NormalExit;
     if(success && cmake.configuring) {
         auto lines=log->toPlainText().mid(cmake.outputStart).split('\n');
-        static const QRegularExpression target("^-- EasyLanguage (program|module) (\\S+) \\| (.+)$");
+        static const QRegularExpression target("^-- EasyLanguage (program|module|support) (\\S+) \\| (.+)$");
         for(const auto &line:lines) {
             auto match=target.match(line.trimmed());
             if(!match.hasMatch()) continue;

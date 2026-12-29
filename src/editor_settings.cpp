@@ -184,5 +184,6 @@ void Workbench::editorSettings() {
     applyShortcuts();
     while(clips->count()>prefs.clipboardLimit) delete clips->takeItem(clips->count()-1);
     for(auto e:editors) e->refreshColors();
+    refreshLibraryPages();
 }
 } // namespace e::ide

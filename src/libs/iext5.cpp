@@ -188,7 +188,7 @@ QImage localImage(const QString &root,QString name) {
     name.replace('\\','/');
     auto folder=QDir::fromNativeSeparators(root);
     if(folder.isEmpty() || folder.startsWith("//") || folder.startsWith(':') ||
-       name.isEmpty() || name.startsWith('/') || name.contains(':') || name.contains('\0')) return {};
+       name.isEmpty() || name.startsWith('/') || name.contains(':') || name.contains(QChar::Null)) return {};
     auto base=QDir(folder).canonicalPath();
     if(base.isEmpty() || base.startsWith("//")) return {};
     auto path=base;

@@ -1,6 +1,7 @@
 #pragma once
 #include "classic.hpp"
 #include "dependencies.hpp"
+#include "support.hpp"
 #include <QLocalServer>
 #include <QLocalSocket>
 
@@ -113,6 +114,7 @@ class Workbench:public QMainWindow {
     void linkEditor(Editor *page);
     void navigate(const Symbol &symbol);
     void openImplementation(const Str &file,const Str &library,int line,const Str &command={});
+    CompletionIndex librarySymbols(const Str &file,const Str &text) const;
     void refreshLibraryPages();
     CompletionIndex &activeSymbols();
     Str currentFile() const;
@@ -126,6 +128,7 @@ class Workbench:public QMainWindow {
     void setupPalette(QVBoxLayout *);
     void setupProperties();
     void setProject(Project p,Str file);
+    bool runnable() const {return projectOpen && !isSupport(project) && project.index["类型"]!="易模块";}
     void clearProject();
     void closeProject();
     void openFirstPage();
@@ -146,9 +149,12 @@ class Workbench:public QMainWindow {
     void addResource();
     void chooseResource(const Str &key);
     void chooseFont();
-    void addLibrary();
+    static bool sourceReference(const Dependency &d) {
+        return d.kind==DependencyKind::Library && d.key.startsWith("@support/");
+    }
+    void addLibrary(bool sourceOnly=false);
     void addModule();
-    bool manageDependencies(bool missingOnly=false,const Str &moduleKey={});
+    bool manageDependencies(bool missingOnly=false,const Str &referenceKey={});
     void refreshPlatforms();
     void newProcedure();
     void newClass();

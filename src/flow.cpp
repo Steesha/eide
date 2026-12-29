@@ -57,7 +57,11 @@ void Generator::line(const Line &l) {
         } else store(target,expr(value));
     } else if(x.kind==Expr::Call && x.args[0].empty() && x.text=="返回") {
         require(x.args.size()<=2,"返回只能有一个参数");
-        if(x.args.size()==2 && !x.args[1].empty()) finish(proc->ret==Binary?binaryLiteral(x.args[1]):expr(x.args[1]));
+        if(x.args.size()==2 && !x.args[1].empty()) {
+            auto &arg=x.args[1];
+            if(proc->ret==Array && arg.kind==Expr::Array) finish(arrayLiteral(arg,proc->returnElement));
+            else finish(proc->ret==Binary?binaryLiteral(arg):expr(arg));
+        }
         else finish({});
         at(block("after.return"));
     } else if(x.kind==Expr::Call && x.args[0].empty() && (x.text=="到循环尾" || x.text=="跳出循环")) {

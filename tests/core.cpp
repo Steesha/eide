@@ -1966,6 +1966,13 @@ void testDependencies() {
     auto windows=console("调试输出 (取正数 (-7))\n返回 (0)");
     windows.add("源码","系统.ecc",".DLL命令 取正数, 整数型, “msvcrt.dll”, “abs”\n.参数 数, 整数型\n");
     auto round=decodeLegacy(encodeLegacy(windows,{}),{});
+    auto unused=console("调试输出 (“不调用 取正数 (7)”)  ' 取正数 (1)\n返回 (0)");
+    unused.add("源码","系统.ecc",".DLL命令 取正数, 整数型, “”, “abs”\n.参数 数, 整数型\n");
+    auto unusedBytes=encodeLegacy(unused,{});
+    auto unusedImport=decodeLegacy(unusedBytes,{});
+    test(Dependencies::inspect(unusedImport).nativeTargets()==allPlatforms() &&
+         encodeLegacy(unusedImport,{})==unusedBytes,"未用私有 DLL 声明应保留原格式且不要求链接 Windows");
+    compile(unusedImport,Output::Check);
     auto restrictions=Dependencies::inspect(round);
     test(restrictions.targets==QStringList{"Windows"} && restrictions.problems("Linux").join(" ").contains("msvcrt.dll"),"DLL 平台限制");
 #ifdef Q_OS_WIN

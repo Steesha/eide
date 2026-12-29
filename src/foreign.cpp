@@ -24,7 +24,10 @@ void Generator::declareImports() {
         auto name=key(l.name());
         auto target=externalPlatform(l);
         auto library=literalName(l.fields.value(2));
-        if(name.isEmpty() || library.isEmpty()) l.error("需要指定外部命令名和动态库文件名");
+        // Some imported Win32 declarations leave the DLL unspecified. Keep
+        // them readable and diagnose the missing library at an actual call.
+        if(name.isEmpty() || (library.isEmpty() && l.directive!="DLL命令"))
+            l.error("需要指定外部命令名和动态库文件名");
         if(target!="Windows" && library.endsWith(".dll",Qt::CaseInsensitive)) l.error("DLL 文件只适用于 Windows");
         Foreign f{l,{}};
         while(i+1<source.declarations.size() && source.declarations[i+1].directive=="参数")
@@ -41,6 +44,7 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
     auto &head=target.head;
     auto &f=head.fields;
     auto library=literalName(f.value(2)),symbol=literalName(f.value(3));
+    if(library.isEmpty()) head.error("需要指定动态库文件名 "+head.name());
     if(symbol.isEmpty()) symbol=head.name();
     bool ansi=head.directive=="DLL命令";
     auto ret=resolve(f.value(1),true);

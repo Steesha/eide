@@ -43,7 +43,7 @@ namespace {
 Object *copyObject(Object *o);
 Object *copyObject(Object *o) {
     if(auto native=dynamic_cast<NativeObject*>(o)) return native->clone();
-    if(auto blob=dynamic_cast<Text*>(o)) return new Text(blob->data);
+    if(auto blob=dynamic_cast<Text*>(o)) return new Text(blob->data,blob->original);
     if(auto a=dynamic_cast<Array*>(o)) {
         auto result=new Array(a->managed);
         result->data=a->data;
@@ -1185,6 +1185,15 @@ static QVariant callItem(const char *target,i32 op,const char *tags,const i32 *n
         case '-':args<<QVariant{};break;
         case 'i':args<<numbers[i];break;
         case 't':args<<readValue(refs[i],numbers[i]);break;
+        case 'r':args<<QVariant::fromValue(static_cast<void*>(refs[i]));break;
+        case 'B':{
+            auto array=dynamic_cast<Array*>(refs[i]);
+            if(!array || array->managed || array->dims.size()!=1) error("组件方法需要一维字节型数组");
+            QByteArray data(int(array->data.size()),Qt::Uninitialized);
+            for(int n=0;n<data.size();++n) data[n]=char(array->data[size_t(n)].value);
+            args<<data;
+            break;
+        }
         case 'v':args<<static_cast<ComponentValue*>(refs[i])->value;break;
         case 's':args<<str(refs[i]);break;
         case 'f':args<<encodeFont(refs[i]);break;
@@ -1387,6 +1396,17 @@ i32 e_ui_run() {
     return ui.forms.isEmpty()?0:ui.app->exec();
 }
 } // extern "C"
+
+int e::rt::projectControlHandle(QObject *object) {
+    return object && !ui.items.key(object).isEmpty()?controlHandle(object):0;
+}
+int e::rt::controlFeedback(int handle,int first,int second) {
+    auto object=controlFromHandle(handle);
+    if(!object) return 0;
+    auto name=ui.items.key(object);
+    if(name.isEmpty()) return 0;
+    return e_feedback(name.toUtf8().constData(),first,second,1);
+}
 
 namespace {
 void changeMode(const QString &name,QWidget *old,bool multiline) {

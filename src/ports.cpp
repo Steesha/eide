@@ -1,4 +1,5 @@
 #include "frontend.hpp"
+#include "support.hpp"
 #include "libs/catalog.hpp"
 #include <algorithm>
 
@@ -6,7 +7,10 @@ namespace e::ir {
 void Generator::addLibrary(const Library &lib) {
     // Link only compiled-in symbols. Neither a legacy library nor an editing
     // snapshot gets to choose a symbol or a C calling convention.
-    const auto port=nativeLibrary(lib.name,lib.guid);
+    const auto registered=nativeLibrary(lib.name,lib.guid);
+    const auto &port=lib.sourceProject.isEmpty() || lib.sourceProject==registered.sourceProject?registered:lib;
+    const bool sourcePort=!port.sourceProject.isEmpty();
+    if(sourcePort && !sourceLibraries.contains(port.name)) sourceLibraries.append(port.name);
     for(const auto i:port.widgetTypes) {
         auto name=port.types.value(i-1);
         require(!name.isEmpty() && !widgetLibraries.contains(name),"支持库组件名重复 "+name);
@@ -71,7 +75,7 @@ void Generator::addLibrary(const Library &lib) {
         if(!symbol.isEmpty() && port.commands.value(i)==name) {
             auto sig=port.signatures.value(i);
             require(sig.abi.has_value(),"支持库缺少命令原型 "+name);
-            nativeCommands.insert(key(name),{symbol,lib.name,name,*sig.abi,types});
+            nativeCommands.insert(key(name),{symbol,lib.name,name,*sig.abi,types,sourcePort});
             if(symbol=="e_thread_start") threads=true;
         } else if(lib.name.compare("krnln",Qt::CaseInsensitive)) unported.insert(key(name),lib.name);
     }
@@ -149,7 +153,63 @@ V Generator::special(const Str &name,const QVector<Expr> &args) {
     runtime("e_print",type(Void),{result.v,b.getInt32(1)});
     return {};
 }
+Value *Generator::checkedCallback(const Expr &arg) {
+    if(arg.kind==Expr::Pointer) {
+        const auto callback=function(arg.text);
+        require(callback && !callback->owner && callback->params.isEmpty() && callback->ret==Void,
+                "支持库回调需要 &普通无参无返回值子程序");
+        if(proc) instanceUses.append({b.GetInsertBlock(),callback->fn});
+        return callback->fn;
+    }
+    // A source implementation can forward its already-checked callback.
+    // Pass the immutable incoming argument, not a reassignable local slot.
+    if(proc && isSupport(project) && arg.kind==Expr::Name && proc->fn->hasExternalLinkage()) {
+        unsigned index=0;
+        for(const auto &p:proc->params) {
+            if(p.t==Pointer && !p.indirect && p.name==key(arg.text)) return fn->getArg(index);
+            index+=p.optional?2:1;
+        }
+    }
+    fail("支持库回调只接受可在编译时核对的子程序引用");
+}
+
+V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args) {
+    // A source library uses exactly the same calling convention as a local
+    // procedure, including i1 booleans, omitted arguments and array references.
+    auto typeOf=[&](Id id) {
+        if(cmd.types.contains(id)) return cmd.types.value(id);
+        return id==0x10004?resolve("字体"):resolve(basicType(id),true);
+    };
+    Method method;
+    method.head.fields<<cmd.name;
+    Proc target;
+    target.method=&method;
+    target.ret=typeOf(cmd.abi.result);
+    if(cmd.abi.flags&64) {target.returnElement=target.ret;target.ret=Array;}
+    SmallVector<Type*,8> types;
+    for(const auto &arg:cmd.abi.parameters) {
+        Parameter p{cmd.name+" 参数 "+Str::number(target.params.size()+1),typeOf(arg.type),Void,
+                    bool(arg.flags&4),bool(arg.flags&2)};
+        if(arg.flags&32) {p.elem=p.t;p.t=Array;}
+        p.indirect=p.ref || p.t>=Named || p.t==Array;
+        p.flexible=arg.flags&64;
+        types.push_back(p.indirect?b.getPtrTy():type(p.t));
+        if(p.optional) types.push_back(type(Bool));
+        target.params<<p;
+    }
+    auto signature=FunctionType::get(type(target.ret),types,false);
+    auto symbol=cmd.symbol.toStdString();
+    target.fn=cast<Function>(module.getOrInsertFunction(symbol,signature).getCallee());
+    if(!(cmd.abi.flags&32)) return invoke(target,args);
+    auto fixed=target.params.size()-1;
+    require(args.size()>fixed && args.size()<=512,cmd.name+" 缺少可变参数或参数过多");
+    auto packed=args.mid(0,fixed);
+    packed.append(Expr{Expr::Array,{},args.mid(fixed)});
+    return invoke(target,packed);
+}
+
 V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Value *object) {
+    if(cmd.source) return invokeSource(cmd,args);
     const auto &params=cmd.abi.parameters;
     auto location=cmd.lib+"."+cmd.name;
     bool variadic=(cmd.abi.flags&32) && !params.isEmpty() && (params.last().flags&catalog::tagged);
@@ -245,6 +305,8 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
             } else if(p.flags&32) values.push_back(zero(Pointer));
             else if(!ref && (t==Int || t==Bool)) values.push_back(b.getInt32(p.initial));
             else values.push_back(zero(ref?Pointer:t));
+        } else if(t==Pointer) {
+            values.push_back(checkedCallback(args.at(i)));
         } else if(p.flags&catalog::tagged) {
             Value *slot;
             if(ref) {

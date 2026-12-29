@@ -283,7 +283,7 @@ V Generator::builtin(const Expr &call) {
         if(name=="调试输出" || name=="验证" || name=="取文本") return special(name,args);
         return invokeNative(*it,args);
     }
-    static const QSet<Str> implicitWindow{"销毁","获取焦点","可有焦点","取用户区宽度","取用户区高度","禁止重画",
+    static const QSet<Str> implicitWindow{"销毁","取窗口句柄","获取焦点","可有焦点","取用户区宽度","取用户区高度","禁止重画",
         "允许重画","重画","部分重画","取消重画","刷新显示","移动","调整层次","弹出菜单","激活","置外形图片"};
     if(proc && implicitWindow.contains(name) && windows.values().contains(proc->unit)) {
         auto member=call;

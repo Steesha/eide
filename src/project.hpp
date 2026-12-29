@@ -63,6 +63,7 @@ struct Project {
     Str writeCMake(const Str &path) const;
     static Project create(const Str &name, bool window = true);
     static Project createModule(const Str &name);
+    static Project createSupport(const Str &name);
 };
 
 struct Stats {
@@ -101,7 +102,7 @@ struct Library {
     // can belong to unrelated component types in the same library.
     QMap<int,Str> typeEnglish,constantEnglish;
     QMap<int,QMap<Str,Str>> memberEnglish;
-    QMap<int,Str> nativeSymbols;
+    QMap<int,Str> nativeSymbols,unavailableCommands;
     // Native restrictions apply only when the corresponding SDK command
     // or constant is actually referenced by an active statement.
     QMap<int,QStringList> commandPlatforms,constantPlatforms;

@@ -19,4 +19,6 @@ const Extension *extension(QObject *object);
 // Application-local IDs keep a 32-bit SDK handle independent of the OS ABI.
 int controlHandle(QObject *object);
 QObject *controlFromHandle(int handle);
+int projectControlHandle(QObject *object);
+int controlFeedback(int handle,int first,int second);
 } // namespace e::rt

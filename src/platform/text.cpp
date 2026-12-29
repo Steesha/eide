@@ -53,15 +53,17 @@ QString convertScript(const QString &input,bool traditional) {
 }
 }
 
-extern "C" Object *e_chinese_code(Object *data,i32 conversion) {
-    if(conversion==3 || conversion==4) return text(convertScript(str(data),conversion==4));
-    if(conversion<1 || conversion>7) return retain(data);
-    auto codec=QTextCodec::codecForName(conversion>=6?"Shift-JIS":"Big5");
-    if(!codec) error("当前 Qt 不支持所需的 BIG5 或 SJIS 编码");
-    if(conversion==1 || conversion==6) {
-        auto source=conversion==1?convertScript(str(data),true):str(data);
-        return fromAnsi(codec->fromUnicode(source));
-    }
-    auto value=codec->toUnicode(ansiBytes(data));
-    return text(conversion==5?convertScript(value,false):value);
+static QTextCodec *encoding(const Object *name) {
+    auto codec=QTextCodec::codecForName(bytes(name));
+    if(!codec) error("系统不支持字符编码 "+str(name));
+    return codec;
+}
+extern "C" Object *e_os_script(Object *data,i32 traditional) {
+    return text(convertScript(str(data),traditional!=0));
+}
+extern "C" Object *e_os_encode(Object *data,Object *name) {
+    return new Text(encoding(name)->fromUnicode(str(data)));
+}
+extern "C" Object *e_os_decode(Object *data,Object *name) {
+    return text(encoding(name)->toUnicode(bytes(data)));
 }

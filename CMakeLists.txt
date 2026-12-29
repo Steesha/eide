@@ -60,9 +60,9 @@ add_library(eproject STATIC src/project.cpp src/gb.cpp src/libs/iext_rows.cpp sr
     src/legacy.cpp src/module_io.cpp src/module_interface.cpp src/forms.cpp src/iext_forms.cpp src/bytecode.cpp)
 target_link_libraries(eproject PUBLIC Qt5::Core)
 target_include_directories(eproject PUBLIC src)
-target_sources(eproject PRIVATE src/class_extensions.cpp)
+target_sources(eproject PRIVATE src/class_extensions.cpp src/support.cpp src/platform/catalog.cpp src/platform/desktop_catalog.cpp src/platform/ui_catalog.cpp)
 add_library(ert STATIC src/runtime.cpp src/gb.cpp src/libs/iext_rows.cpp src/libs/items.cpp src/libs/images.cpp src/libs/window.cpp src/libs/filecontrols.cpp src/libs/files.cpp src/libs/regex.cpp src/libs/pinyin.cpp src/libs/bytes.cpp src/libs/data.cpp src/libs/calendar.cpp src/libs/dates.cpp src/libs/datecontrols.cpp src/libs/events.cpp src/libs/editbox.cpp src/libs/extra.cpp src/libs/lists.cpp)
-target_sources(ert PRIVATE src/libs/extensions.cpp src/debug_runtime.cpp src/libs/media.cpp src/libs/picture.cpp src/libs/canvas.cpp src/libs/printer.cpp src/libs/drawing.cpp src/libs/fonts.cpp src/libs/profile.cpp src/libs/preferences.cpp src/libs/special.cpp src/libs/sprite.cpp src/libs/animation_layout.cpp src/libs/animation.cpp)
+target_sources(ert PRIVATE src/platform/desktop.cpp src/platform/text.cpp src/platform/ui.cpp src/libs/extensions.cpp src/debug_runtime.cpp src/libs/media.cpp src/libs/picture.cpp src/libs/canvas.cpp src/libs/printer.cpp src/libs/drawing.cpp src/libs/fonts.cpp src/libs/profile.cpp src/libs/preferences.cpp src/libs/special.cpp src/libs/sprite.cpp src/libs/animation_layout.cpp src/libs/animation.cpp)
 target_sources(ert PRIVATE src/libs/calc.cpp src/libs/matrix.cpp src/libs/fourier.cpp src/libs/fitting.cpp
                            src/libs/calculus.cpp src/libs/special_math.cpp src/libs/desktop.cpp)
 if(WIN32)
@@ -71,14 +71,10 @@ endif()
 # Keep the SDK metadata, runtime implementation and integration test for
 # each port together. The runtime alone links to toolkit-specific backends.
 set(ecc_native_ports
-    iext5
-    iext6
-    logo
-    chart
-    grid
-    mysql
-    threads
-    bitmap cncnv commobj console edb imageconvert ipc sqlite structures xml zip
+    codeedit
+    figures
+    bitmap chart commobj console edb grid iext5 iext6 imageconvert ipc
+    logo mysql sqlite structures threads xml zip
 )
 foreach(port IN LISTS ecc_native_ports)
     target_sources(eproject PRIVATE src/libs/${port}_catalog.cpp)
@@ -139,6 +135,35 @@ target_compile_definitions(efront PRIVATE
     ECC_QT_GUI="$<TARGET_LINKER_FILE:Qt5::Gui>"
     ECC_QT_NETWORK="$<TARGET_LINKER_FILE:Qt5::Network>"
     ECC_QT_CORE="$<TARGET_LINKER_FILE:Qt5::Core>")
+# Build support libraries from their public Easy Language sources. This
+# compiler emits an object without needing a runtime archive to link it.
+set(ecc_source_ports eAPI cncnv xplib shellEx)
+list(JOIN ecc_source_ports "," ecc_support_names)
+target_compile_definitions(eproject PRIVATE ECC_SUPPORT_NAMES="${ecc_support_names}"
+    ECC_SUPPORT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/support")
+add_executable(ecc_supportc src/main.cpp)
+target_link_libraries(ecc_supportc PRIVATE efront)
+foreach(port IN LISTS ecc_source_ports)
+    set(project_dir "${CMAKE_CURRENT_SOURCE_DIR}/support/${port}")
+    set(entry "${project_dir}/${port}.eproj")
+    file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${project_dir}/*.ecc")
+    # Ship sources with the compiler and IDE so that moving the kit keeps
+    # definition navigation working. Only include projects built into ert.
+    foreach(input IN ITEMS "${entry}" ${sources})
+        file(RELATIVE_PATH relative "${CMAKE_CURRENT_SOURCE_DIR}/support" "${input}")
+        configure_file("${input}" "support/${relative}" COPYONLY)
+        foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+            configure_file("${input}" "${config}/support/${relative}" COPYONLY)
+        endforeach()
+    endforeach()
+    set(obj "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/ert.support/$<CONFIG>/${port}${CMAKE_CXX_OUTPUT_EXTENSION}")
+    add_custom_command(OUTPUT "${obj}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/ert.support/$<CONFIG>"
+        COMMAND "$<TARGET_FILE:ecc_supportc>" object "${entry}" "${obj}" --replace-output
+        DEPENDS ecc_supportc "${entry}" ${sources}
+        COMMENT "ECC support library ${port}" VERBATIM)
+    target_sources(ert PRIVATE "${obj}")
+endforeach()
 add_executable(ecc src/main.cpp)
 target_link_libraries(ecc PRIVATE efront)
 add_dependencies(ecc ert)
@@ -177,6 +202,8 @@ if(APPLE)
               "$<TARGET_BUNDLE_DIR:eide_app>/Contents/Info.plist"
       COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ecc> $<TARGET_FILE:ert> "${easy_config}"
               "$<TARGET_FILE_DIR:eide_app>/"
+      COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_FILE_DIR:ecc>/support"
+              "$<TARGET_FILE_DIR:eide_app>/support"
       DEPENDS eide_app ecc ert VERBATIM)
 endif()
 include(CTest)
@@ -186,7 +213,7 @@ if(BUILD_TESTING)
   target_link_libraries(e_tests PRIVATE efront)
   add_dependencies(e_tests ecc)
   add_test(NAME core COMMAND e_tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-  add_executable(e_port_tests tests/ports.cpp)
+  add_executable(e_port_tests tests/ports.cpp tests/port_support.cpp tests/port_eapi.cpp tests/port_cncnv.cpp tests/port_shellex.cpp tests/port_xp.cpp)
   foreach(port IN LISTS ecc_native_ports)
     target_sources(e_port_tests PRIVATE tests/port_${port}.cpp)
   endforeach()
@@ -194,6 +221,10 @@ if(BUILD_TESTING)
   add_dependencies(e_port_tests ecc)
   add_test(NAME native_ports COMMAND e_port_tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
   set_tests_properties(native_ports PROPERTIES TIMEOUT 240 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_test(NAME cmake_support COMMAND "${CMAKE_COMMAND}" "-DKIT=$<TARGET_FILE_DIR:ecc>"
+      "-DGENERATOR=${CMAKE_GENERATOR}" "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake_support.cmake")
+  set_tests_properties(cmake_support PROPERTIES TIMEOUT 240)
   add_executable(e_class_tests tests/classes.cpp)
   target_link_libraries(e_class_tests PRIVATE efront)
   add_dependencies(e_class_tests ecc)

@@ -36,12 +36,13 @@ struct Parameter {
     T t, elem;
     bool ref,optional;
     bool indirect=false; // Explicit references, arrays and user-defined types.
+    bool flexible=false; // Public SDK argument accepts one value or an array.
 };
 struct Proc {
     const Method *method=nullptr;
     Function *fn=nullptr;
     Str unit;
-    T ret=Void;
+    T ret=Void,returnElement=Void;
     T owner=Void;
     int dispatch=-1;
     QVector<Parameter> params;
@@ -55,6 +56,7 @@ struct NativeCommand {
     Str symbol,lib,name;
     Library::Signature::Abi abi;
     QMap<Id,T> types;
+    bool source=false;
 };
 struct NativeType {
     Str name;
@@ -99,6 +101,7 @@ struct Generator {
     QMap<Str,Proc> methods;
     QMap<Str,Foreign> imports;
     QMap<Str,NativeCommand> nativeCommands;
+    QStringList sourceLibraries;
     QMap<T,NativeType> nativeTypes;
     QMap<Str,QJsonValue> libraryConstants;
     QMap<Str,Str> unported;
@@ -172,6 +175,9 @@ struct Generator {
     V invokeExternal(const Foreign &target,const QVector<Expr> &args);
     void addLibrary(const Library &lib);
     V special(const Str &name,const QVector<Expr> &args);
+    Value *checkedCallback(const Expr &arg);
+    V invokeSource(const NativeCommand &cmd,const QVector<Expr> &args);
+    void supportLifetime();
     V invokeNative(const NativeCommand &command,const QVector<Expr> &args,Value *object=nullptr);
     void body(Proc &f);
     void mainFunction();

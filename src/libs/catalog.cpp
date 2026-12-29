@@ -1,4 +1,5 @@
 #include "catalog.hpp"
+#include "../support.hpp"
 
 namespace e {
 void widgetInterface(Library &lib);
@@ -391,7 +392,8 @@ const QSet<Str> &nativeWidgets() {
 }
 
 static const QVector<Library> &ports() {
-    static const QVector<Library> catalog{calendar(),widgets(1),widgets(2),widgets(3),encodings(),dataProcessing(),
+    static const auto catalog=[] {
+        QVector<Library> entries{calendar(),widgets(1),widgets(2),widgets(3),encodings(),dataProcessing(),
                                           regularExpressions(false),regularExpressions(true),special(),calculation(),desktop(),
                                           catalog::sqliteLibrary(true),catalog::sqliteLibrary(false),
                                           catalog::structuresLibrary(),
@@ -400,7 +402,7 @@ static const QVector<Library> &ports() {
                                           catalog::zipLibrary(),
                                           catalog::consoleLibrary(),
                                           catalog::imageconvertLibrary(),
-                                          catalog::cncnvLibrary(),
+                                          catalog::platformLibrary(),
                                           catalog::edbLibrary(),
                                           catalog::ipcLibrary(),
                                           catalog::threadsLibrary(),
@@ -410,7 +412,12 @@ static const QVector<Library> &ports() {
                                           catalog::logoLibrary(),
                                           catalog::iext6Library(),
                                           catalog::iext5Library(),
+                                          catalog::figuresLibrary(),
+                                          catalog::codeeditLibrary(),
                                           catalog::xmlLibrary()};
+        addBundledSupport(entries);
+        return entries;
+    }();
     return catalog;
 }
 QStringList nativeLibraryNames() {

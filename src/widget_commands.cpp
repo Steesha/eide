@@ -34,6 +34,7 @@ V Generator::itemCommand(V object,const Expr &call) {
     for(auto i:api.members.value(index)) if(api.commands[i]==call.text) {op=i;break;}
     auto name=object.widget+"."+call.text;
     require(op>=0,"未知组件方法 "+name);
+    if(api.unavailableCommands.contains(op)) fail(name+" "+api.unavailableCommands.value(op));
     if(printer && op>=634 && op<=637) fail(name+" 依赖 Windows 打印机驱动的纸张管理接口");
     if((canvas && op==280) || (printer && op==306)) fail("取设备句柄需要 Windows 设备上下文，64 位目标不可用");
     auto signature=api.signatures.value(op);
@@ -58,11 +59,25 @@ V Generator::itemCommand(V object,const Expr &call) {
             int at=qMin(i,signature.args.size()-1);
             bool scalarOrArray=signature.abi && (signature.abi->parameters.value(at).flags&64);
             bool fractional=extension && (spec.contains(" 双精度小数型") || spec.contains(" 小数型"));
-            auto value=(spec.contains("字节集") || (generic && args[i].kind==Expr::Array))?
+            if(extension && spec.contains(" 整数型 参考") && !spec.contains(" 数组")) {
+                auto actual=address(args.at(i));
+                require(actual.t==Int && actual.addr,name+" 需要整数型变量 "+spec);
+                b.CreateStore(actual.addr,b.CreateInBoundsGEP(table,refs,{b.getInt32(0),b.getInt32(i)}));
+                tags[i]='r';
+                numbers<<number;
+                continue;
+            }
+            bool octets=extension && spec.contains(" 字节型") && (spec.contains(" 数组") ||
+                (signature.abi && (signature.abi->parameters.value(at).flags&8)));
+            auto value=octets && args[i].kind==Expr::Array?arrayLiteral(args[i],Byte):
+                (spec.contains("字节集") || (generic && args[i].kind==Expr::Array))?
                 binaryLiteral(args[i]):expr(args[i]);
             bool string=spec.contains("文本型");
             char tag='i';
-            if(generic && value.t==Widget) tag='w';
+            if(octets) {
+                require(value.t==Array && value.elem==Byte,name+" 需要字节型数组");
+                tag='B';
+            } else if(generic && value.t==Widget) tag='w';
             else if(generic && scalarOrArray && value.t==Array && value.elem==Widget) tag='W';
             else if(generic || fractional) {
                 if(fractional) value=convert(value,Real);
@@ -119,6 +134,7 @@ V Generator::itemCommand(V object,const Expr &call) {
     if(signature.result=="文本型") return managedCall("e_item_object",params);
     auto result=runtime("e_item_number",type(Int),params);
     if(signature.result.isEmpty()) return {};
+    if(signature.result=="字节型") return convert({Int,result},Byte);
     require(signature.result=="逻辑型" || signature.result=="整数型","未知返回类型 "+signature.result);
     return signature.result=="逻辑型"?convert({Int,result},Bool):V{Int,result};
 }

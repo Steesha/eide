@@ -1182,6 +1182,194 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         w.closeProject();flush();
         check(w.libraryPages.isEmpty() && w.libraryOrigins.isEmpty() && w.history.isEmpty() && !w.docs->count(),
               "关闭工程同步释放外部浏览状态");
+
+        saveFile(app,".版本 2\n.支持库 cncnv\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     "调试输出 (内码转换 (“测试”, 0))\n返回 (0)\n");
+        w.open(app,false);
+        caller=w.editor();
+        for(bool keyboard:{true,false}) {
+            auto point=locate(5,"内码转换");
+            if(keyboard) ctrl(Qt::Key_B);
+            else QTest::mouseDClick(caller->textEdit()->viewport(),Qt::LeftButton,Qt::ShiftModifier,point);
+            flush();
+            auto text=w.editor()->textEdit();
+            check(w.editor()!=caller && text->isReadOnly() && QFileInfo(w.currentFile()).isAbsolute() &&
+                  text->textCursor().block().text().startsWith(".子程序 内码转换,") &&
+                  w.editor()->findChild<QLabel*>("librarySource")->text().contains("cncnv"),
+                  "Ctrl+B 和 Shift 双击均可查看内置 cncnv 的真实实现");
+            ctrl(Qt::Key_J);
+            check(w.editor()==caller && caller->currentWord()=="内码转换" && !w.modified && w.canSaveSingleSource(),
+                  "Ctrl+J 从内置支持库返回调用点");
+        }
+        w.closeProject();
+    }
+    static void supportProject() {
+        BuildDirectory temp;
+        check(temp.isValid(),"支持库工程临时目录");
+        Workbench w;
+        w.show();flush();
+        bool chosen=false;
+        QTimer::singleShot(0,&w,[&] {
+            auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dialog) return;
+            auto types=dialog->findChild<QListWidget*>("projectTypes");
+            auto name=dialog->findChild<QLineEdit*>("projectName");
+            auto items=types?types->findItems("支持库",Qt::MatchExactly):QList<QListWidgetItem*>{};
+            if(name && items.size()==1) {
+                types->setCurrentItem(items.first());name->setText("数值");chosen=true;
+            }
+            dialog->accept();
+        });
+        w.newProject();flush();
+        check(chosen && isSupport(w.project) && w.project.index["库版本"]=="1.0" &&
+              w.editor() && w.editor()->source().contains("整数型, 公开") && !w.editor()->source().contains("_启动子程序") &&
+              !w.runAction->isEnabled() && !w.stepIntoAction->isEnabled() && !w.stepOverAction->isEnabled() &&
+              !w.runToAction->isEnabled() && !w.findChild<QAction*>("cmakeRun")->isEnabled() &&
+              !w.findChild<QAction*>("insertWindow")->isEnabled() && !w.findChild<QAction*>("exportOriginal")->isEnabled(),
+              "支持库模板提供公开命令，禁止作为程序运行、插入窗口或导出原格式");
+
+        auto saveAs=[&](const Str &dir,const Str &name) {
+            check(QDir().mkpath(dir),"创建另存目录");
+            QTimer prompts;
+            int steps=0;
+            QObject::connect(&prompts,&QTimer::timeout,&w,[&] {
+                auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!dialog) return;
+                if(steps==0 && qobject_cast<QFileDialog*>(dialog)) {
+                    auto file=static_cast<QFileDialog*>(dialog);
+                    file->setDirectory(dir);++steps;dialog->accept();
+                } else if(auto input=qobject_cast<QInputDialog*>(dialog)) {
+                    input->setTextValue(name);++steps;dialog->accept();
+                } else dialog->reject();
+            });
+            prompts.start(30);
+            bool saved=w.save(true);
+            prompts.stop();
+            check(saved && steps==2 && QFileInfo(w.path)==QFileInfo(dir+"/"+name+"/"+name+".eproj"),
+                  "另存工程 "+name);
+            return w.path;
+        };
+        auto source=saveAs(temp.filePath("共享 库"),"数值");
+        check(isSupport(Project::read(source)),"保存后保留支持库类型");
+        auto finish=[&] {
+            QElapsedTimer timer;timer.start();
+            while(w.stopAction->isEnabled() && timer.elapsed()<30000) QTest::qWait(15);
+            auto text=w.log->toPlainText();
+            check(!w.stopAction->isEnabled() && text.contains("退出码 0"),"支持库工程编译\n"+text);
+            return text;
+        };
+        w.checkAction->trigger();finish();
+        bool format=false;
+        auto pick=[&](const Str &file,bool object=false) {
+            format=false;
+            QTimer::singleShot(30,&w,[&,file,object] {
+                auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!dialog) return;
+                if(auto picker=qobject_cast<QFileDialog*>(dialog)) {
+                    format=object?QFileInfo(picker->selectedFiles().value(0)).suffix()==QFileInfo(file).suffix():
+                           picker->selectedNameFilter().contains("*.eproj") && !picker->selectedNameFilter().contains("*.fne");
+                    picker->setDirectory(QFileInfo(file).absolutePath());
+                    picker->selectFile(file);
+                    if(auto edit=picker->findChild<QLineEdit*>("fileNameEdit")) edit->setText(file);
+                    dialog->accept();
+                } else dialog->reject();
+            });
+        };
+#ifdef Q_OS_WIN
+        auto object=temp.filePath("数值.obj");
+#else
+        auto object=temp.filePath("数值.o");
+#endif
+        pick(object,true);w.buildAction->trigger();finish();
+        check(format && QFileInfo(object).size()>0 && !w.runAction->isEnabled(),"直接编译支持库生成本机目标文件");
+
+        auto lib=Project::read(source);
+        lib.index["宏定义"]=Json{{"LIB_ONLY",1}};
+        auto implementation=lib.paths("源码").first();
+        lib.files[implementation].replace(".子程序","#ifdef LIB_ONLY\n#ifndef APP_ONLY\n.子程序").append("#endif\n#endif\n");
+        lib.write(source,true);
+        auto client=Project::create("引用示例",false);
+        client.index["宏定义"]=Json{{"APP_ONLY",1}};
+        client.files[client.paths("源码").first()].replace("返回 (0)","调试输出 (命令1 () ＋ 42)\n返回 (0)");
+        auto entry=temp.filePath("程序/引用示例.eproj");
+        client.write(entry);w.open(entry);
+        check(w.runAction->isEnabled() && w.findChild<QAction*>("insertWindow")->isEnabled() &&
+              w.findChild<QAction*>("exportOriginal")->isEnabled(),"切回普通程序恢复操作");
+        auto action=w.findChild<QAction*>("importSourceLibrary");
+        pick(source);action->trigger();flush();
+        auto references=[&] {return w.project.index.value("源码支持库").toArray();};
+        auto match=Qt::MatchRecursive|Qt::MatchExactly;
+        auto items=w.program->findItems("数值 （源码）",match);
+        check(format && w.modified && references().size()==1 && items.size()==1 &&
+              w.libraries->findItems("命令1",match).size()==1 && w.dependencies.problems().isEmpty(),
+              "从插入菜单引用源码支持库，工程和支持库树显示引用及公开命令");
+        auto copy=saveAs(temp.filePath("另存/新目录"),"程序副本");
+        w.open(copy);flush();
+        auto location=[&] {return QFileInfo(QDir(w.project.root),references().at(0).toString());};
+        check(!w.modified && location()==QFileInfo(source) && QDir::isRelativePath(references().at(0).toString()) &&
+              w.dependencies.problems().isEmpty(),"另存工程后以新目录为基准定位源码支持库");
+        auto caller=w.editor();
+        auto cursor=caller->textEdit()->document()->find("命令1");
+        cursor.setPosition(cursor.selectionStart()+1);
+        caller->textEdit()->setTextCursor(cursor);
+        QApplication::setActiveWindow(&w);caller->textEdit()->setFocus();flush();
+        QTest::keyClick(caller->textEdit(),Qt::Key_B,Qt::ControlModifier);flush();
+        check(w.editor()!=caller && w.editor()->textEdit()->isReadOnly() &&
+              QFileInfo(w.currentFile())==QFileInfo(QDir(lib.root),implementation) &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 命令1"),
+              "用户支持库源码按库自身宏定义解析，并跳转至公开命令的声明");
+        QTest::keyClick(w.editor()->textEdit(),Qt::Key_J,Qt::ControlModifier);flush();
+        check(w.editor()==caller && !w.modified,"从用户源码支持库返回，不影响工程状态");
+        pick(source);action->trigger();flush();
+        check(!w.modified && references().size()==1,"重复引用同一支持库不置脏");
+        w.runAction->trigger();
+        check(finish().contains("42"),"IDE 直接编译程序可调用外部源码支持库");
+
+        auto broken=Project::read(copy);
+        broken.index["源码支持库"]=List{"../未定位/数值.eproj"};
+        broken.write(copy,true);
+        bool details=false;
+        QTimer::singleShot(0,&w,[&] {
+            auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dialog) return;
+            auto table=dialog->findChild<QTreeWidget*>("references");
+            auto info=dialog->findChild<QPlainTextEdit*>("dependencyDetails");
+            auto locate=dialog->findChild<QPushButton*>("locate");
+            details=table && table->currentItem() && table->currentItem()->text(1)=="源码支持库" &&
+                    info && !info->toPlainText().contains("FNE") && info->toPlainText().contains(".eproj");
+            if(locate && locate->isEnabled()) {pick(source);locate->click();}
+            dialog->accept();
+        });
+        w.open(copy);flush();
+        check(details && format && w.modified && location()==QFileInfo(source) && w.dependencies.problems().isEmpty() &&
+              w.save(false),"缺失源码支持库通过 .eproj 选择器定位和保存");
+        for(bool accept:{false,true}) {
+            bool removed=false;
+            QTimer::singleShot(0,&w,[&] {
+                auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!dialog) return;
+                auto table=dialog->findChild<QTreeWidget*>("references");
+                auto remove=dialog->findChild<QPushButton*>("removeDependency");
+                if(table && table->currentItem() && table->currentItem()->text(0)=="数值" && remove && remove->isEnabled()) {
+                    remove->click();removed=table->findItems("数值",match).isEmpty();
+                }
+                if(accept) dialog->accept();else dialog->reject();
+            });
+            items=w.program->findItems("数值 （源码）",match);
+            check(items.size()==1,"工程树保留源码支持库引用");
+            w.program->itemActivated(items.first(),0);flush();
+            check(removed && w.modified==accept && references().isEmpty()==accept && QFileInfo(source).isFile() &&
+                  w.libraries->findItems("命令1",match).isEmpty()==accept,"移除支持库只修改引用，可取消修改");
+        }
+        QTimer::singleShot(0,&w,[&] {
+            auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dialog) return;
+            if(auto add=dialog->findChild<QPushButton*>("addSourceLibrary")) {pick(source);add->click();}
+            dialog->accept();
+        });
+        check(w.manageDependencies() && references().size()==1 && location()==QFileInfo(source) && w.save(false),
+              "依赖管理可重新添加源码支持库");
+        w.close();
     }
     static void searches(const Str &path) {
         Workbench w;
@@ -1667,6 +1855,26 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         click("cmakeCheck");log=finish();
         check(log.contains("退出码 0") && QFileInfo::exists(w.cmake.build+"/modules/Debug/校验.ec") &&
               !log.contains("正在运行"),"易模块检查应使用对应配置的导出目标\n"+log);
+
+        auto lib=Project::createSupport("算法");
+        lib.files[lib.paths("源码").first()].replace("返回 (0)","返回 (SUPPORT_STATUS)");
+        auto source=folder.filePath("源码 支持库/算法.eproj");
+        lib.write(source);
+        w.open(source);
+        click("cmakeCreate");
+        script=QFileInfo(source).absolutePath()+"/CMakeLists.txt";
+        check(readFile(script).contains("easy_add_support_library(support PROJECT") &&
+              !w.findChild<QAction*>("cmakeRun")->isEnabled(),"支持库生成 CMake 静态库目标，禁用运行");
+        saveFile(script,readFile(script)+"\ntarget_compile_definitions(support PRIVATE SUPPORT_STATUS=31)\n");
+        w.cmake.generator=generator;
+        click("useCMake");w.checkAction->trigger();log=finish();
+        check(w.cmake.target=="support" && w.cmake.targets.value("support")=="support" &&
+              log.contains("support_ecc_check") && log.contains("退出码 0") && !log.contains("正在运行"),
+              "支持库目标检查读取 CMake 编译选项\n"+log);
+        w.buildAction->trigger();log=finish();
+        QDirIterator archives(w.cmake.build,{"*算法.a","*算法.lib"},QDir::Files,QDirIterator::Subdirectories);
+        check(log.contains("退出码 0") && !log.contains("正在运行") && archives.hasNext() &&
+              QFileInfo(archives.next()).size()>0,"支持库 CMake 构建生成静态库\n"+log);
         w.close();
     }
     static void openOnly(const Str &path,bool prompt) {
@@ -1768,6 +1976,7 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         unitNavigation();
         mouseNavigation(path);
         libraryNavigation();
+        supportProject();
         searches(path);
         Workbench w;
         w.symbols.settings=EditorSettings{};

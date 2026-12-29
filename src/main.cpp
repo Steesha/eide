@@ -1,5 +1,6 @@
 #include "project.hpp"
 #include "compiler.hpp"
+#include "support.hpp"
 #include "dependencies.hpp"
 #include "lexer.hpp"
 #include "preprocessor.hpp"
@@ -94,7 +95,7 @@ int verify(const Str &path,bool disk) {
 }
 void usage() {
     out<<Str("易语言工具链 · ECC\n")
-       <<Str("  ecc new     <工程.eproj> [--console|--module]\n")
+       <<Str("  ecc new     <工程.eproj> [--console|--module|--support]\n")
        <<Str("  ecc import  <程序.e|模块.ec> <工程.eproj>\n")
        <<Str("  ecc export  <工程.eproj|源码.ecc> <程序.e|模块.ec> [--replace-output]（仅限 .ec）\n")
        <<Str("  ecc inspect <工程或源码>\n")
@@ -105,12 +106,12 @@ void usage() {
        <<Str("  ecc inputs  <工程或源码> [--target 平台-架构] [--json] [--scan]\n")
        <<Str("  ecc cmake   <工程.eproj>\n")
        <<Str("  ecc toolchain --json\n")
-       <<Str("  ecc add     <工程.eproj> <内置库名|支持库.fne|包装库.npk|模块.ec>\n")
+       <<Str("  ecc add     <工程.eproj> <内置库名|支持库.eproj|支持库.fne|包装库.npk|模块.ec>\n")
        <<Str("  ecc source  <工程或源码>\n")
        <<Str("  ecc tokens  <工程或源码> [--json]\n")
        <<Str("  ecc verify  <文件或目录> [--disk]\n")
        <<Str("  ecc library <支持库.fne|包装库.npk> [--types|--json]\n")
-       <<Str("  ecc check   <工程或源码> [--module 模块.ec]\n")
+       <<Str("  ecc check   <工程或源码> [--module 模块.ec] [--support 支持库.eproj]\n")
        <<Str("  ecc ir      <工程或源码> [输出.ll] [--debug]\n")
        <<Str("  ecc object  <工程或源码> <程序.o> [--debug] [--module 模块.ec] [--replace-output]\n")
        <<Str("  ecc build   <工程或源码> <可执行文件> [--debug]\n")
@@ -119,7 +120,8 @@ void usage() {
 struct Options {
     Str path,dest;
     MacroTarget target=MacroTarget::host();
-    QStringList definitions,modules,arguments;
+    QStringList definitions,modules,arguments,supports;
+    bool support=false;
     bool console=false,module=false,json=false,types=false,scan=false,disk=false;
     bool debug=false,replaceOutput=false;
 };
@@ -147,6 +149,9 @@ Options parseOptions(const Str &cmd,const QStringList &args) {
             targetSet=true;
         } else if(acceptsDefines && arg.startsWith("-D")) {
             opt.definitions<<(arg=="-D"?value("-D 需要宏名"):arg.mid(2));
+        } else if(arg=="--support" && cmd=="new") opt.support=true;
+        else if(arg=="--support" && acceptsDefines) {
+            opt.supports<<value("--support 需要支持库工程路径");
         } else if(cmd=="run") {
             // After -- or the first program argument, never consume another compiler option.
             opt.arguments=args.mid(arg=="--"?i:i-1);
@@ -165,7 +170,7 @@ Options parseOptions(const Str &cmd,const QStringList &args) {
         else if(acceptsDest && opt.dest.isEmpty() && !arg.isEmpty() && !arg.startsWith('-')) opt.dest=arg;
         else fail("ecc "+cmd+" 不支持此选项或多余参数 "+arg);
     }
-    require(!opt.console || !opt.module,"新建工程只能选择 --console 或 --module 之一");
+    require(int(opt.console)+int(opt.module)+int(opt.support)<=1,"新建工程只能选择 --console、--module、--support 之一");
     require(!opt.json || !opt.types,"请仅使用 --types 或 --json 之一");
     if(acceptsDest && cmd!="ir") require(!opt.dest.isEmpty(),cmd=="add"?"请指定支持库或模块":"请指定输出路径");
     return opt;
@@ -226,7 +231,7 @@ int run(const QStringList &args) {
     }
     if(cmd=="new") {
         auto name=QFileInfo(path).completeBaseName();
-        auto p=opt.module?Project::createModule(name):Project::create(name,!opt.console);
+        auto p=opt.support?Project::createSupport(name):opt.module?Project::createModule(name):Project::create(name,!opt.console);
         p.write(path);
         out<<Str("已创建 ")<<path<<Qt::endl;
         return 0;
@@ -240,6 +245,7 @@ int run(const QStringList &args) {
         for(const auto &argument:opt.definitions) defineMacro(definitions,argument);
         p.index["宏定义"]=definitions;
     }
+    for(auto &file:opt.supports) addSupport(p,file);
     // CMake module targets can live outside the source tree. Bind
     // their freshly built files for this invocation only.
     for(const auto &file:opt.modules) {
@@ -278,7 +284,8 @@ int run(const QStringList &args) {
         auto inputs=Dependencies::buildInputs(p,path,opt.target,opt.scan);
         if(opt.json)
             out<<Str::fromUtf8(dump({{"inputs",List::fromStringList(inputs)},
-                                     {"kind",p.index["类型"]=="易模块"?"module":"program"}}));
+                                     {"supports",List::fromStringList(sourceProjects(p))},
+                                     {"kind",isSupport(p)?"support":p.index["类型"]=="易模块"?"module":"program"}}));
         else out<<inputs.join("\n")<<Qt::endl;
         return 0;
     }
@@ -298,6 +305,7 @@ int run(const QStringList &args) {
     if(cmd=="add") {
         require(path.endsWith(".eproj",Qt::CaseInsensitive),"请指定 .eproj 工程");
         if(dest.endsWith(".ec",Qt::CaseInsensitive)) Dependencies::addModule(p,dest);
+        else if(dest.endsWith(".eproj",Qt::CaseInsensitive)) addSupport(p,dest);
         else if(dest.endsWith(".fne",Qt::CaseInsensitive) || dest.endsWith(".npk",Qt::CaseInsensitive)) Dependencies::addLibrary(p,dest);
         else Dependencies::addNativeLibrary(p,dest);
         p.write(path,true);

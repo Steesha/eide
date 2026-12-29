@@ -255,6 +255,50 @@ public:
             break;
         }
     }
+    // A CMD_INFO can itself point to an initialized-at-startup ARG_INFO
+    // array. Group the published ranges per section. Only the declared
+    // fields receive values, even when two tables have padding between them.
+    void parameterInitializers(int field) {
+        const auto count=u(field);
+        const auto commands=address(field+4);
+        if(commands<0 || count>8192 || count*36>Id(b.size()-commands)) return;
+        QMap<int,QMap<Id,Id>> groups;
+        for(Id i=0;i<count;++i) {
+            auto pos=commands+int(i)*36;
+            auto n=u(pos+28),base=u(pos+32);
+            if(n<1 || n>1024 || !base || (base&3) || address(pos+32)>=0) continue;
+            const Id length=n*24;
+            for(int j=0;j<sections.size();++j) {
+                auto &s=sections.at(j);
+                if(s.executable || base<s.va) continue;
+                auto rel=base-s.va;
+                if(rel<s.size || rel>s.memory || length>s.memory-rel || base>~Id(0)-length) continue;
+                auto &last=groups[j][base];
+                last=qMax(last,base+length);
+                break;
+            }
+        }
+        constexpr Id maximum=8*1024*1024;
+        Id budget=maximum;
+        for(auto &ranges:groups) {
+            const Id start=ranges.firstKey();
+            Id end=start;
+            for(auto it=ranges.begin();it!=ranges.end();++it) {
+                end=qMax(end,it.value());
+                it.value()=end;
+            }
+            auto length=end-start;
+            if(length>budget || length>Id(INT_MAX-b.size())) continue;
+            budget-=length;
+            int offset=b.size();
+            b.append(Bytes(int(length),0));
+            sections.append({start,length,Id(offset),false,length});
+            constantWrites(offset,start,length,[&](Id delta){
+                auto next=ranges.upperBound(start+delta);
+                return next!=ranges.begin() && (--next).value()>start+delta;
+            });
+        }
+    }
     // Older MSVC support libraries fill LIB_DATA_TYPE_INFO at startup.
     // Recover constants written directly to that table only. For example
     // iext 2.0 at 10001150 fills four initially empty type records. No code
@@ -332,6 +376,7 @@ public:
                 tableInitializers(p);
                 typeInitializers(p+84);
                 commandInitializers(p+100);
+                parameterInitializers(p+100);
                 x.commands=names(p+100,36);
                 x.constants=names(p+132,32,&x.constantEnglish);
                 x.types=names(p+84,56,&x.typeEnglish);

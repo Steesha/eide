@@ -424,7 +424,14 @@ void Workbench::fillLibrary() {
         sdk<<lib;
         auto label=dependency.description;
         if(label.isEmpty()) label=lib.caption.isEmpty()?lib.name:lib.caption;
+        if(label.isEmpty()) label=dependency.name;
         auto root=node(libraries->invisibleRootItem(),label,0);
+        if(sourceReference(dependency)) root->setData(0,Qt::UserRole+5,dependency.key);
+        if(!lib.sourceProject.isEmpty()) {
+            auto doc="源码支持库    "+QDir::toNativeSeparators(lib.sourceProject)+"\nShift+双击或 Ctrl+B 查看命令实现";
+            root->setToolTip(0,doc);
+            root->setData(0,Qt::UserRole,doc);
+        }
         if(sdk.size()==1) root->setExpanded(true);
         if(dependency.missing()) {
             root->setText(0,label+" （未定位）");root->setForeground(0,Qt::darkRed);
@@ -589,7 +596,7 @@ void Workbench::refreshIndex() {
     }
     for(auto &f:project.localResources()) node(assets,QFileInfo(f).fileName(),7,f);
     QVector<QPair<Str,Json>> snapshots;
-    bool hasLibrary=false;
+    bool hasLibrary=!project.index.value("源码支持库").toArray().isEmpty();
     for(const auto &path:project.paths("支持库")) {
         const auto lib=json(project.files.value(path));
         if(lib["名称"].toString().compare("krnln",Qt::CaseInsensitive)) hasLibrary=true;
@@ -599,8 +606,16 @@ void Workbench::refreshIndex() {
         auto libs=node(root,"支持库",0);
         libs->setData(0,Qt::UserRole+4,true);
         QSet<Str> active;
-        for(const auto &d:dependencies.items)
-            if(d.kind==DependencyKind::Library && d.owner.isEmpty()) active.insert(d.key);
+        for(const auto &d:dependencies.items) {
+            if(d.kind!=DependencyKind::Library || !d.owner.isEmpty()) continue;
+            active.insert(d.key);
+            if(!sourceReference(d)) continue;
+            auto item=node(libs,d.name+(d.missing()?" （未定位）":" （源码）"),0);
+            item->setToolTip(0,d.missing()?d.problem:QDir::toNativeSeparators(d.path));
+            item->setData(0,Qt::UserRole+4,true);
+            item->setData(0,Qt::UserRole+5,d.key);
+            if(d.missing()) item->setForeground(0,Qt::darkRed);
+        }
         for(const auto &[f,lib]:snapshots) {
             auto label=lib["说明"].toString();
             if(label.isEmpty()) label=lib["名称"].toString(display(f));
