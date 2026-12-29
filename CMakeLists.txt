@@ -106,7 +106,19 @@ if(APPLE)
   set_target_properties(eide_app PROPERTIES OUTPUT_NAME "易语言"
       MACOSX_BUNDLE_GUI_IDENTIFIER "dev.ecc.eide"
       MACOSX_BUNDLE_BUNDLE_NAME "易语言")
+  # Let Finder offer this application for Easy Language documents, without
+  # claiming ownership of file associations set by the user.
+  set(ECC_DOCUMENTS [=[
+      [
+        {"CFBundleTypeName":"易程序","CFBundleTypeRole":"Editor","CFBundleTypeExtensions":["e"],"LSHandlerRank":"Alternate"},
+        {"CFBundleTypeName":"易模块","CFBundleTypeRole":"Editor","CFBundleTypeExtensions":["ec"],"LSHandlerRank":"Alternate"},
+        {"CFBundleTypeName":"易工程","CFBundleTypeRole":"Editor","CFBundleTypeExtensions":["eproj"],"LSHandlerRank":"Alternate"},
+        {"CFBundleTypeName":"易源码","CFBundleTypeRole":"Editor","CFBundleTypeExtensions":["ecc"],"LSHandlerRank":"Alternate"}
+      ]]=])
+  string(REPLACE "\n" "" ECC_DOCUMENTS "${ECC_DOCUMENTS}")
   add_custom_target(app ALL
+      COMMAND /usr/bin/plutil -replace CFBundleDocumentTypes -json "${ECC_DOCUMENTS}"
+              "$<TARGET_BUNDLE_DIR:eide_app>/Contents/Info.plist"
       COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ecc> $<TARGET_FILE:ert>
               "$<TARGET_FILE_DIR:eide_app>/"
       DEPENDS eide_app ecc ert VERBATIM)

@@ -24,6 +24,41 @@ QIcon toolIcon(int i) {
 }
 }
 
+bool Application::event(QEvent *event) {
+    if(event->type()==QEvent::FileOpen) {
+        auto url=static_cast<QFileOpenEvent*>(event)->url();
+        if(url.isLocalFile()) {
+            requestFile(url.toLocalFile());
+            return true;
+        }
+    }
+    return QApplication::event(event);
+}
+void Application::acceptFiles(Workbench *w) {
+    target=w;
+    drain();
+}
+void Application::requestFile(const Str &file) {
+    if(file.isEmpty()) return;
+    auto path=QFileInfo(file).absoluteFilePath();
+    if(!pending.contains(path)) pending.append(path);
+    drain();
+}
+void Application::drain() {
+    if(!target || opening || pending.isEmpty()) return;
+    QScopedValueRollback<bool> guard(opening,true);
+    while(target && !pending.isEmpty()) {
+        auto file=pending.takeFirst();
+        auto &w=*target;
+        if(w.path.isEmpty() || QFileInfo(file)!=QFileInfo(w.path)) {
+            w.guarded([&]{w.open(file);});
+        }
+        if(w.isMinimized()) w.showNormal();
+        w.raise();
+        w.activateWindow();
+    }
+}
+
 Workbench::Workbench() {
     setObjectName("workbench");
     setWindowIcon(art().strip(619,0));

@@ -486,8 +486,44 @@ public:
         searches(path);
         Workbench w;
         w.symbols.settings=EditorSettings{};
-        w.open(path);w.show();flush();
-        check(w.editor() && w.docs->count()==2 && !w.palettePane->isVisible(),"启动与代码页");
+        auto app=static_cast<Application*>(qApp);
+        QFileOpenEvent first(QUrl::fromLocalFile(path));
+        QApplication::sendEvent(qApp,&first);
+        app->acceptFiles(&w);
+        w.show();flush();
+        check(w.path==path && w.editor() && w.docs->count()==2 && !w.palettePane->isVisible(),"启动文件与代码页");
+        auto before=w.editor();
+        auto request=[&](const Str &file){
+            QFileOpenEvent event(file);
+            QApplication::sendEvent(qApp,&event);
+            flush();
+        };
+        request(temp.filePath("不存在.e"));
+        check(w.path==path && w.editor()==before && !w.log->toPlainText().isEmpty(),"打开失败应保留工程并显示错误");
+        before->textEdit()->appendPlainText("' 未保存的修改");
+        check(w.modified,"输入文本后文档有变动");
+        request(path);
+        check(w.editor()==before && w.editor()->source().contains("未保存的修改"),"重复文件通知应保留编辑内容");
+        bool asked=false;
+        auto answer=[&](QMessageBox::StandardButton value){
+            QTimer::singleShot(0,&w,[&,value]{
+                if(auto box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    asked=true;
+                    box->button(value)->click();
+                }
+            });
+        };
+        auto alternate=temp.filePath("新程序.e");
+        saveFile(alternate,encodeLegacy(Project::create("新程序",true),libraryPath()));
+        answer(QMessageBox::Cancel);
+        request(alternate);
+        check(asked && w.path==path && w.modified && w.editor()==before,"新文件请求可以取消");
+        asked=false;
+        answer(QMessageBox::Discard);
+        request(alternate);
+        check(asked && w.path==alternate && !w.modified && w.editor(),"接收已运行时的易程序文件请求");
+        request(path);
+        check(w.path==path && !w.modified && w.editor(),"切换回工程文件");
         auto editor=w.editor();
         inputLanguage(w.symbols,w.currentFile());
         classicInput(w.symbols,w.currentFile());
@@ -867,7 +903,7 @@ public:
 };
 }
 int main(int argc,char **argv) {
-    QApplication app(argc,argv);
+    e::ide::Application app(argc,argv);
     e::ide::classicStyle(app);
     try {
         auto args=app.arguments();

@@ -121,5 +121,21 @@ public:
     void formView();
     void loadExample();
     friend class UiTest;
+    friend class Application;
+};
+
+// macOS can deliver a file request before the first window is ready or
+// while an earlier request is still waiting for a save/dependency dialog.
+class Application final:public QApplication {
+    QPointer<Workbench> target;
+    QStringList pending;
+    bool opening=false;
+    void drain();
+protected:
+    bool event(QEvent *e) override;
+public:
+    using QApplication::QApplication;
+    void acceptFiles(Workbench *w);
+    void requestFile(const Str &path);
 };
 } // namespace e::ide

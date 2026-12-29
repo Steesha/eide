@@ -1,7 +1,7 @@
 #include "workbench.hpp"
 #include <cstdio>
 int main(int argc,char **argv) {
-    QApplication app(argc,argv);
+    e::ide::Application app(argc,argv);
     app.setApplicationName("易语言");
     e::ide::classicStyle(app);
     try {
@@ -11,8 +11,10 @@ int main(int argc,char **argv) {
         bool form=args.removeAll("--form");
         bool plain=args.removeAll("--source");
         bool project=args.removeAll("--project");
-        if(!args.isEmpty()) window.open(args.first(),!preview);
-        else window.loadExample();
+        if(args.isEmpty()) window.loadExample();
+        else if(preview) window.open(args.first(),false);
+        else app.requestFile(args.first());
+        if(!preview) app.acceptFiles(&window);
         if(form) window.formView();
         if(plain) window.codeView(true);
         if(project) window.findChild<QTabWidget*>("workspace")->setCurrentIndex(1);

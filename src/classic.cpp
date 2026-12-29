@@ -203,7 +203,11 @@ void classicStyle(QApplication &app) {
     palette.setColor(QPalette::Shadow,QColor("#383838"));
     app.setPalette(palette);
     QFont font;
-    font.setFamilies({"SimSun","Songti SC","Noto Serif CJK SC","WenQuanYi Micro Hei","Arial"});
+    const auto installed=QFontDatabase().families();
+    QStringList families;
+    for(auto name:{"SimSun","宋体","Songti SC","Noto Serif CJK SC","WenQuanYi Micro Hei","Arial"})
+        if(installed.contains(name)) families<<name;
+    if(!families.isEmpty()) font.setFamilies(families);
     font.setPixelSize(12);
     app.setFont(font);
     QApplication::setWheelScrollLines(3);
