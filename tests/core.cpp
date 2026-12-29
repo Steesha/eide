@@ -690,6 +690,41 @@ void testFiles() {
     p.add("资源","资源/格式.bin",Bytes::fromHex("39300000D2D7D3EFD1D400010000000000000080A7E44003000000010203"));
     auto memory=run(p);
     test(memory=="真\n30 30\n真\n真\n12345 易语言 真 2015年10月23日 3 真\n真 24\n真 12\n你好 6 世界 42 真\n真 真 真\n","内存文件格式 "+memory);
+    auto edit=Project::create("插入与删除",false);
+    edit.files[edit.paths("源码").first()]=R"ecc(.版本 2
+.程序集 文件
+.子程序 _启动子程序, 整数型
+.局部变量 路径, 文本型
+.局部变量 号, 整数型
+路径 ＝ 取运行目录 () ＋ “\编辑测试.txt”
+修改 (打开内存文件 ())
+修改 (打开文件 (路径, #改读, ))
+号 ＝ 打开文件 (路径, #读入, )
+调试输出 (插入文本 (号, “禁止写入”), 删除数据 (号, 1), 读入文本 (号, 3))
+关闭文件 (号)
+返回 (0)
+.子程序 修改
+.参数 号, 整数型
+写出文本 (号, “abcd”)
+移动读写位置 (号, #文件首, 2)
+调试输出 (插入文本 (号, “甲”, 1), 取读写位置 (号), 取文件长度 (号))
+移到文件首 (号)
+调试输出 (读入文本 (号, 7))
+移到文件首 (号)
+调试输出 (插入字节集 (号, {65}, {66}), 取读写位置 (号), 取文件长度 (号))
+调试输出 (删除数据 (号, 2), 取读写位置 (号), 取文件长度 (号))
+移到文件首 (号)
+调试输出 (插入文本行 (号, “abc”, “xyz”), 取读写位置 (号), 取文件长度 (号))
+移到文件首 (号)
+调试输出 (读入一行 (号), 读入一行 (号), 读入一行 (号))
+移动读写位置 (号, #文件首, 3)
+调试输出 (删除数据 (号, 0), 取读写位置 (号), 删除数据 (号, -1), 取读写位置 (号), 取文件长度 (号))
+调试输出 (删除数据 (号, 200), 取文件长度 (号), 删除数据 (号, 1))
+关闭文件 (号)
+)ecc";
+    auto actual=run(edit);
+    const Str changes="真 5 7\nab甲1cd\n真 2 9\n真 7 7\n真 10 17\nabc xyz AB甲1cd\n真 3 真 3 17\n真 3 真\n";
+    test(actual==changes+changes+"假 假 abc\n","文件插入、删除后的位置和兼容文本字节数 "+actual);
     auto disk=Project::create("磁盘文件",false);
     disk.files[disk.paths("源码").first()]=R"ecc(.版本 2
 .程序集 磁盘测试
@@ -2250,6 +2285,17 @@ void testEnglishNames() {
     test(sdk.constantEnglish==native.constantEnglish && sdk.typeEnglish==native.typeEnglish &&
          native.memberEnglish==sdk.memberEnglish,"无 FNE 时保持属性、类型和常量英文名");
 }
+void testWizardSdk() {
+    const Str file="installed/e/lib/ewizard.fne";
+    if(!QFileInfo::exists(file)) return;
+    const auto sdk=Library::fromFile(file);
+    test(sdk.commands.size()==16 && sdk.signatures.value(1).args==
+         QStringList{"子程序名称 文本型","标记名 文本型","复制到标记名 文本型"} &&
+         sdk.signatures.value(5).args.value(3)=="修改值 通用型" &&
+         sdk.signatures.value(13).args==QStringList{"模板程序数据 字节集","[是否关闭源程序 逻辑型]"} &&
+         sdk.signatures.value(15).args==QStringList{"模块文件名 文本型"},
+         "参数表部分初始化的易向导保留全部参数");
+}
 void testCalcSdk() {
     auto port=nativeLibrary("eCalc");
     test(port.nativeTypes.size()==11 && port.nativeSymbols.size()==97,"数值计算支持库的公开方法数量");
@@ -2407,7 +2453,7 @@ void testLegacy() {
 int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);logOut.setCodec("UTF-8");
     try {
-        testEnglishNames();testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
+        testEnglishNames();testWizardSdk();testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();testModuleInterfaces();testNewModuleExports();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testMacros();testArchitectureGuards();testInheritedNames();testLongIntegers();testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
         testEditBoxes();testPreferences();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testAdjacentLibrary();testDependencies();testLegacyLocations();testVariableExtensions();testResourceExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;

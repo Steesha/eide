@@ -4,8 +4,7 @@
 #include <QtPrintSupport/QPrinterInfo>
 
 namespace e::rt {
-namespace {
-QPageSize paper(const QVariantList &args,const QPageSize &fallback,const QList<QPageSize> &named={}) {
+QPageSize printerPageSize(const QVariantList &args,const QPageSize &fallback,const QList<QPageSize> &named) {
     bool numeric=false;
     auto name=args.value(2).toString();
     int kind=name.toInt(&numeric);
@@ -32,6 +31,7 @@ QPageSize paper(const QVariantList &args,const QPageSize &fallback,const QList<Q
     }
     return {};
 }
+namespace {
 bool option(const QVariantList &args,int i) {return !args.value(i).isValid() || args[i].toInt()!=0;}
 }
 
@@ -108,7 +108,7 @@ bool Printer::begin(const QVariantList &args) {
     if(testing) {
         // Test processes never construct QPrinter or submit anything to a driver.
         if(pdfPath.isEmpty()) return false;
-        auto size=paper(args,QPageSize(QPageSize::A4));
+        auto size=printerPageSize(args,QPageSize(QPageSize::A4));
         if(!size.isValid()) return false;
         j.file=std::make_unique<QSaveFile>(pdfPath);
         if(!j.file->open(QIODevice::WriteOnly)) return false;
@@ -123,7 +123,7 @@ bool Printer::begin(const QVariantList &args) {
         j.printer=std::make_unique<QPrinter>(QPrinter::HighResolution);
         auto &p=*j.printer;
         p.setDocName(name);
-        auto size=paper(args,p.pageLayout().pageSize(),info.supportedPageSizes());
+        auto size=printerPageSize(args,p.pageLayout().pageSize(),info.supportedPageSizes());
         if(!size.isValid()) return false;
         p.setPageSize(size);
         p.setPageOrientation(orientation);

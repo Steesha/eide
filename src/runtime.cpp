@@ -32,6 +32,7 @@
 #include "libs/pinyin.hpp"
 #include "libs/animation.hpp"
 #include "libs/fonts.hpp"
+#include "libs/images.hpp"
 #include "libs/drawing.hpp"
 #include "libs/canvas.hpp"
 #include "libs/printer.hpp"
@@ -281,6 +282,30 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
 } // namespace
 
 extern "C" {
+i32 e_platform_version(i32 detail) {
+#if defined(Q_OS_WIN)
+    if(!detail) return 3;
+    auto os=QOperatingSystemVersion::current();
+    bool workstation=true;
+    OSVERSIONINFOEXW info{};
+    info.dwOSVersionInfoSize=sizeof info;
+    info.wProductType=VER_NT_WORKSTATION;
+    workstation=VerifyVersionInfoW(&info,VER_PRODUCT_TYPE,VerSetConditionMask(0,VER_PRODUCT_TYPE,VER_EQUAL));
+    if(os.majorVersion()>=10) return workstation?5:6;
+    if(os.majorVersion()==6 && os.minorVersion()>=0 && os.minorVersion()<=3) {
+        static const int versions[][2]={{13,14},{12,11},{10,9},{8,7}};
+        return versions[os.minorVersion()][workstation];
+    }
+    return 3;
+#elif defined(Q_OS_LINUX)
+    Q_UNUSED(detail)
+    return 4;
+#else
+    Q_UNUSED(detail)
+    // The legacy enum has no macOS value.
+    return 0;
+#endif
+}
 void e_start(i32 argc,char **argv) {
 #ifdef Q_OS_WIN
     _setmode(_fileno(stdout),_O_BINARY);
@@ -856,6 +881,8 @@ static void constructControl(const QString &name) {
     control->setGeometry(c["左边"].toInt()-shift.x(),c["顶边"].toInt()-shift.y(),
                          qBound(1,c["宽度"].toInt(),16384),qBound(1,c["高度"].toInt(),16384));
     control->setProperty("tag",c["标记"].toString());
+    if(c.contains("数据源")) control->setProperty("_ecc_source",c["数据源"].toString());
+    if(c.contains("数据列")) control->setProperty("_ecc_column",c["数据列"].toVariant().toString());
     if(c.contains("字体数据")) {
         auto font=QByteArray::fromHex(c["字体数据"].toString().toLatin1());
         control->setProperty("_ecc_font",font);
@@ -863,7 +890,8 @@ static void constructControl(const QString &name) {
     }
     if((kind=="按钮" || kind=="选择框" || kind=="单选框") && c.contains("图片"))
         setPictureData(control,"图片",QByteArray::fromBase64(c["图片"].toString().toLatin1()));
-    control->setHidden(design.temporary || kind=="打印机" || kind=="通用对话框" || kind=="动画物体" || !c["可视"].toBool(true));
+    control->setHidden(design.temporary || kind=="打印机" || kind=="超级菜单" || kind=="脚本组件" ||
+        kind=="通用提供者" || kind=="数据库提供者" || kind=="外部数据提供者" || kind=="通用对话框" || kind=="动画物体" || !c["可视"].toBool(true));
     control->setDisabled(c["禁止"].toBool(false));
     if(auto b=qobject_cast<QAbstractButton*>(control)) b->setChecked(c["选中"].toBool(false));
     ui.items[name]=control;
@@ -987,7 +1015,7 @@ static void bindEvent(const QString &name,const QString &evt,EventHandler handle
     if(bindAnimation(obj,evt,handler)) return;
     if(bindItems(obj,evt,handler)) return;
     if(auto button=dynamic_cast<ColorButton*>(obj);button && evt=="颜色被改变") {button->changed=func;return;}
-    if(evt=="创建完毕" || (evt=="反馈事件" && qobject_cast<QLabel*>(obj))) return;
+    if(evt=="创建完毕" || (evt=="托盘事件" && dynamic_cast<Window*>(obj)) || (evt=="反馈事件" && qobject_cast<QLabel*>(obj))) return;
     if(evt=="将被销毁" && !qobject_cast<QWidget*>(obj)) {QObject::connect(ui.app.get(),&QCoreApplication::aboutToQuit,obj,func);return;}
     if(evt=="周期事件") {
         if(auto x=qobject_cast<QTimer*>(obj)) {QObject::connect(x,&QTimer::timeout,func);return;}
@@ -1154,6 +1182,39 @@ i32 e_load_window(const char *target,const char *owner,i32 modal) {
     }
     return 1;
 }
+void e_tray_icon(const char *target,Object *icon,i32 file,i32 handle,Object *hint) {
+    const auto name=QString::fromUtf8(target);
+    auto owner=dynamic_cast<Window*>(ui.get(name));
+    if(!owner) error("置托盘图标需要窗口");
+    auto tray=owner->findChild<QSystemTrayIcon*>("_ecc_tray",Qt::FindDirectChildrenOnly);
+    if(!icon && !handle) {
+        if(tray) {tray->hide();delete tray;}
+        return;
+    }
+    if(ui.options.contains("--ecc-test") || !QSystemTrayIcon::isSystemTrayAvailable()) return;
+    auto data=QByteArray{};
+    if(file) {
+        QFile f(str(icon).replace('\\','/'));
+        if(!f.open(QIODevice::ReadOnly) || f.size()>128*1024*1024) return;
+        data=f.readAll();
+    } else if(icon) data=bytes(icon);
+    const auto image=handle?loadedImage(handle):controlImage(data);
+    if(image.isNull()) return;
+    if(!tray) {
+        tray=new QSystemTrayIcon(owner);
+        tray->setObjectName("_ecc_tray");
+        QObject::connect(tray,&QSystemTrayIcon::activated,owner,[name](QSystemTrayIcon::ActivationReason reason) {
+            int code=reason==QSystemTrayIcon::Trigger?1:reason==QSystemTrayIcon::DoubleClick?2:
+                     reason==QSystemTrayIcon::Context?3:0;
+            if(!code) return;
+            QVariantList args{code};
+            ui.dispatch.invoke(name,"托盘事件",&args);
+        });
+    }
+    tray->setIcon(QIcon(QPixmap::fromImage(image)));
+    tray->setToolTip(str(hint));
+    tray->show();
+}
 void e_popup(const char *target,const char *menuName,i32 x,i32 y) {
     auto name=QString::fromUtf8(target);
     auto value=QString::fromUtf8(menuName);
@@ -1239,6 +1300,9 @@ static Object *rowIndices(const QVariantList &rows) {
 Object *e_list_selection(const char *name) {
     return rowIndices(listCommand(ui.get(QString::fromUtf8(name)),254,0,{},0).toList());
 }
+ComponentValue *e_box(const void *slot,i32 type) {
+    return new ComponentValue(readValue(slot,type));
+}
 ComponentValue *e_box_record(const Record *record,const char *layout) {
     if(!record || record->fields.size()!=std::strlen(layout)) error("组件参数的记录格式不匹配");
     QVariantList fields;
@@ -1254,7 +1318,7 @@ void e_unbox_record(const ComponentValue *value,Record *record,const char *layou
         if(!writeValue(&record->fields[size_t(i)],layout[i],fields.at(i))) error("组件返回的记录字段类型不符");
 }
 void e_unbox(const ComponentValue *value,void *slot,i32 type) {
-    if(!value || !writeValue(slot,type,value->value)) error("组件返回的数据类型无法转换");
+    if(!writeValue(slot,type,value?value->value:QVariant{})) error("通用型数据无法转换");
 }
 static QVariant callItem(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
     QVariantList args;
@@ -1277,7 +1341,7 @@ static QVariant callItem(const char *target,i32 op,const char *tags,const i32 *n
             args<<data;
             break;
         }
-        case 'v':args<<static_cast<ComponentValue*>(refs[i])->value;break;
+        case 'v':args<<(refs[i]?static_cast<ComponentValue*>(refs[i])->value:QVariant{});break;
         case 's':args<<str(refs[i]);break;
         case 'f':args<<encodeFont(refs[i]);break;
         case 'b':args<<bytes(refs[i]);break;
@@ -1334,6 +1398,23 @@ Object *e_item_object(const char *target,i32 op,const char *tags,const i32 *numb
 }
 Object *e_item_indices(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
     return rowIndices(callItem(target,op,tags,numbers,refs).toList());
+}
+const char *e_event_menu(const QVariantList *arguments,i32 index) {
+    auto path=arguments?arguments->value(index).toString():QString{};
+    if(!qobject_cast<QAction*>(ui.items.value(path))) error("菜单事件缺少有效菜单项");
+    return ui.dispatch.identity(path);
+}
+Object *e_item_menus(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
+    const auto rows=callItem(target,op,tags,numbers,refs).toStringList();
+    auto array=new Array(false);
+    array->dims.push_back(rows.size());
+    array->data.resize(size_t(rows.size()));
+    for(int i=0;i<rows.size();++i) {
+        auto path=rows.at(i);
+        if(!qobject_cast<QAction*>(ui.items.value(path))) error("无法识别子菜单 "+path);
+        storeValue(&array->data[i],ui.dispatch.identity(path));
+    }
+    return array;
 }
 Object *e_item_strings(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
     const auto rows=callItem(target,op,tags,numbers,refs).toStringList();

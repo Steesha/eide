@@ -14,13 +14,7 @@
 #include <cstring>
 
 using namespace e::rt;
-namespace {
-using playback::Player;
-constexpr int maxMediaBytes=256*1024*1024,maxFrames=4096,maxFramePixels=8*1024*1024;
-bool validFrame(QSize size) {
-    return size.width()>0 && size.height()>0 && size.width()<=16384 && size.height()<=16384 &&
-           i64(size.width())*size.height()<=maxFramePixels;
-}
+namespace e::rt::playback {
 QString localPath(QString name) {
     name=QDir::fromNativeSeparators(name);
     if(name.isEmpty() || name.contains(QChar::Null) || name.contains("://") || name.contains('\\') ||
@@ -31,6 +25,16 @@ QString localPath(QString name) {
     if(path.size()<3 || path.mid(1,2)!=":/" || path.mid(2).contains(':')) return {};
 #endif
     return info.isSymLink()?QString{}:info.absoluteFilePath();
+}
+} // namespace e::rt::playback
+
+namespace {
+using playback::localPath;
+using playback::Player;
+constexpr int maxMediaBytes=256*1024*1024,maxFrames=4096,maxFramePixels=8*1024*1024;
+bool validFrame(QSize size) {
+    return size.width()>0 && size.height()>0 && size.width()<=16384 && size.height()<=16384 &&
+           i64(size.width())*size.height()<=maxFramePixels;
 }
 QByteArray localData(const QString &name) {
     if(name.isEmpty()) return {};
@@ -279,7 +283,7 @@ struct Player::State final:QObject {
         timer.start(int(qBound<qint64>(1,qRound64((next-t)/factor),INT_MAX)));
         if(frame!=index) show(frame);
     }
-    bool load(const QString &file,bool silent) {
+    bool load(const QString &file,bool silent,bool framesOnly) {
         auto path=localPath(file);
         auto bytes=localData(path);
         if(bytes.isEmpty()) return false;
@@ -305,6 +309,7 @@ struct Player::State final:QObject {
             if(!timeline.raster(bytes,format)) return false;
             status=2;return true;
         }
+        if(framesOnly) return false;
         // Supply an in-memory stream to the backend. Playlists, remote URLs
         // and unrecognized data do not reach a platform media handler.
         bool media=avi || bytes.mid(4,4)=="ftyp" || bytes.startsWith("OggS") || bytes.startsWith("fLaC") ||
@@ -401,9 +406,11 @@ struct Player::State final:QObject {
 };
 Player::Player():state(std::make_unique<State>()){}
 Player::~Player()=default;
-bool Player::open(const QString &path,bool videoOnly) {
+bool Player::open(const QString &path,bool videoOnly) {return loadFile(path,videoOnly,false);}
+bool Player::openFrames(const QString &path) {return loadFile(path,true,true);}
+bool Player::loadFile(const QString &path,bool videoOnly,bool framesOnly) {
     auto next=std::make_unique<State>();
-    if(!next->load(path,videoOnly)) return false;
+    if(!next->load(path,videoOnly,framesOnly)) return false;
     next->receiver=state->receiver;
     next->factor=state->factor;
     next->loop=state->loop;

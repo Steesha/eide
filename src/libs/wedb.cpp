@@ -1,6 +1,8 @@
 #include "../rt_record.hpp"
 #include "pinyin.hpp"
+#include "diskfile.hpp"
 #include "variant.hpp"
+#include "datasource.hpp"
 #include <QtEndian>
 #include <QtWidgets>
 #include <algorithm>
@@ -12,7 +14,6 @@
 #include <cerrno>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
-#include <io.h>
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -870,6 +871,38 @@ i32 lockRows(bool set,Arguments args) {
 }
 #include "wedb_editor.hpp"
 } // namespace
+
+bool e::rt::readDataTable(const QString &name,QStringList &fields,QVector<QVariantList> &rows,QString &reason) {
+    QMutexLocker guard(&mutex);
+    try {
+        constexpr qint64 limit=64*1024*1024;
+        const auto path=filePath(name);
+        const QFileInfo data(path),memo(memoPath(path));
+        if(!data.isFile() || data.isSymLink() || data.isJunction() || memo.isSymLink() || memo.isJunction() ||
+           data.size()>limit || memo.size()>limit-data.size()) fail("请指定有效的本地 WEDB 文件及附属文件");
+        auto table=Table::open(path,{},true,1);
+        int count=table.count(),columns=table.columns.size();
+        if(columns>256 || count>100000 || qint64(count)*columns>500000) fail("数据表超过数据源容量限制");
+        QStringList names;
+        QVector<QVariantList> result;
+        for(const auto &column:table.columns) names<<column.name;
+        qint64 total=0;
+        for(int i=1;i<=count;++i) {
+            if(table.label(i)<0) continue;
+            QVariantList values;
+            for(int j=0;j<columns;++j) {
+                auto value=table.readField(i,j);
+                total+=value.type()==QVariant::ByteArray?value.toByteArray().size():2LL*value.toString().size();
+                if(total>limit) fail("数据表超过数据源容量限制");
+                values<<value;
+            }
+            result.append(values);
+        }
+        fields.swap(names);rows.swap(result);reason.clear();return true;
+    } catch(const Failure &error) {
+        reason=error.message;return false;
+    }
+}
 
 extern "C" {
 Object *e_wedb_scan_begin(i32 op,Object *alias) {return new Scan(op,str(alias));}

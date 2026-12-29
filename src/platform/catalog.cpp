@@ -1,6 +1,7 @@
 #include "../libs/catalog.hpp"
 
 namespace e::catalog {
+void addGeometry(Catalog &c);
 void addDesktopPlatform(Catalog &c);
 void addXmlrpcPlatform(Catalog &c);
 void addGraphicsPlatform(Catalog &c);
@@ -9,6 +10,8 @@ void addDropPlatform(Catalog &c);
 void addPlaybackPlatform(Catalog &c);
 void addOfficePlatform(Catalog &c);
 void addScenePlatform(Catalog &c);
+void addSpeechPlatform(Catalog &c);
+void addMailPlatform(Catalog &c);
 void addUiPlatform(Catalog &c);
 Library platformLibrary() {
     Catalog c("ePlatform","A2476A081CB741D89575F86A0FB77B7B","跨平台系统接口",1,0,1536);
@@ -22,6 +25,7 @@ Library platformLibrary() {
     c.command(4,"系统转换字节编码","e_transcode_run",binary,{{"句柄",integer},{"数据",binary},{"成功",boolean,optional|ref}});
     c.command(5,"系统关闭编码转换","e_transcode_close",boolean,{{"句柄",integer}});
     addDesktopPlatform(c);
+    addGeometry(c);
     addXmlrpcPlatform(c);
     addGraphicsPlatform(c);
     addSurfacesPlatform(c);
@@ -31,6 +35,8 @@ Library platformLibrary() {
     addScenePlatform(c);
     for(auto name:{"平台纹理","平台基础纹理","平台立体纹理","平台立方体纹理"})
         c.objectFamilies.insert(name,"纹理");
+    addSpeechPlatform(c);
+    addMailPlatform(c);
     addUiPlatform(c);
     return c;
 }

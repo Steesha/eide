@@ -102,5 +102,51 @@ void officeTests() {
 调试输出 (文稿.删除幻灯片 (2), 文稿.幻灯片数量, 文稿.删除全部幻灯片 (), 文稿.幻灯片数量)
 应用.退出 ()
 返回 (0))ecc","真 真 真\n真\n真 真\n真 真 3\n真 真 真\n3 28 真 假\n真 真 真 3\n真 真 真 1\n真 2 真 0\n");
+
+    // Replace individual parts of a valid local package. A rejected load must
+    // leave the active document and its selection intact.
+    auto p=Project::create("办公文档边界",false);
+    auto &source=p.files[p.paths("源码").first()];
+    source=R"ecc(.版本 2
+.支持库 eWord2000
+.支持库 eCompress
+.程序集 主程序
+.子程序 _启动子程序, 整数型
+.局部变量 应用, Word程序
+.局部变量 文档, Word文档集
+.局部变量 文件包, ZIP压缩
+.局部变量 原正文, 字节集
+应用.创建 ()
+文档.置程序 (应用)
+文档.输入文本 (0, “保留内容”)
+文档.全选 ()
+文档.保存 (“原件.docx”)
+文件包.解压 (“原件.docx”, “部件”)
+原正文 ＝ 读入文件 (“部件/word/document.xml”)
+文件包.压缩 (“部件”, “完整.docx”)
+调试输出 (文档.打开 (“完整.docx”), 文档.关闭 (), 文档.内容)
+写到文件 (“部件/word/document.xml”, 到字节集 (“<!DOCTYPE document><w:document xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'><w:body/></w:document>”))
+文件包.压缩 (“部件”, “文档类型.docx”)
+调试输出 (文档.打开 (“文档类型.docx”), 文档.取错误信息 () ≠ “”)
+写到文件 (“部件/word/document.xml”, 原正文)
+写到文件 (“部件/word/vbaProject.bin”, {0})
+文件包.压缩 (“部件”, “宏部件.docx”)
+调试输出 (文档.打开 (“宏部件.docx”), 文档.取错误信息 () ≠ “”)
+删除文件 (“部件/word/vbaProject.bin”)
+创建目录 (“部件/word/_rels”)
+写到文件 (“部件/word/_rels/document.xml.rels”, 到字节集 (“<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'><Relationship Id='rId1' Target='other.docx' TargetMode='External' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink'/></Relationships>”))
+文件包.压缩 (“部件”, “外部关系.docx”)
+调试输出 (文档.打开 (“外部关系.docx”), 文档.文档数量, 文档.内容)
+应用.退出 ()
+返回 (0)
+)ecc";
+    expectNative(p,"真 真 保留内容\n假 真\n假 真\n假 1 保留内容\n");
+    source.replace("应用.退出 ()","应用.取程序对象 ()");
+    try {compile(p,Output::Check);}
+    catch(const Error &e) {
+        require(e.message.contains("COM"),"Word 程序对象应有明确的 COM 诊断 "+e.message);
+        return;
+    }
+    fail("不应将 Word COM 对象当成本地文档接口");
 }
 } // namespace e::test

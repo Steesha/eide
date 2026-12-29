@@ -22,7 +22,9 @@ Id publicType(const Library &lib,const QMap<int,Str> &receivers,const Line &line
         if(spelling.isEmpty()) line.error("返回数组需要指定成员类型");
     }
     if(spelling.isEmpty()) return result?0:basicId("整数型");
+    if(spelling=="通用型") return 0x80000000;
     if(spelling=="字体") return 0x10004;
+    if(spelling=="标签" && !result && line.directive=="参数") return 0x1000a;
     auto record=lib.types.indexOf(spelling)+1;
     if(lib.nativeRecords.contains(record) || lib.enums.contains(record)) return Id(record);
     for(auto it=receivers.cbegin();it!=receivers.cend();++it)
@@ -83,6 +85,8 @@ Library sourceInterface(const Project &p,const Str &entry) {
     auto acceptedObjects=p.index["通用对象"].toObject();
     const auto objectTypes=p.index["对象类型"].toObject();
     auto methods=p.index["成员命令"].toObject();
+    require(!p.index.contains("共享成员命令") || p.index["共享成员命令"].isObject(),"共享成员命令应为命令名和类型的映射");
+    auto sharedMethods=p.index["共享成员命令"].toObject();
     require(!p.index.contains("枚举") || p.index["枚举"].isArray(),"枚举必须为数组");
     for(auto value:p.index["枚举"].toArray()) {
         auto type=value.toObject();
@@ -105,7 +109,11 @@ Library sourceInterface(const Project &p,const Str &entry) {
             lib.enums[id][field]=pair[1].toInt();
             lib.enumOrder[id]<<field;
         }
-        require(!lib.enums.value(id).isEmpty(),"枚举缺少成员 "+name);
+        if(type["保留空枚举"].toBool() && type["成员"].isArray() && type["成员"].toArray().isEmpty()) {
+            // Some SDK types are reserved with an explicit empty enum table.
+            lib.enums.insert(id,{});
+            lib.enumOrder.insert(id,{});
+        } else require(!lib.enums.value(id).isEmpty(),"枚举缺少成员 "+name);
     }
     auto variadic=readList(p.index,"可变参数");
     auto extensions=readList(p.index,"扩展命令");
@@ -200,11 +208,11 @@ Library sourceInterface(const Project &p,const Str &entry) {
             current=lib.types.indexOf(line.name())+1;
         if(line.directive=="成员" && current) {
             const auto name=line.name();
-            if(line.fields.value(1)=="子程序指针" || !line.fields.value(2).isEmpty() ||
+            if(!line.fields.value(2).isEmpty() ||
                !line.fields.value(3).isEmpty()) line.error("公开支持库数据类型仅支持值成员 "+name);
             auto id=publicType(lib,receivers,line,false);
             fields[current].append(id);
-            auto type=id==0x10004?Str("字体"):id<65536?lib.types.at(int(id)-1):basicType(id);
+            auto type=id==0x80000000?Str("通用型"):id==0x10004?Str("字体"):id<65536?lib.types.at(int(id)-1):basicType(id);
             if(lib.props[current].contains(name,Qt::CaseInsensitive)) line.error("公开成员重名 "+name);
             lib.memberDefinitions[current][name]={QDir(p.root).absoluteFilePath(line.file),line.number};
             lib.props[current]<<name;
@@ -272,6 +280,20 @@ Library sourceInterface(const Project &p,const Str &entry) {
                 skip=1;
                 lib.sourceOwners[i]=owner;
                 lib.members[owner].append(i);
+                if(sharedMethods.contains(name)) {
+                    const auto more=readList(sharedMethods,name);
+                    sharedMethods.remove(name);
+                    auto family=platform.objectFamilies.value(receivers.value(owner));
+                    if(family.isEmpty() || more.isEmpty()) head.error("共享成员命令需要兼容的平台类型 "+name);
+                    for(const auto &alias:more) {
+                        int index=lib.types.indexOf(alias)+1;
+                        auto key=(alias+"."+path.at(1)).toCaseFolded();
+                        if(!receivers.contains(index) || platform.objectFamilies.value(receivers.value(index))!=family ||
+                           publicNames.contains(key)) head.error("共享成员命令所属类型不兼容或命令重复 "+key);
+                        publicNames.insert(key);
+                        lib.members[index].append(i);
+                    }
+                }
             }
             lib.commands[i]=mapped?exposed.section('.',1):exposed;
             lib.group[i]=mapped?-1:1;
@@ -326,6 +348,7 @@ Library sourceInterface(const Project &p,const Str &entry) {
                     if(!(flags&32)) param.error("值或数组下标应对应一个数组参数");
                     flags|=64;
                 }
+                if(t==0x1000a && (flags&~catalog::optional)) param.error("反馈标签需要标签值参数");
                 if(t==0x80000006 && (flags&~catalog::optional)) param.error("子程序回调需要值参数");
                 if(callbacks.contains(n)) {
                     if(t!=0x80000006) param.error("整数回调需要子程序指针参数");
@@ -334,6 +357,7 @@ Library sourceInterface(const Project &p,const Str &entry) {
                 if(choices.contains(n)) {
                     if(t!=catalog::string || (flags&~catalog::optional)) param.error("名称或索引需要文本型值参数");
                     t=0x80000000;
+                    flags|=catalog::sourceSelector;
                 }
                 Library::Signature::Parameter arg{t,flags};
                 auto candidates=objectArgs.take(Str::number(n));
@@ -351,7 +375,7 @@ Library sourceInterface(const Project &p,const Str &entry) {
                     arg.flags|=catalog::objectArgument;
                 }
                 sig.abi->parameters.append(arg);
-                Str text=params.value(Str::number(n)).toString(param.name())+" "+(t==0x80000000 || !arg.acceptedObjects.isEmpty()?Str("通用型"):t==0x10004?Str("字体"):t<65536?lib.types.value(int(t)-1):basicType(t));
+                Str text=params.value(Str::number(n)).toString(param.name())+" "+(t==0x80000000 || !arg.acceptedObjects.isEmpty()?Str("通用型"):t==0x10004?Str("字体"):t==0x1000a?Str("标签"):t<65536?lib.types.value(int(t)-1):basicType(t));
                 if(implicit.contains(n) && !(flags&4)) param.error("隐式参考需要声明参考参数");
                 if((flags&4) && !(flags&64) && !implicit.contains(n)) text+=" 参考";
                 if((flags&32) && !(flags&64) && !(sig.variadic && n==method.params.size()-skip-1)) text+=" 数组";
@@ -405,6 +429,16 @@ Library sourceInterface(const Project &p,const Str &entry) {
         sig.result=item["返回"].toString();
         sig.english=item["英文名"].toString();
         sig.args=readList(item,"参数");
+        require(!item.contains("默认值") || item["默认值"].isObject(),"不可用命令的默认值应为参数映射 "+qualified);
+        const auto defaults=item["默认值"].toObject();
+        for(auto it=defaults.constBegin();it!=defaults.constEnd();++it) {
+            bool ok=false;
+            int n=it.key().toInt(&ok);
+            require(ok && n>=0 && n<sig.args.size() && sig.args.at(n).startsWith('[') &&
+                    sig.args.at(n).endsWith(']') && (it->isBool() || it->isDouble() || it->isString()),
+                    "默认值的下标须对应可空参数 "+qualified+" "+it.key());
+            sig.defaults[n]=it.value();
+        }
     }
     for(auto &line:source.declarations) {
         if(line.directive!="常量" || !line.fields.value(2).contains("公开")) continue;
@@ -417,6 +451,7 @@ Library sourceInterface(const Project &p,const Str &entry) {
     for(auto it=implicitRefs.constBegin();it!=implicitRefs.constEnd();++it)
         require(lib.sourceCommands.contains(it.key()),"隐式参考找不到公开命令 "+it.key());
     require(acceptedObjects.isEmpty(),"通用对象找不到公开命令 "+acceptedObjects.keys().join("、"));
+    require(sharedMethods.isEmpty(),"共享成员命令找不到原方法 "+sharedMethods.keys().join("、"));
     require(methods.isEmpty(),"找不到成员命令 "+methods.keys().join("、"));
     require(variadic.isEmpty() && extensions.isEmpty(),"找不到公开命令 "+(variadic+extensions).join("、"));
     require(!names.isEmpty() || !lib.constants.isEmpty(),"支持库没有公开命令或常量 "+lib.name);

@@ -4,17 +4,21 @@
 #include <memory>
 
 namespace e::rt::playback {
+QString localPath(QString name);
 // Opening a file never starts an output stream. The image control requests
 // silent video and paints the frames it receives in its own widget.
 class Player final {
     struct State;
     std::unique_ptr<State> state;
+    bool loadFile(const QString &file,bool videoOnly,bool framesOnly);
 public:
     Player();
     ~Player();
     Player(const Player &)=delete;
     Player &operator=(const Player &)=delete;
     bool open(const QString &file,bool videoOnly=false);
+    // Bounded in-memory raster/AVI decoder only. No system media backend.
+    bool openFrames(const QString &file);
     bool close();
     bool video() const;
     int mode() const;

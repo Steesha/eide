@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "native_source.hpp"
 #include "edit_language.hpp"
 #include "libs/advancedtabs.hpp"
 #include "libs/extensions.hpp"
@@ -1150,6 +1151,7 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         check(edit->extraSelections().isEmpty(),"再次高亮时取消标记");
         w.hide();
     }
+#include "ui_datasource.hpp"
     static void libraryNavigation() {
         QTemporaryDir temp;
         check(temp.isValid(),"支持库源码测试目录");
@@ -1303,6 +1305,32 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "从平台实现返回 .ecc 调用点");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && caller->currentWord()=="编码转换" && !w.modified,"沿库内调用链退回工程且未改动");
+        saveFile(app,".版本 2\n.支持库 iext3\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 菜, 卷帘式菜单\n.局部变量 页, 高级选择夹\n"
+                     "菜.加入菜单 (“文件”)\n页.加入子夹 (“编辑”)\n返回 (0)\n");
+        w.open(app,false);
+        caller=w.editor();
+        for(int line:{7,8}) {
+            auto word=line==7?"加入菜单":"加入子夹";
+            auto point=locate(line,word);
+            if(line==7) QTest::mouseDClick(caller->textEdit()->viewport(),Qt::LeftButton,Qt::ShiftModifier,point);
+            else ctrl(Qt::Key_B);
+            flush();
+            auto text=w.editor()->textEdit();
+            check(w.editor()!=caller && text->isReadOnly() &&
+                  w.currentFile().endsWith(line==7?"accordion.cpp":"advancedtabs.cpp") &&
+                  text->textCursor().block().text().trimmed().startsWith(line==7?"case 1:":"case 31:"),
+                  "按实际控件命令定位分派分支 "+Str(word)+" "+w.hint->toPlainText());
+            ctrl(Qt::Key_J);
+            check(w.editor()==caller && caller->currentWord()==word && !w.modified,
+                  "从控件实现退回调用点 "+Str(word));
+        }
+        auto control=nativeLibrary("iext3");
+        auto definition=nativeDefinition(control,1);
+        check(!definition.file.isEmpty() && !nativeDefinitionMatches(definition.file,{},definition.symbol,definition.line),
+              "过期的控件分派位置不应被信任");
+        control.commands[1]="另一条命令";
+        check(nativeDefinition(control,1).file.isEmpty(),"控件快照不能通过相同编号跳入其他命令");
         saveFile(app,".版本 2\n.支持库 Exmlrpc\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      ".局部变量 服务端, 远程服务\n.局部变量 客户端, 请求客户端\n"
                      "服务端.取消息类型 (1)\n客户端.取消息类型 (1)\n返回 (0)\n");
@@ -2149,6 +2177,7 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         projectLifecycle(path,temp.path());
         unitNavigation();
         mouseNavigation(path);
+        dataSourceProperties();
         libraryNavigation();
         supportProject();
         searches(path);

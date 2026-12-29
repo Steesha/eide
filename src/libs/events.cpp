@@ -138,5 +138,6 @@ void e_event_result(QVariantList *args,Object *value) {
 }
 i32 e_event_count(const QVariantList *args) {return args?args->size():0;}
 double e_event_number(const QVariantList *args,i32 i) {return args?args->value(i).toDouble():0;}
+Object *e_event_bytes(const QVariantList *args,i32 i) {return new Text(args?args->value(i).toByteArray():QByteArray{});}
 Object *e_event_text(const QVariantList *args,i32 i) {return text(args?args->value(i).toString():QString{});}
 }

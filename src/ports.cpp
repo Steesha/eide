@@ -26,6 +26,17 @@ void Generator::addLibrary(const Library &lib) {
         (lib.guid.isEmpty() || key(lib.guid)=="d09f2340818511d396f6aaf844c7e325");
     const auto registered=core?catalog::wedbLibrary():nativeLibrary(lib.name,lib.guid);
     const auto &port=lib.sourceProject.isEmpty() || lib.sourceProject==registered.sourceProject?registered:lib;
+    // An .ec and its importing application can both list the same SDK.
+    // They must share one set of native type IDs and component bindings.
+    if(!port.name.isEmpty()) {
+        const auto id=key(port.name);
+        auto linked=linkedPorts.constFind(id);
+        if(linked!=linkedPorts.cend()) {
+            require(*linked==port.sourceProject,"同名支持库来自不同工程 "+port.name);
+            return;
+        }
+        linkedPorts.insert(id,port.sourceProject);
+    }
     const bool sourcePort=!port.sourceProject.isEmpty();
     if(sourcePort && !sourceLibraries.contains(port.name)) sourceLibraries.append(port.name);
     for(const auto i:port.widgetTypes) {
@@ -61,7 +72,6 @@ void Generator::addLibrary(const Library &lib) {
         const auto name=port.types.at(index-1);
         auto qualified=key(lib.name+"."+name);
         auto fields=port.props.value(index),kinds=port.propTypes.value(index);
-        if(core && userTypes.contains(qualified)) continue;
         require(!name.isEmpty() && !userTypes.contains(qualified) && fields.size()==kinds.size(),
                 "支持库数据类型定义错误 "+qualified);
         auto t=T(Named+aggregates.size());
@@ -215,7 +225,8 @@ V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args,Val
     // procedure, including i1 booleans, omitted arguments and array references.
     auto typeOf=[&](Id id) {
         if(cmd.types.contains(id)) return cmd.types.value(id);
-        if(id==0x80000000) return Text;
+        if(id==0x80000000) return Dynamic;
+        if(id==0x1000a) return Widget;
         return id==0x10004?resolve("字体"):resolve(basicType(id),true);
     };
     Method method;
@@ -232,13 +243,15 @@ V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args,Val
         types.push_back(b.getPtrTy());
     }
     for(const auto &arg:cmd.abi.parameters) {
-        Parameter p{cmd.name+" 参数 "+Str::number(target.params.size()+1),typeOf(arg.type),Void,
+        Parameter p{cmd.name+" 参数 "+Str::number(target.params.size()+1),
+                    (arg.flags&catalog::sourceSelector)?Text:typeOf(arg.type),Void,
                     bool(arg.flags&4),bool(arg.flags&2)};
         if(arg.flags&32) {p.elem=p.t;p.t=Array;}
         p.indirect=p.ref || p.t>=Named || p.t==Array;
         p.flexible=arg.flags&64;
         p.integerCallback=arg.flags&catalog::integerCallback;
-        p.selector=arg.type==0x80000000;
+        if(arg.type==0x1000a) p.widget="标签";
+        p.selector=arg.flags&catalog::sourceSelector;
         for(auto accepted:arg.acceptedObjects) p.acceptedObjects<<typeOf(accepted);
         types.push_back(p.indirect?b.getPtrTy():type(p.t));
         if(p.optional) types.push_back(type(Bool));
@@ -357,7 +370,7 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
             continue;
         }
         bool selector=p.type==0x80000000;
-        auto t=selector?Text:nativeType(p.type);
+        auto t=selector && !(p.flags&32)?Text:nativeType(p.type);
         auto message=location+" 的第 "+Str::number(i+1)+" 个参数";
         auto ref=p.flags&4;
         bool absent=i>=args.size() || args.at(i).empty();
@@ -408,7 +421,11 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
             else values.push_back(zero(ref?Pointer:t));
         } else if(p.flags&catalog::recordArgument) {
             auto value=expr(args.at(i));
-            require(value.t>=Named && !aggregates[value.t].isClass,message+" 需要数据类型变量");
+            auto element=(p.flags&32)?value.elem:value.t;
+            require((!(p.flags&32) || value.t==Array) && element>=Named && !aggregates[element].isClass,
+                    message+((p.flags&32)?" 需要记录数组":" 需要数据类型变量"));
+            // As for other arrays, the storage can be resized by the platform
+            // layer. The runtime keeps the record constructor in Array::make.
             values.push_back(value.v);
         } else if(t==Pointer) {
             values.push_back(checkedCallback(args.at(i),p.flags&catalog::integerCallback));

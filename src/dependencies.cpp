@@ -604,7 +604,7 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
             } else if(d.builtin) {
                 if(!use) use.emplace(project);
                 const auto port=nativeLibrary(d.name,d.library.guid);
-                if(!port.sourceProject.isEmpty()) {
+                if(!port.sourceProject.isEmpty() || !port.extensionCommands.isEmpty()) {
                     // Keep SDK-only ordinals for reading old projects, and
                     // supplement the interface with source-defined additions.
                     d.library.implementations=port.implementations;

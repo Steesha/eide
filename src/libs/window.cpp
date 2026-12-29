@@ -78,6 +78,8 @@ QMap<QString,QObject*> Window::menus(const QJsonArray &controls) {
         auto caption=c["标题"].toString();
         auto action=new QAction(caption,this);
         action->setObjectName(c["名称"].toString());
+        action->setProperty("_ecc_path",objectName()+"."+action->objectName());
+        action->setProperty("_ecc_id",c["编号"].toInt(i+1));
         if(caption=="-") action->setSeparator(true);
         if(i+1<list.size() && list.at(i+1)["层次"].toInt()>depth) {
             auto submenu=new QMenu(caption,this);

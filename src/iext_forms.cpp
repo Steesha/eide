@@ -1,5 +1,6 @@
 #include "legacy.hpp"
 #include "libs/iext_rows.hpp"
+#include "libs/menu_design.hpp"
 
 // Many core and extended controls use a fixed property block followed
 // by independent length-prefixed objects. Keep old versions, private bits and
@@ -117,6 +118,20 @@ struct Block {
 };
 } // namespace
 void readExtended(Json &c,const Bytes &data,const Project &p,const List &refs) {
+    if(c["类型"]=="超级菜单") {
+        menu::Design style;
+        if(!style.restore(data)) return;
+        c["配色方案"]=style.scheme;
+        for(int i=0;i<menu::colors.size();++i) c[menu::colors.at(i)]=style.value[i];
+        c["菜单条底图"]=style.background;
+        c["菜单项图片索引"]=style.iconsById();
+        c["字体数据"]=bin(style.fontData);
+        for(auto ref:refs) {
+            auto file=ref.toObject()["资源"].toString();
+            if(!file.isEmpty() && p.files.value(file)==style.images) {c["菜单项图片组"]=file;break;}
+        }
+        return;
+    }
     auto spec=format(c["类型"].toString());
     Block block;
     if(!spec || data.isEmpty() || !block.parse(*spec,data)) return;
@@ -144,6 +159,34 @@ void readExtended(Json &c,const Bytes &data,const Project &p,const List &refs) {
     }
 }
 Bytes writeExtended(const Json &c,const Project &p,const Bytes &data) {
+    if(c["类型"]=="超级菜单") {
+        menu::Design style;
+        if(!data.isEmpty() && !style.restore(data)) return data;
+        if(data.isEmpty() && c.contains("原格式") && !c.contains("配色方案") &&
+           !c.contains("菜单项图片索引") && !c.contains("菜单项图片组") && !c.contains("字体数据") &&
+           !c.contains("菜单条底图") && std::none_of(menu::colors.cbegin(),menu::colors.cend(),
+                                                   [&](const Str &name){return c.contains(name);})) return data;
+        if(c.contains("配色方案") && c["配色方案"].toInt()!=style.scheme) style.select(c["配色方案"].toInt());
+        for(int i=0;i<menu::colors.size();++i) {
+            auto name=menu::colors.at(i);
+            if(c.contains(name)) style.value[i]=c[name].toInt();
+        }
+        if(c.contains("菜单项图片组")) {
+            const auto ref=c["菜单项图片组"].toString();
+            require(ref.isEmpty() || p.paths("资源").contains(ref),"找不到菜单项图片组 "+ref);
+            style.images=p.files.value(ref);
+        }
+        if(c.contains("菜单条底图")) {
+            style.background=c["菜单条底图"].toInt();
+            require(style.background>=-32768 && style.background<=32767,"菜单条底图超出原版编号范围");
+        }
+        if(c.contains("字体数据")) {
+            style.fontData=bytes(c["字体数据"]);
+            require(style.fontData.isEmpty() || style.fontData.size()==60,"菜单项字体记录长度无效");
+        }
+        if(c["菜单项图片索引"].isArray()) style.indices=menu::Design::packed(c["菜单项图片索引"].toArray());
+        return style.encode();
+    }
     auto spec=format(c["类型"].toString());
     Block block;
     if(!spec || !block.parse(*spec,data)) return data;

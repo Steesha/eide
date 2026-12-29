@@ -266,21 +266,36 @@ public:
         for(Id i=0;i<count;++i) {
             auto pos=commands+int(i)*36;
             auto n=u(pos+28),base=u(pos+32);
-            if(n<1 || n>1024 || !base || (base&3) || address(pos+32)>=0) continue;
+            if(n<1 || n>1024 || !base || (base&3)) continue;
             const Id length=n*24;
+            auto offset=address(pos+32);
+            if(offset>=0) {
+                if(length>Id(b.size()-offset)) continue;
+                // In some 2.0 libraries the first entries reside on disk
+                // while the rest of the same ARG_INFO array is zero-filled.
+                bool incomplete=false;
+                for(Id j=0;j<n;++j) if(!u(offset+24*j+12)) {incomplete=true;break;}
+                if(!incomplete) continue;
+            }
             for(int j=0;j<sections.size();++j) {
                 auto &s=sections.at(j);
                 if(s.executable || base<s.va) continue;
                 auto rel=base-s.va;
-                if(rel<s.size || rel>s.memory || length>s.memory-rel || base>~Id(0)-length) continue;
-                auto &last=groups[j][base];
+                if(base>~Id(0)-length) continue;
+                if(offset>=0) {
+                    if(rel>=s.size || length>s.size-rel || quint64(s.file)+rel!=Id(offset)) continue;
+                } else if(rel<s.size || rel>s.memory || length>s.memory-rel) continue;
+                // Never span the gap between an on-disk table and BSS.
+                auto &last=groups[2*j+int(offset>=0)][base];
                 last=qMax(last,base+length);
                 break;
             }
         }
         constexpr Id maximum=8*1024*1024;
         Id budget=maximum;
-        for(auto &ranges:groups) {
+        for(auto group=groups.begin();group!=groups.end();++group) {
+            auto &ranges=group.value();
+            const auto section=sections.at(group.key()/2);
             const Id start=ranges.firstKey();
             Id end=start;
             for(auto it=ranges.begin();it!=ranges.end();++it) {
@@ -290,9 +305,16 @@ public:
             auto length=end-start;
             if(length>budget || length>Id(INT_MAX-b.size())) continue;
             budget-=length;
-            int offset=b.size();
-            b.append(Bytes(int(length),0));
-            sections.append({start,length,Id(offset),false,length});
+            int offset;
+            if(group.key()%2) {
+                const auto absolute=quint64(section.file)+(start-section.va);
+                if(absolute+length>quint64(b.size())) continue;
+                offset=int(absolute);
+            } else {
+                offset=b.size();
+                b.append(Bytes(int(length),0));
+                sections.append({start,length,Id(offset),false,length});
+            }
             constantWrites(offset,start,length,[&](Id delta){
                 auto next=ranges.upperBound(start+delta);
                 return next!=ranges.begin() && (--next).value()>start+delta;
@@ -570,6 +592,7 @@ Library::Signature Library::eventSignature(int type,const Str &event) const {
     if(event=="日期被悬停" || event=="日期被右击")
         return {"",{"农历年, 整数型","农历月, 整数型","农历日, 整数型","是否闰月, 逻辑型"}};
     if(event=="绘画") return {"",{"重画区左边, 整数型","重画区上边, 整数型","重画区右边, 整数型","重画区下边, 整数型"}};
+    if(event=="托盘事件") return {"",{"操作类型, 整数型"}};
     if(event=="反馈事件") return {"整数型",{"参数一, 整数型","参数二, 整数型"}};
     return {};
 }

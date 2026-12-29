@@ -123,6 +123,9 @@ V Generator::itemCommand(V object,const Expr &call) {
                     value.v=slot;
                     tag='t';
                 }
+            } else if(extension && spec.contains(" 菜单")) {
+                require(value.t==Widget && value.widget=="菜单",name+" 需要菜单项");
+                tag='w';
             } else if(extension && spec.contains(" 打印机")) {
                 require(value.t==Widget && value.widget=="打印机",name+" 需要打印机对象");
                 tag='w';
@@ -157,6 +160,11 @@ V Generator::itemCommand(V object,const Expr &call) {
         if(signature.result=="双精度小数型" || signature.result=="小数型")
             return convert({Real,runtime("e_item_real",type(Real),params)},resolve(signature.result));
         if(signature.result=="双精度小数型[]") return managedCall("e_item_reals",params,Array,Real);
+        if(signature.result=="菜单[]") {
+            auto value=managedCall("e_item_menus",params,Array,Widget);
+            value.widget="菜单";
+            return value;
+        }
         if(signature.result=="字体") return managedCall("e_item_font",params,resolve("字体"));
         if(auto rec=recordType(signature.result);rec!=Void) {
             auto value=managedCall("e_item_variant",params,Dynamic);

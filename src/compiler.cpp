@@ -18,6 +18,7 @@ namespace e::ir {
 static const QStringList types{"无返回值","字节型","短整数型","整数型","长整数型","小数型","双精度小数型","逻辑型","日期时间型","文本型","字节集","数组","子程序指针","窗口组件","通用型"};
 T Generator::resolve(const Str &name,bool result) const {
     if(name.isEmpty()) return result?Void:Int;
+    if(name=="通用型") return Dynamic;
     if(name=="字节集型") return Binary;
     if(name=="子程序指针" || name=="子程序指针型") return Pointer;
     if(userTypes.contains(key(name))) return userTypes.value(key(name));
@@ -283,6 +284,7 @@ void Generator::declarations() {
                 Parameter param{key(fields[0]),Int,Void,flags.contains("参考"),flags.contains("可空")};
                 try {param.t=resolve(fields.value(1));}
                 catch(const Error &x) {l.error(x.message);}
+                if(param.t==Widget) param.widget=fields.value(1);
                 if(flags.contains("数组")) {param.elem=param.t;param.t=Array;}
                 param.indirect=param.ref || param.t>=Named || param.t==Array;
                 f.params.append(param);
@@ -308,7 +310,7 @@ void Generator::declarations() {
                     auto &param=f.params[i+int(receiver!=0)];
                     auto arg=signature.abi->parameters.at(i);
                     param.integerCallback=arg.flags&catalog::integerCallback;
-                    param.selector=arg.type==0x80000000;
+                    param.selector=arg.flags&catalog::sourceSelector;
                 }
             }
             require(!symbol.isEmpty(),"找不到公开命令 "+name);
@@ -337,7 +339,7 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
     require(args.size()<=target.params.size(),"参数过多 "+target.method->name());
     SmallVector<Value*,8> values;
     SmallVector<Value*,4> omitted;
-    QVector<QPair<Slot,Value*>> writeback;
+    QVector<QPair<Slot,Value*>> writeback,boxedRefs;
     if(target.owner) {
         if(!object) object=self;
         require(object,"需要类对象 "+target.method->name());
@@ -358,6 +360,11 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
             } else values.push_back(zero(p.t));
         } else if(p.t==Pointer && !p.indirect && target.fn->hasExternalLinkage()) {
             values.push_back(checkedCallback(x,p.integerCallback));
+        } else if(!p.widget.isEmpty() && !p.indirect) {
+            auto value=expr(x);
+            require(value.t==Widget && (value.widget.isEmpty() || value.widget==p.widget),
+                    p.name+" 需要 "+p.widget+" 组件");
+            values.push_back(value.v);
         } else if(!p.acceptedObjects.isEmpty()) {
             auto value=expr(x);
             require(nativeObject(value.t) && p.acceptedObjects.contains(value.t),
@@ -389,6 +396,18 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
                 omitted.push_back(slot);
                 if(p.ref) writeback.append({dst,slot});
             }
+        } else if(p.t==Dynamic && p.ref) {
+            const auto dst=address(x);
+            if(dst.t==Dynamic) values.push_back(dst.addr);
+            else {
+                require(dst.t>=Byte && dst.t<=Binary,"通用型参考参数需要基本类型变量 "+p.name);
+                auto local=alloc(type(Dynamic),"boxed.reference");
+                auto value=convert(load(dst),Dynamic);
+                b.CreateStore(runtime("e_retain",type(Dynamic),{value.v}),local);
+                values.push_back(local);
+                boxedRefs.append({dst,local});
+                omitted.push_back(local);
+            }
         } else if(p.indirect) {
             // Class variables are passed by address even without an explicit
             // 参考 flag. An expression needs its own slot for the call.
@@ -417,6 +436,7 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
     if(object && target.dispatch>=0)
         callee=runtime("e_virtual",b.getPtrTy(),{object,b.getInt32(target.dispatch)});
     auto v=b.CreateCall(target.fn->getFunctionType(),callee,values);
+    for(auto &out:boxedRefs) assign(out.first,load({Dynamic,out.second}));
     for(auto &out:writeback) {
         auto array=b.CreateLoad(type(Array),out.second);
         auto first=runtime("e_slot",type(Pointer),{array,b.getInt32(1),indices({b.getInt32(1)})});
@@ -647,9 +667,16 @@ Toolchain toolchain(bool debug) {
     Q_UNUSED(debug)
     kit.libraries<<Str(ECC_QT_NETWORK);
 #ifdef Q_OS_MACOS
-    kit.libraries<<"-Wl,-framework,CoreFoundation";
+    kit.libraries<<"-Wl,-framework,CoreFoundation"<<"-Wl,-framework,Foundation"
+                 <<"-Wl,-framework,AVFoundation"<<"-lobjc";
 #elif defined(ECC_ICU_I18N)
     kit.libraries<<Str(ECC_ICU_I18N)<<Str(ECC_ICU_CORE);
+#endif
+#ifdef ECC_QT_TTS
+    kit.libraries<<Str(ECC_QT_TTS);
+#endif
+#ifdef ECC_ESPEAK
+    kit.libraries<<Str(ECC_ESPEAK);
 #endif
 #ifdef ECC_QT_GAMEPAD
     kit.libraries<<Str(ECC_QT_GAMEPAD);
@@ -659,7 +686,7 @@ Toolchain toolchain(bool debug) {
 #endif
     kit.libraries<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE);
 #ifdef Q_OS_WIN
-    kit.libraries<<"user32.lib"<<"shell32.lib"<<"ole32.lib"<<"uuid.lib"<<"advapi32.lib";
+    kit.libraries<<"user32.lib"<<"shell32.lib"<<"ole32.lib"<<"uuid.lib"<<"advapi32.lib"<<"sapi.lib";
 #else
     QDir folder=QFileInfo(ECC_QT_CORE).absoluteDir();
 #ifdef Q_OS_MACOS

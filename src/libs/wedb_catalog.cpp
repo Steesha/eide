@@ -1,10 +1,11 @@
 #include "catalog.hpp"
 
 namespace e::catalog {
+void addDataSource(Catalog &c);
 // This table supplies ABI bindings only. The complete krnln SDK catalog
 // remains authoritative for names, argument help and .e command ordinals.
 Library wedbLibrary() {
-    Catalog c("krnln","d09f2340818511d396f6aaf844c7e325","系统核心支持库",5,7,413);
+    Catalog c("krnln","d09f2340818511d396f6aaf844c7e325","系统核心支持库",5,7,577);
     constexpr Id fieldInfo=34,any=0x80000000,number=0x80000601;
     for(int n=1;n<int(fieldInfo);++n) c.types<<Str{};
     c.types<<"字段信息";
@@ -110,6 +111,7 @@ Library wedbLibrary() {
     command(410,"写出缓存","e_wedb_flush",0);
     command(411,"写出所有缓存","e_wedb_flush_all",0);
     command(412,"编辑","e_wedb_edit",0,{{"标题",string,optional},{"编辑方式",integer,optional},fields},true);
+    addDataSource(c);
     return c;
 }
 } // namespace e::catalog

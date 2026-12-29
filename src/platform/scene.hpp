@@ -14,6 +14,7 @@ using namespace e::rt;
 // with a Qt column vector. No graphics-driver objects enter the program ABI.
 struct Device;
 struct Resource;
+struct Program;
 struct Value final:NativeObject {
     int kind;
     std::array<float,16> numbers{};
@@ -80,6 +81,23 @@ struct Material {
     QVector4D diffuse{1,1,1,1},specular,ambient,emissive;
     float power=0;
 };
+inline bool sceneColor(Object *record,QVector4D &value,bool output) {
+    Fields fields(record,4);
+    if(!fields) return false;
+    for(int i=0;i<4;++i) {
+        if(output) fields.put<float>(i,value[i]);
+        else value[i]=fields.get<float>(i);
+    }
+    return true;
+}
+inline bool sceneMaterial(Object *record,Material &m,bool output) {
+    Fields fields(record,5,15);
+    if(!fields || !sceneColor(fields.nested(0),m.diffuse,output) || !sceneColor(fields.nested(1),m.specular,output) ||
+       !sceneColor(fields.nested(2),m.ambient,output) || !sceneColor(fields.nested(3),m.emissive,output)) return false;
+    if(output) fields.put(4,m.power);
+    else m.power=fields.get<float>(4);
+    return true;
+}
 struct Light {
     int type=0;
     QVector4D diffuse,specular,ambient;
@@ -98,9 +116,11 @@ struct State {
     QSet<int> enabled;
     Material material;
     QHash<int,QRgb> palette;
-    int paletteIndex=0,vertexMode=0,fvf=0,stride=0,offset=0;
+    int patchSegments=0,paletteIndex=0,vertexMode=0,fvf=0,stride=0,offset=0;
     Asset vertices,indices;
     QHash<int,Asset> textures;
+    Asset vertexProgram,pixelProgram;
+    QVector<QVector4D> vertexUniforms,pixelUniforms;
 };
 struct Resource {
     std::weak_ptr<Device> owner;
@@ -111,6 +131,7 @@ struct Resource {
     QVector<QRect> dirty;
     std::weak_ptr<Resource> parent;
     std::shared_ptr<State> state;
+    std::shared_ptr<const Program> program;
     Parameters parameters;
     Image page,front;
     Asset vertices,indices;
@@ -126,7 +147,8 @@ struct Device {
     State state;
     std::shared_ptr<State> recording;
     std::unique_ptr<QCursor> cursor;
-    bool cursorShown=true;
+    QPoint cursorPosition;
+    bool cursorShown=true,moveCursor=false;
     bool scene=false;
     QPointer<QWidget> display;
     ~Device();

@@ -8,6 +8,11 @@ namespace e::ir {
 V Generator::convert(V x,T t) {
     require(x.t!=Void && x.v,"需要有返回值的表达式");
     if(t==x.t) return x;
+    if(t==Dynamic && x.t>=Byte && x.t<=Binary) {
+        auto slot=alloc(type(x.t),"boxed.value");
+        b.CreateStore(x.v,slot);
+        return managedCall("e_box",{slot,b.getInt32(x.t)},Dynamic);
+    }
     if(x.t==Dynamic && t>=Byte && t<=Binary) {
         auto value=alloc(type(t),"component.value");
         b.CreateStore(zero(t),value);
@@ -191,14 +196,17 @@ V Generator::expr(const Expr &x) {
 V Generator::arrayLiteral(const Expr &x,T elem) {
     if(x.args.isEmpty() && elem==Void) return literal({},Binary);
     V first;
-    if(!x.args.isEmpty()) first=expr(x.args.first());
+    auto element=[&](const Expr &arg) {
+        return elem==Dynamic && arg.kind==Expr::Array?binaryLiteral(arg):expr(arg);
+    };
+    if(!x.args.isEmpty()) first=element(x.args.first());
     if(elem==Void) elem=first.t;
     require(elem!=Void && elem!=Array,"不支持此数组成员");
     auto array=managedCall("e_array",{b.getInt32(managed(elem)),b.getInt32(1),
                            indices({b.getInt32(x.args.size())}),zero(Pointer)},Array,elem);
     for(int i=0;i<x.args.size();++i) {
         auto slot=runtime("e_slot",type(Text),{array.v,b.getInt32(1),indices({b.getInt32(i+1)})});
-        assign({elem,slot},i?expr(x.args[i]):first);
+        assign({elem,slot},i?element(x.args[i]):first);
     }
     return array;
 }
@@ -289,7 +297,7 @@ V Generator::builtin(const Expr &call) {
         return invokeNative(*it,args);
     }
     static const QSet<Str> implicitWindow{"销毁","取窗口句柄","获取焦点","可有焦点","取用户区宽度","取用户区高度","禁止重画",
-        "允许重画","重画","部分重画","取消重画","刷新显示","移动","调整层次","弹出菜单","激活","置外形图片"};
+        "允许重画","重画","部分重画","取消重画","刷新显示","移动","调整层次","弹出菜单","置托盘图标","弹出托盘菜单","激活","置外形图片"};
     if(proc && implicitWindow.contains(name) && windows.values().contains(proc->unit)) {
         auto member=call;
         member.args[0].kind=Expr::Name;
@@ -466,10 +474,15 @@ V Generator::builtin(const Expr &call) {
         arity(1,3);
         return convert({Int,runtime("e_run_command",type(Int),{s(0),n(1),n(2)})},Bool);
     }
+    if(name=="取操作系统类别" || name=="取操作系统类别2") {
+        arity(0,0);
+        return {Int,runtime("e_platform_version",type(Int),{b.getInt32(name.endsWith('2'))})};
+    }
     static const auto fileCommands=[] {
         Library core;coreSymbols(core);
         QMap<Str,int> table;
         for(int i=134;i<=175;++i) table[core.commands[i]]=i;
+        for(int i=418;i<=421;++i) table[core.commands[i]]=i;
         return table;
     }();
     const int op=fileCommands.value(name);
@@ -493,6 +506,31 @@ V Generator::builtin(const Expr &call) {
         if(op==157) arity(0,0);
         else {arity(1,3);require(exists(0),"打开文件需要文件名");}
         return {Int,runtime("e_open",type(Int),{s(0),n(1,3),n(2,1),b.getInt32(op==157)})};
+    }
+    if(op==421) {
+        arity(2,2);
+        require(exists(0) && exists(1),"删除数据需要文件号和字节数");
+        auto file=n(0);
+        return convert({Int,runtime("e_stream_remove",type(Int),{file,n(1)})},Bool);
+    }
+    if(op>=418 && op<=420) {
+        arity(2,4096);
+        require(exists(0),name+" 需要文件号");
+        auto file=n(0);
+        // The SDK inserts each text line in order, with its own CRLF.
+        Value *success=b.getTrue();
+        for(int i=1;i<args.size();++i) {
+            require(exists(i),name+" 参数不能为空");
+            auto value=op==418?binaryLiteral(args[i]):arg(i);
+            if(op==418) require(value.t==Binary,name+" 需要字节集");
+            else {
+                if(value.t==Binary || value.t==Pointer || value.t>=Native) continue;
+                value=toText(value);
+            }
+            auto result=runtime("e_stream_insert",type(Int),{file,b.getInt32(op),value.v});
+            success=b.CreateAnd(success,b.CreateICmpNE(result,zero(Int)));
+        }
+        return {Bool,success};
     }
     if(op>=158 && op<=175) {
         int lo=op==159?0:op>=160 && op<=162?3:op==165 || op==166 || (op>=168 && op<=172 && op!=169)?2:1;

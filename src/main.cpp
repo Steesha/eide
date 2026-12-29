@@ -1,6 +1,7 @@
 #include "project.hpp"
 #include "compiler.hpp"
 #include "support.hpp"
+#include "libs/catalog.hpp"
 #include "dependencies.hpp"
 #include "lexer.hpp"
 #include "preprocessor.hpp"
@@ -93,6 +94,81 @@ int verify(const Str &path,bool disk) {
        <<total.summary()<<Qt::endl;
     return ok==inputs.size()?0:1;
 }
+// Report entry points the compiler actually knows. A registered widget is
+// deliberately counted separately from callable symbols. Its dispatch table
+// may implement only part of the SDK, and core intrinsics have no ABI entry.
+int portInventory(const Str &path,bool machine) {
+    List entries;
+    int count=0,source=0;
+    auto inspect=[&](const Str &name,const Library *sdk) {
+        auto port=nativeLibrary(name,sdk?sdk->guid:Str{});
+        const bool core=!name.compare("krnln",Qt::CaseInsensitive) &&
+            (!sdk || !sdk->guid.compare(catalog::wedbLibrary().guid,Qt::CaseInsensitive));
+        if(core) port=catalog::wedbLibrary();
+        const bool known=!port.name.isEmpty();
+        const auto &api=sdk?*sdk:port;
+        int visible=0,linked=0,wrappers=0;
+        QStringList widgets;
+        Json reasons;
+        for(int i=0;i<api.commands.size();++i) {
+            const auto &command=api.commands.at(i);
+            auto sig=api.signatures.constFind(i);
+            if(command.isEmpty() || command=="???" ||
+               (sig!=api.signatures.cend() && sig->abi && (sig->abi->flags&12))) continue;
+            ++visible;
+            if(port.commands.value(i)!=command) continue;
+            if(port.unavailableCommands.contains(i)) {
+                reasons[Str::number(i)]=port.unavailableCommands.value(i);
+                continue;
+            }
+            if(port.nativeSymbols.value(i).isEmpty()) continue;
+            ++linked;
+            if(port.implementations.contains(i)) ++wrappers;
+        }
+        for(int i=0;i<api.types.size();++i) {
+            auto type=api.types.at(i);
+            if(type.isEmpty() || !known) continue;
+            if((port.types.value(i)==type && (port.nativeComponents.contains(i+1) || port.widgetTypes.contains(i+1))) ||
+               ((core || name.startsWith("iext",Qt::CaseInsensitive) || name=="CnCalendar") &&
+                nativeWidgets().contains(type))) widgets<<type;
+        }
+        auto mode=!known?Str("仅接口"):core?Str("核心库"):!port.sourceProject.isEmpty()?Str("易语言"):Str("原生");
+        if(known) ++count;
+        if(!port.sourceProject.isEmpty()) ++source;
+        Json item{{"名称",name},{"说明",api.caption},{"实现",mode},{"已接入",known},
+                  {"直接绑定命令",linked},{"源码命令",wrappers},{"组件",List::fromStringList(widgets)}};
+        if(sdk) item["原版公开命令"]=visible;
+        if(!reasons.isEmpty()) item["不可用命令"]=reasons;
+        if(!port.sourceProject.isEmpty()) item["工程"]=port.sourceProject;
+        entries<<item;
+        if(!machine) out<<name<<"\t"<<mode<<"\t"<<linked<<"\t"<<wrappers<<"\t"
+                        <<widgets.join("、")<<"\n";
+    };
+    if(!machine) out<<Str("支持库\t实现\t直接绑定命令\t源码命令\t已注册组件\n");
+    if(path.isEmpty()) {
+        auto names=nativeLibraryNames();
+        names.sort(Qt::CaseInsensitive);
+        for(const auto &name:names) inspect(name,nullptr);
+    } else {
+        QDir dir(path);
+        require(dir.exists(),"找不到支持库目录 "+path);
+        const auto files=dir.entryInfoList({"*.fne"},QDir::Files|QDir::NoSymLinks,QDir::Name|QDir::IgnoreCase);
+        require(!files.isEmpty(),"此目录没有 .fne 支持库 "+path);
+        for(const auto &file:files) {
+            try {
+                const auto sdk=Library::fromFile(file.absoluteFilePath());
+                inspect(file.completeBaseName(),&sdk);
+            } catch(const Error &error) {
+                entries<<Json{{"名称",file.completeBaseName()},{"已接入",false},{"实现","无法读取"},{"错误",error.message}};
+                if(!machine) out<<file.fileName()<<"\t"<<error.message<<"\n";
+            }
+        }
+    }
+    const Str note="接入仅表示已注册。直接绑定命令包含源码命令，不计组件分派和编译器内建操作。具体工程请用 ecc targets 和 ecc check 检查。";
+    if(machine) out<<Str::fromUtf8(dump({{"支持库",entries},{"已接入",count},{"源码支持库",source},{"说明",note}}));
+    else out<<Str("已接入 %1/%2 个库，其中 %3 个提供易语言源码。\n").arg(count).arg(entries.size()).arg(source)<<note<<"\n";
+    return 0;
+}
 void usage() {
     out<<Str("易语言工具链 · ECC\n")
        <<Str("  ecc new     <工程.eproj> [--console|--module|--support]\n")
@@ -110,7 +186,8 @@ void usage() {
        <<Str("  ecc source  <工程或源码>\n")
        <<Str("  ecc tokens  <工程或源码> [--json]\n")
        <<Str("  ecc verify  <文件或目录> [--disk]\n")
-       <<Str("  ecc library <支持库.fne|包装库.npk> [--types|--json]\n")
+       <<Str("  ecc ports   [支持库目录] [--json]\n")
+       <<Str("  ecc library <支持库.fne|包装库.npk|源码支持库.eproj> [--types|--json]\n")
        <<Str("  ecc check   <工程或源码> [--module 模块.ec] [--support 支持库.eproj]\n")
        <<Str("  ecc ir      <工程或源码> [输出.ll] [--debug]\n")
        <<Str("  ecc object  <工程或源码> <程序.o> [--debug] [--module 模块.ec] [--replace-output]\n")
@@ -132,7 +209,9 @@ Options parseOptions(const Str &cmd,const QStringList &args) {
         require(i<args.size() && !args[i].isEmpty() && !args[i].startsWith('-'),message);
         return args.at(i++);
     };
-    if(cmd!="macros" && cmd!="toolchain") opt.path=value("请指定输入文件或工程目录");
+    if(cmd=="ports") {
+        if(i<args.size() && !args[i].startsWith('-')) opt.path=value("请指定支持库目录");
+    } else if(cmd!="macros" && cmd!="toolchain") opt.path=value("请指定输入文件或工程目录");
     const bool emitFile=cmd=="ir" || cmd=="object" || cmd=="build";
     const bool acceptsDest=emitFile || cmd=="import" || cmd=="export" || cmd=="add";
     const bool acceptsDefines=emitFile || cmd=="run" || cmd=="check" || cmd=="export" ||
@@ -161,7 +240,7 @@ Options parseOptions(const Str &cmd,const QStringList &args) {
         } else if(arg=="--module" && cmd=="new") opt.module=true;
         else if(arg=="--console" && cmd=="new") opt.console=true;
         else if(arg=="--types" && cmd=="library") opt.types=true;
-        else if(arg=="--json" && (cmd=="library" || cmd=="inputs" || cmd=="tokens" || cmd=="toolchain")) opt.json=true;
+        else if(arg=="--json" && (cmd=="library" || cmd=="ports" || cmd=="inputs" || cmd=="tokens" || cmd=="toolchain")) opt.json=true;
         else if(arg=="--scan" && cmd=="inputs") opt.scan=true;
         else if(arg=="--disk" && cmd=="verify") opt.disk=true;
         else if(arg=="--debug" && emitFile) opt.debug=true;
@@ -193,8 +272,9 @@ int run(const QStringList &args) {
         return 0;
     }
     if(cmd=="verify") return verify(path,opt.disk);
+    if(cmd=="ports") return portInventory(path,opt.json);
     if(cmd=="library") {
-        auto lib=Library::fromFile(path);
+        auto lib=path.endsWith(".eproj",Qt::CaseInsensitive)?loadSupport(path,MacroTarget::host()):Library::fromFile(path);
         if(opt.json) {
             QSet<Str> names;
             for(auto &list:{lib.commands,lib.constants,lib.types}) for(auto &name:list) names.insert(name);
@@ -216,6 +296,16 @@ int run(const QStringList &args) {
             }
             spec["属性类型"]=properties;
             spec["事件原型"]=events;
+            if(!lib.sourceProject.isEmpty()) {
+                Json definitions,unavailable;
+                for(auto i=lib.implementations.cbegin();i!=lib.implementations.cend();++i)
+                    definitions[Str::number(i.key())]=Json{{"源码",i->file},{"行号",i->line},
+                        {"子程序",lib.sourceCommands.key(i.key())}};
+                for(auto i=lib.unavailableCommands.cbegin();i!=lib.unavailableCommands.cend();++i)
+                    unavailable[Str::number(i.key())]=i.value();
+                spec["实现位置"]=definitions;
+                if(!unavailable.isEmpty()) spec["不可用命令"]=unavailable;
+            }
             out<<Str::fromUtf8(dump(spec));
             return 0;
         }

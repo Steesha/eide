@@ -7,7 +7,7 @@ class TableAccess {
         Readers=maxFile+1,Writers,Transfer,Database,Count,Record,
         Extent=Record+maxRecords-Database
     };
-    QFile file;
+    DiskFile file;
     bool whole=false,append=false;
     QSet<int> records;
     quint64 stamp=0;
@@ -16,7 +16,7 @@ class TableAccess {
         timer.start();
         for(;;) {
 #ifdef Q_OS_WIN
-            auto handle=reinterpret_cast<HANDLE>(_get_osfhandle(file.handle()));
+            auto handle=file.handle();
             OVERLAPPED op{};
             op.Offset=DWORD(offset);
             DWORD flags=LOCKFILE_FAIL_IMMEDIATELY|(exclusive?LOCKFILE_EXCLUSIVE_LOCK:0);
@@ -58,7 +58,7 @@ class TableAccess {
     quint64 modified() {
 #ifdef Q_OS_WIN
         FILETIME changed;
-        auto handle=reinterpret_cast<HANDLE>(_get_osfhandle(file.handle()));
+        auto handle=file.handle();
         if(!GetFileTime(handle,nullptr,nullptr,&changed)) fail("无法读取数据库修改时间");
         return (quint64(changed.dwHighDateTime)<<32)|changed.dwLowDateTime;
 #else
@@ -110,12 +110,18 @@ public:
             if(start<=last) reserve(Record+start-1,last-start+1);
         }
     };
-    TableAccess(const QString &path,bool readOnly,int share):file(path) {
+    TableAccess(const QString &path,bool readOnly,int share) {
         if(share<1 || share>4) fail("数据库共享方式无效");
         if(!QFileInfo(path).isFile()) fail("无法打开数据库文件 "+path);
+        const bool read=readOnly && share==1;
+#ifdef Q_OS_WIN
+        if(!file.open(path,3,read?1:3,0)) fail("无法打开数据库文件 "+path);
+#else
+        file.setFileName(path);
         auto options=QIODevice::ExistingOnly|QIODevice::Unbuffered;
-        if(!file.open((readOnly && share==1?QIODevice::ReadOnly:QIODevice::ReadWrite)|options))
+        if(!file.open((read?QIODevice::ReadOnly:QIODevice::ReadWrite)|options))
             fail("无法打开数据库文件 "+path);
+#endif
         acquire(Readers,1,share==2 || share==4);
         if(!readOnly || share==3) acquire(Writers,1,share==3 || share==4);
     }
@@ -135,7 +141,7 @@ public:
         qint64 size=file.size();
         if(size<0 || size>maxFile || !file.seek(0)) fail("无法读取数据库文件");
         auto bytes=file.read(size+1);
-        if(bytes.size()!=size || file.error()!=QFileDevice::NoError) fail("读取数据库文件失败");
+        if(bytes.size()!=size || file.size()!=size) fail("读取数据库文件失败");
         return bytes;
     }
     void writeTable(const QByteArray &before,const QByteArray &after) {
@@ -146,7 +152,9 @@ public:
         if(after.size()==before.size())
             while(end>begin && before.at(end-1)==after.at(end-1)) --end;
         auto put=[&](const QByteArray &data,int stop) {
+#ifndef Q_OS_WIN
             file.unsetError();
+#endif
             return file.seek(begin) &&
                 (stop==begin || file.write(data.constData()+begin,stop-begin)==stop-begin) &&
                 (file.size()==data.size() || file.resize(data.size())) && file.flush();

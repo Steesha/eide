@@ -11,6 +11,9 @@ constexpr Id integerCallback=0x80000, objectArgument=0x100000;
 constexpr Id writeback=0x200000, omittedOnly=0x400000;
 constexpr Id scanFilter=0x800000, scanValue=0x1000000;
 constexpr Id recordArgument=0x2000000;
+// Some SDK selectors are exposed as 通用型 but the source declaration
+// deliberately accepts a normalized string. Keep the two ABIs distinct.
+constexpr Id sourceSelector=0x4000000;
 struct Parameter {const char *name; Id type; Id flags=0; int initial=0;};
 struct Catalog : Library {
     Catalog(Str name,Str guid,Str caption,int major,int minor,int count) {
@@ -85,4 +88,8 @@ Library htmlviewLibrary();
 Library vclbaseLibrary();
 Library wedbLibrary();
 Library jediLibrary();
+Library captureLibrary();
+Library extmenuLibrary();
+Library oaLibrary();
+Library scriptLibrary();
 } // namespace e::catalog

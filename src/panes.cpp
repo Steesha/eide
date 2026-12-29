@@ -1,5 +1,6 @@
 #include "workbench.hpp"
 #include "libs/drawing.hpp"
+#include "libs/menu_design.hpp"
 
 namespace e::ide {
 namespace {
@@ -46,6 +47,139 @@ QVBoxLayout *dock(QWidget *pane,QAction *action,bool grip=true) {
     return layout;
 }
 const auto baseKeys=Str("名称 备注 左边 顶边 宽度 高度 标记 可视 禁止 鼠标指针").split(' ');
+QStringList boundColumns(Designer *d,const Str &source) {
+    // No file inspection or connection is needed. Reuse columns already
+    // bound in this form, plus known ordinals of an in-memory provider.
+    if(source.isEmpty()) return {};
+    auto controls=d->data()["组件"].toArray();
+    Str provider;
+    QStringList names;
+    for(auto entry:controls) {
+        const auto item=entry.toObject();
+        if(item["类型"]=="数据源" && item["名称"]==source) provider=item["数据提供者"].toString();
+        if(item["数据源"]==source && item.contains("数据列")) names<<item["数据列"].toVariant().toString();
+    }
+    QStringList columns;
+    for(auto entry:controls) {
+        const auto item=entry.toObject();
+        if(item["类型"]!="通用提供者" || item["名称"]!=provider) continue;
+        for(int i=1;i<=qMin(item["初始列数"].toInt(),256);++i) columns<<Str::number(i);
+    }
+    columns<<names;columns.removeAll("");columns.removeDuplicates();
+    return columns;
+}
+QWidget *bindingEditor(Designer *d,const Json &object,const Str &key,std::function<void(QJsonValue)> set) {
+    const auto type=object["类型"].toString();
+    const auto value=object[key];
+    bool bound=type=="编辑框" || type=="标签" || type=="选择框" || type=="图片框" ||
+               type=="日期框" || type=="列表框" || type=="组合框";
+    if(((bound || type=="表格") && key=="数据源") || (type=="数据源" && key=="数据提供者") ||
+       (bound && key=="数据列")) {
+        auto box=new QComboBox;
+        auto text=value.toVariant().toString();
+        box->setFrame(false);
+        if(key=="数据列") {
+            box->setEditable(true);
+            box->setInsertPolicy(QComboBox::NoInsert);
+            box->addItems(boundColumns(d,object["数据源"].toString()));
+            box->setCurrentText(text);
+            box->lineEdit()->setPlaceholderText("列名或列号");
+            box->setToolTip("输入字段名称或从 1 开始的列号");
+            QObject::connect(box->lineEdit(),&QLineEdit::editingFinished,box,[box,set,text] {
+                if(box->currentText()!=text) set(box->currentText());
+            });
+        } else {
+            box->addItem("（无）",QString());
+            for(auto entry:d->data()["组件"].toArray()) {
+                const auto item=entry.toObject();
+                auto kind=item["类型"].toString();
+                bool match=key=="数据源"?kind=="数据源":
+                    (kind=="通用提供者" || kind=="外部数据提供者" || kind=="数据库提供者");
+                if(match) box->addItem(item["名称"].toString(),item["名称"].toString());
+            }
+            if(!text.isEmpty() && box->findData(text)<0) box->addItem(text+"（未找到）",text);
+            box->setCurrentIndex(text.isEmpty()?0:box->findData(text));
+            if(box->count()==1) box->setToolTip("请先在当前窗口放置"+key+"组件");
+        }
+        QObject::connect(box,qOverload<int>(&QComboBox::activated),box,[box,set](int i) {
+            set(box->isEditable()?box->itemText(i):box->itemData(i).toString());
+        });
+        return box;
+    }
+    if(type=="数据库提供者" && key=="数据库密码") {
+        auto info=new QLabel("（不支持）");
+        info->setToolTip("当前仅支持未加密的本地 WEDB 数据库。");
+        return info;
+    }
+    if(type=="外部数据提供者" && key=="查询SQL") {
+        auto edit=new QPushButton(value.toString().isEmpty()?"输入查询…":"编辑查询…");
+        QObject::connect(edit,&QPushButton::clicked,edit,[edit,value,set] {
+            QDialog dialog(edit->window());
+            dialog.setWindowTitle("编辑查询 SQL");dialog.resize(480,260);
+            auto layout=new QVBoxLayout(&dialog);
+            layout->addWidget(new QLabel("运行程序调用刷新或添加时读取查询结果。设计器不会连接数据库。"));
+            auto entry=new QPlainTextEdit(value.toString());
+            entry->setObjectName("dataSourceQuery");
+            entry->setPlaceholderText("SELECT …");
+            entry->setLineWrapMode(QPlainTextEdit::NoWrap);
+            layout->addWidget(entry);
+            auto buttons=new QDialogButtonBox;
+            buttons->addButton("确定",QDialogButtonBox::AcceptRole);
+            buttons->addButton("取消",QDialogButtonBox::RejectRole);
+            QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+            QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+            layout->addWidget(buttons);
+            entry->setFocus();
+            if(dialog.exec()==QDialog::Accepted && entry->toPlainText()!=value.toString()) set(entry->toPlainText());
+        });
+        return edit;
+    }
+    if((type=="外部数据提供者" && key=="连接文本") || (type=="数据库提供者" && key=="数据库文件名")) {
+        auto entry=new QLineEdit(value.toString());
+        entry->setFrame(false);
+        if(key=="连接文本") {
+            entry->setPlaceholderText("QSQLITE:路径");
+            entry->setToolTip("支持 :memory:、QSQLITE:本地路径 和 QODBC:连接文本。工程会保存此文本，请勿填入密码。");
+            if(value.toString().contains('=') && !value.toString().startsWith("QSQLITE:",Qt::CaseInsensitive))
+                entry->setEchoMode(QLineEdit::Password);
+        } else {
+            entry->setPlaceholderText("本地 .edb 路径");
+            entry->setToolTip("输入本地 WEDB 文件名。可使用相对于程序工作目录的路径。");
+        }
+        QObject::connect(entry,&QLineEdit::editingFinished,entry,[entry,set,value] {
+            if(entry->text()!=value.toString()) set(entry->text());
+        });
+        return entry;
+    }
+    const bool sourceFlag=type=="数据源" && (key=="只读" || key=="允许添加" || key=="允许删除");
+    const bool tableFlag=type=="表格" && QStringList{"允许选择块","显示标尺","显示空表格线","禁止调整行高",
+                                                 "禁止调整列宽","允许粘贴扩展"}.contains(key);
+    const bool editFlag=type=="编辑框" && (key=="是否允许多行" || key=="隐藏选择");
+    bool logical=sourceFlag || tableFlag || editFlag;
+    QStringList options;
+    if(logical) options<<"假"<<"真";
+    else if(type=="数据库提供者" && key=="字节集字段处理") options<<"字节集"<<"图片"<<"文本";
+    else if(type=="编辑框") {
+        if(key=="输入方式") options=Str("通常 只读 密码 整数 小数 字节 短整数 整数型 长整数 小数型 双精度小数 日期时间").split(' ');
+        if(key=="转换方式") options<<"不转换"<<"小写"<<"大写";
+        if(key=="滚动条") options<<"无"<<"横向"<<"纵向"<<"横向和纵向";
+        if(key=="对齐方式") options<<"左对齐"<<"居中"<<"右对齐";
+        if(key=="边框") options<<"无边框"<<"凹入式"<<"凸出式"<<"浅凹入式"<<"镜框式"<<"单线边框";
+    }
+    if(options.isEmpty()) return nullptr;
+    auto box=new QComboBox;
+    box->setFrame(false);
+    int index=logical?int(value.toBool(key=="允许添加" || key=="允许删除" || key=="隐藏选择" || key.startsWith("显示") ||
+                                       key.startsWith("允许"))):value.toInt(key=="边框"?1:0);
+    for(int n=0;n<options.size();++n) box->addItem(logical?options[n]:Str::number(n)+". "+options[n],n);
+    if(index<0 || index>=box->count()) {box->addItem(Str::number(index),index);index=box->count()-1;}
+    box->setCurrentIndex(index);
+    QObject::connect(box,qOverload<int>(&QComboBox::activated),box,[box,set,logical](int i) {
+        auto n=box->itemData(i).toInt();
+        set(logical?QJsonValue(bool(n)):QJsonValue(n));
+    });
+    return box;
+}
 const auto boolKeys=Str("接收文本 接收超文本 接收URL 接收文件 离线浏览 静默 多份打印方式 自动重画 播放动画 自动取透明色 旋转跟随 允许碰撞 是否自动折行 可视 禁止 选中 允许选择多项 自动排序 单选 多列 是否允许多行 隐藏选择 控制按钮 最大化按钮 最小化按钮 总在最前 可否移动 "
     "显示加减框 显示连线 显示根部线 允许编辑 始终显示选择项 是否有检查框 自动排列图标 标题自动换行 无表头 表头可单击 "
     "整行选择 显示表格线 表列可拖动 热点跟踪 手形指针 标注非热点 标注热点 平面滚动条 单一选择 平面 上边线 列表方式 允许多行 尺寸调节器 "
@@ -175,7 +309,7 @@ void Workbench::refreshPalette(const QVector<Library> &libs) {
     QSignalBlocker block(componentGroup);
     auto current=componentGroup->currentText();
     componentGroup->clear();
-    componentGroup->addItem("基本组件",Str("指针 编辑框 图片框 外形框 画板 分组框 标签 按钮 选择框 单选框 组合框 列表框 选择列表框 横向滚动条 纵向滚动条 进度条 滑块条 选择夹 影像框 日期框 月历 驱动器框 目录框 文件框 颜色选择器 超级链接框 调节器 通用对话框 时钟 打印机 数据报 客户 服务器 端口 表格 数据源 通用提供者 图形按钮 外部数据库 数据库提供者").split(' '));
+    componentGroup->addItem("基本组件",Str("指针 编辑框 图片框 外形框 画板 分组框 标签 按钮 选择框 单选框 组合框 列表框 选择列表框 横向滚动条 纵向滚动条 进度条 滑块条 选择夹 影像框 日期框 月历 驱动器框 目录框 文件框 颜色选择器 超级链接框 调节器 通用对话框 时钟 打印机 数据报 客户 服务器 端口 表格 数据源 通用提供者 图形按钮 外部数据库 数据库提供者 外部数据提供者").split(' '));
     for(const auto &lib:libs) {
         if(!lib.name.compare("krnln",Qt::CaseInsensitive)) continue;
         QStringList group{"指针"};
@@ -242,7 +376,10 @@ void Workbench::setupProperties() {
         auto text=props->item(row,col)->text();
         guarded([&]{
             QJsonValue v=text;
-            if(numericKeys.contains(key)) {
+            if(numericKeys.contains(key) ||
+               (d->selected()["类型"]=="超级菜单" && (menu::colors.contains(key) || key=="菜单条底图")) ||
+               (d->selected()["类型"]=="表格" && key=="表格线颜色") ||
+               (d->selected()["类型"]=="通用提供者" && (key=="初始行数" || key=="初始列数"))) {
                 bool ok=false;
                 v=text.toInt(&ok);
                 require(ok,"请输入整数");
@@ -295,8 +432,17 @@ void Workbench::refreshProps() {
         caption->setForeground(QColor("#002f89"));
         caption->setBackground(QColor("#d4e4ec"));
         props->setItem(i,0,caption);
-        auto v=c[keys[i]];
+        auto v=c.value(keys[i]);
         auto k=keys[i];
+        if(auto widget=bindingEditor(d,c,k,[this,d,k,selection=d->selectedIndex()](const QJsonValue &value) {
+            if(props->property("updating").toBool() || designer()!=d || d->selectedIndex()!=selection) return;
+            if(d->selected().value(k)!=value) guarded([&]{d->setPropertyValue(k,value);});
+        })) {
+            widget->setObjectName("edit_"+k);
+            widget->setAccessibleName(k);
+            props->setCellWidget(i,1,widget);
+            continue;
+        }
         if(type=="超文本浏览框" && k=="字体大小" && !c.contains(k)) v=2;
         static const auto pictureTypes=Str("按钮 选择框 单选框 图形按钮 图片框 画板 标签 动画框 动画物体 树型框 工具条 超级列表框 状态条 超级按钮 卷帘式菜单 高级选择夹 超级菜单 高级影像框").split(' ');
         static const auto fontTypes=Str("打印机 按钮 选择框 单选框 分组框 标签 编辑框 画板 动画框 动画物体 树型框 工具条 超级列表框 状态条 列表框 组合框 选择列表框 超级链接框 超级编辑框 超级按钮 IP编辑框 高级选择夹 卷帘式菜单").split(' ');
@@ -309,15 +455,34 @@ void Workbench::refreshProps() {
             props->setCellWidget(i,1,button);
             continue;
         }
-        if(k=="字体" && fontTypes.contains(type)) {
+        if(k=="配色方案" && type=="超级菜单") {
+            auto choices=new QComboBox;
+            choices->setObjectName("edit_"+k);
+            choices->addItem("自定义");
+            for(int n=1;n<=6;++n) {
+                QPixmap icon(40,14);
+                QPainter painter(&icon);
+                for(int i=0;i<4;++i) painter.fillRect(10*i,0,10,14,rt::rgbOf(menu::schemes[n-1][i+3]));
+                painter.end();
+                choices->addItem(QIcon(icon),"方案 "+Str::number(n));
+            }
+            choices->setIconSize({40,14});
+            choices->setCurrentIndex(v.toInt(1));
+            connect(choices,qOverload<int>(&QComboBox::activated),this,[this,k](int n){
+                if(auto d=designer()) guarded([&]{d->setPropertyValue(k,n);});
+            });
+            props->setCellWidget(i,1,choices);
+            continue;
+        }
+        if((k=="字体" && fontTypes.contains(type)) || (type=="超级菜单" && k=="菜单项字体")) {
             auto raw=Bytes::fromHex(c["字体数据"].toString().toLatin1());
             auto button=new QPushButton((raw.isEmpty()?Str("（默认）"):rt::logFont(raw,d->font()).family())+" ...");
-            button->setObjectName("edit_字体");
+            button->setObjectName("edit_"+k);
             connect(button,&QPushButton::clicked,this,[this]{guarded([&]{chooseFont();});});
             props->setCellWidget(i,1,button);
             continue;
         }
-        if(k=="菜单" || (k=="项目" && type=="树型框") || (k=="栏目" && type=="状态条") ||
+        if(k=="菜单" || (type=="超级菜单" && k=="菜单项图片索引") || (k=="项目" && type=="树型框") || (k=="栏目" && type=="状态条") ||
             (k=="工具条按钮" && type=="工具条") || (type=="超级列表框" && (k=="报表列" || k=="表项"))) {
             int count=v.toArray().size();
             if(k=="菜单") for(auto item:c["组件"].toArray()) count+=item.toObject()["类型"]=="菜单";

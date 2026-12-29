@@ -65,6 +65,7 @@ public:
     QString byType(const QString &source,const QString &type) const;
     void unlink(const QString &source,const QString &id);
     QString addPicture(const QString &source,const QString &file);
+    QString embedPng(const QString &source,const QByteArray &bytes);
     QImage image(const QString &source,const QString &id) const;
     QString unused(const QString &pattern) const;
 };
@@ -110,6 +111,7 @@ public:
     virtual void draw(QPainter &,const QRectF &,int) const {}
 };
 std::shared_ptr<Node> excelNode(Kind kind);
+QSize worksheetExtent(const std::shared_ptr<Node> &workbook);
 std::shared_ptr<Node> wordNode(Kind kind);
 std::shared_ptr<Node> powerPointNode(Kind kind);
 } // namespace e::office

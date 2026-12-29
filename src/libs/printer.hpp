@@ -4,6 +4,7 @@
 #include <optional>
 
 namespace e::rt {
+QPageSize printerPageSize(const QVariantList &args,const QPageSize &fallback,const QList<QPageSize> &named={});
 class Printer final : public QWidget {
 public:
     Printer(const QJsonObject &props,QWidget *parent,const QStringList &options);

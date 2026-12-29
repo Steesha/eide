@@ -268,6 +268,7 @@ public:
         active=-1;total=0;start={};tail.clear();
     }
     int pageCount() const override {return sheets.size();}
+    QSize extent() const {auto s=current();return s?QSize(s->maxCol,s->maxRow):QSize();}
     int pageIndex() const override {return active;}
     bool go(int index) override {return sheet(index);}
     void draw(QPainter &,const QRectF &,int) const override;
@@ -824,5 +825,9 @@ void Workbook::draw(QPainter &p,const QRectF &rect,int index) const {
 std::shared_ptr<Node> excelNode(Kind kind) {
     if(kind==Kind::Chart) return std::make_shared<Chart>();
     return std::make_shared<Workbook>();
+}
+QSize worksheetExtent(const std::shared_ptr<Node> &workbook) {
+    auto sheet=std::dynamic_pointer_cast<Workbook>(workbook);
+    return sheet?sheet->extent():QSize();
 }
 } // namespace e::office

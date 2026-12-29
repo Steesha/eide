@@ -101,6 +101,7 @@ bool imageInfo(Object *out,const Image &image,int type) {
     return true;
 }
 bool createTexture(Value *device,int w,int h,int depth,int levels,int usage,int format,int pool,Value *out) {
+    if(levels==-1) levels=0;
     if(!device || !device->device || !out || !validSize(w,h) || depth<1 || depth>2048 ||
        levels<0 || pool<0 || pool>3 || (usage&2)) return false;
     int type=out->kind==15?3:out->kind==17?4:out->kind==18?5:0;

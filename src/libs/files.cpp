@@ -1,5 +1,6 @@
 #include "../rt_array.hpp"
 #include "dates.hpp"
+#include "diskfile.hpp"
 #include <QtEndian>
 #include <climits>
 #include <memory>
@@ -68,62 +69,6 @@ public:
         }
     }
 };
-#ifdef Q_OS_WIN
-// The LLVM distribution can require a static CRT while Qt uses the DLL CRT.
-// File descriptors are private to a CRT. Keep the HANDLE in the same layer
-// that opens it, including for reads, writes and byte-range locks.
-class DiskFile {
-    HANDLE file=INVALID_HANDLE_VALUE;
-public:
-    DiskFile()=default;
-    DiskFile(const DiskFile &)=delete;
-    DiskFile &operator=(const DiskFile &)=delete;
-    ~DiskFile() {if(file!=INVALID_HANDLE_VALUE) CloseHandle(file);}
-    HANDLE handle() const {return file;}
-    bool open(const QString &name,int mode,int access,int denied) {
-        auto path=QDir::toNativeSeparators(name);
-        DWORD rights=(access&1?GENERIC_READ:0)|(access&2?GENERIC_WRITE:0);
-        DWORD shared=(denied&1?0:FILE_SHARE_READ)|(denied&2?0:FILE_SHARE_WRITE);
-        DWORD create=mode==4?CREATE_ALWAYS:mode>=5?OPEN_ALWAYS:OPEN_EXISTING;
-        file=CreateFileW(reinterpret_cast<LPCWSTR>(path.utf16()),rights,shared,
-                         nullptr,create,FILE_ATTRIBUTE_NORMAL,nullptr);
-        return file!=INVALID_HANDLE_VALUE;
-    }
-    qint64 size() const {
-        LARGE_INTEGER n{};
-        return GetFileSizeEx(file,&n)?n.QuadPart:-1;
-    }
-    qint64 pos() const {
-        LARGE_INTEGER n{};
-        return SetFilePointerEx(file,{},&n,FILE_CURRENT)?n.QuadPart:-1;
-    }
-    bool seek(qint64 offset) {
-        LARGE_INTEGER n{};
-        n.QuadPart=offset;
-        return SetFilePointerEx(file,n,nullptr,FILE_BEGIN);
-    }
-    QByteArray read(qint64 count) {
-        QByteArray value(int(count),Qt::Uninitialized);
-        DWORD n=0;
-        if(!ReadFile(file,value.data(),DWORD(count),&n,nullptr)) return {};
-        value.resize(int(n));
-        return value;
-    }
-    qint64 peek(char *data,int count) {
-        DWORD n=0;
-        auto offset=pos();
-        if(offset<0 || !ReadFile(file,data,DWORD(count),&n,nullptr) || !seek(offset)) return -1;
-        return n;
-    }
-    qint64 write(const QByteArray &data) {
-        DWORD n=0;
-        if(!WriteFile(file,data.constData(),DWORD(data.size()),&n,nullptr)) return -1;
-        return n;
-    }
-};
-#else
-using DiskFile=QFile;
-#endif
 struct Stream {
     DiskFile disk;
     QByteArray buffer;
@@ -160,6 +105,33 @@ struct Stream {
         }
         at+=data.size();
         return true;
+    }
+    bool edit(const QByteArray &data,qint64 remove) {
+        if(access!=3) return false;
+        if(remove<=0 && data.isEmpty()) return true;
+        const auto start=at,length=size();
+        if(length<0 || length>INT_MAX) return false;
+        if(start>=length) return data.isEmpty() || write(data);
+        const auto tailSize=length-start;
+        remove=qBound<qint64>(0,remove,tailSize);
+        const auto resultSize=length-remove+data.size();
+        if(resultSize>INT_MAX || tailSize>limit || (memory() && resultSize>limit)) return false;
+        if(memory()) {
+            buffer.replace(int(start),int(remove),data);
+        } else {
+            // Keep the suffix until the new bytes and the final length are
+            // committed. A short read must not truncate the original file.
+            const auto backup=read(tailSize);
+            if(backup.size()!=tailSize || !seek(start)) {seek(start);return false;}
+            if(!write(data) || !write(backup.mid(int(remove))) || (remove && !disk.resize(resultSize))) {
+                if(seek(start) && write(backup)) disk.resize(length);
+                seek(start);
+                return false;
+            }
+        }
+        // Legacy deletion leaves the cursor at EOF. Insertions leave it
+        // just past the new bytes and before the original suffix.
+        return seek(remove?resultSize:start+data.size());
     }
     bool eof(bool asText) {
         if(at>=size() || !(access&1)) return true;
@@ -414,6 +386,17 @@ i32 e_stream_write(i32 id,i32 op,Object *value) {
     auto data=ansiBytes(value);
     if(op==170) data.append("\r\n");
     return f->write(data);
+}
+i32 e_stream_insert(i32 id,i32 op,Object *value) {
+    auto f=streams.value(id);
+    if(!f) return false;
+    auto data=op==418?bytes(value):ansiBytes(value);
+    if(op==420) data.append("\r\n");
+    return f->edit(data,0);
+}
+i32 e_stream_remove(i32 id,i32 count) {
+    auto f=streams.value(id);
+    return f && f->edit({},count);
 }
 i32 e_stream_value(i32 id,i32 input,i32 kind,i32 array,void *slot) {
     auto f=streams.value(id);

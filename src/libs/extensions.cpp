@@ -1,4 +1,9 @@
 #include "extensions.hpp"
+#include "script.hpp"
+#include "datasource.hpp"
+#include "oa.hpp"
+#include "extmenu.hpp"
+#include "../platform/capture.hpp"
 #include "film.hpp"
 #include "jedi.hpp"
 #include "vclbase.hpp"
@@ -21,6 +26,11 @@
 namespace e::rt {
 namespace {
 const Extension implementations[]{
+    {makeScript,readScript,writeScript,bindScript,scriptCommand},
+    {makeDataSource,readDataSource,writeDataSource,bindDataSource,dataSourceCommand},
+    {makeOA,readOA,writeOA,bindOA,oaCommand},
+    {makeCapture,readCapture,writeCapture,bindCapture,captureCommand},
+    {makeExtMenu,readExtMenu,writeExtMenu,bindExtMenu,extmenuCommand,readExtMenuBytes,writeExtMenuBytes},
     {makeFilm,readFilm,writeFilm,bindFilm,filmCommand},
     {makeJedi,readJedi,writeJedi,bindJedi,jediCommand,jediBytes,writeJediBytes},
     {makeVclBase,readVclBase,writeVclBase,bindVclBase,vclbaseCommand,vclbaseBytes,writeVclBaseBytes},

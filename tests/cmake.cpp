@@ -48,6 +48,25 @@ void integration(const QStringList &args) {
     auto p=Project::read("examples/循环求和/循环求和.eproj");
     p.add("资源","资源/数字.bin","12");
     p.write(project);
+    auto inventory=json(run(ecc,{"ports","--json"}).toUtf8());
+    bool foundSource=false,foundComponent=false;
+    for(auto entry:inventory["支持库"].toArray()) {
+        auto item=entry.toObject();
+        if(item["名称"]=="iconv") foundSource=item["源码命令"].toInt()>0 && QFileInfo::exists(item["工程"].toString());
+        if(item["名称"]=="ExtMenu") foundComponent=item["组件"].toArray().contains("超级菜单");
+    }
+    require(foundSource && foundComponent && inventory["源码支持库"].toInt()>0,"支持库实现、组件和源码入口");
+    auto wrapper=json(run(ecc,{"library",kit+"/support/iconv/iconv.eproj","--json"}).toUtf8());
+    bool navigable=false;
+    for(auto value:wrapper["实现位置"].toObject()) {
+        const auto definition=value.toObject();
+        const auto path=definition["源码"].toString();
+        const int line=definition["行号"].toInt();
+        if(definition["子程序"]=="编码转换" && line>0 && QFileInfo::exists(path))
+            navigable=readFile(path).split('\n').value(line-1).startsWith(".子程序 编码转换,");
+    }
+    require(navigable,"ECC 返回可以打开的实际命令定义");
+    run(ecc,{"ports",temp.path()},false);
     auto cli=root+"/参数.ecc";
     saveFile(cli,R"ecc(.版本 2
 .程序集 命令行

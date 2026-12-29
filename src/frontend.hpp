@@ -39,6 +39,7 @@ struct Parameter {
     bool flexible=false; // Public SDK argument accepts one value or an array.
     bool integerCallback=false,selector=false;
     QVector<T> acceptedObjects{};
+    Str widget{};
 };
 struct Proc {
     const Method *method=nullptr;
@@ -108,6 +109,7 @@ struct Generator {
     QMap<Str,Foreign> imports;
     QMap<Str,NativeCommand> nativeCommands;
     QStringList sourceLibraries;
+    QMap<Str,Str> linkedPorts;
     QMap<T,NativeType> nativeTypes;
     QMap<Str,QJsonValue> libraryConstants,exactConstants;
     void importEnums(const Library &lib);

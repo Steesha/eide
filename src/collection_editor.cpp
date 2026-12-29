@@ -11,6 +11,7 @@ struct Column {
         :key(std::move(k)),initial(value),width(w),choices(std::move(labels)){}
 };
 QVector<Column> columns(const Str &key) {
+    if(key=="菜单项图片索引") return {{"菜单名","",228},{"图片索引",-1,124}};
     if(key=="菜单") return {{"标题","",152},{"名称","",138},{"层次",0,50},{"快捷键",0,64},
         {"可视",true,50},{"禁止",false,50},{"选中",false,50}};
     if(key=="项目") return {{"文本","",162},{"层次",1,50},{"数值",0},{"图片",-1,54},{"选中图片",-1,72},
@@ -24,6 +25,7 @@ QVector<Column> columns(const Str &key) {
     return {{"文本","",158},{"提示","",138},{"宽度",100},{"类型",0,105,{"凹入","无边框","凸出"}},{"图片",-1}};
 }
 Str help(const Str &key) {
+    if(key=="菜单项图片索引") return "填写本窗口中的菜单名称，图片组索引从 0 开始，-1 表示无图片。";
     if(key=="菜单") return "顶层菜单的层次为 0，子菜单逐层加 1。标题填 - 表示分隔线。快捷键 1 到 26 对应 Ctrl+A 到 Ctrl+Z。";
     if(key=="项目") return "根项目的层次为 1。子项目紧跟父项目，层次加 1。图片索引从 0 开始，-1 表示无图片。";
     if(key=="工具条按钮") return "状态值可相加，1 选中，2 按下，4 禁止，8 隐藏，16 变灰。";
@@ -109,7 +111,7 @@ void Designer::editCollection(const Str &key) {
                 next=cell->text().trimmed().toInt(&ok);
                 require(ok,Str("第 %1 行的%2需要整数").arg(row+1).arg(f.key));
             } else next=cell->text();
-            if(next!=f.initial || out.contains(f.key) || f.initial.isString() || f.key=="层次" || f.key=="宽度")
+            if(next!=f.initial || out.contains(f.key) || f.initial.isString() || f.key=="层次" || f.key=="宽度" || f.key=="图片索引")
                 out[f.key]=next;
         }
         return out;
@@ -181,6 +183,19 @@ void Designer::editCollection(const Str &key) {
                     int n=value["层次"].toInt();
                     require(n>=(menus?0:1) && n<=depth+1 && n<=256,Str("第 %1 行的层次无效").arg(i+1));
                     depth=n;
+                }
+                if(key=="菜单项图片索引") {
+                    auto name=value["菜单名"].toString().toCaseFolded();
+                    auto target=std::find_if(components.cbegin(),components.cend(),[&](auto component) {
+                        auto c=component.toObject();
+                        return c["类型"]=="菜单" && c["名称"].toString().toCaseFolded()==name;
+                    });
+                    if(!name.isEmpty() || !value.contains("编号")) {
+                        require(target!=components.cend() && !used.contains(name),
+                                Str("第 %1 行的菜单名不存在或重复").arg(i+1));
+                        used.insert(name);
+                    }
+                    require(value["图片索引"].toInt()>=-1,"图片索引不能小于 -1");
                 }
                 if(key=="项目" && value.contains("检查框状态"))
                     require(value["检查框状态"].toInt()>=0 && value["检查框状态"].toInt()<=14,"检查框状态应在 0 到 14 之间");

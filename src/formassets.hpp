@@ -3,6 +3,48 @@
 #include <QtEndian>
 
 namespace e {
+// A new menu has a name before the legacy writer assigns an object number.
+// Keep the name in .efrm, then resolve against the owning window only.
+inline void resolveMenuIcons(List &controls,bool importing=false) {
+    QMap<Str,int> identifiers;
+    QMap<int,Str> names;
+    int ordinal=0;
+    for(auto value:controls) {
+        auto row=value.toObject();
+        if(row["类型"]!="菜单") continue;
+        int number=row["编号"].toInt(++ordinal);
+        auto name=row["名称"].toString();
+        names[number]=name;
+        identifiers[name.toCaseFolded()]=number;
+    }
+    for(int i=0;i<controls.size();++i) {
+        auto style=controls.at(i).toObject();
+        if(style["类型"]!="超级菜单" || !style["菜单项图片索引"].isArray()) continue;
+        auto rows=style["菜单项图片索引"].toArray();
+        require(rows.size()<=65535,"菜单图片索引项太多");
+        for(int j=0;j<rows.size();++j) {
+            auto row=rows.at(j).toObject();
+            int number=row["编号"].toInt();
+            if(importing) {
+                if(names.contains(number)) row["菜单名"]=names.value(number);
+            } else {
+                auto name=row["菜单名"].toString();
+                // An unmodified legacy entry may have lost its target.
+                // Preserve it verbatim, including any unknown ID.
+                if(!name.isEmpty()) {
+                    auto match=identifiers.constFind(name.toCaseFolded());
+                    if(match!=identifiers.cend()) row["编号"]=*match;
+                    else require(number!=0,"菜单图片的目标不存在 "+name);
+                }
+                require(row["编号"].isDouble() && row["图片索引"].isDouble(),"菜单图片索引需要菜单名和图片编号");
+            }
+            rows[j]=row;
+        }
+        style["菜单项图片索引"]=rows;
+        controls[i]=style;
+    }
+}
+
 // Legacy controls have their own private settings record, sometimes split
 // into hex fragments and resource files. Keep the same length-prefixed
 // representation for the runtime compiler and the form designer.

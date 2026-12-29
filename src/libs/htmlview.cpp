@@ -1,6 +1,6 @@
 #include "htmlview.hpp"
 #include "../rt.hpp"
-#include <QNetworkAccessManager>
+#include "../platform/http.hpp"
 #include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QPageSetupDialog>
@@ -333,14 +333,7 @@ void HtmlView::fetch(Page page,int target,QNetworkRequest request,const QByteArr
         network=new QNetworkAccessManager(this);
         network->setProxy(QNetworkProxy::NoProxy);
     }
-    using R=QNetworkRequest;
-    request.setAttribute(R::RedirectPolicyAttribute,R::ManualRedirectPolicy);
-    request.setAttribute(R::CookieLoadControlAttribute,R::Manual);
-    request.setAttribute(R::CookieSaveControlAttribute,R::Manual);
-    request.setAttribute(R::AuthenticationReuseAttribute,R::Manual);
-    request.setAttribute(R::CacheLoadControlAttribute,R::AlwaysNetwork);
-    request.setAttribute(R::CacheSaveControlAttribute,false);
-    request.setTransferTimeout(15000);
+    http::prepare(request);
     page.body.clear();
     page.charset.clear();
     receiving=std::move(page);
@@ -360,7 +353,7 @@ void HtmlView::fetch(Page page,int target,QNetworkRequest request,const QByteArr
         response->deleteLater();
         Page page=std::move(receiving);
         receiving=Page{};
-        auto code=response->attribute(R::HttpStatusCodeAttribute).toInt();
+        auto code=response->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if(code>=300 && code<400) {failed("网页要求重定向，请明确指定目标地址");return;}
         if(response->error()!=QNetworkReply::NoError || code<200 || code>=300) {
             failed("文档下载失败    "+response->errorString());return;

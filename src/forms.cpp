@@ -1,5 +1,6 @@
 #include "legacy.hpp"
 #include "hierarchy.hpp"
+#include "formassets.hpp"
 #include "libs/advancedtabs_format.hpp"
 #include <array>
 
@@ -155,8 +156,24 @@ QVector<Property> fields(Id type,const Json &control,const Bytes &data) {
         {"文件覆盖提示",5,true},{"目录必须存在",6,true},{"不改变目录",7,true},{"字体颜色",8},{"加粗",9,true},
         {"倾斜",10,true},{"删除线",11,true},{"下划线",12,true},{"字体大小",13},{"帮助命令",14},{"帮助标志值",15}};
     case 0x10020:return {{"时钟周期",1}};
+    case 0x10029:
+        if(data.size()>=44 && at(data,0)==1)
+            return {{"表格线颜色",1},{"背景颜色",2},{"缩放比",3},{"允许选择块",4,true},{"显示标尺",5,true},
+                    {"显示空表格线",6,true},{"禁止调整行高",7,true},{"禁止调整列宽",8,true},{"允许粘贴扩展",9,true}};
+        break;
+    case 0x1002a:
+        if(data.size()>=20 && at(data,0)==1)
+            return {{"只读",1,true},{"允许添加",2,true},{"允许删除",3,true}};
+        break;
+    case 0x1002b:
+        if(data.size()>=12 && at(data,0)==1) return {{"初始行数",1},{"初始列数",2}};
+        break;
+    case 0x1002c:
+        if(data.size()>=12 && (at(data,0)==1 || at(data,0)==2)) return {{"字节集字段处理",1}};
+        break;
     default:return {};
     }
+    return {};
 }
 // The editor's password character occupies two bytes. The remaining
 // integers in its fixed prefix are unaligned, followed by a LOGFONT blob.
@@ -565,6 +582,97 @@ struct Collection {
         data.replace(start,end-start,output);
     }
 };
+// Core data bindings are length-prefixed GB strings. In version 2 they
+// follow the caption or list, so searching backwards for a possible caption
+// otherwise mistakes the source name for the actual title of a label.
+struct DataBinding {
+    int start=0,end=0,title=-1;
+    bool upgrade=false;
+    QStringList keys;
+    QVector<Bytes> raw;
+    bool parse(Id type,const Str &kind,const Bytes &data) {
+        if(data.size()<4) return false;
+        try {
+            Reader r(data);
+            auto version=at(data,0);
+            switch(type) {
+            case 0x10029: // 表格
+                if(version!=1) return false;
+                r.skip(40);keys<<"数据源";break;
+            case 0x1002a: // 数据源
+                if(version!=1) return false;
+                r.skip(16);keys<<"数据提供者";break;
+            case 0x1002c: // 数据库提供者, version 2 adds a private password field.
+                if(version<1 || version>2) return false;
+                r.skip(8);keys<<"数据库文件名";break;
+            case 0x1002f: // 连接文本, 查询SQL and a private trailing byte.
+                if(version!=1) return false;
+                r.skip(4);keys<<"连接文本"<<"查询SQL";break;
+            case 0x10005:case 0x1000a:case 0x1000c: {
+                if(version<1 || version>2) return false;
+                Appearance prefix;
+                if(!prefix.parse(type,data,kind)) return false;
+                r.skip(prefix.last);
+                auto offset=r.pos;
+                auto caption=r.blob();
+                if(type==0x10005 && caption.endsWith('\0')) caption.chop(1);
+                if(caption.contains('\0') || toGb(gb(caption))!=caption) return false;
+                title=offset;
+                keys<<"数据源"<<"数据列";
+                upgrade=version==1;
+                break;
+            }
+            case 0x1000e:case 0x1000f: {
+                Collection collection;
+                if(!collection.parse(data,kind)) return false;
+                r.skip(collection.end);
+                keys<<"数据源"<<"数据列";
+                upgrade=version==1;
+                break;
+            }
+            case 0x10017:
+                if(version<1 || version>2) return false;
+                r.skip(44);
+                keys<<"数据源"<<"数据列";
+                upgrade=version==1;
+                break;
+            default:return false;
+            }
+            start=r.pos;
+            for(int i=0;i<keys.size();++i) {
+                auto field=upgrade?Bytes():r.blob();
+                if(field.contains('\0')) return false;
+                raw<<field;
+            }
+            end=r.pos;
+            return true;
+        } catch(const Error &) {return false;}
+    }
+    void read(Json &control) const {
+        for(int i=0;i<keys.size();++i)
+            if(!raw[i].isEmpty()) control[keys[i]]=gb(raw[i]);
+    }
+    static Bytes write(Id type,const Json &c,Bytes data) {
+        DataBinding fields;
+        if(!fields.parse(type,c["类型"].toString(),data)) return data;
+        bool changed=false;
+        Bytes result;
+        for(int i=0;i<fields.keys.size();++i) {
+            auto key=fields.keys[i];
+            auto value=c[key].toVariant().toString();
+            if(!c.contains(key) || value==gb(fields.raw[i])) result+=blob(fields.raw[i]);
+            else {
+                require(!value.contains(QChar::Null),"数据源字段不能含有空字符");
+                result+=string(value);
+                changed=true;
+            }
+        }
+        if(!changed) return data;
+        if(fields.upgrade) data.replace(0,4,dword(2));
+        data.replace(fields.start,fields.end-fields.start,result);
+        return data;
+    }
+};
 Str textField(const Str &kind) {
     if(kind=="编辑框" || kind=="超级编辑框") return "内容";
     if(kind=="IP编辑框") return "地址";
@@ -632,7 +740,10 @@ Json control(State &st, Project &p, Id id, Reader &r, const Str &window, Id unit
             if(kind=="组合框") c["内容"]=list.content;
             if(!list.values.isEmpty()) c["项目数值"]=list.values;
         }
-        int i=caption(q,type,kind);
+        DataBinding binding;
+        bool known=layout["通用属性"].toBool() && binding.parse(type,kind,q);
+        if(known) binding.read(c);
+        int i=known && binding.title>=0?binding.title:caption(q,type,kind);
         auto textKey=textField(kind);
         if(i>=0) {
             int n=int(at(q,i));
@@ -677,6 +788,12 @@ Bytes standardProps(Id type,const Str &text) {
         case 0x10020: return pack({1,1000});
         case 0x1001c: return pack({1,0xffffff,0});
         case 0x10015: return pack({2,0,0,0,0,0})+word(2)+string("子夹1")+string("子夹2");
+        case 0x10017: return pack({2,0,0,0,0,0,0,0,0,1,0,0,0});
+        case 0x10029: return pack({1,0,0xffffff,100,1,1,1,0,0,1,0});
+        case 0x1002a: return pack({1,0,1,1,0});
+        case 0x1002b: return pack({1,0,0});
+        case 0x1002c: return pack({2,0,0,0});
+        case 0x1002f: return pack({1,0,0})+Bytes(1,0);
         case 0x1000b: return pack({1,0,1,1,0,0})+string(text);
         case 0x1000a: return pack({2,0,8,0,0x808080,0xffffff,0x808080,0,0xff000000,1,0,
                             0x808080,0xffffff,0x808080,1,1,0,0,0})+string(text)+dword(0)+dword(0);
@@ -746,7 +863,8 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
         if(meta["尾零"].toBool()) data+='\0';
         auto before=update(join(p,meta["前"].toArray())),after=join(p,meta["后"].toArray());
         if(kind=="超级按钮" && meta["通用属性"].toBool()) after=ButtonSuffix().write(c,p,before,after);
-        return b+before+blob(data)+after;
+        auto combined=before+blob(data)+after;
+        return b+(meta["通用属性"].toBool()?DataBinding::write(type,c,combined):combined);
     }
     if(kind=="超级按钮" && meta.isEmpty()) {
         auto before=update(pack({2,0,0,0,0,0,1,0,0xff000000,0xff000000,1,0,0,0,0xf0f0f0,
@@ -770,7 +888,14 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
         require(props.size()==remaining, "尚未识别该组件的标题字段 "+name);
         props+=standardProps(type,title);
     }
-    return b+update(props);
+    bool sourceWidget=(type>=0x10029 && type<=0x1002c) || type==0x1002f;
+    if(props.isEmpty() && (sourceWidget || type==0x10017)
+       && (meta.isEmpty() || c.contains("数据源") || c.contains("数据提供者") ||
+           c.contains("初始行数") || c.contains("初始列数") || c.contains("数据库文件名") ||
+           c.contains("连接文本") || c.contains("查询SQL")))
+        props=standardProps(type,title);
+    auto result=update(props);
+    return b+(meta.isEmpty() || meta["通用属性"].toBool()?DataBinding::write(type,c,result):result);
 }
 }
 Str addResource(Project &project,const Str &name,const Bytes &data) {
@@ -806,6 +931,7 @@ void readForms(State &st,Project &p,Reader &r) {
         form["程序集"]=unit?st.names.name(unit):Str{};
         form["原标志"]=double(raw);
         form["名称"]=name; form["备注"]=doc;
+        resolveMenuIcons(controls,true);
         form["组件"]=controls;
         p.add("窗口",p.uniquePath("窗口",name,".efrm"),dump(form));
     }
@@ -834,6 +960,7 @@ void registerForms(State &st,Project &p) {
             st.names.define(id(c["编号"]),c["名称"].toString(),unit?unit:id(f["窗口编号"]),type);
             controls.append(c);
         }
+        resolveMenuIcons(controls);
         // Convert named references only on the export copy. Preserve the original
         // child order and zero separators for every untouched legacy form.
         Hierarchy hierarchy(controls);

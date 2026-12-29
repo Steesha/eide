@@ -162,6 +162,10 @@ int main(int argc,char **argv) {
             {"ogrelib",ogrelibTests},
             {"office",officeTests},
             {"iext2extras",iext2ExtrasTests},
+            {"twain",twainTests},
+            {"speech",speechTests},
+            {"datasource",dataSourceTests},
+            {"pop3",pop3Tests},
             {"xp",xpTests},
             {"shellex",shellexTests},
             {"figures",figuresTests},
@@ -171,6 +175,9 @@ int main(int argc,char **argv) {
             {"wedb",wedbTests},
             {"vclbase",vclbaseTests},
             {"jedi",jediTests},
+            {"extmenu",extmenuTests},
+            {"oa",oaTests},
+            {"script",scriptTests},
             {"xml",xmlTests},
         };
         auto names=app.arguments().mid(1);

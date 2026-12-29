@@ -6,18 +6,42 @@
     "说明": "应用接口支持库",
     "标识": "F7FC1AE45C5C4758AF03EF19F18A395D",
     "库版本": "3.1",
-    "源码": ["桌面.ecc"],
+    "源码": ["桌面.ecc", "图像与文件.ecc"],
     "命令编号": {
         "取系统字体列表": 28, "取图片宽度": 31, "取图片高度": 32, "设置窗口透明度": 66,
         "屏幕单位转换": 70, "捕获鼠标": 72, "释放鼠标": 73, "取窗口标题": 76,
-        "取窗口类名": 77, "取鼠标所在窗口句柄": 78, "取打印机列表": 85, "取默认打印机": 86
+        "取窗口类名": 77, "取鼠标所在窗口句柄": 78, "取打印机列表": 85, "取默认打印机": 86,
+        "取文件版本信息": 16, "提取资源文件图标": 33, "取快捷方式目标": 41, "取显示模式列表": 67,
+        "取当前显示模式": 68, "取当前鼠标处颜色值": 71, "截取屏幕区域": 74, "取所有窗口列表": 75,
+        "格式化文本": 84, "打开打印机对话框": 88
     },
     "英文名": {
         "取系统字体列表": "GetFontList", "取图片宽度": "GetImageWidth", "取图片高度": "GetImageHeight",
         "设置窗口透明度": "SetDiaphaneity", "屏幕单位转换": "ChangeUnit", "捕获鼠标": "SetCapture",
         "释放鼠标": "ReleaseCapture", "取窗口标题": "GetWindowText", "取窗口类名": "GetClassName",
-        "取鼠标所在窗口句柄": "GetHwndFromPoint", "取打印机列表": "GetPrinterList", "取默认打印机": "GetDefaultPrinter"
+        "取鼠标所在窗口句柄": "GetHwndFromPoint", "取打印机列表": "GetPrinterList", "取默认打印机": "GetDefaultPrinter",
+        "取文件版本信息": "GetFileVersionInfo", "提取资源文件图标": "GetIconFromResource", "取快捷方式目标": "GetShortCutTarget",
+        "取显示模式列表": "GetVideoList", "取当前显示模式": "GetCurVideo", "取当前鼠标处颜色值": "GetPointRGB",
+        "截取屏幕区域": "GetScreenBitmap", "取所有窗口列表": "GetAllWindowsList", "格式化文本": "sprintf",
+        "打开打印机对话框": "OpenPrintSetDlg"
     },
+    "类型编号": {"矩形数据": 2, "文件版本信息": 5, "显示模式信息": 10, "打印信息": 11},
+    "类型英文名": {"矩形数据": "Rect", "文件版本信息": "FileVersionInfo", "显示模式信息": "DisplayInfo", "打印信息": "PrintInfo"},
+    "成员英文名": {
+        "矩形数据": {"右边": "Right", "左边": "Left", "底边": "Bottom", "顶边": "Top"},
+        "文件版本信息": {
+            "产品名称": "ProductName", "产品版本": "ProductVersion", "公司名称": "CompanyName", "内部名称": "InternalName",
+            "合法商标": "LegalTrademarks", "合法版权": "LegalCopyright", "备注": "Comments", "文件描述": "FileDescription",
+            "文件版本": "FileVersion", "源文件名": "OriginalFilename", "语言": "Language"
+        },
+        "显示模式信息": {"刷新频率": "Frequency", "宽度": "Width", "颜色位数": "Bit", "高度": "Height"},
+        "打印信息": {
+            "打印份数": "Copies", "打印机名称": "DeviceName", "纸张宽度": "PaperWidth", "纸张方向": "Orientation",
+            "纸张类型": "PaperSize", "纸张高度": "PaperLength"
+        }
+    },
+    "隐式参考": {"取文件版本信息": [1], "打开打印机对话框": [1]},
+    "可变参数": ["格式化文本"],
     "枚举": [{
         "编号": 1,
         "名称": "接口常量",

@@ -1,6 +1,7 @@
 #include "classic.hpp"
 #include "formassets.hpp"
 #include "libs/advancedtabs.hpp"
+#include "libs/menu_design.hpp"
 #include "libs/extensions.hpp"
 #include "libs/items.hpp"
 #include "libs/lists.hpp"
@@ -10,6 +11,7 @@
 #include "libs/canvas.hpp"
 #include "libs/picture.hpp"
 #include "libs/datecontrols.hpp"
+#include "libs/datasource.hpp"
 
 namespace e::ide {
 namespace {
@@ -60,6 +62,27 @@ QRect box(const Json &c) {
 void setBox(Json &j,QRect r,bool move=true) {
     if(move) {j["左边"]=r.left();j["顶边"]=r.top();}
     j["宽度"]=r.width();j["高度"]=r.height();
+}
+bool provider(const Str &kind) {
+    return kind=="通用提供者" || kind=="数据库提供者" || kind=="外部数据提供者";
+}
+// The preview can display the initial shape of an in-memory provider. It
+// must never instantiate a database provider or access a connection string.
+QSize previewShape(const Json &form,const Json &table) {
+    auto items=form["组件"].toArray();
+    auto source=table["数据源"].toString();
+    if(source.isEmpty()) return {};
+    Str name;
+    for(auto item:items) {
+        auto c=item.toObject();
+        if(c["类型"]=="数据源" && c["名称"]==source) {name=c["数据提供者"].toString();break;}
+    }
+    if(!name.isEmpty()) for(auto item:items) {
+        auto c=item.toObject();
+        if(c["类型"]=="通用提供者" && c["名称"]==name)
+            return {qBound(0,c["初始列数"].toInt(),128),qBound(0,c["初始行数"].toInt(),512)};
+    }
+    return {};
 }
 }
 Designer::Designer(Json f):form(std::move(f)) {
@@ -114,6 +137,24 @@ void Designer::setPropertyValue(const Str &name,const QJsonValue &value) {
         }
     }
     if(name=="宽度" || name=="高度") require(value.toInt()>=1 && value.toInt()<=16384,"尺寸必须在 1 到 16384 之间");
+    if(j.value("类型")=="通用提供者" && (name=="初始行数" || name=="初始列数")) {
+        auto rows=name=="初始行数"?value.toInt():j.value("初始行数").toInt();
+        auto columns=name=="初始列数"?value.toInt():j.value("初始列数").toInt();
+        require(rows>=0 && rows<=100000 && columns>=0 && columns<=256 && qint64(rows)*columns<=500000,
+            "初始尺寸最多 100000 行、256 列，单元格总数不能超过 500000");
+    }
+    if(j.value("类型")=="超级菜单") {
+        if(name=="配色方案") {
+            require(value.toInt()>=0 && value.toInt()<=6,"超级菜单配色方案范围为 0 到 6");
+            if(value.toInt()) {
+                auto &colors=menu::schemes[value.toInt()-1];
+                for(int i=0;i<menu::colors.size();++i) j[menu::colors.at(i)]=colors[i];
+            }
+        } else if(menu::colors.contains(name)) j["配色方案"]=0;
+        else if(name=="菜单条底图") require(value.toInt()>=-32768 && value.toInt()<=32767,"菜单条底图超出原版编号范围");
+    }
+    if(j.value("类型")=="表格" && name=="缩放比")
+        require(value.toInt()>=5 && value.toInt()<=500,"表格缩放比应在 5 到 500 之间");
     if(name=="现行子夹")
         require(value.toInt()>=0 && value.toInt()<j["页标题"].toArray().size(),"现行子夹超出范围");
     if(name=="页标题") {
@@ -124,9 +165,21 @@ void Designer::setPropertyValue(const Str &name,const QJsonValue &value) {
     beginEdit();
     if(name=="名称" && current>=0) {
         auto list=form["组件"].toArray();
-        for(int i=0;i<list.size();++i) if(hierarchy.nodes[i].parent==current) {
+        auto type=j["类型"].toString();
+        auto link=type=="数据源"?Str("数据源"):provider(type)?Str("数据提供者"):Str();
+        for(int i=0;i<list.size();++i) {
             auto child=list.at(i).toObject();
-            if(child.contains("父组件")) {child["父组件"]=value;list[i]=child;}
+            if(hierarchy.nodes[i].parent==current && child.contains("父组件")) {child["父组件"]=value;list[i]=child;}
+            if(type=="菜单" && child["类型"]=="超级菜单" && child.contains("菜单项图片索引")) {
+                auto rows=child["菜单项图片索引"].toArray();
+                for(int n=0;n<rows.size();++n) {
+                    auto row=rows.at(n).toObject();
+                    if(row["菜单名"]==j.value("名称")) {row["菜单名"]=value;rows[n]=row;}
+                }
+                child["菜单项图片索引"]=rows;
+                list[i]=child;
+            }
+            if(!link.isEmpty() && child.value(link)==j.value("名称")) {child[link]=value;list[i]=child;}
         }
         form["组件"]=list;
     }
@@ -210,6 +263,33 @@ void Designer::add(const Str &type,QRect r) {
         for(auto k:{"最大允许长度","滚动条","对齐方式","输入方式","转换方式","调节器方式",
                     "调节器底限值","起始选择位置","被选择字符数"}) c[k]=0;
     }
+    else if(type=="表格") {
+        c["数据源"]="";c["表格线颜色"]=0;c["背景颜色"]=0xffffff;c["缩放比"]=100;
+        for(auto key:{"允许选择块","显示标尺","显示空表格线","允许粘贴扩展"}) c[key]=true;
+        c["禁止调整行高"]=false;c["禁止调整列宽"]=false;
+        if(r.width()<5 || r.height()<5) r.setSize({316,168});
+    }
+    else if(type=="数据源" || type=="外部数据库" || provider(type)) {
+        c["可视"]=false;
+        if(type=="数据源") {
+            c["数据提供者"]="";c["只读"]=false;c["允许添加"]=true;c["允许删除"]=true;
+        } else if(type=="通用提供者") {
+            c["初始行数"]=0;c["初始列数"]=0;
+        } else if(type=="数据库提供者") {
+            c["数据库文件名"]="";c["字节集字段处理"]=0;
+        } else if(type=="外部数据提供者") {
+            c["连接文本"]="";c["查询SQL"]="";
+        }
+        r.setSize({36,36});
+    }
+    else if(type=="超级菜单") {
+        c["可视"]=false;
+        c["配色方案"]=1;
+        for(int i=0;i<menu::colors.size();++i) c[menu::colors.at(i)]=menu::schemes[0][i];
+        c["菜单项图片索引"]=List{};
+        c["菜单条底图"]=0;
+        r.setSize({40,40});
+    }
     else if(type=="时钟") c["时钟周期"]=1000;
     else if(type=="打印机") {
         c["可视"]=false;
@@ -243,14 +323,22 @@ void Designer::removeSelected() {
     beginEdit();
     auto a=form["组件"].toArray();
     QSet<qint64> removed;
+    QSet<Str> removedSources,removedProviders;
     for(int i:hierarchy.order) {
         if(selection.contains(hierarchy.nodes[i].parent)) selection.insert(i);
         auto id=qint64(a.at(i).toObject()["编号"].toDouble());
         if(id && selection.contains(i)) removed.insert(id);
+        if(selection.contains(i)) {
+            auto item=a.at(i).toObject();
+            if(item["类型"]=="数据源") removedSources.insert(item["名称"].toString());
+            if(provider(item["类型"].toString())) removedProviders.insert(item["名称"].toString());
+        }
     }
     for(int i=a.size()-1;i>=0;--i) {
         if(selection.contains(i)) {a.removeAt(i);continue;}
         auto c=a.at(i).toObject();
+        if(removedSources.contains(c.value("数据源").toString())) {c["数据源"]="";a[i]=c;}
+        if(removedProviders.contains(c.value("数据提供者").toString())) {c["数据提供者"]="";a[i]=c;}
         auto children=c["子组件编号"].toArray();
         if(children.isEmpty()) continue;
         for(int j=children.size()-1;j>=0;--j)
@@ -415,7 +503,17 @@ QWidget *Designer::previewControl(Json c,QWidget *parent) const {
         if(!path.isEmpty()) c[field]=Str::fromLatin1(resource(path).toBase64());
     }
     QWidget *w=nullptr;
-    if(kind=="按钮") w=new QPushButton(title,parent);
+    if(kind=="表格") {
+        auto size=previewShape(form,c);
+        auto name="#表格预览_"+c["名称"].toString();
+        c["数据源"]=name;
+        w=rt::makeExtension(kind,c,parent);
+        auto source=rt::makeDataSource("数据源",{},w);
+        source->setObjectName(name);
+        if(!size.isEmpty()) rt::dataSourceCommand(source,501,{size.height(),size.width()});
+        rt::dataSourceCommand(w,528,{});
+    }
+    else if(kind=="按钮") w=new QPushButton(title,parent);
     else if(kind=="选择框") w=new QCheckBox(title,parent);
     else if(kind=="单选框") w=new QRadioButton(title,parent);
     else if(kind=="分组框") w=new QGroupBox(title,parent);
@@ -493,6 +591,10 @@ Designer::Preview Designer::previewImage(Json settings) const {
     result.page=QRect(QPoint(),size).adjusted(2,22,-2,-2);
     if(size.width()>2048 || size.height()>2048) return result;
     for(auto field:{"左边","顶边","备注"}) settings.remove(field);
+    if(settings["类型"]=="表格") {
+        auto shape=previewShape(form,settings);
+        settings["预览行数"]=shape.height();settings["预览列数"]=shape.width();
+    }
     if(!previewExtensions().contains(settings["类型"].toString())) settings.remove("原格式");
     auto key=Str::fromUtf8(QJsonDocument(settings).toJson(QJsonDocument::Compact));
     if(auto cached=previews.object(key)) return *cached;
@@ -522,7 +624,7 @@ void Designer::drawControl(QPainter &p,const Json &c,const QRect &r) const {
     p.setPen(Qt::black);
     p.fillRect(r,QColor("#efefef"));
     static const auto native=Str("编辑框 标签 图片框 图形按钮 超级链接框 画板 动画物体 动画框 树型框 超级列表框 状态条 工具条 外形框 分隔条 超级编辑框 超级按钮 IP编辑框 透明标签 月历 日期框 农历月历 农历日期框").split(' ');
-    if((native.contains(kind) || previewExtensions().contains(kind)) && r.width()<=2048 && r.height()<=2048) {
+    if((kind=="表格" || native.contains(kind) || previewExtensions().contains(kind)) && r.width()<=2048 && r.height()<=2048) {
         p.drawPixmap(r.topLeft(),previewImage(c).picture);
     } else if(kind=="按钮" || kind=="图形按钮") {
         edge(p,r);p.setPen(Qt::black);p.drawText(r,Qt::AlignCenter|Qt::TextShowMnemonic,text);

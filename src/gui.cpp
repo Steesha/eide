@@ -14,7 +14,9 @@ void Generator::initForms() {
         controls[key(name)]={name,"窗口",unit};
         require(Hierarchy(f["组件"].toArray()).valid,path+" 组件父子关系循环");
         List widgets;
-        for(auto item:f["组件"].toArray()) {
+        auto components=f["组件"].toArray();
+        resolveMenuIcons(components);
+        for(auto item:components) {
             auto c=item.toObject();
             Str type=c["类型"].toString(),n=c["名称"].toString();
             auto k=key(name+"."+n);
@@ -266,7 +268,18 @@ V Generator::command(const Expr &call) {
         auto color=args.size()>1 && !args[1].empty()?convert(expr(args[1]),Int):integer(0xffffff);
         return convert({Int,runtime("e_window_shape",type(Int),{object.v,data.v,b.getInt32(data.t==Text),color.v})},Bool);
     }
-    if(name=="弹出菜单") {
+    if(name=="置托盘图标") {
+        require(object.widget=="窗口" && args.size()<=2,"置托盘图标需要窗口、图标和提示信息");
+        V icon{Binary,zero(Binary)};
+        if(!args.isEmpty() && !args[0].empty()) icon=args[0].kind==Expr::Array?binaryLiteral(args[0]):expr(args[0]);
+        require(icon.t==Text || icon.t==Binary || icon.t==Int,"托盘图标需要文件名、图标数据或图片句柄");
+        auto hint=args.size()>1 && !args[1].empty()?toText(expr(args[1])).v:zero(Text);
+        runtime("e_tray_icon",type(Void),{object.v,icon.t==Int?zero(Binary):icon.v,
+                b.getInt32(icon.t==Text),icon.t==Int?icon.v:zero(Int),hint});
+        return {};
+    }
+    if(name=="弹出托盘菜单") require(args.size()==1,"弹出托盘菜单需要一个菜单项");
+    if(name=="弹出菜单" || name=="弹出托盘菜单") {
         require(args.size()>=1 && args.size()<=3,"弹出菜单需要菜单和可选的坐标");
         auto menu=expr(args[0]);
         require(menu.t==Widget && menu.widget=="菜单","弹出菜单需要菜单组件");
@@ -403,12 +416,18 @@ void Generator::bind() {
             QVector<Output> outputs;
             for(int i=0;i<f.params.size();++i) {
                 auto &p=f.params.at(i);
-                if(p.t>Text || (p.ref && !signatureArgs.value(i).contains("参考")))
+                bool menu=p.t==Widget && !p.ref && signatureArgs.value(i).endsWith(" 菜单") &&
+                    f.method->params[i].fields.value(1)=="菜单";
+                bool bytes=p.t==Binary && signatureArgs.value(i).contains(" 字节集");
+                if((p.t>Text && !menu && !bytes) || (p.ref && !signatureArgs.value(i).contains("参考")))
                     f.method->params[i].error("不支持此事件参数 "+p.name);
                 auto index=b.getInt32(i);
                 Value *value=nullptr;
-                if(p.t==Text) value=p.ref?runtime("e_event_text",type(Text),{context,index}):
-                                           managedCall("e_event_text",{context,index}).v;
+                if(menu) value=runtime("e_event_menu",type(Widget),{context,index});
+                else if(p.t==Text || bytes) {
+                    auto symbol=bytes?"e_event_bytes":"e_event_text";
+                    value=p.ref?runtime(symbol,type(p.t),{context,index}):managedCall(symbol,{context,index},p.t).v;
+                }
                 else {
                     auto x=runtime("e_event_number",type(Real),{context,index});
                     value=convert({Real,x},p.t).v;
@@ -426,7 +445,7 @@ void Generator::bind() {
             auto answer=b.CreateCall(f.fn,parameters);
             for(const auto &out:outputs) {
                 runtime("e_event_set",type(Void),{context,b.getInt32(out.index),out.slot,b.getInt32(out.t)});
-                if(out.t==Text) releaseSlot(out.slot);
+                if(managed(out.t)) releaseSlot(out.slot);
             }
             // A text result is returned in the argument list. Retain the
             // integer callback ABI even when the host is 64-bit.

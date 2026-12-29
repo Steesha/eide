@@ -1,4 +1,6 @@
 #include "libs/extensions.hpp"
+#include "libs/window.hpp"
+#include "libs/menu_design.hpp"
 #include "rt.hpp"
 #include <QApplication>
 #include <QDragEnterEvent>
@@ -9,6 +11,8 @@
 #include <stdexcept>
 
 using namespace e::rt;
+extern "C" i32 e_load_image(Object *,i32);
+extern "C" void e_free_image(i32);
 extern "C" NativeObject *e_os_drop_new();
 extern "C" i32 e_os_drop_register(NativeObject *receiver,i32 id,i32 enable);
 
@@ -29,6 +33,59 @@ bool deliver(QWidget &widget,const QMimeData &mime,Qt::DropAction operation=Qt::
     QDropEvent drop(QPointF(10,10),operation,&mime,Qt::LeftButton,Qt::NoModifier);
     QCoreApplication::sendEvent(&widget,&drop);
     return drop.isAccepted();
+}
+void menuEvents() {
+    Window window({{"名称","测试窗口"}});
+    auto actions=window.menus({
+        QJsonObject{{"类型","菜单"},{"名称","文件"},{"标题","文件"},{"编号",84}},
+        QJsonObject{{"类型","菜单"},{"名称","打开"},{"标题","打开"},{"编号",93},{"层次",1}}});
+    auto *root=qobject_cast<QAction*>(actions.value("测试窗口.文件"));
+    auto *item=qobject_cast<QAction*>(actions.value("测试窗口.打开"));
+    auto *bar=window.findChild<QMenuBar*>();
+    auto *style=makeExtension("超级菜单",{},window.client());
+    check(style && bar && item && root && root->menu(),"超级菜单创建");
+    auto api=extension(style);
+    QString path;
+    int hidden=0;
+    check(api && api->bind(style,"被点燃",[&](QVariantList *values){
+        path=values->value(0).toString();return 0;
+    }) && api->bind(style,"被关闭",[&](QVariantList *){++hidden;return 0;}),"绑定菜单事件");
+    item->hover();
+    root->menu()->aboutToHide();
+    check(path=="测试窗口.打开" && hidden==1,"菜单信号包含实际组件");
+    style->setEnabled(false);
+    root->menu()->aboutToHide();
+    check(hidden==1,"禁用后不通知");
+    style->setEnabled(true);
+    QImage tile(8,8,QImage::Format_RGB32);
+    const QColor ink(20,108,86);
+    tile.fill(ink);
+    QBuffer buffer;
+    buffer.open(QIODevice::WriteOnly);
+    check(tile.save(&buffer,"PNG"),"菜单底图测试");
+    Text bytes(buffer.data());
+    int handle=e_load_image(&bytes,0);
+    check(handle>0 && api->write(style,"菜单条底图",QString::number(handle)),"设置底图");
+    window.show();
+    QApplication::processEvents();
+    auto picture=bar->grab().toImage();
+    check(!picture.isNull() && picture.pixelColor(picture.width()-12,picture.height()/2)==ink,
+          "菜单条底图应显示在未选中的菜单区");
+    check(api->write(style,"菜单条底图","0"),"清除菜单条底图");
+    e_free_image(handle);
+    auto variant=QVariant::fromValue(static_cast<QObject*>(item));
+    api->command(style,0,{variant,3});
+    const auto index=api->readBytes(style,"菜单项图片索引");
+    check(index && index->size()==10 && e::menu::integer(*index,2)==93 && e::menu::integer(*index,6)==3,
+          "菜单图片绑定使用项目原编号");
+    e::menu::Design input,output;
+    input.select(4);
+    input.indices=*index;
+    input.suffix+=QByteArray("private");
+    input.images=buffer.data();
+    const auto raw=input.encode();
+    check(output.restore(raw) && output.encode()==raw && !output.restore(raw.left(49)),
+          "私有字段保留且截断的数据不会读取");
 }
 void dropEvents() {
     std::unique_ptr<NativeObject> a(e_os_drop_new()),b(e_os_drop_new());
@@ -83,6 +140,7 @@ int main(int argc,char **argv) {
     QApplication app(argc,argv);
     try {
         dropEvents();
+        menuEvents();
         return 0;
     } catch(const std::exception &e) {
         std::fprintf(stderr,"%s\n",e.what());

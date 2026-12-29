@@ -8,14 +8,17 @@ void supportTests() {
     BuildDirectory dir;
     require(dir.isValid(),"创建源码支持库测试目录失败");
     auto lib=Project::createSupport("文本处理");
-    lib.index["枚举"]=List{Json{{"编号",4},{"名称","按键类"},
+    lib.index["枚举"]=List{Json{{"编号",1},{"名称","保留类型"},{"成员",List{}},{"保留空枚举",true}},
+                        Json{{"编号",4},{"名称","按键类"},
                             {"成员",List{List{"键a",97},List{"",QJsonValue::Null},List{"键A",65}}}}};
     lib.index["类型编号"]=Json{{"定长参数",3}};
     lib.index["命令编号"]=Json{{"向量累加",19},{"更新首项",20}};
     lib.index["隐式参考"]=Json{{"累计参数",List{0}}};
     lib.index["不可用命令"]=List{Json{{"编号",2},{"名称","外部对象"},{"说明","当前目标没有相应的 COM 接口"},
-                                           {"返回","整数型"},{"参数",List{"名字 文本型"}}}};
+                                           {"返回","整数型"},{"参数",List{"名字 文本型","[次数 整数型]"}},{"默认值",Json{{"1",10}}}}};
     lib.index["参数名"]=Json{{"向量累加",Json{{"0","3D数据"}}}};
+    lib.index["可变参数"]=List{"取参数项"};
+    lib.index["名称或索引"]=Json{{"按名称查找",List{0}}};
     lib.index["英文名"]=Json{{"向量累加","sum"}};
     lib.index["值或数组"]=Json{{"向量累加",List{0}},{"更新首项",List{0}}};
     lib.files[lib.paths("源码").first()]=R"ecc(.版本 2
@@ -66,6 +69,21 @@ void supportTests() {
 .子程序 接收通知, 逻辑型, 公开
 .参数 通知, 子程序指针
 返回 (指针是否有效 (通知))
+.子程序 取参数项, 通用型, 公开
+.参数 位置, 整数型
+.参数 参数, 通用型, 数组
+返回 (参数 [位置])
+.子程序 回填参数, 通用型, 公开
+.参数 值, 通用型
+.参数 输出, 通用型, 参考 可空
+.如果真 (是否为空 (输出))
+    返回 (值)
+.如果真结束
+输出 ＝ 值
+返回 (输出)
+.子程序 按名称查找, 文本型, 公开
+.参数 索引, 文本型
+返回 (索引 ＋ “号”)
 )ecc";
     auto file=dir.filePath("源码 库/文本处理.eproj");
     lib.write(file);
@@ -74,7 +92,8 @@ void supportTests() {
             api.signatures.value(19).args==QStringList{"3D数据 整数型"} &&
             api.implementations.value(19).line>10 && QFileInfo(api.implementations.value(19).file).exists(),
             "源码支持库的命令、数据类型编号和定义位置");
-    require(api.commands.value(2)=="外部对象" && api.signatures.value(2).args==QStringList{"名字 文本型"} &&
+    require(api.commands.value(2)=="外部对象" && api.signatures.value(2).args==QStringList{"名字 文本型","[次数 整数型]"} &&
+            api.signatures.value(2).defaults.value(1)==10 && api.enums.contains(1) && api.enums.value(1).isEmpty() &&
             !api.nativeSymbols.contains(2) && !api.implementations.contains(2),
             "为暂不可用的原版命令保留编号和参数提示");
     require(api.enumOrder.value(4)==QStringList{"键a","","键A"} && !api.enums.value(4).contains("") &&
@@ -95,6 +114,9 @@ void supportTests() {
 .局部变量 文本数组, 文本型, , "0"
 .局部变量 数, 整数型
 .局部变量 组合, 整数型, , "2"
+.局部变量 内容, 文本型
+.局部变量 数据, 字节集
+.局部变量 任意, 通用型
 设置.名称 ＝ #库文本
 设置.数量 ＝ #计数基数
 调试输出 (#已就绪, #比例值, 键值 (#按键类.键A), 键值 (#按键类.键a))
@@ -111,13 +133,19 @@ void supportTests() {
 更新首项 (数)
 更新首项 (组合)
 调试输出 (数, 组合 [1], 向量累加 (3), 向量累加 (组合), 向量累加 ({1, 2, 3}))
+内容 ＝ 取参数项 (2, 2, “甲”, 真)
+数 ＝ 取参数项 (1, 42, “甲”, 真)
+数据 ＝ 取参数项 (3, 真, 4.5, {65,0,66})
+调试输出 (内容, 数, 数据 ＝ {65,0,66}, 取参数项 (3, “文”, 1.5, 假))
+任意 ＝ 回填参数 (35, 数)
+调试输出 (任意, 数, 回填参数 (“字符串”, 内容), 内容, 回填参数 (4.5, ), 按名称查找 (22))
 返回 (0)
 )ecc";
     addSupport(app,file);
     addSupport(app,file);
     require(app.index["源码支持库"].toArray().size()==1 &&
             QDir::isRelativePath(app.index["源码支持库"].toArray().at(0).toString()),"支持库路径应该相对且去重");
-    expectNative(app,"真 1.5 65 97\n甲乙 10 20 后缀\n0 真\n65 12 10\n10 23 3 53 6\n");
+    expectNative(app,"真 1.5 65 97\n甲乙 10 20 后缀\n0 真\n65 12 10\n10 23 3 53 6\n甲 42 真 假\n35 35 字符串 字符串 4.5 22号\n");
     auto invalid=[&](auto op,const Str &reason) {
         try {op();}
         catch(const Error &error) {

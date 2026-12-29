@@ -291,8 +291,11 @@ QString Package::unused(const QString &pattern) const {
     return {};
 }
 QString Package::addPicture(const QString &source,const QString &file) {
-    auto bytes=picture(file);
-    if(bytes.isEmpty() || docs.size()+blobs.size()>=maxPackageItems) return {};
+    return embedPng(source,picture(file));
+}
+QString Package::embedPng(const QString &source,const QByteArray &bytes) {
+    if(!bytes.startsWith("\x89PNG\r\n\x1a\n") || bytes.size()>maxPartBytes ||
+       docs.size()+blobs.size()>=maxPackageItems) return {};
     qint64 size=bytes.size();
     for(const auto &blob:blobs) size+=blob.size();
     if(size>maxPackageBytes) return {};
