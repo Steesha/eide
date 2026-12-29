@@ -97,6 +97,8 @@ V Generator::binary(const Str &op,V a,V c) {
 }
 V Generator::operation(const Str &op,const QVector<Expr> &args) {
     require(!args.isEmpty(),"缺少操作数");
+    if(op=="负" && args.size()==1 && args.first().kind==Expr::Number &&
+       args.first().text=="9223372036854775808") return {Long,b.getInt64(INT64_MIN)};
     auto x=args.first().kind==Expr::Array?binaryLiteral(args.first()):expr(args.first());
     if(op=="负") {
         require(numeric(x.t) && args.size()==1,"取负需要一个数值参数");
@@ -321,6 +323,32 @@ V Generator::builtin(const Expr &call) {
     if(name=="取事件组件") {
         arity(0,0);
         return {Widget,runtime("e_event_source",type(Widget))};
+    }
+    if(name=="取组件名称" || name=="取对象类型") {
+        arity(1,1);
+        auto object=arg(0);
+        if(name=="取对象类型" && object.t>=Native) return literal(typeName(object.t).toUtf8());
+        require(object.t==Widget,name+" 需要窗口或组件");
+        return managedCall("e_widget_identity",{object.v,b.getInt32(name=="取对象类型")});
+    }
+    if(name=="寻找组件") {
+        arity(1,5);
+        auto parent=arg(0);
+        require(parent.t==Widget,"寻找组件需要父窗口或父组件");
+        return {Int,runtime("e_widget_search",type(Int),{parent.v,s(1),s(2),n(3,INT32_MIN),n(4,INT32_MAX)})};
+    }
+    if(name=="取找到组件数目") {
+        arity(1,1);
+        return {Int,runtime("e_widget_matches",type(Int),{n(0)})};
+    }
+    if(name=="取所找到组件") {
+        arity(2,2);
+        return {Widget,runtime("e_widget_match",type(Widget),{n(0),n(1)})};
+    }
+    if(name=="清除组件寻找句柄") {
+        arity(1,1);
+        runtime("e_widget_clear",type(Void),{n(0)});
+        return {};
     }
     if(name=="复制窗口组件") {
         arity(2,2);
@@ -645,6 +673,7 @@ V Generator::builtin(const Expr &call) {
     if(name=="到字节" || name=="到短整数" || name=="到数值" || name=="到整数" || name=="到长整数" || name=="到小数" || name=="到双精度小数") {
         arity(1,1);
         V x=arg(0);
+        if(x.t==Text && name=="到长整数") return {Long,runtime("e_parse_long",type(Long),{x.v})};
         if(x.t==Text) x={Real,runtime("e_to_number",type(Real),{x.v})};
         if(name=="到字节") return convert(x,Byte);
         if(name=="到短整数") return convert(x,Short);
@@ -690,6 +719,7 @@ V Generator::builtin(const Expr &call) {
     }
     if(name=="取文本长度" || name=="取字节集长度") {
         arity(1,1);auto x=arg(0);
+        if(x.t==Dynamic) x=convert(x,name=="取文本长度"?Text:Binary);
         require(x.t==Text || x.t==Binary,"取长度需要文本或字节集");
         return {Int,runtime("e_len",type(Int),{x.v,b.getInt32(x.t==Binary)})};
     }

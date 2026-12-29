@@ -1,6 +1,6 @@
 #include "frontend.hpp"
 #include "hierarchy.hpp"
-#include <QtEndian>
+#include "formassets.hpp"
 
 namespace e::ir {
 void Generator::initForms() {
@@ -63,22 +63,10 @@ void Generator::initForms() {
                 }
             }
             if(auto api=widgetLibraries.constFind(type);api!=widgetLibraries.cend()) {
-                // Private design-time attributes are split into hex and resource
-                // fragments by the legacy reader. Recreate one bounded byte stream.
-                Bytes raw;
-                for(auto fragment:c["原格式"].toObject()["属性"].toArray()) {
-                    if(fragment.isString()) raw+=Bytes::fromHex(fragment.toString().toLatin1());
-                    else if(fragment.isObject()) {
-                        auto path=fragment.toObject()["资源"].toString();
-                        require(project.paths("资源").contains(path),"找不到组件资源 "+path);
-                        const auto &data=project.files[path];
-                        auto size=qToLittleEndian<quint32>(data.size());
-                        raw.append(reinterpret_cast<const char*>(&size),sizeof size);
-                        raw+=data;
-                    }
-                    require(raw.size()<=256*1024*1024,"组件属性数据过长 "+n);
-                }
-                if(!raw.isEmpty()) c["原属性"]=Str::fromLatin1(raw.toBase64());
+                restoreControlAttributes(c,[&](const Str &ref) {
+                    require(project.paths("资源").contains(ref),"找不到组件资源 "+ref);
+                    return project.files.value(ref);
+                });
                 for(const auto &property:api->props.value(api->types.indexOf(type)+1)) {
                     if(!binaryProperty(type,property)) continue;
                     auto ref=c[property].toString();
@@ -197,7 +185,10 @@ V Generator::command(const Expr &call) {
     auto name=call.text;
     auto object=expr(call.args[0]);
     if(nativeObject(object.t)) {
-        const auto &methods=nativeTypes[object.t].methods;
+        const auto &native=nativeTypes[object.t];
+        if(native.unavailable.contains(key(name)))
+            fail(native.name+"."+name+" "+native.unavailable.value(key(name)));
+        const auto &methods=native.methods;
         auto cmd=methods.constFind(key(name));
         require(cmd!=methods.cend(),"未移植支持库方法 "+typeName(object.t)+"."+name);
         return invokeNative(*cmd,args,object.v);
@@ -393,8 +384,12 @@ void Generator::bind() {
             if(f.unit!=c.unit || !key(f.method->name()).startsWith(prefix)) continue;
             auto event=f.method->name().mid(prefix.size());
             if(c.component.addr && !nativeTypes[c.component.t].events.contains(event,Qt::CaseInsensitive)) continue;
-            if(f.ret!=Void && f.ret!=Bool && !numeric(f.ret))
-                f.method->head.error("事件返回值应为逻辑或数值类型 "+event);
+            auto api=widgetLibraries.constFind(c.kind);
+            auto prototype=c.component.addr?nativeTypes[c.component.t].eventSignatures.value(event):
+                api==widgetLibraries.cend()?Library::Signature{}:api->eventSignature(api->types.indexOf(c.kind)+1,event);
+            bool textResult=f.ret==Text && prototype.result=="文本型";
+            if(f.ret!=Void && f.ret!=Bool && !numeric(f.ret) && !textResult)
+                f.method->head.error("事件返回值与支持库声明不符 "+event);
             // One ABI for all event callbacks. The adapter converts each Qt
             // value to the declared Easy Language type before calling the body.
             auto outer=b.saveIP();
@@ -403,9 +398,7 @@ void Generator::bind() {
             b.SetInsertPoint(BasicBlock::Create(ctx,"dispatch",adapter));
             SmallVector<Value*,8> parameters;
             auto context=adapter->getArg(0);
-            auto api=widgetLibraries.constFind(c.kind);
-            auto signatureArgs=c.component.addr?nativeTypes[c.component.t].eventSignatures.value(event).args:
-                api==widgetLibraries.cend()?QStringList{}:api->eventSignature(api->types.indexOf(c.kind)+1,event).args;
+            const auto &signatureArgs=prototype.args;
             struct Output { int index; T t; Value *slot; };
             QVector<Output> outputs;
             for(int i=0;i<f.params.size();++i) {
@@ -435,8 +428,11 @@ void Generator::bind() {
                 runtime("e_event_set",type(Void),{context,b.getInt32(out.index),out.slot,b.getInt32(out.t)});
                 if(out.t==Text) releaseSlot(out.slot);
             }
+            // A text result is returned in the argument list. Retain the
+            // integer callback ABI even when the host is 64-bit.
+            if(textResult) runtime("e_event_result",type(Void),{context,answer});
             cleanup();
-            b.CreateRet(f.ret==Void?b.getInt32(-1):convert({f.ret,answer},Int).v);
+            b.CreateRet(textResult?b.getInt32(1):f.ret==Void?b.getInt32(-1):convert({f.ret,answer},Int).v);
             b.restoreIP(outer);
             if(c.component.addr) {
                 auto object=b.CreateLoad(type(c.component.t),c.component.addr);

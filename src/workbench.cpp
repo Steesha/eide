@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "native_source.hpp"
 #include "cmake_paths.hpp"
 #include "preprocessor.hpp"
 
@@ -493,7 +494,8 @@ struct Workbench::LibraryPage final:Editor {
         auto banner=new QLabel(this);
         banner->setObjectName("librarySource");
         banner->setTextFormat(Qt::PlainText);
-        banner->setText("外部支持库    "+origin+"    "+QFileInfo(file).fileName()+"    只读    Ctrl+J 跳回先前位置");
+        auto category=nativeSourceFile(file)?Str("原生实现    "):Str("外部支持库    ");
+        banner->setText(category+origin+"    "+QFileInfo(file).fileName()+"    只读    Ctrl+J 跳回先前位置");
         banner->setToolTip(QDir::toNativeSeparators(file));
         banner->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
         banner->setStyleSheet("background:#fffadc;color:#3b3315;padding:3px 7px;border-bottom:1px solid #d7cb9c;");
@@ -513,6 +515,12 @@ CompletionIndex &Workbench::activeSymbols() {
 }
 CompletionIndex Workbench::librarySymbols(const Str &file,const Str &library,const Str &entry,Str &text) const {
     QFileInfo info(file);
+    if(entry.isEmpty() && nativeSourceFile(file)) {
+        if(text.isNull()) text=utf8(readFile(file));
+        CompletionIndex result;
+        result.settings=symbols.settings;
+        return result;
+    }
     require(info.isAbsolute() && info.suffix().compare("ecc",Qt::CaseInsensitive)==0 &&
             info.isFile() && info.isReadable(),"无法读取支持库源码 "+file);
     if(entry.isEmpty()) {
@@ -574,12 +582,21 @@ void Workbench::openImplementation(const Str &file,const Str &library,int line,c
     Str source;
     if(!page) names=std::make_unique<CompletionIndex>(librarySymbols(file,library,entry,source));
     else require(entry==libraryProjects.value(file),"此文件正在另一个支持库中显示，请先关闭该页。");
-    if(target) {
+    if(target && !target->nativeName.isEmpty()) {
+        require(nativeDefinitionMatches(file,page?page->source():source,target->nativeName,line),
+                "原生实现与已载入的版本不符，无法定位 "+target->nativeName);
+        rememberPosition();
+    } else if(target) {
         auto command=target->sourceName.isEmpty()?target->name:target->sourceName;
-        auto category=target->library.isEmpty()?target->category:Str("子程序");
+        auto category=target->category;
+        if(!target->library.isEmpty()) {
+            if(category=="命令") category="子程序";
+            if(category=="属性") category="成员";
+        }
         const auto declarations=(page?page->names:names)->fileSymbols(file);
         const bool found=std::any_of(declarations.cbegin(),declarations.cend(),[&](const Symbol &s) {
-            return s.line==line && s.category==category && !s.name.compare(command,Qt::CaseInsensitive);
+            return s.line==line && s.category==category && !s.name.compare(command,Qt::CaseInsensitive) &&
+                (category!="成员" || !s.owner.compare(target->owner,Qt::CaseInsensitive));
         });
         require(found,"未在第 "+Str::number(line)+" 行找到"+category+" “"+command+"”。请刷新支持库后重试。");
         rememberPosition();
@@ -735,6 +752,7 @@ void Workbench::activePage() {
         left->setCurrentIndex(2);refreshProps();
     } else if(left->currentIndex()==2) left->setCurrentIndex(1);
     sourceView->setChecked(editor() && editor()->currentIndex()==1);
+    sourceView->setEnabled(!libraryPages.contains(currentFile()) || !nativeSourceFile(currentFile()));
     const auto reading=libraryPages.contains(currentFile());
     for(auto action:writingActions) action->setEnabled(projectOpen && !reading);
     deleteLineAction->setEnabled(projectOpen && !reading && !stopAction->isEnabled());
@@ -811,7 +829,7 @@ void Workbench::codeView(bool plain) {
             activate(unit->file,here?0:unit->line);
         } else activate(project.editableSources().value(0));
     }
-    if(auto e=editor()) {e->showSource(plain);sourceView->setChecked(plain);}
+    if(auto e=editor()) {e->showSource(plain);sourceView->setChecked(e->currentIndex()==1);}
 }
 void Workbench::formView() {
     auto forms=project.paths("窗口");

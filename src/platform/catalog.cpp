@@ -6,20 +6,31 @@ void addXmlrpcPlatform(Catalog &c);
 void addGraphicsPlatform(Catalog &c);
 void addSurfacesPlatform(Catalog &c);
 void addDropPlatform(Catalog &c);
+void addPlaybackPlatform(Catalog &c);
+void addOfficePlatform(Catalog &c);
+void addScenePlatform(Catalog &c);
 void addUiPlatform(Catalog &c);
 Library platformLibrary() {
-    Catalog c("ePlatform","A2476A081CB741D89575F86A0FB77B7B","跨平台系统接口",1,0,640);
+    Catalog c("ePlatform","A2476A081CB741D89575F86A0FB77B7B","跨平台系统接口",1,0,1536);
     c.command(0,"系统转换字形","e_os_script",string,{{"文本",string},{"转为繁体",boolean}},
               "按当前系统的中文转换规则简繁互转。");
     c.command(1,"系统编码文本","e_os_encode",binary,{{"文本",string},{"编码",string}},
               "按给定字符编码返回字节，不添加结束符。例如 UTF-8、Big5、Shift-JIS。");
     c.command(2,"系统解码文本","e_os_decode",string,{{"数据",binary},{"编码",string}},
               "按给定字符编码将字节集转换为文本。");
+    c.command(3,"系统创建编码转换","e_transcode_open",integer,{{"源编码",string},{"目标编码",string}});
+    c.command(4,"系统转换字节编码","e_transcode_run",binary,{{"句柄",integer},{"数据",binary},{"成功",boolean,optional|ref}});
+    c.command(5,"系统关闭编码转换","e_transcode_close",boolean,{{"句柄",integer}});
     addDesktopPlatform(c);
     addXmlrpcPlatform(c);
     addGraphicsPlatform(c);
     addSurfacesPlatform(c);
     addDropPlatform(c);
+    addPlaybackPlatform(c);
+    addOfficePlatform(c);
+    addScenePlatform(c);
+    for(auto name:{"平台纹理","平台基础纹理","平台立体纹理","平台立方体纹理"})
+        c.objectFamilies.insert(name,"纹理");
     addUiPlatform(c);
     return c;
 }

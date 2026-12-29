@@ -1,5 +1,8 @@
 #include "workbench.hpp"
 #include "edit_language.hpp"
+#include "libs/advancedtabs.hpp"
+#include "libs/extensions.hpp"
+#include <QtEndian>
 #include <QtTest/QTest>
 #include <cstdio>
 
@@ -9,6 +12,62 @@ class UiTest {
     static void flush() {
         QApplication::sendPostedEvents();
         QApplication::processEvents();
+    }
+    static void extensionPreview() {
+        Designer page({{"名称","窗口"},{"宽度",530},{"高度",380}});
+        auto image=Bytes::fromHex("424d460000000000000036000000280000000200000002000000010018000000"
+                                  "00001000000000000000000000000000000000000000ff0000ff00000000ffffff00ff000000");
+        page.resource=[&](const Str &name){return name=="图"?image:Bytes("preview-only.avi");};
+        page.resize(600,440);
+        page.add("高级选择夹",{40,40,260,192});
+        page.setPropertyValue("表头方向",2);
+        page.setPropertyValue("页标题",List{"甲","乙"});
+        // A vertical header leaves the upper part of the page usable.
+        page.add("超级按钮",{90,48,108,34});
+        check(page.selected()["父组件"]=="高级选择夹1" && page.selected()["顶边"]==8,"左侧页签的顶部可放组件");
+        page.setPropertyValue("选择框方式",true);
+        page.setPropertyValue("通常图片","图");
+        page.add("IP编辑框",{320,32,164,28});
+        page.setPropertyValue("地址","192.168.001.23");
+        page.add("分隔条",{306,32,6,172});
+        page.add("超级编辑框",{320,76,150,52});
+        page.add("卷帘式菜单",{320,148,150,72});
+        page.add("高级影像框",{320,236,150,68});
+        Bytes raw(36,0);
+        qToLittleEndian<quint32>(1,raw.data());
+        qToLittleEndian<quint32>(255,raw.data()+16);
+        page.setPropertyValue("原格式",Json{{"属性",List{Str::fromLatin1(raw.toHex()),Json{{"资源","路径"}}}}});
+        page.show();flush();
+        auto original=page.data();
+        bool valid=false;
+        QPoint target;
+        QTimer::singleShot(0,&page,[&] {
+            auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dialog) return;
+            auto widget=[&](const Str &name){return dialog->findChild<QWidget*>(name+"1");};
+            auto tabs=widget("高级选择夹");
+            auto button=qobject_cast<QPushButton*>(widget("超级按钮"));
+            auto ip=widget("IP编辑框"),film=widget("高级影像框");
+            QRect content;
+            QVector<QRect> headers;
+            if(tabs && button && rt::extension(button) && rt::extension(ip) && rt::extension(film) &&
+               rt::extension(widget("超级编辑框")) && rt::extension(widget("卷帘式菜单")) &&
+               rt::extension(widget("分隔条")) && rt::advancedTabsGeometry(tabs,content,headers) &&
+               headers.size()==2 && !headers[1].isEmpty()) {
+                target=headers[1].center()+QPoint(55,78);
+                button->click();
+                valid=content.left()>10 && button->mapTo(tabs,QPoint())==QPoint(50,8) && button->isChecked() &&
+                      rt::extension(button)->readBytes(button,"通常图片")==image &&
+                      rt::extension(ip)->read(ip,"地址")=="192.168.1.23" &&
+                      rt::extension(film)->read(film,"背景颜色")=="255" &&
+                      rt::extension(film)->read(film,"影像文件名")=="";
+            }
+            dialog->reject();
+        });
+        page.preview();
+        check(valid && page.data()==original,"扩展控件预览共用运行时布局，加载项目资源，不打开外部媒体");
+        QTest::mouseClick(page.viewport(),Qt::LeftButton,Qt::NoModifier,target);flush();
+        check(page.selected()["现行子夹"]==1,"设计画布的侧边页签和运行时命中位置一致");
     }
     static void inputLanguage(const CompletionIndex &symbols,const Str &file) {
         auto query=[&](const Str &s){return symbols.lookup(file,4,s,s.size(),true);};
@@ -1206,6 +1265,44 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
             check(w.editor()==caller && caller->currentWord()=="内码转换" && !w.modified && w.canSaveSingleSource(),
                   "Ctrl+J 从内置支持库返回调用点");
         }
+        saveFile(app,".版本 2\n.支持库 iconv\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     "调试输出 (编码转换 (到字节集 (“跨平台”), #编码_GBK, #编码_UTF_8))\n返回 (0)\n");
+        w.open(app,false);
+        caller=w.editor();
+        locate(5,"编码_UTF_8");ctrl(Qt::Key_B);
+        check(w.editor()!=caller && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".常量 编码_UTF_8,"),
+              "从调用参数跳转到支持库另一个文件中公开的常量 "+w.hint->toPlainText());
+        ctrl(Qt::Key_J);
+        check(w.editor()==caller && !w.modified,"从常量返回原参数");
+        locate(5,"编码转换");ctrl(Qt::Key_B);
+        auto wrapper=w.editor();
+        auto librarySource=wrapper->source();
+        auto lineOf=[&](const Str &needle) {
+            int pos=librarySource.indexOf(needle);
+            check(pos>=0,"支持库实现中找不到 "+needle);
+            return librarySource.left(pos).count('\n')+1;
+        };
+        check(wrapper!=caller && wrapper->textEdit()->isReadOnly() &&
+              wrapper->textEdit()->textCursor().block().text().startsWith(".子程序 编码转换,"),
+              "内置 iconv 指向 .ecc 的公开实现");
+        locate(lineOf("句柄 ＝ 编码转换_打开"),"编码转换_打开");ctrl(Qt::Key_B);
+        check(w.editor()==wrapper && wrapper->textEdit()->textCursor().block().text().startsWith(".子程序 编码转换_打开,"),
+              "继续查看同一库里调用的另一个实现");
+        auto platformLine=lineOf("返回 (系统创建编码转换");
+        auto where=locate(platformLine,"系统创建编码转换");
+        QTest::mouseDClick(wrapper->textEdit()->viewport(),Qt::LeftButton,Qt::ShiftModifier,where);
+        flush();
+        auto nativeView=w.editor();
+        check(nativeView && nativeView!=wrapper && w.currentFile().endsWith("encoding.cpp") &&
+              nativeView->textEdit()->isReadOnly() && nativeView->currentIndex()==1 &&
+              nativeView->textEdit()->textCursor().block().text().contains("e_transcode_open(") &&
+              !w.sourceView->isEnabled(),"从易语言命令查看对应平台 C++ 实现，定位到函数并禁止写入");
+        ctrl(Qt::Key_J);
+        check(w.editor()==wrapper && wrapper->textEdit()->textCursor().blockNumber()+1==platformLine,
+              "从平台实现返回 .ecc 调用点");
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        check(w.editor()==caller && caller->currentWord()=="编码转换" && !w.modified,"沿库内调用链退回工程且未改动");
         saveFile(app,".版本 2\n.支持库 Exmlrpc\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      ".局部变量 服务端, 远程服务\n.局部变量 客户端, 请求客户端\n"
                      "服务端.取消息类型 (1)\n客户端.取消息类型 (1)\n返回 (0)\n");
@@ -1219,6 +1316,19 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
                   "同名成员命令按实例类型跳转到包装方法 "+Str(name)+" "+w.hint->toPlainText());
             ctrl(Qt::Key_J);
             check(w.editor()==caller && caller->currentWord()=="取消息类型","返回成员命令调用");
+        }
+
+        saveFile(app,".版本 2\n.支持库 ogrelib\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 光, 灯光\n光.漫射光颜色.红色 ＝ 1\n返回 (0)\n");
+        w.open(app,false);caller=w.editor();
+        for(auto word:QStringList{"灯光","漫射光颜色","红色"}) {
+            auto record=word=="灯光";
+            locate(record?5:6,word);ctrl(Qt::Key_B);
+            check(w.editor()!=caller && w.editor()->textEdit()->isReadOnly() &&
+                  w.editor()->textEdit()->textCursor().block().text().startsWith((record?".数据类型 ":".成员 ")+word+","),
+                  "从变量声明或嵌套访问查看公开记录 "+word+" "+w.hint->toPlainText());
+            ctrl(Qt::Key_J);
+            check(w.editor()==caller && !w.modified,"从记录定义返回调用位置");
         }
 
         auto base=Project::createSupport("基础库");
@@ -1992,6 +2102,7 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
                     local,methods(w.currentFile()),cached);
     }
     static void run() {
+        extensionPreview();
         QTemporaryDir temp;
         check(temp.isValid(),"创建临时工程");
         auto path=temp.filePath("问候.eproj");

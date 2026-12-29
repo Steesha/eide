@@ -1,4 +1,5 @@
 #include "classic.hpp"
+#include "native_source.hpp"
 #include "edit_language.hpp"
 #include "argument_rows.hpp"
 #include <QTextBlock>
@@ -181,8 +182,35 @@ class Highlight final: public QSyntaxHighlighter {
 public:
     bool source=false;
     Str file;
-    Highlight(QTextDocument *d,const CompletionIndex *index,const Str &path):QSyntaxHighlighter(d),symbols(index),file(path){}
+    bool native=false;
+    Highlight(QTextDocument *d,const CompletionIndex *index,const Str &path)
+        :QSyntaxHighlighter(d),symbols(index),file(path),native(nativeSourceFile(path)){}
     void highlightBlock(const Str &text) override {
+        if(native) {
+            // Keep C++ whitespace, punctuation and string literals untouched.
+            static const QRegularExpression parts(R"cpp((//.*|/\*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b(?:auto|bool|break|case|char|class|const|constexpr|continue|default|double|else|enum|explicit|extern|false|float|for|if|inline|int|namespace|new|nullptr|return|static|struct|switch|template|true|using|void|while|i32|i64)\b)|(\be_[a-zA-Z_0-9]+)|(\b(?:0x[\da-fA-F]+|\d+)\b)|(#\w+))cpp");
+            int pos=0;
+            bool comment=previousBlockState()==1;
+            setCurrentBlockState(0);
+            while(pos<text.size() || comment) {
+                if(comment) {
+                    auto end=text.indexOf("*/",pos);
+                    setFormat(pos,(end<0?text.size():end+2)-pos,QColor("#008000"));
+                    if(end<0) {setCurrentBlockState(1);break;}
+                    pos=end+2;
+                    comment=false;
+                    continue;
+                }
+                const auto token=parts.match(text,pos);
+                if(!token.hasMatch()) break;
+                pos=token.capturedEnd();
+                if(token.captured(1)=="/*") comment=true;
+                auto color=token.capturedStart(1)>=0?"#008000":token.capturedStart(2)>=0?"#008080":
+                           token.capturedStart(4)>=0 || token.capturedStart(5)>=0?"#990000":"#0000cc";
+                setFormat(token.capturedStart(),token.capturedLength(),QColor(color));
+            }
+            return;
+        }
         Line l;
         if(!source && declarationRow(text,l)) {
             setFormat(0,text.size(),Qt::transparent);
@@ -1860,6 +1888,12 @@ class Editor::Sheet final:public QPlainTextEdit {
         auto doc=document();
         int end=doc->blockCount();
         int delta=end-rows.size();
+        if(highlight->native) {
+            rows.resize(end);
+            refreshGutter();
+            viewport()->update();
+            return;
+        }
         // Editing just the expression on an existing line changes neither
         // declarations nor scope, folding, line numbers or table widths.
         if(!delta && count==1 && start>=0 && start<rows.size()) {
@@ -1997,7 +2031,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         refreshGutter();viewport()->update();
     }
     void index() {
-        if(symbols && indexDirty) {
+        if(!highlight->native && symbols && indexDirty) {
             indexDirty=false;
             if(symbols->update(owner->file,toPlainText())) {
                 QScopedValueRollback<bool> guard(adjusting,true);
@@ -2134,6 +2168,13 @@ public:
         setViewportMargins(margin,0,0,0);
         setPlainText(text);
         highlight=new Highlight(document(),symbols,owner->file);
+        if(highlight->native) {
+            raw=true;
+            layout->raw=true;
+            highlight->source=true;
+            setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+            setTabStopDistance(4*fontMetrics().horizontalAdvance(' '));
+        }
         highlight->rehighlight();
         popup=new QTreeWidget(this);
         popup->setObjectName("completion");
@@ -2198,7 +2239,7 @@ public:
         viewport()->update();gutter->update();
     }
     void sourceMode(bool plain) {
-        if(raw==plain) return;
+        if(raw==plain || highlight->native) return;
         closePopup();
         auto c=textCursor();
         raw=plain;highlight->source=raw;layout->raw=raw;
@@ -2397,6 +2438,7 @@ public:
         go(line);
     }
     void definition() {
+        if(highlight->native) return;
         closePopup();index();
         if(!symbols) return;
         auto c=textCursor();

@@ -358,6 +358,11 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
             } else values.push_back(zero(p.t));
         } else if(p.t==Pointer && !p.indirect && target.fn->hasExternalLinkage()) {
             values.push_back(checkedCallback(x,p.integerCallback));
+        } else if(!p.acceptedObjects.isEmpty()) {
+            auto value=expr(x);
+            require(nativeObject(value.t) && p.acceptedObjects.contains(value.t),
+                    p.name+" 不支持对象类型 "+typeName(value.t));
+            values.push_back(value.v);
         } else if(p.selector) {
             auto v=expr(x);
             require(v.t==Text || numeric(v.t),p.name+" 需要索引或名称");
@@ -638,7 +643,7 @@ Bytes compile(const Project &project,Output kind,bool debug) {
 Toolchain toolchain(bool debug) {
     Toolchain kit;
     kit.runtime=QCoreApplication::applicationDirPath()+"/"+ECC_RT;
-    kit.libraries<<Str(ECC_QT_PRINT)<<Str(ECC_SQLITE)<<Str(ECC_QT_SQL);
+    kit.libraries<<Str(ECC_QT_PRINT)<<Str(ECC_SQLITE)<<Str(ECC_QT_SQL)<<Str(ECC_QT_XML);
     Q_UNUSED(debug)
     kit.libraries<<Str(ECC_QT_NETWORK);
 #ifdef Q_OS_MACOS

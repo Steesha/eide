@@ -39,6 +39,19 @@ V Generator::itemCommand(V object,const Expr &call) {
     if(printer && op>=634 && op<=637) fail(name+" 依赖 Windows 打印机驱动的纸张管理接口");
     if((canvas && op==280) || (printer && op==306)) fail("取设备句柄需要 Windows 设备上下文，64 位目标不可用");
     auto signature=api.signatures.value(op);
+    auto recordType=[&](const Str &spelling) {
+        if(!extension || !api.nativeRecords.contains(api.types.indexOf(spelling)+1)) return Void;
+        return userTypes.value(key(api.name+"."+spelling));
+    };
+    auto recordLayout=[&](T t) {
+        std::string layout;
+        for(auto &slot:aggregates[t].fields) {
+            require(slot.t>=Byte && slot.t<=Binary && !slot.refField,
+                    name+" 的格式记录仅支持基本类型字段");
+            layout.push_back(char(slot.t));
+        }
+        return b.CreateGlobalString(layout);
+    };
     auto args=call.args.mid(1);
     int count=signature.args.size();
     if(signature.variadic) count=qMax(count,args.size());
@@ -86,7 +99,12 @@ V Generator::itemCommand(V object,const Expr &call) {
                 binaryLiteral(args[i]):expr(args[i]);
             bool string=spec.contains("文本型");
             char tag='i';
-            if(octets) {
+            auto expected=recordType(Str(spec).remove(']').section(' ',1,1));
+            if(expected!=Void) {
+                require(value.t==expected,name+" 需要参数 "+spec);
+                value=managedCall("e_box_record",{value.v,recordLayout(expected)},Dynamic);
+                tag='v';
+            } else if(octets) {
                 require(value.t==Array && value.elem==Byte,name+" 需要字节型数组");
                 tag='B';
             } else if(generic && signature.abi && (signature.abi->parameters.value(at).flags&catalog::objectArgument)) {
@@ -140,10 +158,18 @@ V Generator::itemCommand(V object,const Expr &call) {
             return convert({Real,runtime("e_item_real",type(Real),params)},resolve(signature.result));
         if(signature.result=="双精度小数型[]") return managedCall("e_item_reals",params,Array,Real);
         if(signature.result=="字体") return managedCall("e_item_font",params,resolve("字体"));
+        if(auto rec=recordType(signature.result);rec!=Void) {
+            auto value=managedCall("e_item_variant",params,Dynamic);
+            auto instance=b.CreateCall(aggregates[rec].create);
+            temps.append(instance);
+            runtime("e_unbox_record",type(Void),{value.v,instance,recordLayout(rec)});
+            return {rec,instance};
+        }
         auto t=userTypes.value(key(api.name+"."+signature.result));
         if(nativeObject(t)) return managedCall("e_item_native",params,t);
     }
     if(signature.result=="通用型") return managedCall("e_item_variant",params,Dynamic);
+    if(signature.result=="文本型[]") return managedCall("e_item_strings",params,Array,Text);
     if(signature.result=="整数型[]") return managedCall("e_item_indices",params,Array,Int);
     if(signature.result=="字节集") return managedCall("e_item_object",params,Binary);
     if(signature.result=="文本型") return managedCall("e_item_object",params);

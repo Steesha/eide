@@ -9,7 +9,7 @@ using namespace wire;
 namespace {
 Str placeholder(Id id) {return "_符号_"+hex(id);}
 Str number(double x) {
-    if(std::isfinite(x) && std::abs(x)<1e15 && std::trunc(x)==x)
+    if(x>=-9223372036854775808.0 && x<9223372036854775808.0 && std::trunc(x)==x)
         return Str::number(qint64(x));
     char text[64];
     auto out=std::to_chars(text,text+sizeof(text),x,std::chars_format::general);
@@ -175,7 +175,19 @@ Id Symbols::propertyType(Id owner,Id member) const {
     if(type.isEmpty()) return 0;
     if(type=="字体") return 0x10004;
     auto id=basicId(type);
-    return id==~Id(0)?0:id;
+    if(id!=~Id(0)) return id;
+    // A field can refer to another SDK record or object. Resolve it within
+    // the declaring library so a type with the same name cannot shadow it.
+    const int dot=type.indexOf('.');
+    if(dot>=0) {
+        const auto library=type.left(dot);
+        lib=-1;
+        for(int i=0;i<libs.size();++i)
+            if(matches(libs[i].name,library)) {lib=i;break;}
+        if(lib<0) return 0;
+    }
+    const int index=indexOf(libs[lib].types,type.mid(dot+1));
+    return index<0?0:(Id(lib+1)<<16)+Id(index+1);
 }
 Id Symbols::findProperty(Id tp,const Str &prop) const {
     used.insert(prop);
@@ -317,7 +329,24 @@ Str literal(Reader &r,int tag) {
     default:fail("不支持的常量类型 "+hex(tag));
     }
 }
+// A legacy number occupies an IEEE double slot. Convert only integers that
+// cannot be represented exactly. A fixed literal slot cannot contain a call.
+static Str inexactInteger(const Expr &x) {
+    Str literal;
+    if(x.kind==Expr::Number) literal=x.text;
+    else if(x.kind==Expr::Operator && x.text=="负" && x.args.size()==1 && x.args.first().kind==Expr::Number)
+        literal="-"+x.args.first().text;
+    if(literal.size()<16) return {};
+    bool ok;
+    auto n=literal.toLongLong(&ok);
+    if(!ok) return {};
+    auto value=double(n);
+    if(value>=9223372036854775808.0 || qint64(value)!=n) return Str::number(n);
+    return {};
+}
 Bytes encodeLiteral(const Expr &x) {
+    auto integer=inexactInteger(x);
+    require(integer.isEmpty(),"原版常量槽无法精确保存长整数 "+integer+"，请在代码中使用到长整数转换文本");
     switch(x.kind) {
     case Expr::Empty:return "\x16";
     case Expr::Number:return '\x17'+real(x.text.toDouble());
@@ -617,6 +646,10 @@ struct Encoder {
         }
     }
     void expr(const Expr &x) {
+        if(auto integer=inexactInteger(x);!integer.isEmpty()) {
+            call({Expr::Call,"到长整数",{{Expr::Name,"krnln"},{Expr::String,integer}}},0x21,{});
+            return;
+        }
         switch(x.kind) {
         case Expr::Array:
             b+='\x1f';

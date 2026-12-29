@@ -9,9 +9,12 @@ void supportTests() {
     require(dir.isValid(),"创建源码支持库测试目录失败");
     auto lib=Project::createSupport("文本处理");
     lib.index["枚举"]=List{Json{{"编号",4},{"名称","按键类"},
-                            {"成员",List{List{"键a",97},List{"键A",65}}}}};
+                            {"成员",List{List{"键a",97},List{"",QJsonValue::Null},List{"键A",65}}}}};
     lib.index["类型编号"]=Json{{"定长参数",3}};
     lib.index["命令编号"]=Json{{"向量累加",19},{"更新首项",20}};
+    lib.index["隐式参考"]=Json{{"累计参数",List{0}}};
+    lib.index["不可用命令"]=List{Json{{"编号",2},{"名称","外部对象"},{"说明","当前目标没有相应的 COM 接口"},
+                                           {"返回","整数型"},{"参数",List{"名字 文本型"}}}};
     lib.index["参数名"]=Json{{"向量累加",Json{{"0","3D数据"}}}};
     lib.index["英文名"]=Json{{"向量累加","sum"}};
     lib.index["值或数组"]=Json{{"向量累加",List{0}},{"更新首项",List{0}}};
@@ -20,12 +23,19 @@ void supportTests() {
 .常量 计数基数, 10, 公开
 .常量 比例值, 1.5, 公开
 .常量 已就绪, 真, 公开
+.数据类型 组合参数, 公开
+.成员 资料, 定长参数
+.成员 按键, 按键类
 .数据类型 定长参数, 公开
 .成员 名称, 文本型
 .成员 数量, 整数型
 .程序集 文本与数组
 .程序集变量 累计, 整数型
 .程序集变量 名册, 文本型, , "2"
+.子程序 累计参数, 整数型, 公开
+.参数 值, 组合参数, 参考
+值.资料.数量 ＝ 值.资料.数量 ＋ 2
+返回 (值.按键)
 .子程序 生成名单, 文本型[], 公开
 .参数 内容, 定长参数
 .参数 后缀, 文本型, 可空
@@ -64,6 +74,12 @@ void supportTests() {
             api.signatures.value(19).args==QStringList{"3D数据 整数型"} &&
             api.implementations.value(19).line>10 && QFileInfo(api.implementations.value(19).file).exists(),
             "源码支持库的命令、数据类型编号和定义位置");
+    require(api.commands.value(2)=="外部对象" && api.signatures.value(2).args==QStringList{"名字 文本型"} &&
+            !api.nativeSymbols.contains(2) && !api.implementations.contains(2),
+            "为暂不可用的原版命令保留编号和参数提示");
+    require(api.enumOrder.value(4)==QStringList{"键a","","键A"} && !api.enums.value(4).contains("") &&
+            api.signatures.value(api.commands.indexOf("累计参数")).args==QStringList{"值 组合参数"},
+            "保留 SDK 枚举槽位及隐式参考参数");
     auto app=Project::create("源码库调用",false);
     app.root=dir.path();
     auto &source=app.files[app.paths("源码").first()];
@@ -74,6 +90,7 @@ void supportTests() {
 .子程序 参数不符
 .参数 一, 整数型
 .子程序 _启动子程序, 整数型
+.局部变量 测试参数, 组合参数
 .局部变量 设置, 定长参数
 .局部变量 文本数组, 文本型, , "0"
 .局部变量 数, 整数型
@@ -85,6 +102,9 @@ void supportTests() {
 调试输出 (文本数组 [1], 文本数组 [2], 生成名单 (设置, ) [2], 生成名单 (设置, “后缀”) [2])
 文本数组 ＝ 空名单 ()
 调试输出 (取数组成员数 (文本数组), 接收通知 (＆接收))
+测试参数.资料 ＝ 设置
+测试参数.按键 ＝ #按键类.键A
+调试输出 (累计参数 (测试参数), 测试参数.资料.数量, 设置.数量)
 数 ＝ 7
 组合 [1] ＝ 20
 组合 [2] ＝ 30
@@ -97,7 +117,7 @@ void supportTests() {
     addSupport(app,file);
     require(app.index["源码支持库"].toArray().size()==1 &&
             QDir::isRelativePath(app.index["源码支持库"].toArray().at(0).toString()),"支持库路径应该相对且去重");
-    expectNative(app,"真 1.5 65 97\n甲乙 10 20 后缀\n0 真\n10 23 3 53 6\n");
+    expectNative(app,"真 1.5 65 97\n甲乙 10 20 后缀\n0 真\n65 12 10\n10 23 3 53 6\n");
     auto invalid=[&](auto op,const Str &reason) {
         try {op();}
         catch(const Error &error) {
@@ -106,6 +126,18 @@ void supportTests() {
         }
         fail("应拒绝 "+reason);
     };
+    auto blocked=app;
+    blocked.files[blocked.paths("源码").first()].replace("返回 (0)","返回 (外部对象 (“测试”))");
+    invalid([&]{compile(blocked,Output::Check);},"COM 接口");
+    auto duplicate=lib;
+    duplicate.index["不可用命令"]=List{Json{{"编号",19},{"名称","冲突"},{"说明","重复"}}};
+    invalid([&]{sourceInterface(duplicate,file);},"编号无效或重复");
+    auto cycle=lib;
+    cycle.files[cycle.paths("源码").first()].replace(".成员 资料, 定长参数",".成员 资料, 组合参数");
+    invalid([&]{sourceInterface(cycle,file);},"公开数据类型循环引用");
+    auto wrongRef=lib;
+    wrongRef.index["隐式参考"]=Json{{"生成名单",List{0}}};
+    invalid([&]{sourceInterface(wrongRef,file);},"隐式参考需要声明参考参数");
     invalid([&]{encodeLegacy(app,{});},"源码支持库");
     source.replace("＆接收","＆参数不符");
     invalid([&]{compile(app,Output::Check);},"无参");

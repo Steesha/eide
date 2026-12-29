@@ -17,7 +17,7 @@ struct EditorSettings {
 };
 struct Symbol {
     Str name,category,type,owner,scope,unit,file,help,initials,english,qualifiedOwner,library;
-    Str sourceProject,sourceName;
+    Str sourceProject,sourceName,nativeName;
     int line=0;
     bool callable=false,visible=true,variadic=false,imported=false;
     QStringList args,notes;

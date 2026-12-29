@@ -87,7 +87,11 @@ struct Library {
         QMap<int,QJsonValue> defaults;
         // The typed interface is read from the SDK or the native implementation.
         // A project only stores an editing snapshot.
-        struct Parameter { Id type,flags; int initial=0; };
+        struct Parameter {
+            Id type,flags;
+            int initial=0;
+            QVector<Id> acceptedObjects{};
+        };
         struct Abi {
             Id result=0, flags=0;
             QVector<Parameter> parameters;
@@ -108,6 +112,8 @@ struct Library {
     QMap<int,QStringList> commandPlatforms,constantPlatforms;
     // One-based SDK type ordinal -> trusted, zero-argument native constructor.
     QMap<int,Str> nativeTypes;
+    // Only the platform backend can declare object types with a shared ABI.
+    QMap<Str,Str> objectFamilies;
     // Plain SDK records have a declared layout, with no native constructor.
     QSet<int> nativeRecords,nativeComponents;
     // Qt controls with an SDK-driven command table and native widget factory.
@@ -115,6 +121,9 @@ struct Library {
     // Resolved from an actual source library, never copied from an .elib snapshot.
     struct Implementation { Str file; int line=0; };
     QMap<int,Implementation> implementations;
+    QMap<Str,Implementation> constantDefinitions;
+    QMap<int,Implementation> recordDefinitions;
+    QMap<int,QMap<Str,Implementation>> memberDefinitions;
     // Set only by the .ecc support library loader. Imported FNEs and editing
     // snapshots cannot supply native entry points or link options.
     Str sourceProject;

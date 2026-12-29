@@ -9,6 +9,8 @@ constexpr Id optional=2,ref=4;
 constexpr Id tagged=0x10000, textOrBinary=0x20000, presence=0x40000;
 constexpr Id integerCallback=0x80000, objectArgument=0x100000;
 constexpr Id writeback=0x200000, omittedOnly=0x400000;
+constexpr Id scanFilter=0x800000, scanValue=0x1000000;
+constexpr Id recordArgument=0x2000000;
 struct Parameter {const char *name; Id type; Id flags=0; int initial=0;};
 struct Catalog : Library {
     Catalog(Str name,Str guid,Str caption,int major,int minor,int count) {
@@ -82,4 +84,5 @@ Library vectorframeLibrary();
 Library htmlviewLibrary();
 Library vclbaseLibrary();
 Library wedbLibrary();
+Library jediLibrary();
 } // namespace e::catalog

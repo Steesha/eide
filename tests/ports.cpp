@@ -49,6 +49,46 @@ void expectProject(const Project &p,const Str &expected,const Bytes &input) {
     require(encodeLegacy(restored,{})==raw,libraries+" 重新导出 .e 的内容不一致");
     check(restored,"原格式往返后调用");
 }
+void componentLookupTests() {
+    auto p=Project::create("寻找组件");
+    auto file=p.paths("窗口").first();
+    auto form=json(p.files[file]);
+    form["组件"]=List{
+        Json{{"名称","分组框1"},{"类型","分组框"},{"宽度",240},{"高度",130}},
+        Json{{"名称","ABC甲"},{"类型","标签"},{"标记","2"}},
+        Json{{"名称","标签1"},{"类型","标签"},{"标记","7"}},
+        Json{{"名称","标签2"},{"类型","标签"},{"标记","4"},{"父组件","分组框1"}},
+        Json{{"名称","时钟1"},{"类型","时钟"}},
+        Json{{"名称","按钮1"},{"类型","按钮"},{"父组件","分组框1"}}
+    };
+    p.files[file]=dump(form);
+    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+.程序集 窗口程序集1
+.子程序 __启动窗口_创建完毕
+.局部变量 查, 整数型
+.局部变量 组, 整数型
+.局部变量 i, 整数型
+.局部变量 新, 标签
+查 ＝ 寻找组件 (_启动窗口)
+组 ＝ 寻找组件 (分组框1)
+调试输出 (取对象类型 (_启动窗口), 取组件名称 (_启动窗口) ＝ “”, 取找到组件数目 (查), 取找到组件数目 (组))
+.计次循环首 (取找到组件数目 (查), i)
+    调试输出 (取组件名称 (取所找到组件 (查, i － 1)))
+.计次循环尾 ()
+新 ＝ 取所找到组件 (组, 0)
+新.标题 ＝ “结果”
+清除组件寻找句柄 (组)
+调试输出 (取找到组件数目 (组), 取对象类型 (新), 标签2.标题, 取找到组件数目 (查))
+清除组件寻找句柄 (查)
+调试输出 (寻找组件 (_启动窗口, “abc”) ＝ 0)
+组 ＝ 寻找组件 (_启动窗口, “标签”, “标签”, 3, 6)
+调试输出 (取找到组件数目 (组), 取组件名称 (取所找到组件 (组, 0)))
+清除组件寻找句柄 (组)
+调试输出 (复制窗口组件 (标签1, 新), 取组件名称 (新), 取对象类型 (新))
+结束 ()
+)ecc";
+    expectProject(p,"窗口 真 6 2\n分组框1\nABC甲\n标签1\n标签2\n时钟1\n按钮1\n0 标签 结果 6\n真\n1 标签2\n真 标签1 标签\n");
+}
 void componentTests() {
     auto p=Project::create("非可视组件");
     const auto path=p.paths("窗口").first();
@@ -92,6 +132,7 @@ int main(int argc,char **argv) {
             {"commobj",commobjTests},
             {"zip",zipTests},
             {"components",componentTests},
+            {"lookup",componentLookupTests},
             {"bitmap",bitmapTests},
             {"console",consoleTests},
             {"imageconvert",imageconvertTests},
@@ -111,12 +152,25 @@ int main(int argc,char **argv) {
             {"opengl",openglTests},
             {"drop",dropTests},
             {"directx",directxTests},
+            {"mmedia",mmediaTests},
+            {"film",filmTests},
+            {"accordion",accordionTests},
+            {"iconv",iconvTests},
+            {"advancedtabs",advancedTabsTests},
+            {"richedit",richEditTests},
+            {"imagegroups",imageGroupsTests},
+            {"ogrelib",ogrelibTests},
+            {"office",officeTests},
+            {"iext2extras",iext2ExtrasTests},
             {"xp",xpTests},
             {"shellex",shellexTests},
             {"figures",figuresTests},
             {"codeedit",codeeditTests},
             {"vectorframe",vectorframeTests},
             {"htmlview",htmlviewTests},
+            {"wedb",wedbTests},
+            {"vclbase",vclbaseTests},
+            {"jedi",jediTests},
             {"xml",xmlTests},
         };
         auto names=app.arguments().mid(1);

@@ -1,4 +1,11 @@
 #include "extensions.hpp"
+#include "film.hpp"
+#include "jedi.hpp"
+#include "vclbase.hpp"
+#include "accordion.hpp"
+#include "advancedtabs.hpp"
+#include "iext2extras.hpp"
+#include "richedit.hpp"
 #include "htmlview.hpp"
 #include "vectorframe.hpp"
 #include "grid.hpp"
@@ -14,6 +21,14 @@
 namespace e::rt {
 namespace {
 const Extension implementations[]{
+    {makeFilm,readFilm,writeFilm,bindFilm,filmCommand},
+    {makeJedi,readJedi,writeJedi,bindJedi,jediCommand,jediBytes,writeJediBytes},
+    {makeVclBase,readVclBase,writeVclBase,bindVclBase,vclbaseCommand,vclbaseBytes,writeVclBaseBytes},
+    {makeAccordion,readAccordion,writeAccordion,bindAccordion,accordionCommand,readAccordionBytes,writeAccordionBytes},
+    {makeAdvancedTabs,readAdvancedTabs,writeAdvancedTabs,bindAdvancedTabs,advancedTabsCommand,readAdvancedTabsBytes,writeAdvancedTabsBytes},
+    {makeIext2Extras,readIext2Extras,writeIext2Extras,bindIext2Extras,iext2ExtrasCommand,
+     readIext2ExtrasBytes,writeIext2ExtrasBytes},
+    {makeRichEdit,readRichEdit,writeRichEdit,bindRichEdit,richEditCommand},
     {makeHtmlView,readHtmlView,writeHtmlView,bindHtmlView,htmlviewCommand},
     {makeVectorFrame,readVectorFrame,writeVectorFrame,bindVectorFrame,vectorframeCommand},
     {makeCodeEdit,readCodeEdit,writeCodeEdit,bindCodeEdit,codeeditCommand},

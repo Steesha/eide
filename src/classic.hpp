@@ -95,7 +95,13 @@ class Designer:public QAbstractScrollArea {
     Str addType;
     QVector<Json> past,future;
     Json before;
-    mutable QCache<Str,QPixmap> previews{16*1024};
+    struct Preview {
+        QPixmap picture;
+        QRect page;
+        QVector<QRect> headers;
+    };
+    mutable QCache<Str,Preview> previews{16*1024};
+    Preview previewImage(Json) const;
     int contentTop=26;
     QWidget *previewControl(Json,QWidget *) const;
     void drawControl(QPainter &,const Json &,const QRect &) const;

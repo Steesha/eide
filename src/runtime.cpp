@@ -90,13 +90,18 @@ struct Interface {
         bool temporary=false;
     };
     QMap<QString,Design> controls;
-    QMap<QString,QStringList> order;
+    QMap<QString,QStringList> order,declared;
+    QMap<i32,QStringList> searches;
+    i32 nextSearch=0;
     Dispatch dispatch;
     quint64 copies=0;
     void registerWindow(const QString &window,const QJsonObject &form) {
         designs[window]=form;
         auto entries=form["组件"].toArray();
         e::Hierarchy tree(entries);
+        // The creation order is parent first and back to front. A search
+        // instead exposes the design file's order, including nested children.
+        for(auto item:entries) declared[window]<<window+"."+item.toObject()["名称"].toString();
         for(int i:tree.order) {
             auto c=entries.at(i).toObject();
             auto node=tree.nodes[i];
@@ -115,6 +120,7 @@ struct Interface {
         if(temp) {
             controls.remove(name);
             order[name.section('.',0,0)].removeAll(name);
+            declared[name.section('.',0,0)].removeAll(name);
         }
         if(auto timer=qobject_cast<QTimer*>(obj)) timer->stop();
     }
@@ -145,6 +151,10 @@ struct Interface {
         if(!window) return;
         for(auto child:parentNames.keys(name)) if(auto w=forms.value(child)) w->close();
         parentNames.remove(name);
+        for(auto it=searches.begin();it!=searches.end();) {
+            if(it.value().value(0).section('.',0,0)==name) it=searches.erase(it);
+            else ++it;
+        }
         for(auto &key:order.value(name)) forget(key);
         forget(name);
         if(auto loop=loops.take(name)) loop->quit();
@@ -462,6 +472,23 @@ double e_to_number(Object *a) {
     auto b=bytes(a).trimmed();
     return std::strtod(b.constData(),nullptr);
 }
+i64 e_parse_long(Object *value) {
+    // The original long integer conversion consumes a decimal prefix and
+    // accepts both full-width and ASCII digits. Overflow wraps at 64 bits.
+    const auto s=str(value).trimmed();
+    int i=0;
+    const bool negative=s.startsWith('-') || s.startsWith(QChar(0xff0d));
+    if(negative || s.startsWith('+') || s.startsWith(QChar(0xff0b))) ++i;
+    quint64 result=0;
+    for(;i<s.size();++i) {
+        int c=s.at(i).unicode();
+        if(c>=0xff10 && c<=0xff19) c-=0xfee0;
+        if(c<'0' || c>'9') break;
+        result=result*10+quint64(c-'0');
+    }
+    if(negative) result=quint64(0)-result;
+    return result>quint64(INT64_MAX)?-1-i64(~result):i64(result);
+}
 i64 e_integer(double x) {
     if(!std::isfinite(x) || x>=9223372036854775808.0 || x< -9223372036854775808.0)
         error("整数转换超出范围");
@@ -773,14 +800,15 @@ static void constructControl(const QString &name) {
         if(auto tabs=qobject_cast<QTabWidget*>(target)) {
             if(auto page=tabs->widget(design.page)) {
                 parent=page;
-                shift={2,tabs->tabBar()->sizeHint().height()};
+                shift=ui.controls.value(design.parent).attrs["类型"]=="高级选择夹"?
+                    page->mapTo(tabs,QPoint()):QPoint(2,tabs->tabBar()->sizeHint().height());
             }
         }
     }
     QWidget *control=nullptr;
     if(kind=="按钮") {
         control=new QPushButton(title,w);
-    } else if(kind=="选择夹" || kind=="高级选择夹") {
+    } else if(kind=="选择夹") {
         auto tabs=new QTabWidget(w);
         for(auto label:c["页标题"].toArray()) tabs->addTab(new QWidget(tabs),label.toString());
         int count=1;
@@ -1029,7 +1057,8 @@ i32 e_copy_widget(const char *source,const char **out,const char *kind) {
     if(ui.controls.size()>=65536) return 0;
     QString name=window+".#"+QString::number(++ui.copies);
     design.temporary=loaded;
-    design.attrs["名称"]=name.section('.',1);
+    // Copies have distinct identities but report their source component's name.
+    ui.declared[window].append(name);
     ui.controls.insert(name,design);
     ui.order[window].append(name);
     ui.dispatch.redirect(name,key);
@@ -1045,6 +1074,45 @@ i32 e_copy_widget(const char *source,const char **out,const char *kind) {
 i32 e_control_handle(const char *target) {
     return controlHandle(ui.get(QString::fromUtf8(target)));
 }
+Object *e_widget_identity(const char *target,i32 kind) {
+    auto path=QString::fromUtf8(target);
+    if(ui.designs.contains(path)) return text(kind?QStringLiteral("窗口"):QString{});
+    const auto &attrs=ui.controls.value(path).attrs;
+    return text(attrs[kind?"类型":"名称"].toString());
+}
+i32 e_widget_search(const char *target,Object *prefix,Object *kind,i32 low,i32 high) {
+    const auto parent=QString::fromUtf8(target);
+    if(!ui.items.contains(parent)) return 0;
+    const auto window=parent.section('.',0,0),name=str(prefix),type=str(kind);
+    QSet<QString> descendants{parent};
+    if(parent!=window) {
+        for(const auto &path:ui.order.value(window))
+            if(descendants.contains(ui.controls.value(path).parent)) descendants.insert(path);
+    }
+    QStringList result;
+    for(const auto &path:ui.declared.value(window)) {
+        if(path==parent || (parent!=window && !descendants.contains(path))) continue;
+        auto object=ui.items.value(path);
+        if(!object) continue;
+        auto attrs=ui.controls.value(path).attrs;
+        if(!name.isEmpty() && !attrs["名称"].toString().startsWith(name)) continue;
+        if(!type.isEmpty() && attrs["类型"].toString()!=type) continue;
+        auto tag=object->property("tag").toString().toInt();
+        if(tag>=low && tag<=high) result<<path;
+    }
+    if(result.isEmpty()) return 0;
+    do {
+        ui.nextSearch=ui.nextSearch==std::numeric_limits<i32>::max()?1:ui.nextSearch+1;
+    } while(ui.searches.contains(ui.nextSearch));
+    ui.searches.insert(ui.nextSearch,result);
+    return ui.nextSearch;
+}
+i32 e_widget_matches(i32 handle) {return ui.searches.value(handle).size();}
+const char *e_widget_match(i32 handle,i32 index) {
+    const auto path=ui.searches.value(handle).value(index);
+    return path.isEmpty() || !ui.items.contains(path)?nullptr:ui.dispatch.identity(path);
+}
+void e_widget_clear(i32 handle) {ui.searches.remove(handle);}
 const char *e_find_widget(const char *target,i32 tag) {
     auto window=QString::fromUtf8(target).section('.',0,0);
     for(auto &name:ui.order.value(window)) {
@@ -1171,6 +1239,20 @@ static Object *rowIndices(const QVariantList &rows) {
 Object *e_list_selection(const char *name) {
     return rowIndices(listCommand(ui.get(QString::fromUtf8(name)),254,0,{},0).toList());
 }
+ComponentValue *e_box_record(const Record *record,const char *layout) {
+    if(!record || record->fields.size()!=std::strlen(layout)) error("组件参数的记录格式不匹配");
+    QVariantList fields;
+    for(size_t i=0;i<record->fields.size();++i)
+        fields<<readValue(&record->fields[i],layout[i]);
+    return new ComponentValue(fields);
+}
+void e_unbox_record(const ComponentValue *value,Record *record,const char *layout) {
+    const auto fields=value?value->value.toList():QVariantList{};
+    if(!record || record->fields.size()!=std::strlen(layout) || size_t(fields.size())!=record->fields.size())
+        error("组件返回的记录格式不匹配");
+    for(int i=0;i<fields.size();++i)
+        if(!writeValue(&record->fields[size_t(i)],layout[i],fields.at(i))) error("组件返回的记录字段类型不符");
+}
 void e_unbox(const ComponentValue *value,void *slot,i32 type) {
     if(!value || !writeValue(slot,type,value->value)) error("组件返回的数据类型无法转换");
 }
@@ -1252,6 +1334,14 @@ Object *e_item_object(const char *target,i32 op,const char *tags,const i32 *numb
 }
 Object *e_item_indices(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
     return rowIndices(callItem(target,op,tags,numbers,refs).toList());
+}
+Object *e_item_strings(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
+    const auto rows=callItem(target,op,tags,numbers,refs).toStringList();
+    auto array=new Array(true);
+    array->dims.push_back(rows.size());
+    array->data.resize(size_t(rows.size()));
+    for(int i=0;i<rows.size();++i) array->data[i].object=text(rows.at(i));
+    return array;
 }
 double e_item_real(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
     return callItem(target,op,tags,numbers,refs).toDouble();

@@ -38,6 +38,7 @@ struct Parameter {
     bool indirect=false; // Explicit references, arrays and user-defined types.
     bool flexible=false; // Public SDK argument accepts one value or an array.
     bool integerCallback=false,selector=false;
+    QVector<T> acceptedObjects{};
 };
 struct Proc {
     const Method *method=nullptr;
@@ -58,11 +59,13 @@ struct NativeCommand {
     Library::Signature::Abi abi;
     QMap<Id,T> types;
     bool source=false;
+    int ordinal=-1;
 };
 struct NativeType {
     Str name;
     Function *create=nullptr;
     QMap<Str,NativeCommand> methods;
+    QMap<Str,Str> unavailable;
     QStringList events;
     QMap<Str,Library::Signature> eventSignatures;
     bool component=false;
@@ -182,6 +185,7 @@ struct Generator {
     Value *checkedCallback(const Expr &arg,bool withInteger);
     V invokeSource(const NativeCommand &cmd,const QVector<Expr> &args,Value *object);
     void supportLifetime();
+    Value *recordScan(const NativeCommand &cmd,const QVector<Expr> &args,Value *alias);
     V invokeNative(const NativeCommand &command,const QVector<Expr> &args,Value *object=nullptr);
     void body(Proc &f);
     void mainFunction();

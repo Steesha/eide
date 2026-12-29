@@ -1,4 +1,7 @@
 #include "classic.hpp"
+#include "formassets.hpp"
+#include "libs/advancedtabs.hpp"
+#include "libs/extensions.hpp"
 #include "libs/items.hpp"
 #include "libs/lists.hpp"
 #include "libs/window.hpp"
@@ -10,6 +13,23 @@
 
 namespace e::ide {
 namespace {
+// Only construct extensions that support inert previews. In particular a
+// designer must not follow an imported path or start audio/video playback.
+const QHash<Str,QStringList> &previewExtensions() {
+    static const auto supported=[] {
+        QHash<Str,QStringList> result;
+        for(auto name:{"iext2","iext3","iext6"}) {
+            auto api=nativeLibrary(name);
+            for(int index:api.widgetTypes) {
+                auto props=api.props.value(index),types=api.propTypes.value(index);
+                auto &assets=result[api.types.value(index-1)];
+                for(int i=8;i<props.size();++i) if(types.value(i)=="字节集") assets<<props.at(i);
+            }
+        }
+        return result;
+    }();
+    return supported;
+}
 void edge(QPainter &p,QRect r,bool up=true) {
     p.setPen(up?Qt::white:QColor("#555555"));
     p.drawLine(r.bottomLeft(),r.topLeft());p.drawLine(r.topLeft(),r.topRight());
@@ -129,7 +149,9 @@ void Designer::attach(Json &c,QRect bounds) const {
         if(!parent.contains("页标题") && parent["类型"]!="分组框") continue;
         auto rect=rectFor(index);
         if(!hierarchy.nodes[index].active || !clipFor(index).contains(point)) continue;
-        if(parent.contains("页标题") && point.y()<rect.top()+22) continue;
+        if(parent["类型"]=="高级选择夹") {
+            if(!previewImage(parent).page.contains(point-rect.topLeft())) continue;
+        } else if(parent.contains("页标题") && point.y()<rect.top()+22) continue;
         c["父组件"]=parent["名称"];
         if(parent.contains("页标题")) c["所属子夹"]=parent["现行子夹"].toInt();
         bounds.moveTopLeft(point-rect.topLeft());
@@ -168,6 +190,18 @@ void Designer::add(const Str &type,QRect r) {
     else if(type=="选择夹" || type=="高级选择夹") {
         c["页标题"]=List{"子夹1","子夹2"};c["现行子夹"]=0;
         if(r.width()<5 || r.height()<5) r.setSize({232,144});
+    }
+    else if(type=="超级按钮") c["标题"]=type;
+    else if(type=="超级编辑框" || type=="高级影像框" || type=="卷帘式菜单") {
+        if(r.width()<5 || r.height()<5) r.setSize({176,128});
+    }
+    else if(type=="IP编辑框") {
+        c["地址"]="";
+        if(r.width()<5 || r.height()<5) r.setSize({156,24});
+    }
+    else if(type=="分隔条") {
+        if(r.width()<5 && r.height()<5) r.setSize({176,6});
+        c["方向"]=int(r.height()>r.width());
     }
     else if(type=="编辑框") {
         c["内容"]="";c["边框"]=1;c["文本颜色"]=0;c["背景颜色"]=0xffffff;
@@ -322,7 +356,9 @@ QRect Designer::clipFor(int i) const {
     if(form["组件"].toArray().at(i).toObject()["类型"]=="菜单") return r;
     for(int j=hierarchy.nodes[i].parent;j>=0;j=hierarchy.nodes[j].parent) {
         auto parent=rectFor(j);
-        if(form["组件"].toArray().at(j).toObject().contains("页标题")) parent.adjust(2,22,-2,-2);
+        auto c=form["组件"].toArray().at(j).toObject();
+        if(c["类型"]=="高级选择夹") parent=previewImage(c).page.translated(parent.topLeft());
+        else if(c.contains("页标题")) parent.adjust(2,22,-2,-2);
         r=r.intersected(parent);
     }
     return r.intersected(frame().adjusted(3,contentTop,-3,-3));
@@ -364,7 +400,17 @@ void Designer::drawHandles(QPainter &p,const QRect &rect) const {
 }
 QWidget *Designer::previewControl(Json c,QWidget *parent) const {
     auto kind=c["类型"].toString(),title=c["标题"].toString();
-    if(resource) for(auto field:{"图片","底图","正常图片","点燃图片","按下图片","禁止图片","背景图片","图片组","热点图片组","禁止图片组","检查框图片组","表头图片组","状态图片组"}) {
+    auto extension=previewExtensions().constFind(kind);
+    if(extension!=previewExtensions().cend()) {
+        try {
+            restoreControlAttributes(c,[&](const Str &ref){return resource?resource(ref):Bytes{};});
+        } catch(const Error &) {return nullptr;}
+        if(kind=="高级影像框") {c["播放"]=1;c["影像文件名"]="";}
+        if(resource) for(const auto &field:*extension) {
+            auto path=c.value(field).toString();
+            if(!path.isEmpty()) c[field]=Str::fromLatin1(resource(path).toBase64());
+        }
+    } else if(resource) for(auto field:{"图片","底图","正常图片","点燃图片","按下图片","禁止图片","背景图片","图片组","热点图片组","禁止图片组","检查框图片组","表头图片组","状态图片组"}) {
         auto path=c.value(field).toString();
         if(!path.isEmpty()) c[field]=Str::fromLatin1(resource(path).toBase64());
     }
@@ -377,11 +423,15 @@ QWidget *Designer::previewControl(Json c,QWidget *parent) const {
     else if(kind=="滑块条") w=new QSlider(Qt::Horizontal,parent);
     else if(kind=="横向滚动条" || kind=="纵向滚动条") w=new QScrollBar(kind=="横向滚动条"?Qt::Horizontal:Qt::Vertical,parent);
     else if(kind=="画板") w=new rt::Canvas(c,parent);
-    else if(kind=="选择夹" || kind=="高级选择夹") {
+    else if(kind=="选择夹") {
         auto tabs=new QTabWidget(parent);
         for(auto label:c["页标题"].toArray()) tabs->addTab(new QWidget,label.toString());
         tabs->setCurrentIndex(c["现行子夹"].toInt());
         w=tabs;
+    }
+    if(!w && extension!=previewExtensions().cend()) {
+        w=rt::makeExtension(kind,c,parent);
+        if(w) w->setProperty("_ecc_preview",true);
     }
     if(!w) w=rt::makeItems(kind,c,parent);
     if(!w) w=rt::makeListControl(kind,c,parent);
@@ -428,12 +478,43 @@ void Designer::preview() {
         auto bounds=box(c);
         if(auto tabs=qobject_cast<QTabWidget*>(parent)) {
             parent=tabs->widget(node.page);
-            bounds.translate(-2,-tabs->tabBar()->sizeHint().height());
+            if(parent && items[node.parent].toObject()["类型"]=="高级选择夹")
+                bounds.translate(-parent->mapTo(tabs,QPoint()));
+            else bounds.translate(-2,-tabs->tabBar()->sizeHint().height());
         }
         if(parent && (controls[i]=previewControl(c,parent))) controls[i]->setGeometry(bounds);
     }
     dialog.resize(box(form).width(),qMax(1,box(form).height()-26));
     dialog.exec();
+}
+Designer::Preview Designer::previewImage(Json settings) const {
+    auto size=box(settings).size();
+    Preview result;
+    result.page=QRect(QPoint(),size).adjusted(2,22,-2,-2);
+    if(size.width()>2048 || size.height()>2048) return result;
+    for(auto field:{"左边","顶边","备注"}) settings.remove(field);
+    if(!previewExtensions().contains(settings["类型"].toString())) settings.remove("原格式");
+    auto key=Str::fromUtf8(QJsonDocument(settings).toJson(QJsonDocument::Compact));
+    if(auto cached=previews.object(key)) return *cached;
+    QWidget parent;
+    parent.setFont(font());
+    parent.resize(size);
+    auto w=previewControl(settings,&parent);
+    if(!w) return result;
+    w->resize(size);
+    w->ensurePolished();
+    if(auto tree=qobject_cast<QTreeWidget*>(w)) {
+        tree->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        tree->doItemsLayout();
+    }
+    result.picture=QPixmap(size);
+    result.picture.fill(QColor("#efefef"));
+    w->render(&result.picture);
+    rt::advancedTabsGeometry(w,result.page,result.headers);
+    auto cost=1+(qint64(size.width())*size.height()*4+qint64(key.size())*2+result.headers.size()*int(sizeof(QRect)))/1024;
+    if(cost<=previews.maxCost()) previews.insert(key,new Preview(result),int(cost));
+    return result;
 }
 void Designer::drawControl(QPainter &p,const Json &c,const QRect &r) const {
     auto kind=c["类型"].toString(),text=c["标题"].toString();
@@ -441,30 +522,8 @@ void Designer::drawControl(QPainter &p,const Json &c,const QRect &r) const {
     p.setPen(Qt::black);
     p.fillRect(r,QColor("#efefef"));
     static const auto native=Str("编辑框 标签 图片框 图形按钮 超级链接框 画板 动画物体 动画框 树型框 超级列表框 状态条 工具条 外形框 分隔条 超级编辑框 超级按钮 IP编辑框 透明标签 月历 日期框 农历月历 农历日期框").split(' ');
-    if(native.contains(kind) && r.width()<=2048 && r.height()<=2048) {
-        Json settings=c;
-        for(auto field:{"原格式","左边","顶边","备注"}) settings.remove(field);
-        auto cacheKey=Str::fromUtf8(QJsonDocument(settings).toJson(QJsonDocument::Compact));
-        if(auto cached=previews.object(cacheKey)) p.drawPixmap(r.topLeft(),*cached);
-        else {
-            QWidget parent;
-            parent.setFont(font());
-            parent.resize(r.size());
-            if(auto w=previewControl(settings,&parent)) {
-                w->resize(r.size());
-                w->ensurePolished();
-                if(auto tree=qobject_cast<QTreeWidget*>(w)) {
-                    tree->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-                    tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-                    tree->doItemsLayout();
-                }
-                QPixmap pix(r.size());
-                pix.fill(QColor("#efefef"));
-                w->render(&pix);
-                p.drawPixmap(r.topLeft(),pix);
-                previews.insert(cacheKey,new QPixmap(pix),1+(pix.width()*pix.height()*4+cacheKey.size()*2)/1024);
-            }
-        }
+    if((native.contains(kind) || previewExtensions().contains(kind)) && r.width()<=2048 && r.height()<=2048) {
+        p.drawPixmap(r.topLeft(),previewImage(c).picture);
     } else if(kind=="按钮" || kind=="图形按钮") {
         edge(p,r);p.setPen(Qt::black);p.drawText(r,Qt::AlignCenter|Qt::TextShowMnemonic,text);
     } else if(kind=="编辑框" || kind=="列表框" || kind=="选择列表框" || kind=="组合框" || kind=="画板") {
@@ -619,8 +678,14 @@ void Designer::mousePressEvent(QMouseEvent *e) {
         select(i);
         if(i<0 || selected()["类型"]=="菜单") return;
         if(selected().contains("页标题")) {
-            auto tabs=headings(selected(),rectFor(i),fontMetrics());
-            for(int page=0;page<tabs.size();++page) if(tabs[page].contains(start)) {
+            QVector<QRect> tabs;
+            auto control=selected();
+            if(control["类型"]=="高级选择夹" && rectFor(i).width()<=2048 && rectFor(i).height()<=2048) {
+                tabs=previewImage(control).headers;
+                for(auto &rect:tabs) if(!rect.isEmpty()) rect.translate(rectFor(i).topLeft());
+            } else tabs=headings(control,rectFor(i),fontMetrics());
+            int pages=qMin(tabs.size(),control["页标题"].toArray().size());
+            for(int page=0;page<pages;++page) if(tabs[page].contains(start)) {
                 setPropertyValue("现行子夹",page);
                 return;
             }

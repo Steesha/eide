@@ -295,6 +295,22 @@ void testInheritedNames() {
     symbols.define(0x2500000e,"属性",symbols.method);
     test(symbols.find("属性")==0x2500000e,"局部变量仍优先于继承的字段");
 }
+void testLongIntegers() {
+    auto p=console(R"ecc(.局部变量 长值, 长整数型
+长值 ＝ 12345678901234567
+调试输出 (长值, -12345678901234567, 9007199254740993, 9007199254740992)
+调试输出 (9223372036854775807, -9223372036854775808)
+调试输出 (到长整数 (“１２３”), 到长整数 (“－１２”), 到长整数 (“12E3”), 到长整数 (“+ 21”), 到长整数 (“1.9”))
+调试输出 (到长整数 (“9223372036854775808”), 到长整数 (“-9223372036854775809”), 到长整数 (“18446744073709551616”))
+返回 (0))ecc");
+    const Str expected="12345678901234567 -12345678901234567 9007199254740993 9007199254740992\n"
+        "9223372036854775807 -9223372036854775808\n123 -12 12 0 1\n-9223372036854775808 9223372036854775807 0\n";
+    test(run(p)==expected,"长整数边界和原版十进制文本转换");
+    auto raw=encodeLegacy(p,{});
+    auto restored=decodeLegacy(raw,{});
+    test(run(restored)==expected && encodeLegacy(restored,{})==raw,"导出 .e 时长整数不经过双精度舍入");
+    reject([&]{encodeLiteral(expression("12345678901234567"));},"无法精确保存长整数");
+}
 void testCode() {
     auto p=console(R"ecc(.局部变量 计数，整数型
 .局部变量 文本, 文本型
@@ -1683,14 +1699,19 @@ void testNativeLibraries() {
     blob("断字","E5");
     data.add("源码","库.ecc",assets.toUtf8());
     auto content=compile(data,Output::IR);
-    test(content.contains("@e_transcode_run(") && content.contains("@e_compress(") &&
+    auto iconv=nativeLibrary("iconv");
+    auto usesEncoding=[&](const Bytes &ir,int index) {
+        const auto symbol=iconv.nativeSymbols.value(index).toLatin1();
+        return !symbol.isEmpty() && ir.contains("@"+symbol+"(");
+    };
+    test(usesEncoding(content,2) && content.contains("@e_compress(") &&
          !content.contains("@e_native_symbol(") && !content.contains(".fne"),"支持库使用本机 ABI");
     auto output=run(data);
     test(output=="abc 真 900150983cd24fb0d6963f7d28e17f72\n8 0\n真 真\n真 真\n真 假\n0 假\n真\nA易 真\n0 假\n0 假\n-1\n",
          "原版压缩格式和编码转换  "+output);
     auto offline=encodeLegacy(data,{});
     auto restored=decodeLegacy(offline,{});
-    test(encodeLegacy(restored,{})==offline && compile(restored,Output::IR).contains("@e_transcode("),
+    test(encodeLegacy(restored,{})==offline && usesEncoding(compile(restored,Output::IR),0),
          "多库离线常量及命令编号往返");
     auto p=Project::read("examples/农历日期/农历日期.eproj");
     auto deps=Dependencies::inspect(p);
@@ -2037,13 +2058,29 @@ void testDependencies() {
         sample.files[form].replace("\"按钮\"","\"超级按钮\"");
         test(Dependencies::inspect(sample).nativeTargets()==allPlatforms(),"按用到的组件检查部分移植的支持库");
         sample.files[form].replace("\"超级按钮\"","\"高级影像框\"");
+        test(Dependencies::inspect(sample).nativeTargets()==allPlatforms(),"高级影像框使用原生播放后端");
+        // A newer SDK may add controls beyond our last known ordinal.
+        // Keep this a negative test as more of the real SDK is ported.
+        auto futureControl=[&](Project &project) {
+            for(const auto &path:project.paths("支持库")) {
+                auto ref=json(project.files[path]);
+                if(ref["名称"].toString()!="iext2") continue;
+                auto snapshot=ref["引用"].toObject();
+                snapshot["类型"]=Json{{"9","新版测试控件"}};
+                ref["引用"]=snapshot;
+                project.files[path]=dump(ref);
+            }
+        };
+        futureControl(sample);
+        sample.files[form].replace("\"高级影像框\"","\"新版测试控件\"");
         auto unsupported=Dependencies::inspect(sample);
         test(unsupported.nativeTargets().isEmpty() && unsupported.problems().isEmpty() &&
-             unsupported.summary().contains("类型 高级影像框"),"区分接口可用和原生组件未移植");
+             unsupported.summary().contains("类型 新版测试控件"),"区分接口可用和原生组件未移植");
         reject([&]{unsupported.check("Windows");},"64 位原生实现");
-        auto onlyType=console(".局部变量 影像, 高级影像框\n返回 (0)");
-        onlyType.add("源码","库.ecc",".支持库 iext2\n");
-        test(Dependencies::inspect(onlyType).nativeTargets().isEmpty(),"识别变量类型的原生需求");
+        auto onlyType=console(".局部变量 影像, 新版测试控件\n返回 (0)");
+        Dependencies::addLibrary(onlyType,libDir+"/iext2.fne");
+        futureControl(onlyType);
+        test(Dependencies::inspect(onlyType).nativeTargets().isEmpty(),"识别变量类型引用的未移植组件");
         reject([&]{report.locate(example,report.items.size()-1,libDir+"/krnln.fne");},"标识不匹配");
     }
 }
@@ -2372,7 +2409,7 @@ int main(int argc,char **argv) {
     try {
         testEnglishNames();testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();testModuleInterfaces();testNewModuleExports();logOut<<Str("工程读写与校验通过")<<Qt::endl;
-        testMacros();testArchitectureGuards();testInheritedNames();testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
+        testMacros();testArchitectureGuards();testInheritedNames();testLongIntegers();testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
         testEditBoxes();testPreferences();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testAdjacentLibrary();testDependencies();testLegacyLocations();testVariableExtensions();testResourceExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;

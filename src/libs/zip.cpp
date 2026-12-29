@@ -1,3 +1,4 @@
+#include "zip.hpp"
 #include "../rt.hpp"
 #include <QtEndian>
 #include <boost/beast/zlib/deflate_stream.hpp>
@@ -196,7 +197,8 @@ bool transfer(QIODevice &src,QIODevice *dst,Entry &entry,Progress &progress) {
     return entry.size || progress.advance(1);
 }
 
-bool writeArchive(Zip &zip,Archive &archive,const QString &path,QIODevice *memory=nullptr) {
+bool writeArchive(Zip &zip,Archive &archive,const QString &path,QIODevice *memory=nullptr,
+                  const PackageParts *parts=nullptr) {
     if(!archive.validPaths() || link(QFileInfo(path))) return false;
     QSaveFile file(path);
     if(!file.open(QIODevice::WriteOnly)) return false;
@@ -204,7 +206,7 @@ bool writeArchive(Zip &zip,Archive &archive,const QString &path,QIODevice *memor
     out.setByteOrder(QDataStream::LittleEndian);
     Progress progress{zip,"压缩进度",archive.total};
     for(auto &entry:archive.entries) {
-        if(!progress.begin(memory?entry.name:entry.source)) return false;
+        if(!progress.begin(memory || parts?entry.name:entry.source)) return false;
         entry.offset=quint32(file.pos());
         out<<localHeader<<quint16(20)<<entry.flags<<entry.method<<entry.stamp
            <<quint32(0)<<quint32(0)<<entry.size<<quint16(entry.encoded.size())<<quint16(0);
@@ -212,6 +214,10 @@ bool writeArchive(Zip &zip,Archive &archive,const QString &path,QIODevice *memor
         entry.dataOffset=file.pos();
         if(entry.directory) {
             if(!progress.advance(1)) return false;
+        } else if(parts) {
+            auto data=parts->value(entry.name);
+            QBuffer source(&data);
+            if(!source.open(QIODevice::ReadOnly) || !transfer<true>(source,&file,entry,progress)) return false;
         } else {
             QFile source(entry.source);
             if(!memory && (link(QFileInfo(source)) || !source.open(QIODevice::ReadOnly) || source.size()!=entry.size))
@@ -402,6 +408,57 @@ bool extract(Zip &zip,QFile &file,const QString &destination) {
 
 QString path(Object *name) {return str(name).replace('\\','/');}
 } // namespace
+
+namespace e::rt {
+bool localDocumentPath(const QString &name) {
+    auto path=QString(name).replace('\\','/');
+    if(path.isEmpty() || path.size()>4096 || path.contains(QChar::Null) ||
+       path.startsWith("//") || path.startsWith(':') || path.contains("://")) return false;
+#ifdef Q_OS_WIN
+    if(path.contains(':') && (path.size()<3 || path.at(1)!=':' || path.at(2)!='/' || path.mid(2).contains(':')))
+        return false;
+#else
+    if(path.contains(':')) return false;
+#endif
+    QFileInfo file(path);
+    return !link(file) && (!file.exists() || file.isFile()) && file.absoluteDir().exists();
+}
+bool readPackage(const QString &name,PackageParts &parts) {
+    auto path=QString(name).replace('\\','/');
+    if(!localDocumentPath(path)) return false;
+    QFile file(path);
+    Archive archive;
+    archive.utf8=true;
+    if(!file.open(QIODevice::ReadOnly) || file.size()>maxPackageBytes ||
+       !readArchive(file,archive) || archive.total>maxPackageBytes ||
+       archive.entries.size()>maxPackageItems || !archive.validPaths()) return false;
+    Zip zip;
+    Progress progress{zip,{},archive.total};
+    PackageParts unpacked;
+    for(auto &entry:archive.entries) {
+        if(entry.size>maxPartBytes || !file.seek(entry.dataOffset)) return false;
+        QBuffer out;
+        if(!out.open(QIODevice::WriteOnly) || !transfer<false>(file,&out,entry,progress)) return false;
+        if(!entry.directory) unpacked.insert(entry.name,out.data());
+    }
+    if(unpacked.isEmpty()) return false;
+    parts.swap(unpacked);
+    return true;
+}
+bool writePackage(const QString &name,const PackageParts &parts) {
+    auto path=QString(name).replace('\\','/');
+    if(parts.isEmpty() || parts.size()>maxPackageItems || !localDocumentPath(path)) return false;
+    Zip zip;
+    Archive archive;
+    archive.utf8=true;
+    auto now=QDateTime::currentDateTime();
+    for(auto it=parts.cbegin();it!=parts.cend();++it) {
+        if(it.value().size()>maxPartBytes || !archive.append(it.key(),{},false,it.value().size(),now) ||
+           archive.total>maxPackageBytes) return false;
+    }
+    return writeArchive(zip,archive,path,nullptr,&parts);
+}
+} // namespace e::rt
 
 extern "C" {
 Object *e_zip_new() {return new Zip;}

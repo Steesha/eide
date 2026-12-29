@@ -298,8 +298,8 @@ void Workbench::refreshProps() {
         auto v=c[keys[i]];
         auto k=keys[i];
         if(type=="超文本浏览框" && k=="字体大小" && !c.contains(k)) v=2;
-        static const auto pictureTypes=Str("按钮 选择框 单选框 图形按钮 图片框 画板 标签 动画框 动画物体 树型框 工具条 超级列表框 状态条").split(' ');
-        static const auto fontTypes=Str("打印机 按钮 选择框 单选框 分组框 标签 编辑框 画板 动画框 动画物体 树型框 工具条 超级列表框 状态条 列表框 组合框 选择列表框 超级链接框").split(' ');
+        static const auto pictureTypes=Str("按钮 选择框 单选框 图形按钮 图片框 画板 标签 动画框 动画物体 树型框 工具条 超级列表框 状态条 超级按钮 卷帘式菜单 高级选择夹 超级菜单 高级影像框").split(' ');
+        static const auto fontTypes=Str("打印机 按钮 选择框 单选框 分组框 标签 编辑框 画板 动画框 动画物体 树型框 工具条 超级列表框 状态条 列表框 组合框 选择列表框 超级链接框 超级编辑框 超级按钮 IP编辑框 高级选择夹 卷帘式菜单").split(' ');
         if(pictureTypes.contains(type) && (k=="底图" || k.endsWith("图片") || k.endsWith("图片组") || k.endsWith("声音"))) {
             auto label=v.toString().isEmpty()?Str("（无）"):QFileInfo(v.toString()).fileName();
             auto button=new QPushButton(label+" ...");

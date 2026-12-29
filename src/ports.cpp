@@ -22,7 +22,9 @@ void Generator::importEnums(const Library &lib) {
 void Generator::addLibrary(const Library &lib) {
     // Link only compiled-in symbols. Neither a legacy library nor an editing
     // snapshot gets to choose a symbol or a C calling convention.
-    const auto registered=nativeLibrary(lib.name,lib.guid);
+    const bool core=!lib.name.compare("krnln",Qt::CaseInsensitive) &&
+        (lib.guid.isEmpty() || key(lib.guid)=="d09f2340818511d396f6aaf844c7e325");
+    const auto registered=core?catalog::wedbLibrary():nativeLibrary(lib.name,lib.guid);
     const auto &port=lib.sourceProject.isEmpty() || lib.sourceProject==registered.sourceProject?registered:lib;
     const bool sourcePort=!port.sourceProject.isEmpty();
     if(sourcePort && !sourceLibraries.contains(port.name)) sourceLibraries.append(port.name);
@@ -59,14 +61,20 @@ void Generator::addLibrary(const Library &lib) {
         const auto name=port.types.at(index-1);
         auto qualified=key(lib.name+"."+name);
         auto fields=port.props.value(index),kinds=port.propTypes.value(index);
+        if(core && userTypes.contains(qualified)) continue;
         require(!name.isEmpty() && !userTypes.contains(qualified) && fields.size()==kinds.size(),
                 "支持库数据类型定义错误 "+qualified);
         auto t=T(Named+aggregates.size());
         auto &a=aggregates[t];
         a.name=name;
         a.head=splitLine(".数据类型 "+name,1,lib.name);
-        for(int i=0;i<fields.size();++i)
-            a.members.append(splitLine(".成员 "+fields[i]+", "+kinds[i],i+2,lib.name));
+        for(int i=0;i<fields.size();++i) {
+            auto kind=kinds[i];
+            int id=port.types.indexOf(kind)+1;
+            if(port.nativeRecords.contains(id) || port.nativeTypes.contains(id) || port.enums.contains(id))
+                kind=lib.name+"."+kind;
+            a.members.append(splitLine(".成员 "+fields[i]+", "+kind,i+2,lib.name));
+        }
         userTypes[qualified]=t;
         if(!userTypes.contains(key(name))) userTypes[key(name)]=t;
         types[index]=t;
@@ -76,12 +84,16 @@ void Generator::addLibrary(const Library &lib) {
         if(!nativeObject(it.value())) continue;
         auto &members=nativeTypes[it.value()].methods;
         for(auto i:port.members.value(it.key())) {
+            if(port.unavailableCommands.contains(i)) {
+                nativeTypes[it.value()].unavailable[key(port.commands.value(i))]=port.unavailableCommands.value(i);
+                continue;
+            }
             auto symbol=port.nativeSymbols.value(i);
             if(symbol.isEmpty()) continue;
             auto name=port.commands.value(i);
             auto sig=port.signatures.value(i);
             require(sig.abi.has_value(),"支持库方法缺少命令原型 "+name);
-            members.insert(key(name),{symbol,port.name,name,*sig.abi,types,sourcePort});
+            members.insert(key(name),{symbol,port.name,name,*sig.abi,types,sourcePort,i});
         }
     }
     for(int i=0;i<lib.commands.size();++i) {
@@ -91,7 +103,7 @@ void Generator::addLibrary(const Library &lib) {
         if(!symbol.isEmpty() && port.commands.value(i)==name) {
             auto sig=port.signatures.value(i);
             require(sig.abi.has_value(),"支持库缺少命令原型 "+name);
-            nativeCommands.insert(key(name),{symbol,lib.name,name,*sig.abi,types,sourcePort});
+            nativeCommands.insert(key(name),{symbol,lib.name,name,*sig.abi,types,sourcePort,i});
             if(symbol=="e_thread_start") threads=true;
         } else if(lib.name.compare("krnln",Qt::CaseInsensitive)) unported.insert(key(name),lib.name);
     }
@@ -227,6 +239,7 @@ V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args,Val
         p.flexible=arg.flags&64;
         p.integerCallback=arg.flags&catalog::integerCallback;
         p.selector=arg.type==0x80000000;
+        for(auto accepted:arg.acceptedObjects) p.acceptedObjects<<typeOf(accepted);
         types.push_back(p.indirect?b.getPtrTy():type(p.t));
         if(p.optional) types.push_back(type(Bool));
         target.params<<p;
@@ -240,6 +253,49 @@ V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args,Val
     auto packed=args.mid(0,fixed);
     packed.append(Expr{Expr::Array,{},args.mid(fixed)});
     return invoke(target,packed,object);
+}
+
+// A database condition is a statement evaluated with the current row, not
+// a Boolean argument evaluated once before the call. Emit it in the caller
+// so local variables and class fields keep their ordinary lexical binding.
+Value *Generator::recordScan(const NativeCommand &cmd,const QVector<Expr> &args,Value *alias) {
+    const Expr *filter=nullptr,*value=nullptr;
+    for(int i=0;i<cmd.abi.parameters.size();++i) {
+        auto flags=cmd.abi.parameters.at(i).flags;
+        if(!(flags&(catalog::scanValue|catalog::scanFilter))) continue;
+        if(i>=args.size() || args.at(i).empty()) {
+            require(flags&3,cmd.name+" 的第 "+Str::number(i+1)+" 个参数不可省略");
+            continue;
+        }
+        if(flags&catalog::scanFilter) filter=&args.at(i);
+        if(flags&catalog::scanValue) value=&args.at(i);
+    }
+    if(!filter && !value) return zero(Pointer);
+    auto scan=managedCall("e_wedb_scan_begin",{b.getInt32(cmd.ordinal),alias},Binary).v;
+    // Do not release temporaries from the outer expression in either branch.
+    // Each iteration has a separate lifetime, including nested database calls.
+    QVector<Value*> outer;
+    temps.swap(outer);
+    auto next=block("db.next"),match=block("db.match"),end=block("db.done");
+    go(next);
+    at(next);
+    auto available=runtime("e_wedb_scan_next",type(Int),{scan});
+    auto check=filter?block("db.filter"):match;
+    b.CreateCondBr(b.CreateICmpNE(available,b.getInt32(0)),check,end);
+    if(filter) {
+        at(check);
+        auto condition=convert(expr(*filter),Bool).v;
+        cleanup();
+        b.CreateCondBr(condition,match,next);
+    }
+    at(match);
+    auto number=value?convert(expr(*value),Real).v:zero(Real);
+    runtime("e_wedb_scan_match",type(Void),{scan,number});
+    cleanup();
+    go(next);
+    at(end);
+    temps.swap(outer);
+    return scan;
 }
 
 V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Value *object) {
@@ -289,8 +345,17 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
         require(!basicType(id).isEmpty(),"支持库原型中存在未知类型 "+location);
         return resolve(basicType(id));
     };
+    bool scanned=false;
     for(int i=0;i<params.size();++i) {
         const auto &p=params.at(i);
+        if(p.flags&(catalog::scanFilter|catalog::scanValue)) {
+            if(!scanned) {
+                auto alias=cmd.ordinal==382?values.front():zero(Pointer);
+                values.push_back(recordScan(cmd,args,alias));
+                scanned=true;
+            }
+            continue;
+        }
         bool selector=p.type==0x80000000;
         auto t=selector?Text:nativeType(p.type);
         auto message=location+" 的第 "+Str::number(i+1)+" 个参数";
@@ -341,25 +406,33 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
             } else if(p.flags&32) values.push_back(zero(Pointer));
             else if(!ref && (t==Int || t==Bool)) values.push_back(b.getInt32(p.initial));
             else values.push_back(zero(ref?Pointer:t));
+        } else if(p.flags&catalog::recordArgument) {
+            auto value=expr(args.at(i));
+            require(value.t>=Named && !aggregates[value.t].isClass,message+" 需要数据类型变量");
+            values.push_back(value.v);
         } else if(t==Pointer) {
             values.push_back(checkedCallback(args.at(i),p.flags&catalog::integerCallback));
         } else if(p.flags&catalog::tagged) {
             Value *slot;
+            unsigned tag;
             if(ref) {
                 auto dst=address(args.at(i));
-                t=dst.t;
+                require(dst.t>=Byte && dst.t<=Binary,message+" 需要基本类型变量");
                 slot=dst.addr;
+                tag=dst.t;
             } else {
                 auto &arg=args.at(i);
-                auto v=arg.kind==Expr::Array?binaryLiteral(arg):expr(arg);
-                t=v.t;
-                require((t>=Byte && t<=Binary) || (selector && t==Dynamic),message+" 需要基本类型");
-                slot=alloc(type(t),"native.value");
+                bool flexible=p.flags&64;
+                auto v=arg.kind==Expr::Array && !flexible?binaryLiteral(arg):expr(arg);
+                auto kind=v.t==Array?v.elem:v.t;
+                require(((kind>=Byte && kind<=Binary) || (selector && v.t==Dynamic)) &&
+                        (v.t!=Array || flexible),message+" 需要基本类型"+(flexible?"或其数组":""));
+                slot=alloc(type(v.t),"native.value");
+                tag=v.t==Array?256+kind:kind;
                 b.CreateStore(v.v,slot);
             }
-            require((t>=Byte && t<=Binary) || (selector && !ref && t==Dynamic),message+" 需要基本类型变量");
             values.push_back(slot);
-            values.push_back(b.getInt32(t));
+            values.push_back(b.getInt32(tag));
         } else if(p.flags&catalog::textOrBinary) {
             auto &arg=args.at(i);
             auto v=arg.kind==Expr::Array?binaryLiteral(arg):expr(arg);

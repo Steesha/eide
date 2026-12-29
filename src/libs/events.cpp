@@ -132,6 +132,10 @@ void e_native_bind(NativeObject *object,const char *event,NativeObject::Handler 
 void e_event_set(QVariantList *args,i32 index,const void *slot,i32 type) {
     if(args && index>=0 && index<args->size()) (*args)[index]=readValue(slot,type);
 }
+void e_event_result(QVariantList *args,Object *value) {
+    if(args) args->append(str(value));
+    release(value);
+}
 i32 e_event_count(const QVariantList *args) {return args?args->size():0;}
 double e_event_number(const QVariantList *args,i32 i) {return args?args->value(i).toDouble():0;}
 Object *e_event_text(const QVariantList *args,i32 i) {return text(args?args->value(i).toString():QString{});}

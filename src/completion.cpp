@@ -1,4 +1,5 @@
 #include "completion.hpp"
+#include "native_source.hpp"
 #include "dependencies.hpp"
 #include "libs/pinyin.hpp"
 #include <QRegularExpression>
@@ -113,7 +114,9 @@ Str commandHelp(const Symbol &s,int active=-1) {
     if(!s.english.isEmpty()) doc+="    "+s.english;
     if(!s.owner.isEmpty()) doc+="    "+s.owner;
     if(!s.unit.isEmpty()) doc+="    "+s.unit;
-    if(!s.library.isEmpty() && !s.file.isEmpty())
+    if(!s.nativeName.isEmpty())
+        doc+="\n原生实现    "+s.nativeName+"    "+QFileInfo(s.file).fileName()+"    第 "+Str::number(s.line)+" 行    Ctrl+B 查看实现";
+    else if(!s.library.isEmpty() && !s.file.isEmpty())
         doc+="\n支持库源码    "+s.library+"    "+QFileInfo(s.file).fileName()+"    第 "+Str::number(s.line)+" 行    Ctrl+B 查看实现";
     if(!s.help.isEmpty()) details.prepend(s.help.trimmed());
     if(!details.isEmpty()) doc+="\n\n"+details.join('\n');
@@ -148,6 +151,11 @@ Symbol Symbol::command(const Library &lib,int id,const Str &owner) {
         s.line=implementation->line;
         s.sourceProject=lib.sourceProject;
         s.sourceName=lib.sourceCommands.key(id,s.name);
+    } else if(!lib.unavailableCommands.contains(id)) {
+        auto native=nativeDefinition(lib,id);
+        s.file=native.file;
+        s.line=native.line;
+        s.nativeName=native.symbol;
     }
     return s;
 }
@@ -405,6 +413,14 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
     }
     for(auto &lib:libs) {
         bool coreLibrary=isCore(lib) || eq(lib.name,"krnln");
+        auto locate=[&](Symbol &s,const Library::Implementation &definition) {
+            if(lib.sourceProject.isEmpty() || definition.line<1) return;
+            s.file=definition.file;
+            s.line=definition.line;
+            s.sourceProject=lib.sourceProject;
+            s.library=lib.name;
+            s.unit=lib.caption;
+        };
         auto addSymbol=[&](Symbol s) {
             if(!s.owner.isEmpty() && !lib.name.isEmpty()) s.qualifiedOwner=(lib.name+"."+s.owner).toCaseFolded();
             else if(coreLibrary && s.owner.isEmpty() && s.category=="命令") s.qualifiedOwner=".krnln";
@@ -443,6 +459,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
             }
             auto dataType=make(type,"数据类型");
             dataType.english=lib.typeEnglish.value(i);
+            locate(dataType,lib.recordDefinitions.value(i+1));
             sdk<<dataType;
             if(!lib.name.isEmpty()) {
                 dataType.owner="."+lib.name.toCaseFolded();
@@ -461,6 +478,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
                 }
                 auto property=make(name,"属性",kind,type);
                 property.english=memberAliases.value(name);
+                locate(property,lib.memberDefinitions.value(i+1).value(name));
                 addSymbol(property);
             }
             for(int id:lib.members.value(i+1)) {
@@ -472,6 +490,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
         for(int i=0;i<lib.constants.size();++i) if(!lib.constants[i].isEmpty()) {
             auto item=make(lib.constants[i],"常量");
             item.english=lib.constantEnglish.value(i);
+            locate(item,lib.constantDefinitions.value(item.name));
             sdk<<item;
         }
     }
@@ -816,7 +835,7 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
         if(typed && s.category!="数据类型" && s.category!="类") return;
         if(baseField && (s.category!="类" || (!definition && (s.isFinal() || derive(s.name).contains(declaringClass))))) return;
         if(!typed && !definition && (s.category=="数据类型" || s.category=="类" || s.category=="程序集")) return;
-        if(!out.directive && !typed && !flags && !definition && constant!=constants.contains(s.category)) return;
+        if(!out.directive && !typed && !flags && (!definition || constant) && constant!=constants.contains(s.category)) return;
         if(pointer && (!s.callable || !s.owner.isEmpty())) return;
         int distance=rank(s,chain);
         if(distance>=100) return;

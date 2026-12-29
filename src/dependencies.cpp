@@ -227,9 +227,20 @@ struct LibraryUse {
                !port.nativeTypes.contains(port.types.indexOf(name)+1))
                 missing<<"类型 "+name;
         }
+        for(auto it=port.unavailableCommands.cbegin();it!=port.unavailableCommands.cend();++it) {
+            auto name=port.commands.value(it.key());
+            if(name.isEmpty()) continue;
+            if(port.group.value(it.key())>0) {
+                if(calls.contains(name.toCaseFolded())) missing<<name+" "+it.value();
+            } else for(auto owner=port.members.cbegin();owner!=port.members.cend();++owner) {
+                if(!owner->contains(it.key())) continue;
+                auto qualified=port.types.value(owner.key()-1)+"."+name;
+                if(members.contains(qualified.toCaseFolded())) missing<<qualified+" "+it.value();
+            }
+        }
         for(int i=0;i<lib.commands.size();++i) {
             auto name=lib.commands.at(i);
-            if(lib.group.value(i)>0 && calls.contains(name.toCaseFolded()) &&
+            if(!port.unavailableCommands.contains(i) && lib.group.value(i)>0 && calls.contains(name.toCaseFolded()) &&
                (port.nativeSymbols.value(i).isEmpty() || port.commands.value(i)!=name)) missing<<"命令 "+name;
         }
         return missing.isEmpty()?Str{}:"缺少 64 位原生实现    "+missing.join("、");
@@ -597,6 +608,10 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                     // Keep SDK-only ordinals for reading old projects, and
                     // supplement the interface with source-defined additions.
                     d.library.implementations=port.implementations;
+                    d.library.constantDefinitions=port.constantDefinitions;
+                    d.library.recordDefinitions=port.recordDefinitions;
+                    d.library.memberDefinitions=port.memberDefinitions;
+                    d.library.unavailableCommands=port.unavailableCommands;
                     d.library.sourceProject=port.sourceProject;
                     d.library.sourceCommands=port.sourceCommands;
                     d.library.sourceOwners=port.sourceOwners;
@@ -693,6 +708,11 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                 d.platforms=details.platforms;
                 d.problem=details.problem;
                 d.nativeIssue=details.nativeIssue;
+                if(!d.library.unavailableCommands.isEmpty()) {
+                    if(!use) use.emplace(project);
+                    auto issue=use->unsupported(d.library,d.library);
+                    if(!issue.isEmpty()) d.nativeIssue+=issue;
+                }
                 d.restrictions=details.restrictions;
                 intersect(deps.targets,d.platforms);
                 require(!seen.contains(d.name.toCaseFolded()),"支持库重复 "+d.name);

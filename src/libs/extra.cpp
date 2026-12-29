@@ -74,35 +74,6 @@ public:
         if(index>=0 && index<fields.size()) delete fields.takeAt(index);
     }
 };
-class Divider final:public QFrame {
-    QPoint start;
-    int original=0;
-    bool vertical;
-public:
-    EventHandler moved=nullptr;
-    explicit Divider(const QJsonObject &settings,QWidget *parent):QFrame(parent) {
-        vertical=settings["方向"].toInt(settings["宽度"].toInt()<settings["高度"].toInt())!=0;
-        setFrameStyle(int(QFrame::Panel)|int(QFrame::Raised));
-        setCursor(vertical?Qt::SplitHCursor:Qt::SplitVCursor);
-    }
-    void mousePressEvent(QMouseEvent *e) override {
-        if(e->button()!=Qt::LeftButton) return;
-        start=e->globalPos();
-        original=vertical?x():y();
-    }
-    void mouseMoveEvent(QMouseEvent *e) override {
-        if(!e->buttons().testFlag(Qt::LeftButton)) return;
-        auto delta=e->globalPos()-start;
-        if(vertical) move(qBound(0,original+delta.x(),qMax(0,parentWidget()->width()-width())),y());
-        else move(x(),qBound(0,original+delta.y(),qMax(0,parentWidget()->height()-height())));
-    }
-    void mouseReleaseEvent(QMouseEvent *e) override {
-        if(e->button()==Qt::LeftButton && moved) {
-            QVariantList args{original,vertical?x():y()};
-            moved(&args);
-        }
-    }
-};
 }
 QWidget *makeExtraControl(const QString &kind,const QJsonObject &settings,QWidget *parent) {
     if(kind=="外形框") return new Shape(settings,parent);
@@ -116,45 +87,17 @@ QWidget *makeExtraControl(const QString &kind,const QJsonObject &settings,QWidge
         }
         return result;
     }
-    if(kind=="超级按钮") {
-        auto button=new QPushButton(settings["标题"].toString(),parent);
-        button->setCheckable(settings["选择框方式"].toBool());
-        button->setFlat(!settings["绘制边框"].toBool(true));
-        return button;
-    }
     if(kind=="透明标签") {
         auto label=new QLabel(settings["标题"].toString(),parent);
         label->setTextFormat(Qt::PlainText);
         label->setWordWrap(true);
         return label;
     }
-    if(kind=="分隔条") return new Divider(settings,parent);
     if(kind=="编辑框") return makeEditBox(settings,parent);
-    if(kind=="IP编辑框") {
-        auto edit=new QLineEdit(settings["地址"].toString(),parent);
-        edit->setProperty("ip",true);
-        auto part=QString("(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})");
-        edit->setValidator(new QRegularExpressionValidator(QRegularExpression("(?:"+part+"\\.){3}"+part),edit));
-        return edit;
-    }
-    if(kind=="超级编辑框") {
-        auto edit=new QTextEdit(parent);
-        edit->setPlainText(settings["内容"].toString());
-        edit->setReadOnly(settings["只读"].toBool());
-        edit->setLineWrapMode(settings["自动换行"].toBool(true)?QTextEdit::WidgetWidth:QTextEdit::NoWrap);
-        return edit;
-    }
     return nullptr;
 }
 std::optional<QString> readExtraControl(QObject *obj,const QString &key) {
     if(auto value=readEditBox(obj,key)) return value;
-    if(auto edit=qobject_cast<QLineEdit*>(obj);edit && key=="地址") return edit->text();
-    if(auto edit=qobject_cast<QTextEdit*>(obj)) {
-        if(key=="内容") return edit->toPlainText();
-        if(key=="只读") return QString(edit->isReadOnly()?"真":"假");
-        if(key=="是否已更改") return QString(edit->document()->isModified()?"真":"假");
-        if(key=="自动换行") return QString(edit->lineWrapMode()==QTextEdit::NoWrap?"假":"真");
-    }
     if(auto status=dynamic_cast<Status*>(obj);status && key.startsWith("栏目")) {
         if(auto field=status->fields.value(key.mid(2).toInt())) return field->text();
         return QString{};
@@ -162,31 +105,10 @@ std::optional<QString> readExtraControl(QObject *obj,const QString &key) {
     return {};
 }
 bool writeExtraControl(QObject *obj,const QString &key,const QString &value) {
-    bool yes=value=="真" || value.toInt();
-    if(writeEditBox(obj,key,value)) return true;
-    if(auto box=qobject_cast<QLineEdit*>(obj);box && key=="地址") {box->setText(value);return true;}
-    if(auto edit=qobject_cast<QTextEdit*>(obj)) {
-        if(key=="内容") edit->setPlainText(value);
-        else if(key=="只读") edit->setReadOnly(yes);
-        else if(key=="是否已更改") edit->document()->setModified(yes);
-        else if(key=="自动换行") edit->setLineWrapMode(yes?QTextEdit::WidgetWidth:QTextEdit::NoWrap);
-        else return false;
-        return true;
-    }
-    return false;
+    return writeEditBox(obj,key,value);
 }
 bool bindExtraControl(QObject *obj,const QString &key,EventHandler handler) {
-    if(bindEditBox(obj,key,handler)) return true;
-    auto f=[handler]{handler(nullptr);};
-    if(auto edit=qobject_cast<QTextEdit*>(obj)) {
-        if(key=="内容被改变") {QObject::connect(edit,&QTextEdit::textChanged,f);return true;}
-        if(key=="选择区被改变") {QObject::connect(edit,&QTextEdit::selectionChanged,f);return true;}
-    }
-    if(auto ip=qobject_cast<QLineEdit*>(obj);ip && key=="地址被改变") {
-        QObject::connect(ip,&QLineEdit::textChanged,f);return true;
-    }
-    if(auto divider=dynamic_cast<Divider*>(obj);divider && key=="被拖动") {divider->moved=handler;return true;}
-    return false;
+    return bindEditBox(obj,key,handler);
 }
 QString statusCommand(QObject *obj,int op,int index,const QString &value,int width,const QString &tip,int icon,int style) {
     auto status=dynamic_cast<Status*>(obj);
