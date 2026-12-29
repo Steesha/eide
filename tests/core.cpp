@@ -17,6 +17,18 @@ template<class F> void reject(F f,const Str &s) {
     catch(const Error &e) {test(e.message.contains(s),s+"  实际为 "+e.message);return;}
     fail("没有报告预期错误 "+s);
 }
+Project windowWithControls(const Str &name) {
+    auto p=Project::create(name);
+    auto file=p.paths("窗口").first();
+    auto form=json(p.files[file]);
+    form["组件"]=List{
+        Json{{"类型","按钮"},{"名称","按钮1"},{"标题","按钮"},{"左边",119},{"顶边",120},{"宽度",136},{"高度",48}},
+        Json{{"类型","标签"},{"名称","标签1"},{"标题",""},{"左边",51},{"顶边",24},{"宽度",272},{"高度",40}}
+    };
+    p.files[file]=dump(form);
+    p.files[p.paths("源码").first()]+=".子程序 _按钮1_被单击\n标签1.标题 ＝ “测试”\n";
+    return p;
+}
 Project console(const Str &body) {
     auto p=Project::create("例程",false);
     p.files[p.paths("源码").first()]=(".版本 2\n.程序集 主程序\n.子程序 _启动子程序, 整数型\n"+body+"\n").toUtf8();
@@ -82,6 +94,8 @@ void testLexer() {
 void testProject() {
     QTemporaryDir temp;
     auto p=Project::create("测试");
+    test(json(p.files[p.paths("窗口").first()])["组件"].toArray().isEmpty() &&
+         !p.files[p.paths("源码").first()].contains(".子程序"),"新建窗口工程不附加示例组件和代码");
     auto file=temp.filePath("示例/工程.eproj");
     p.write(file);
     auto q=Project::read(file);
@@ -203,7 +217,7 @@ void testTypes() {
     reject([&]{compile(console("返回 (0)\n.类 甲\n.子程序 测试\n.类 乙, 甲\n.子程序 测试, 整数型"),Output::Check);},"签名不一致");
 }
 void testEditBoxes() {
-    auto p=Project::create("选区",true);
+    auto p=windowWithControls("选区");
     auto path=p.paths("窗口").first();
     auto form=json(p.files[path]);
     auto controls=form["组件"].toArray();
@@ -314,7 +328,7 @@ void testEditBoxes() {
     auto output=run(decodeLegacy(encodeLegacy(messages,{}),{}),{"--ecc-test","--click=按钮1"});
     test(output=="中1BC 0\n5 0\n结束\n4\n开头\n中1BC 1 1\n开头\n结束\n1\n0\n0 1\nA中1BCD\nABCD\n",
          "单行与多行编辑框消息、只读、修改状态及撤销\n"+output);
-    auto local=Project::create("窗口作用域",true);
+    auto local=windowWithControls("窗口作用域");
     local.files[local.paths("源码").first()]=R"ecc(.版本 2
 .程序集 窗口程序集1
 .子程序 _按钮1_被单击
@@ -360,7 +374,7 @@ void testExamples() {
     test(encodeLegacy(q,{})==raw,"新建工程离线往返");
     test(run(q,{"--ecc-test","--set=编辑框1.内容= 小易 ","--click=按钮1","--read=标签1.标题",
                 "--set=编辑框1.内容=","--click=按钮1","--read=标签1.标题"})=="你好，小易！\n你好，朋友！\n","跨程序集按钮事件");
-    auto list=Project::create("项目操作",true);
+    auto list=windowWithControls("项目操作");
     auto window=list.paths("窗口").first();
     auto form=json(list.files[window]);
     auto items=form["组件"].toArray();
@@ -390,7 +404,7 @@ void testExamples() {
     test(encodeLegacy(decoded,{})==sample &&
          run(decoded,{"--ecc-test","--item=组合框1,2","--click=按钮1","--read=标签1.标题"})==
              "西瓜\n梨子/4/易语言/35/真\n","原版列表和组合框");
-    auto files=Project::create("文件选择",true);
+    auto files=windowWithControls("文件选择");
     auto path=files.paths("窗口").first();
     auto shell=json(files.files[path]);
     auto data=shell["组件"].toArray();
@@ -573,7 +587,7 @@ void testSpecial() {
          "配置项、UTF-16、桌面和剪辑板 "+out);
 }
 void testEventTransfer() {
-    auto p=Project::create("事件转移",true);
+    auto p=windowWithControls("事件转移");
     auto path=p.paths("窗口").first();
     auto form=json(p.files[path]);
     auto controls=form["组件"].toArray();
@@ -687,7 +701,7 @@ void testEventTransfer() {
 void testPictures() {
     auto picture=Bytes::fromHex("424d46000000000000003600000028000000020000000200000001001800000000001000000000000000000000000000000000000000ff0000ffffff00000000ff00ff000000");
     auto runWith=[&](const Bytes &source,const Bytes &widgets,const QStringList &queries) {
-        auto p=Project::create("绘图",true);
+        auto p=windowWithControls("绘图");
         auto window=p.paths("窗口").first();
         auto form=json(p.files[window]);
         auto controls=form["组件"].toArray();
@@ -827,7 +841,7 @@ void testPictures() {
          output.trimmed().endsWith("%%EOF"),"取消后保留首次生成的四页 PDF");
 }
 void testAnimation() {
-    auto p=Project::create("动画测试",true);
+    auto p=windowWithControls("动画测试");
     auto window=p.paths("窗口").first();
     auto form=json(p.files[window]);
     auto items=form["组件"].toArray();
@@ -978,7 +992,7 @@ _启动窗口.颜色 ＝ 255
     }
 }
 void testExtendedControls() {
-    auto p=Project::create("扩展控件",true);
+    auto p=windowWithControls("扩展控件");
     auto window=p.paths("窗口").first();
     auto form=json(p.files[window]);
     auto items=form["组件"].toArray();
@@ -1560,7 +1574,7 @@ void testNativeLibraries() {
         test(output=="后一月\n甲辰年(龙)正月初一 2024-2-10\n星期六\n农历年天数:354\n甲辰年(龙)二月初一 2024-3-10\n",
             "无原版 FNE 的月历、状态条与超级按钮 "+output);
     }
-    auto mouse=Project::create("鼠标");
+    auto mouse=windowWithControls("鼠标");
     mouse.files[mouse.paths("源码").first()]+=R"ecc(
 .子程序 _标签1_鼠标左键被按下, 逻辑型
 .参数 横向位置, 整数型

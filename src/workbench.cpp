@@ -9,6 +9,19 @@ const Str nativeSuffix=
 #else
     "";
 #endif
+Str droppedFile(const QMimeData &data) {
+    auto urls=data.urls();
+    if(urls.size()!=1 || !urls.first().isLocalFile()) return {};
+    QFileInfo file(urls.first().toLocalFile());
+    if(file.isDir()) {
+        auto entries=QDir(file.absoluteFilePath()).entryInfoList({"*.eproj"},QDir::Files|QDir::Readable);
+        if(entries.size()!=1) return {};
+        file=entries.first();
+    }
+    static const QStringList formats{"e","ec","ecc","eproj"};
+    if(!file.isFile() || !file.isReadable() || !formats.contains(file.suffix(),Qt::CaseInsensitive)) return {};
+    return file.absoluteFilePath();
+}
 QIcon toolIcon(int i) {
     auto icon=art().strip(133,i);
     if(!icon.isNull()) return icon;
@@ -50,9 +63,7 @@ void Application::drain() {
     while(target && !pending.isEmpty()) {
         auto file=pending.takeFirst();
         auto &w=*target;
-        if(w.path.isEmpty() || QFileInfo(file)!=QFileInfo(w.path)) {
-            w.guarded([&]{w.open(file);});
-        }
+        w.guarded([&]{w.focusOrOpen(file);});
         if(w.isMinimized()) w.showNormal();
         w.raise();
         w.activateWindow();
@@ -100,9 +111,11 @@ Workbench::Workbench() {
             processFinished(-1,QProcess::CrashExit);
         }
     });
-    setProject(Project::create("未命名"),{});
+    clearProject();
+    qApp->installEventFilter(this);
 }
 Workbench::~Workbench() {
+    qApp->removeEventFilter(this);
     stop();
     if(process.state()!=QProcess::NotRunning) process.waitForFinished(2000);
     disconnectDebugger();
@@ -118,8 +131,11 @@ void Workbench::createActions() {
     auto options=menuBar()->addMenu("&T.工具");
     auto windows=menuBar()->addMenu("&W.窗口");
     auto help=menuBar()->addMenu("&H.帮助");
+    projectActions=new QActionGroup(this);
+    projectActions->setExclusive(false);
     auto add=[this](QMenu *menu,const Str &label,int icon,const QKeySequence &key,std::function<void()> fn) {
         auto action=menu->addAction(toolIcon(icon),label);
+        projectActions->addAction(action);
         if(!key.isEmpty()) action->setShortcut(key);
         connect(action,&QAction::triggered,this,[this,fn]{guarded(fn);});
         return action;
@@ -127,14 +143,17 @@ void Workbench::createActions() {
     auto create=add(file,"新建程序(&N)...",0,QKeySequence("Ctrl+Shift+N"),[this]{newProject();});
     auto openAction=add(file,"打开(&O)...",1,QKeySequence::Open,[this]{
         auto name=QFileDialog::getOpenFileName(this,"打开程序",QFileInfo(path).absolutePath(),filter);
-        if(!name.isEmpty()) open(name);
+        if(!name.isEmpty()) focusOrOpen(name);
     });
+    auto closeProjectAction=add(file,"关闭项目(&C)",-1,QKeySequence("Ctrl+Shift+W"),[this]{closeProject();});
+    closeProjectAction->setObjectName("closeProject");
+    file->addSeparator();
     auto saveAction=add(file,"保存(&S)",2,QKeySequence::Save,[this]{save(false);});
     add(file,"另存为工程(&A)...",-1,QKeySequence::SaveAs,[this]{save(true);});
     file->addSeparator();
     add(file,"导出为易语言原格式...",-1,{},[this]{exportOriginal();});
     file->addSeparator();
-    add(file,"退出(&X)",-1,QKeySequence::Quit,[this]{close();});
+    auto exitAction=add(file,"退出(&X)",-1,QKeySequence::Quit,[this]{close();});
     auto undo=add(edit,"撤销(&U)",8,QKeySequence::Undo,[this]{
         if(auto e=editor()) e->undo();else if(auto d=designer()) d->undo();
     });
@@ -287,7 +306,7 @@ void Workbench::createActions() {
         sync();dependencies=Dependencies::inspect(project);refreshPlatforms();showInfo(dependencies.summary(),true);
     });
     add(options,"支持库浏览...",-1,{},[this]{leftPane->show();showLeft->setChecked(true);left->setCurrentIndex(0);});
-    add(options,"系统配置...",-1,{},[this]{editorSettings();});
+    auto prefs=add(options,"系统配置...",-1,{},[this]{editorSettings();});
     add(options,"刷新支持库和程序树",-1,{},[this]{sync();fillLibrary();refreshIndex();});
     add(windows,"下一个窗口",-1,QKeySequence::NextChild,[this]{
         if(docs->count()) docs->setCurrentIndex((docs->currentIndex()+1)%docs->count());
@@ -296,6 +315,7 @@ void Workbench::createActions() {
     auto about=add(help,"关于易语言 IDE",21,QKeySequence::HelpContents,[this]{
         QMessageBox::about(this,"关于易语言 IDE","易语言跨平台开发环境\n\n双击组件编辑事件。按 F7 查看代码，Shift+F7 设计窗口。\n按 F5 编译运行，F8 生成本机程序。\n\n当前版本支持部分易语言语法、核心命令和组件。\n原文件导入后，在独立工程目录中保存。");
     });
+    for(auto a:{create,openAction,exitAction,showLeft,showBottom,prefs,about}) projectActions->removeAction(a);
     auto bar=[this](const Str &title,int height) {
         auto b=addToolBar(title);
         b->setMovable(false);b->setFloatable(false);
@@ -329,6 +349,7 @@ void Workbench::createActions() {
     }
     addToolBarBreak();
     auto nav=bar("程序导航",23);
+    nav->setObjectName("navigationTools");
     files=new QComboBox;procedures=new QComboBox;
     for(auto *c:{files,procedures}) {
         c->setFixedSize(c==files?205:305,21);
@@ -461,7 +482,7 @@ void Workbench::activePage() {
     auto d=designer();
     if(auto bar=findChild<QToolBar*>("layoutTools")) bar->setEnabled(d);
     palettePane->setVisible(d && showPalette->isChecked());
-    showPalette->setEnabled(d || !project.paths("窗口").isEmpty());
+    showPalette->setEnabled(projectOpen && (d || !project.paths("窗口").isEmpty()));
     if(d) {
         d->setTool({});tools->button(0)->setChecked(true);
         left->setCurrentIndex(2);refreshProps();
@@ -570,10 +591,11 @@ void Workbench::goToEvent(const Str &event) {
 }
 void Workbench::updateTitle() {
     Str state=paused?" [运行暂停]":stopAction->isEnabled()?(launching?" [正在编译]":" [正在运行]"):"";
+    if(!projectOpen) {setWindowTitle("易语言");return;}
     setWindowTitle(project.index["名称"].toString()+(modified?" *":"")+state+" - 易语言  ["+
                    (currentFile().isEmpty()?"程序":display(currentFile()))+"]");
 }
-void Workbench::dirty() {modified=true;updateTitle();reindex.start();}
+void Workbench::dirty() {if(!projectOpen) return;modified=true;updateTitle();reindex.start();}
 void Workbench::sync(bool commit) {
     for(auto it=editors.cbegin();it!=editors.cend();++it) {
         auto e=it.value();if(commit) e->commit();
@@ -589,8 +611,10 @@ void Workbench::sync(bool commit) {
         }
     }
 }
-void Workbench::setProject(Project p,const Str &file) {
-    p.validate();
+void Workbench::clearProject() {
+    projectOpen=false;
+    projectActions->setEnabled(false);
+    findChild<QToolBar*>("navigationTools")->setEnabled(false);
     reindex.stop();
     history.clear();
     {
@@ -603,31 +627,63 @@ void Workbench::setProject(Project p,const Str &file) {
     }
     editors.clear();designers.clear();
     breakpoints.clear();watches->clear();updateWatches();
-    project=std::move(p);path=file;
-    modified=false;
+    project=Project{};path.clear();modified=false;
+    auto prefs=symbols.settings;
+    symbols=CompletionIndex{};
+    symbols.settings=prefs;
+    dependencies=Dependencies{};declaredLibraries.clear();
+    platforms->clear();platforms->setToolTip({});statusBar()->clearMessage();
+    files->clear();procedures->clear();program->clear();libraries->clear();
+    objects->clear();events->clear();
+    {QSignalBlocker quiet(props);props->setRowCount(0);}
+    search=Search{};
     log->clear();hint->clear();results[0]->clear();results[1]->clear();bottom->setCurrentIndex(0);
     if(searchPanel) searchPanel->close();
     runArguments.clear();
+    activePage();
+}
+void Workbench::closeProject() {
+    if(projectOpen && canClose()) clearProject();
+}
+void Workbench::setProject(Project p,const Str &file) {
+    p.validate();
+    clearProject();
+    project=std::move(p);path=file;projectOpen=true;
+    projectActions->setEnabled(true);
+    findChild<QToolBar*>("navigationTools")->setEnabled(true);
+    debugActions(true);
     fillLibrary();refreshIndex();
+    openFirstPage();
+    left->setCurrentIndex(0);
+    updateTitle();
+}
+void Workbench::openFirstPage() {
     auto forms=project.paths("窗口");
     if(!forms.isEmpty()) activate(forms.first());
     auto unit=forms.isEmpty()?Str{}:json(project.files[forms.first()])["程序集"].toString();
     if(auto start=sourceUnit(unit,true)) activate(start->file,start->line);
     else if(!project.editableSources().isEmpty()) activate(project.editableSources().first());
     else activePage();
-    left->setCurrentIndex(0);
-    updateTitle();
 }
-void Workbench::loadExample() {
-    setProject(Project::create("第一个程序"),{});
+bool Workbench::focusOrOpen(const Str &file) {
+    if(projectOpen && !path.isEmpty() && QFileInfo(file)==QFileInfo(path)) {
+        if(!docs->count()) openFirstPage();
+        else if(auto e=editor()) e->textEdit()->setFocus();
+        return true;
+    }
+    return open(file);
 }
-void Workbench::open(const Str &file,bool prompt) {
+bool Workbench::open(const Str &file,bool prompt) {
+    // Read the replacement first. An invalid drop must leave all open
+    // documents, including their undo stacks and dirty flags, untouched.
     auto p=e::open(file);
-    if(!canClose()) return;
+    if(!canClose()) return false;
     setProject(std::move(p),QFileInfo(file).absoluteFilePath());
     if(prompt && !dependencies.problems().isEmpty()) manageDependencies(true);
+    return true;
 }
 bool Workbench::canClose() {
+    if(!projectOpen) return true;
     sync();
     if(modified) {
         QDialog dialog(this);
@@ -656,6 +712,7 @@ bool Workbench::canClose() {
     if(process.state()!=QProcess::NotRunning) {
         if(QMessageBox::question(this,"易语言","程序仍在运行，是否停止运行？")!=QMessageBox::Yes) return false;
         stop();
+        if(process.state()!=QProcess::NotRunning && !process.waitForFinished(5000)) return false;
     }
     return true;
 }
@@ -663,13 +720,29 @@ void Workbench::closeEvent(QCloseEvent *event) {
     event->ignore();
     guarded([&]{if(canClose()) event->accept();});
 }
-void Workbench::dragEnterEvent(QDragEnterEvent *e) {
-    if(e->mimeData()->hasUrls() && e->mimeData()->urls().first().isLocalFile()) e->acceptProposedAction();
-}
-void Workbench::dropEvent(QDropEvent *e) {
-    guarded([&]{open(e->mimeData()->urls().first().toLocalFile());e->acceptProposedAction();});
+bool Workbench::eventFilter(QObject *watched,QEvent *event) {
+    auto type=event->type();
+    if(type!=QEvent::DragEnter && type!=QEvent::DragMove && type!=QEvent::Drop)
+        return QMainWindow::eventFilter(watched,event);
+    // Text edits accept URI lists as plain text themselves. Intercept file
+    // drags for this window only, including its editor and designer viewports.
+    auto widget=qobject_cast<QWidget*>(watched);
+    auto drop=static_cast<QDropEvent*>(event);
+    if(!widget || widget->window()!=this || !drop->mimeData()->hasUrls()) return false;
+    drop->ignore();
+    auto action=drop->possibleActions()&Qt::CopyAction?Qt::CopyAction:Qt::LinkAction;
+    if(!(drop->possibleActions()&action)) return true;
+    auto file=droppedFile(*drop->mimeData());
+    if(file.isEmpty()) return true;
+    guarded([&]{
+        if(type==QEvent::Drop && !focusOrOpen(file)) return;
+        drop->setDropAction(action);
+        drop->accept();
+    });
+    return true;
 }
 bool Workbench::save(bool choose) {
+    if(!projectOpen) return false;
     sync();
     auto target=path;
     if(!choose && path.endsWith(".ecc",Qt::CaseInsensitive) && project.files.size()==1) {
@@ -733,11 +806,6 @@ void Workbench::newProject() {
     if(!dialog.exec() || !canClose()) return;
     int type=choices->currentRow();
     auto p=type==2?Project::createModule(name->text()):Project::create(name->text(),type==0);
-    if(type==0) {
-        auto f=p.paths("窗口").first();
-        auto form=json(p.files[f]);form["组件"]=List{};p.files[f]=dump(form);
-        p.files[p.paths("源码").first()]=".版本 2\n.程序集 窗口程序集1\n";
-    }
     setProject(std::move(p),{});
     if(type==0) formView();
 }
@@ -821,7 +889,7 @@ void Workbench::showError(const Str &s) {
     QApplication::beep();
 }
 void Workbench::step(bool compileAndRun,bool checkOnly) {
-    if(process.state()!=QProcess::NotRunning) return;
+    if(!projectOpen || process.state()!=QProcess::NotRunning) return;
     sync();
     dependencies=Dependencies::inspect(project);
     refreshPlatforms();

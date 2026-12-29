@@ -11,9 +11,10 @@ int main(int argc,char **argv) {
         bool form=args.removeAll("--form");
         bool plain=args.removeAll("--source");
         bool project=args.removeAll("--project");
-        if(args.isEmpty()) window.loadExample();
-        else if(preview) window.open(args.first(),false);
-        else app.requestFile(args.first());
+        if(!args.isEmpty()) {
+            if(preview) window.open(args.first(),false);
+            else app.requestFile(args.first());
+        }
         if(!preview) app.acceptFiles(&window);
         if(form) window.formView();
         if(plain) window.codeView(true);

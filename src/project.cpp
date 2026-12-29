@@ -193,17 +193,14 @@ Project Project::create(const Str &name, bool window) {
     p.index["名称"] = name;
     Str text = ".版本 2\n";
     if (window) {
-        text += ".程序集 窗口程序集1\n.子程序 _按钮1_被单击\n标签1.标题 ＝ “祖国，您好！”\n";
+        text += ".程序集 窗口程序集1\n";
         p.add("窗口", "窗口/_启动窗口.efrm", dump({
             {"名称", "_启动窗口"}, {"程序集", "窗口程序集1"}, {"标题", name},
             {"左边", 50}, {"顶边", 50}, {"宽度", 380}, {"高度", 250},
-            {"组件", List{
-                Json{{"类型","按钮"},{"名称","按钮1"},{"标题","按钮"},{"左边",119},{"顶边",120},{"宽度",136},{"高度",48}},
-                Json{{"类型","标签"},{"名称","标签1"},{"标题",""},{"左边",51},{"顶边",24},{"宽度",272},{"高度",40}}
-            }}
+            {"组件", List{}}
         }));
     } else {
-        text += ".程序集 程序集1\n.子程序 _启动子程序, 整数型\n标准输出 (, “你好，易语言！” ＋ #换行符)\n返回 (0)\n";
+        text += ".程序集 程序集1\n.子程序 _启动子程序, 整数型\n返回 (0)\n";
     }
     p.add("源码",window ? "源码/窗口程序集1.ecc" : "源码/程序集1.ecc",text.toUtf8());
     p.add("支持库","支持库/krnln.elib",dump({{"名称","krnln"},{"说明","系统核心支持库"},{"标识","d09f2340818511d396f6aaf844c7e325"},{"版本","5.7"}}));
@@ -212,7 +209,7 @@ Project Project::create(const Str &name, bool window) {
 Project Project::createModule(const Str &name) {
     auto p=create(name,false);
     p.index["类型"]="易模块";
-    p.files[p.paths("源码").first()]=".版本 2\n.程序集 程序集1\n.子程序 示例命令, 整数型, 公开\n返回 (1)\n";
+    p.files[p.paths("源码").first()]=".版本 2\n.程序集 程序集1\n.子程序 命令1, 整数型, 公开\n返回 (0)\n";
     return p;
 }
 Str Stats::summary() const {

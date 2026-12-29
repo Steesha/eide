@@ -11,7 +11,8 @@ class Workbench:public QMainWindow {
     Dependencies dependencies;
     QLabel *platforms=nullptr;
     Str path;
-    bool modified=false;
+    bool modified=false,projectOpen=false;
+    QActionGroup *projectActions=nullptr;
     QTabWidget *left=nullptr,*docs=nullptr,*bottom=nullptr;
     QTreeWidget *program=nullptr,*libraries=nullptr;
     QTableWidget *props=nullptr;
@@ -73,6 +74,10 @@ class Workbench:public QMainWindow {
     void setupPalette(QVBoxLayout *);
     void setupProperties();
     void setProject(Project p,const Str &name);
+    void clearProject();
+    void closeProject();
+    void openFirstPage();
+    bool focusOrOpen(const Str &file);
     void fillLibrary();
     void refreshIndex();
     void refreshProps();
@@ -112,16 +117,14 @@ class Workbench:public QMainWindow {
     bool save(bool choose);
     bool canClose();
     void closeEvent(QCloseEvent *) override;
-    void dragEnterEvent(QDragEnterEvent *) override;
-    void dropEvent(QDropEvent *) override;
+    bool eventFilter(QObject *watched,QEvent *event) override;
 public:
     Workbench();
     ~Workbench() override;
-    void open(const Str &file,bool prompt=true);
+    bool open(const Str &file,bool prompt=true);
     void activate(const Str &file,int line=0);
     void codeView(bool plain=false);
     void formView();
-    void loadExample();
     friend class UiTest;
     friend class Application;
 };

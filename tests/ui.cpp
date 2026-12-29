@@ -480,10 +480,78 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "展开区向上翻页 "+edit->textCursor().selectedText());
         list.close();
     }
+    static void projectLifecycle(const Str &path,const Str &folder) {
+        Workbench w;
+        w.show();flush();QApplication::setActiveWindow(&w);
+        auto close=w.findChild<QAction*>("closeProject");
+        auto empty=[&] {
+            return !w.projectOpen && !w.editor() && !w.designer() && !w.docs->count() &&
+                   w.project.files.isEmpty() && w.path.isEmpty() && !w.modified && !w.reindex.isActive() &&
+                   !w.files->count() && !w.procedures->count() && !w.program->topLevelItemCount() &&
+                   !w.libraries->topLevelItemCount() && !w.props->rowCount() && !w.runAction->isEnabled() &&
+                   !w.buildAction->isEnabled() && !close->isEnabled() && w.windowTitle()=="易语言";
+        };
+        check(close && empty(),"空白启动，没有默认项目或活动的编译动作");
+        auto drag=[&](QWidget *target,const QStringList &paths) {
+            QMimeData data;
+            QList<QUrl> urls;
+            for(auto &p:paths) urls.append(QUrl::fromLocalFile(p));
+            data.setUrls(urls);
+            QDragEnterEvent enter({8,8},Qt::CopyAction,&data,Qt::LeftButton,Qt::NoModifier);
+            QApplication::sendEvent(target,&enter);
+            if(!enter.isAccepted()) return false;
+            QDropEvent drop({8,8},Qt::CopyAction,&data,Qt::LeftButton,Qt::NoModifier);
+            QApplication::sendEvent(target,&drop);flush();
+            return drop.isAccepted() && drop.dropAction()==Qt::CopyAction;
+        };
+        auto respond=[&](QDialogButtonBox::StandardButton button) {
+            QTimer::singleShot(0,&w,[button]{
+                auto d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!d) return;
+                auto buttons=d->findChild<QDialogButtonBox*>();
+                if(d->objectName()=="saveChanges" && buttons && buttons->button(button)) buttons->button(button)->click();
+                else d->reject();
+            });
+        };
+        auto legacy=QDir(folder).filePath("拖入.E");
+        auto standalone=QDir(folder).filePath("单独源码.ECC");
+        saveFile(legacy,encodeLegacy(Project::create("测试",false),libraryPath()));
+        saveFile(standalone,".版本 2\n.程序集 独立\n.子程序 入口\n返回 ()\n");
+        check(!drag(w.docs,{path,legacy}) && !drag(w.docs,{path+".missing"}) && empty(),"忽略多文件及无效拖放");
+        check(drag(w.docs,{folder}) && w.editor() && w.path==path && close->isEnabled() && w.runAction->isEnabled(),
+              "单工程目录拖到空白区域");
+        auto original=w.editor();
+        auto view=original->textEdit()->viewport();
+        original->textEdit()->appendPlainText("' 正在编辑");
+        auto changed=original->source();
+        check(drag(view,{path}) && w.editor()==original && w.modified && original->source()==changed,
+              "重复拖入当前工程不替换编辑器");
+        respond(QDialogButtonBox::Cancel);
+        check(!drag(view,{legacy}) && w.editor()==original && original->source()==changed,"拖放取消后保留更改");
+        respond(QDialogButtonBox::Cancel);
+        close->trigger();flush();
+        check(w.editor()==original && w.modified,"取消关闭工程");
+        respond(QDialogButtonBox::Discard);
+        check(drag(view,{legacy}) && w.editor() && w.path==legacy && !w.modified &&
+              !w.editor()->source().contains("file:"),"拖入原版程序时不粘贴路径");
+        auto line=w.editor()->textEdit()->document()->find("返回").blockNumber()+1;
+        w.editor()->go(line);w.editor()->toggleBreakpoint();w.rememberPosition();
+        check(line>0 && w.editor()->breakpoints().contains(line) && !w.history.isEmpty(),"关闭前设置断点及跳转历史");
+        close->trigger();flush();
+        check(empty() && w.history.isEmpty() && w.breakpoints.isEmpty() && w.isVisible(),"关闭项目，保留 IDE 主窗口");
+        check(drag(&w,{standalone}) && w.path==standalone && w.editor(),"关闭后可拖入单个源码文件");
+        w.editor()->textEdit()->appendPlainText("' 确认保存");
+        respond(QDialogButtonBox::Save);
+        close->trigger();flush();
+        check(empty() && readFile(standalone).endsWith("确认保存"),"关闭项目可保存修改");
+        check(drag(w.docs,{path}) && w.path==path && w.editor(),"从空白窗口拖入工程文件");
+        w.hide();
+    }
     static void unitNavigation() {
         auto p=Project::create("窗口与源码");
         auto first=p.paths("窗口").first(),file=p.paths("源码").first();
-        auto form=json(p.files.value(first));
+        auto form=json(readFile("examples/窗口问候/窗口/_启动窗口.efrm"));
+        p.files[first]=dump(form);
         form["名称"]="第二窗口";
         form["程序集"]="窗口程序集2";
         auto second=Str("窗口/第二窗口.efrm");
@@ -866,6 +934,7 @@ public:
               tree.nodes[2].page==1 && tree.nodes[1].active && !tree.nodes[2].active &&
               encodeLegacy(decoded,libraryPath())==nested,"页号、父子关系和旧格式往返");
         pages.close();
+        projectLifecycle(path,temp.path());
         unitNavigation();
         mouseNavigation(path);
         searches(path);
