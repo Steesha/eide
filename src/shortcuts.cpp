@@ -114,10 +114,11 @@ void Workbench::quickHelp() {
         auto cursor=e->textEdit()->textCursor();
         auto text=cursor.block().text();
         int n=cursor.blockNumber()+1,column=cursor.positionInBlock();
-        symbols.update(currentFile(),e->source());
-        auto definition=symbols.lookup(currentFile(),n,text,column,true,true);
+        auto &names=activeSymbols();
+        names.update(currentFile(),e->source());
+        auto definition=names.lookup(currentFile(),n,text,column,true,true);
         if(!definition.entries.isEmpty()) {showInfo(definition.entries.first().description());return;}
-        auto call=symbols.lookup(currentFile(),n,text,column,true);
+        auto call=names.lookup(currentFile(),n,text,column,true);
         if(!call.signature.isEmpty()) {showInfo(call.signature+"\n"+call.parameterHelp);return;}
     } else if(auto d=designer()) {
         auto type=d->selected()["类型"].toString("窗口");

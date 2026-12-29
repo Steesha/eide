@@ -113,6 +113,8 @@ Str commandHelp(const Symbol &s,int active=-1) {
     if(!s.english.isEmpty()) doc+="    "+s.english;
     if(!s.owner.isEmpty()) doc+="    "+s.owner;
     if(!s.unit.isEmpty()) doc+="    "+s.unit;
+    if(!s.library.isEmpty() && !s.file.isEmpty())
+        doc+="\n支持库源码    "+s.library+"    "+QFileInfo(s.file).fileName()+"    第 "+Str::number(s.line)+" 行    Ctrl+B 查看实现";
     if(!s.help.isEmpty()) details.prepend(s.help.trimmed());
     if(!details.isEmpty()) doc+="\n\n"+details.join('\n');
     if(s.abi) {
@@ -139,7 +141,12 @@ Symbol Symbol::command(const Library &lib,int id,const Str &owner) {
         s.defaults[it.key()]=value;
         arg.insert(arg.endsWith(']')?arg.size()-1:arg.size()," ＝ "+value);
     }
-    s.help=lib.help.value(id);s.unit=lib.caption;
+    s.help=lib.help.value(id);s.unit=lib.caption;s.library=lib.name;
+    auto implementation=lib.implementations.constFind(id);
+    if(implementation!=lib.implementations.cend() && implementation->line>0) {
+        s.file=implementation->file;
+        s.line=implementation->line;
+    }
     return s;
 }
 namespace {
@@ -265,6 +272,18 @@ bool CompletionIndex::update(const Str &file,const Str &text) {
     }
     sources[file]=parse(file,text);
     return !previous.isEmpty();
+}
+CompletionIndex CompletionIndex::forLibrary(const Str &file,const Str &source) const {
+    // Share SDK tables, but never resolve a library's private calls against
+    // the application's declarations or leak its helpers into completion.
+    CompletionIndex result=*this;
+    result.sources.clear();
+    result.forms.clear();
+    result.windowUnits.clear();
+    result.inactive.clear();
+    result.macroChanges.clear();
+    result.update(file,source);
+    return result;
 }
 QMap<Str,Symbol> CompletionIndex::macros(const Str &file,int line) const {
     QMap<Str,Symbol> result;
@@ -690,8 +709,8 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
         if(s.category=="类变量" || s.category=="程序集变量") return eq(s.unit,unit)?1:100;
         if(s.category=="窗口" && !s.visible && !eq(s.unit,unit)) return 100;
         if(!unit.isEmpty() && eq(s.unit,unit)) return 2;
-        if(s.file==file) return 3;
-        if(!s.file.isEmpty()) return 4;
+        if(s.library.isEmpty() && s.file==file) return 3;
+        if(s.library.isEmpty() && !s.file.isEmpty()) return 4;
         return 5;
     };
     auto resolve=[&](const Str &name,const QStringList &chain,bool call,bool objectOnly=false) {

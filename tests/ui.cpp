@@ -1087,6 +1087,102 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         check(edit->extraSelections().isEmpty(),"再次高亮时取消标记");
         w.hide();
     }
+    static void libraryNavigation() {
+        QTemporaryDir temp;
+        check(temp.isValid(),"支持库源码测试目录");
+        auto app=temp.filePath("主程序.ecc"),source=temp.filePath("运算.ecc");
+        const Bytes original=".版本 2\n.程序集 主程序\n.子程序 _启动子程序, 整数型\n返回 (库加一 (4))\n"
+                             ".子程序 仅在工程\n无源码命令 ()\n已移动 ()\n已删除 ()\n";
+        const Bytes body=".版本 2\n.程序集 算术\n.子程序 库加一, 整数型, 公开\n.参数 参数值, 整数型\n"
+                         "返回 (库内辅助 (参数值))\n.子程序 库内辅助, 整数型\n.参数 数, 整数型\n返回 (数 ＋ 1)\n";
+        saveFile(app,original);
+        saveFile(source,body);
+        Library lib;
+        lib.name="math";lib.caption="计算示例库";
+        lib.commands<<"库加一"<<"无源码命令"<<"已移动"<<"已删除";
+        lib.signatures[0]={"整数型",{"参数值 整数型"}};
+        lib.signatures[1]={"文本型",{"测试参数 整数型"}};
+        lib.implementations[0]={source,3};
+        lib.implementations[2]={source,6};
+        lib.implementations[3]={temp.filePath("丢失.ecc"),3};
+        Workbench w;
+        w.open(app,false);
+        w.symbols.reset(w.project,{lib});
+        w.show();flush();QApplication::setActiveWindow(&w);
+        auto caller=w.editor();
+        auto initial=w.project;
+        auto locate=[&](int line,const Str &word) {
+            auto e=w.editor()->textEdit();
+            auto b=e->document()->findBlockByNumber(line-1);
+            auto pos=b.text().indexOf(word);
+            check(pos>=0,"定位调用 "+word);
+            QTextCursor c(b);c.setPosition(b.position()+pos+1);
+            e->setTextCursor(c);
+            e->setFocus();flush();
+            return e->cursorRect(c).center();
+        };
+        auto ctrl=[&](Qt::Key key) {
+            QTest::keyClick(w.editor()->textEdit(),key,Qt::ControlModifier);
+            flush();
+        };
+        auto point=locate(4,"库加一");
+        QTest::mouseDClick(caller->textEdit()->viewport(),Qt::LeftButton,Qt::ShiftModifier,point);
+        flush();
+        auto view=w.editor();
+        auto banner=view->findChild<QLabel*>("librarySource");
+        check(w.currentFile()==source && view!=caller && view->textEdit()->isReadOnly() &&
+              view->textEdit()->textCursor().blockNumber()==2 && banner && banner->text().contains("math") &&
+              banner->text().contains("只读") && w.procedures->currentText()=="库加一" && w.history.size()==1,
+              "Shift 双击打开只读支持库页，显示库名并定位到命令的声明行");
+        locate(5,"库内辅助");w.quickHelp();
+        check(w.hint->toPlainText().contains("库内辅助") && w.symbols.fileSymbols(source).isEmpty() &&
+              !w.activeSymbols().resolve(source,5,"仅在工程",4),"F1 和私有名称仅使用库内作用域");
+        ctrl(Qt::Key_B);
+        check(w.editor()==view && view->textEdit()->textCursor().blockNumber()==5 &&
+              w.procedures->currentText()=="库内辅助" && w.history.size()==2,"在库中继续跳到私有实现");
+        view->execute(Editor::CompileLine);view->execute(Editor::DeleteLine);
+        view->wrap("如果真");view->insertText("禁止改动");view->pasteText("不可粘贴");
+        view->selectMethod("不能新建");view->appendText("不能追加");
+        QTest::keyClick(view->textEdit(),Qt::Key_Tab);
+        QTest::keyClick(view->textEdit(),Qt::Key_Return);
+        QTest::keyClicks(view->textEdit(),"abc");
+        ctrl(Qt::Key_J);
+        check(w.editor()==view && view->currentWord()=="库内辅助" && view->source().toUtf8()==body,
+              "库源码保留完整内容，Ctrl+J 返回库内调用处");
+        ctrl(Qt::Key_J);
+        check(w.editor()==caller && caller->currentWord()=="库加一" && w.history.isEmpty(),"再次 Ctrl+J 回到应用调用点");
+        ctrl(Qt::Key_B);
+        check(w.editor()==view && w.docs->count()==2,"Ctrl+B 复用现有源码页");
+        w.search={"库内辅助","不写入",true,true,true,0};
+        check(w.findAll()==0 && w.findAll(true)==0,"全局查找和替换不包含外部支持库");
+        w.findNext();
+        check(w.currentFile()==source && !view->textEdit()->textCursor().hasSelection(),"从库页执行全局寻找只查工程");
+        w.search.all=false;
+        check(w.findAll()==2 && w.findAll(true)==0,"库页可查找但不可替换");
+        w.refreshIndex();w.sync();
+        check(!w.modified && w.canSaveSingleSource() && w.project.files==initial.files && w.project.index==initial.index &&
+              w.editors.size()==1 && w.symbols.fileSymbols(source).isEmpty() &&
+              w.program->findItems("库内辅助",Qt::MatchExactly|Qt::MatchRecursive).isEmpty(),
+              "只读页不污染工程文件、索引和保存状态");
+        w.removePage(w.docs->currentIndex());flush();
+        ctrl(Qt::Key_J);
+        check(w.editor()==caller && caller->currentWord()=="库加一" && w.history.isEmpty(),"关闭支持库页后仍能返回调用点");
+        locate(6,"无源码命令");ctrl(Qt::Key_B);
+        check(w.hint->toPlainText().contains("测试参数") && w.hint->toPlainText().contains("未提供") &&
+              w.editor()==caller && w.history.isEmpty(),"缺少源码时保留接口签名");
+        locate(7,"已移动");ctrl(Qt::Key_B);
+        check(w.hint->toPlainText().contains("刷新支持库") && w.editor()==caller && w.history.isEmpty(),
+              "过期位置不跳到同一文件中错误的子程序");
+        locate(8,"已删除");ctrl(Qt::Key_B);
+        check(w.hint->toPlainText().contains("无法读取") && w.editor()==caller && w.history.isEmpty(),"实现文件缺失时不扰动历史");
+        caller->appendText("' 本地修改\n");
+        locate(4,"库加一");ctrl(Qt::Key_B);
+        check(w.modified && w.editor()!=caller && w.save(false) && readFile(source)==body &&
+              readFile(app).contains("本地修改") && w.canSaveSingleSource(),"库页激活时仍只保存所属工程");
+        w.closeProject();flush();
+        check(w.libraryPages.isEmpty() && w.libraryOrigins.isEmpty() && w.history.isEmpty() && !w.docs->count(),
+              "关闭工程同步释放外部浏览状态");
+    }
     static void searches(const Str &path) {
         Workbench w;
         w.symbols.settings=EditorSettings{};
@@ -1671,6 +1767,7 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         projectLifecycle(path,temp.path());
         unitNavigation();
         mouseNavigation(path);
+        libraryNavigation();
         searches(path);
         Workbench w;
         w.symbols.settings=EditorSettings{};

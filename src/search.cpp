@@ -40,9 +40,10 @@ void Workbench::setupSearchPages() {
         auto list=results[i]=add("搜寻"+Str::number(i+1),i+5);
         connect(list,&QListWidget::itemActivated,this,[this](QListWidgetItem *item){
             auto path=item->data(Qt::UserRole).toString();
-            if(!project.files.contains(path)) return;
+            if(!project.files.contains(path) && !libraryOrigins.contains(path)) return;
             rememberPosition();
             activate(path);
+            if(currentFile()!=path) return;
             if(auto page=editor()) {
                 int offset=item->data(Qt::UserRole+1).toInt();
                 auto word=item->data(Qt::UserRole+2).toString();
@@ -93,19 +94,20 @@ void Workbench::findNext(bool backward,bool replace) {
         }
     }
     const auto current=currentFile();
-    auto paths=search.all?project.editableSources():QStringList{};
-    if(!paths.contains(current)) paths.prepend(current);
+    auto paths=search.all?project.editableSources():QStringList{current};
     // Look past the current selection first. Search unopened files without
     // opening tabs, then wrap through the other side of the starting file.
     int origin=paths.indexOf(current);
-    for(int pass=0;pass<=paths.size();++pass) {
+    const bool fromCursor=origin>=0;
+    if(!fromCursor) origin=backward?paths.size()-1:0;
+    for(int pass=0;pass<paths.size()+int(fromCursor);++pass) {
         int index=origin+(backward?-pass:pass);
         bool wrapped=index<0 || index>=paths.size();
         const auto &path=paths.at((index+paths.size())%paths.size());
-        auto page=editors.value(path);
+        auto page=editorFor(path);
         auto source=page?page->source():shown(utf8(project.files.value(path)));
-        int start=!pass && !backward?c.selectionEnd():0;
-        int end=!pass && backward?c.selectionStart():source.size();
+        int start=fromCursor && !pass && !backward?c.selectionEnd():0;
+        int end=fromCursor && !pass && backward?c.selectionStart():source.size();
         QRegularExpressionMatch match;
         if(backward) {
             auto all=re.globalMatch(source);
@@ -139,7 +141,7 @@ int Workbench::findAll(bool replace) {
     auto paths=search.all?project.editableSources():QStringList{currentFile()};
     auto active=docs->currentWidget();
     for(const auto &file:paths) {
-        auto page=editors.value(file);
+        auto page=editorFor(file);
         auto source=page?page->source():shown(utf8(project.files.value(file)));
         auto hits=re.globalMatch(source);
         int at=0,line=1;

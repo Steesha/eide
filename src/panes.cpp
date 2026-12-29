@@ -90,6 +90,11 @@ void Workbench::createPanes() {
         if(!doc.isEmpty()) showInfo(doc.startsWith(item->text(0)+" ")?doc:item->text(0)+"\n"+doc);
     });
     connect(libraries,&QTreeWidget::itemActivated,this,[this](QTreeWidgetItem *item,int){
+        if(libraryCommands.contains(item) && ((QApplication::keyboardModifiers()&Qt::ShiftModifier) ||
+           (editor() && editor()->textEdit()->isReadOnly()))) {
+            navigate(libraryCommands.value(item));
+            return;
+        }
         auto key=item->data(0,Qt::UserRole+5).toString();
         if(!key.isEmpty()) {guarded([&]{manageDependencies(false,key);});return;}
         auto insert=item->data(0,Qt::UserRole+2).toString();
@@ -400,6 +405,7 @@ void Workbench::refreshProps() {
 }
 
 void Workbench::fillLibrary() {
+    libraryCommands.clear();
     libraries->clear();
     QVector<Library> sdk;
     try {
@@ -434,7 +440,12 @@ void Workbench::fillLibrary() {
             auto s=lib.commands.value(i);
             if(s.isEmpty()) return;
             auto owner=lib.group.value(i)<0?parent->text(0):Str{};
-            auto child=node(parent,s,3,Symbol::command(lib,i,owner).description());
+            auto command=Symbol::command(lib,i,owner);
+            auto child=node(parent,s,3,command.description());
+            if(!command.file.isEmpty()) {
+                libraryCommands.insert(child,command);
+                child->setToolTip(0,"Shift+双击或 Ctrl+B 查看实现\n"+QDir::toNativeSeparators(command.file));
+            }
             Str text=s+" ()";
             static const QMap<Str,Str> pairs{{"如果","否则\n\n.如果结束"},{"如果真","如果真结束"},
                 {"判断","默认\n\n.判断结束"},{"计次循环首","计次循环尾 ()"},{"变量循环首","变量循环尾 ()"},
@@ -464,6 +475,7 @@ void Workbench::fillLibrary() {
     }
     refreshPalette(sdk);
     symbols.reset(project,sdk);
+    refreshLibraryPages();
     auto addModule=[&](const Project &api,const Str &name,const Str &location,bool cached) {
         auto root=node(libraries->invisibleRootItem(),name+(cached?" （已保存接口）":""),0,location);
         root->setToolTip(0,location);

@@ -913,6 +913,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         return c.position();
     }
     void toggle(const Row &r,int i) {
+        if(isReadOnly()) return;
         auto cursor=textCursor();
         auto l=splitLine(cursor.block().text(),1,owner->file);
         auto updated=toggleFlag(l,r.columns[i].title,i);
@@ -1126,6 +1127,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         setTextCursor(cursor);
     }
     void inputMethodEvent(QInputMethodEvent *e) override {
+        if(isReadOnly()) {e->ignore();return;}
         composing=e->preeditString();
         compositionCursor=composing.size();
         for(auto &a:e->attributes()) if(a.type==QInputMethodEvent::Cursor) compositionCursor=a.start;
@@ -1140,6 +1142,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         else if(!e->commitString().isEmpty()) {pending=true;delay.start();}
     }
     void insertFromMimeData(const QMimeData *data) override {
+        if(isReadOnly()) return;
         auto transaction=textCursor();
         bool inArgument=field()!=nullptr;
         bool inCell=(inArgument || row(transaction.blockNumber())) && !transaction.hasSelection();
@@ -1183,6 +1186,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         if(owner->describe) owner->describe(entry.description());
     }
     void accept(int index,bool withCall=false) {
+        if(isReadOnly()) return;
         if(index<0 || index>=choices.entries.size()) return;
         auto entry=choices.entries[index];
         closePopup();
@@ -1360,6 +1364,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         return n;
     }
     void finishLine(bool newline,bool explicitRequest=false) {
+        if(isReadOnly()) return;
         if(field()) {finishField(explicitRequest);return;}
         auto c=textCursor();
         if(preediting || (!pending && !newline && !explicitRequest)) return;
@@ -1444,6 +1449,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         ensureCursorVisible();
     }
     void finishField(bool force=false) {
+        if(isReadOnly()) return;
         auto item=field();
         if(!item || preediting || (!force && !pending)) return;
         pending=false;
@@ -1603,7 +1609,9 @@ class Editor::Sheet final:public QPlainTextEdit {
             return action;
         };
         auto command=[&](const Str &name,Editor::Action action) {
-            return item(name,[this,action]{execute(action);});
+            auto result=item(name,[this,action]{execute(action);});
+            if(isReadOnly() && action!=ExpandParameters && action!=HighlightWord) result->setEnabled(false);
+            return result;
         };
         command("新子程序\tCtrl+N",InsertUnit);
         menu.addSeparator();
@@ -1622,6 +1630,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         menu.addSeparator();
         for(bool convert:{false,true}) {
             auto flow=menu.addMenu(convert?"转换为":"加到当前块首尾");
+            flow->setEnabled(!isReadOnly());
             for(Str tag:{"如果","如果真","判断开始","判断循环首","循环判断首","计次循环首","变量循环首"}) {
                 if(tag=="判断循环首") flow->addSeparator();
                 auto act=flow->addAction(tag=="判断开始"?"判断":tag);
@@ -1679,6 +1688,11 @@ class Editor::Sheet final:public QPlainTextEdit {
     }
     void keyPressEvent(QKeyEvent *e) override {
         if(editingShortcut(e)) return;
+        if(isReadOnly()) {
+            if(e->key()==Qt::Key_F12) {definition();return;}
+            if(field() && fieldNavigation(e)) return;
+            return QPlainTextEdit::keyPressEvent(e);
+        }
         if(popupKey(e)) return;
         bool ctrl=e->modifiers()&(Qt::ControlModifier|Qt::MetaModifier);
         if(ctrl && e->key()==Qt::Key_Space) {complete(true);return;}
@@ -2052,6 +2066,7 @@ public:
         gutter->update();
     }
     bool executable(int number) const {
+        if(isReadOnly()) return false;
         auto block=document()->findBlockByNumber(number-1);
         if(!block.isValid() || inactive(block)) return false;
         try {
@@ -2228,7 +2243,7 @@ public:
     }
     void complete(bool force) {
         closePopup();
-        if(!symbols || preediting || textCursor().hasSelection() || (!force && !settings().automatic)) return;
+        if(isReadOnly() || !symbols || preediting || textCursor().hasSelection() || (!force && !settings().automatic)) return;
         index();
         auto c=textCursor();
         auto text=c.block().text();
@@ -2389,6 +2404,11 @@ public:
         if(found.entries.isEmpty()) return;
         auto first=found.entries.first();
         if(owner->describe) owner->describe(first.description());
+        if(!first.library.isEmpty() && owner->navigate) {
+            // The workbench records a visit only after validating this SDK location.
+            owner->navigate(first);
+            return;
+        }
         if(!first.file.isEmpty() && owner->beforeNavigate) owner->beforeNavigate();
         if(first.file==owner->file) go(first.line);
         else if((first.imported || !first.file.isEmpty()) && owner->navigate) owner->navigate(first);
@@ -2412,6 +2432,7 @@ void Editor::commit() {
 }
 void Editor::go(int line) {commit();sheet->go(line);}
 void Editor::insertText(const Str &s) {
+    if(sheet->isReadOnly()) return;
     commit();
     auto c=sheet->textCursor();
     c.beginEditBlock();
@@ -2422,7 +2443,11 @@ void Editor::insertText(const Str &s) {
     sheet->setTextCursor(c);
     sheet->ensureCursorVisible();
 }
-void Editor::appendText(const Str &s) {sheet->moveCursor(QTextCursor::End);insertText(s);}
+void Editor::appendText(const Str &s) {
+    if(sheet->isReadOnly()) return;
+    sheet->moveCursor(QTextCursor::End);
+    insertText(s);
+}
 Str Editor::currentUnit() const {
     for(auto b=sheet->textCursor().block();b.isValid();b=b.previous()) {
         if(sheet->inactive(b)) continue;
@@ -2432,6 +2457,7 @@ Str Editor::currentUnit() const {
     return {};
 }
 void Editor::selectMethod(const Str &name,const Library::Signature &prototype,const Str &unit,const Str &modifiers) {
+    if(sheet->isReadOnly()) return;
     commit();
     auto target=unit.isEmpty()?currentUnit():unit;
     bool inside=false;

@@ -103,7 +103,20 @@ class Workbench:public QMainWindow {
     QTimer reindex;
     QMap<Str,Editor*> editors;
     QMap<Str,Designer*> designers;
+    // External tabs never enter the project editor map used by save, search
+    // and debugging. Retain their origin for Ctrl+J even after closing a tab.
+    struct LibraryPage;
+    QMap<Str,LibraryPage*> libraryPages;
+    QMap<Str,Str> libraryOrigins;
+    QMap<QTreeWidgetItem*,Symbol> libraryCommands;
+    QList<QAction*> writingActions;
+    void linkEditor(Editor *page);
+    void navigate(const Symbol &symbol);
+    void openImplementation(const Str &file,const Str &library,int line,const Str &command={});
+    void refreshLibraryPages();
+    CompletionIndex &activeSymbols();
     Str currentFile() const;
+    Editor *editorFor(const Str &file) const;
     Editor *editor() const;
     Designer *designer() const;
     void createActions();

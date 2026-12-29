@@ -200,16 +200,23 @@ void Workbench::createActions() {
     auto cut=add(edit,"剪切(&T)",3,QKeySequence::Cut,[=]{transfer(0);});
     auto copy=add(edit,"复制(&C)",4,QKeySequence::Copy,[=]{transfer(1);});
     auto paste=add(edit,"粘贴(&P)",5,QKeySequence::Paste,[=]{transfer(2);});
+    writingActions<<cut<<paste<<undo<<redo;
     auto command=[&](QMenu *menu,const Str &name,const Str &key,Editor::Action op) {
-        return add(menu,name,-1,QKeySequence(key),[this,op]{if(auto e=editor()) e->execute(op);});
+        auto action=add(menu,name,-1,QKeySequence(key),[this,op]{if(auto e=editor()) e->execute(op);});
+        if(op<=Editor::InsertCase && op!=Editor::ExpandParameters && op!=Editor::DeleteLine) writingActions<<action;
+        return action;
     };
     deleteLineAction=command(edit,"删除行","F10",Editor::DeleteLine);
     command(edit,"插入新行","Ins",Editor::InsertLine);
     command(edit,"编译当前行","Shift+Return",Editor::CompileLine);
     command(edit,"展开或收起参数","Alt+Return",Editor::ExpandParameters);
     edit->addSeparator();
-    add(edit,"自动完成命令或变量",-1,QKeySequence("Ctrl+Space"),[this]{if(auto e=editor()) e->complete();});
-    add(edit,"跳转到定义处",-1,QKeySequence("Ctrl+B"),[this]{if(auto e=editor()) e->definition();});
+    writingActions<<add(edit,"自动完成命令或变量",-1,QKeySequence("Ctrl+Space"),[this]{if(auto e=editor()) e->complete();});
+    add(edit,"跳转到定义处",-1,QKeySequence("Ctrl+B"),[this]{
+        auto item=libraries->currentItem();
+        if(libraries->hasFocus() && libraryCommands.contains(item)) navigate(libraryCommands.value(item));
+        else if(auto e=editor()) e->definition();
+    });
     add(edit,"跳回先前位置",-1,QKeySequence("Ctrl+J"),[this]{returnToPosition();});
     add(edit,"到对应窗口或程序集",-1,QKeySequence("Ctrl+U"),[this]{
         if(designer()) codeView();else formView();
@@ -223,7 +230,7 @@ void Workbench::createActions() {
     auto search=add(edit,"查找(&F)...",22,QKeySequence::Find,[this]{findText(false);});
     add(edit,"寻找下一个",-1,QKeySequence("F3"),[this]{findNext();});
     add(edit,"寻找上一个",-1,QKeySequence("Shift+F3"),[this]{findNext(true);});
-    add(edit,"寻找替换...",-1,QKeySequence("Ctrl+H"),[this]{findText(false,true);});
+    writingActions<<add(edit,"寻找替换...",-1,QKeySequence("Ctrl+H"),[this]{findText(false,true);});
     auto searchProject=add(edit,"整体搜寻...",-1,QKeySequence("Ctrl+Alt+F"),[this]{findText(true);});
     searchProject->setShortcuts({QKeySequence("Ctrl+Alt+F"),QKeySequence("Ctrl+Shift+F")});
     original(searchProject,{"Ctrl+Alt+F"});
@@ -245,6 +252,7 @@ void Workbench::createActions() {
     command(folds,"解除屏蔽","Ctrl+M",Editor::Unmask);
     for(bool convert:{false,true}) {
         auto menu=edit->addMenu(convert?"转换为":"加到当前块首尾");
+        writingActions<<menu->menuAction();
         for(Str kind:{"如果","如果真","判断开始","判断循环首","循环判断首","计次循环首","变量循环首"}) {
             if(kind=="判断循环首") menu->addSeparator();
             add(menu,kind=="判断开始"?"判断":kind,-1,{},[this,kind,convert]{if(auto e=editor()) e->wrap(kind,convert);});
@@ -286,14 +294,15 @@ void Workbench::createActions() {
     insert->addSeparator();
     add(insert,"程序集...",-1,{},[this]{addSource(false);});
     add(insert,"类...",-1,{},[this]{newClass();})->setObjectName("insertClass");
-    add(insert,"重写基类方法...",-1,{},[this]{overrideMethod();})->setObjectName("overrideMethod");
+    writingActions<<add(insert,"重写基类方法...",-1,{},[this]{overrideMethod();});
+    writingActions.last()->setObjectName("overrideMethod");
     add(insert,"窗口...",-1,{},[this]{addSource(true);});
     original(add(insert,"菜单编辑器...",-1,QKeySequence("Ctrl+Shift+E"),[this]{
         if(!designer()) formView();
         if(auto d=designer()) d->editCollection("菜单");
     }),{"Ctrl+E"});
-    original(add(insert,"文件名...",-1,{},[this]{insertFileName();}),{"F2"});
-    add(insert,"子程序...",-1,{},[this]{newProcedure();});
+    writingActions<<original(add(insert,"文件名...",-1,{},[this]{insertFileName();}),{"F2"});
+    writingActions<<add(insert,"子程序...",-1,{},[this]{newProcedure();});
     command(insert,"全局变量","Ctrl+G",Editor::InsertGlobal);
     command(insert,"参数","",Editor::InsertParameter);
     command(insert,"局部变量","Ctrl+L",Editor::InsertLocal);
@@ -467,9 +476,129 @@ Str Workbench::currentFile() const {
     auto page=docs->currentWidget();
     return page?page->property("path").toString():Str();
 }
-Editor *Workbench::editor() const {return editors.value(currentFile());}
+// A library gets the same editor and navigation gestures as a project page.
+// Only this page owns its private declarations and their completion index.
+struct Workbench::LibraryPage final:Editor {
+    std::unique_ptr<CompletionIndex> names;
+    LibraryPage(const Str &file,const Str &text,const Str &origin,std::unique_ptr<CompletionIndex> index)
+        :Editor(file,text,index.get()),names(std::move(index)) {
+        auto edit=textEdit();
+        edit->setReadOnly(true);
+        edit->setUndoRedoEnabled(false);
+        edit->setTextInteractionFlags(Qt::TextSelectableByMouse|Qt::TextSelectableByKeyboard);
+        edit->setAcceptDrops(false);
+        auto banner=new QLabel(this);
+        banner->setObjectName("librarySource");
+        banner->setTextFormat(Qt::PlainText);
+        banner->setText("外部支持库    "+origin+"    "+QFileInfo(file).fileName()+"    只读    Ctrl+J 跳回先前位置");
+        banner->setToolTip(QDir::toNativeSeparators(file));
+        banner->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        banner->setStyleSheet("background:#fffadc;color:#3b3315;padding:3px 7px;border-bottom:1px solid #d7cb9c;");
+        auto box=static_cast<QVBoxLayout*>(layout());
+        box->setSpacing(0);
+        box->insertWidget(0,banner);
+    }
+};
+Editor *Workbench::editorFor(const Str &file) const {
+    if(auto external=libraryPages.value(file)) return external;
+    return editors.value(file);
+}
+Editor *Workbench::editor() const {return editorFor(currentFile());}
+CompletionIndex &Workbench::activeSymbols() {
+    if(auto external=libraryPages.value(currentFile())) return *external->names;
+    return symbols;
+}
+void Workbench::refreshLibraryPages() {
+    for(auto it=libraryPages.cbegin();it!=libraryPages.cend();++it) {
+        auto page=it.value();
+        *page->names=symbols.forLibrary(it.key(),page->source());
+        page->refreshColors();
+    }
+}
+void Workbench::linkEditor(Editor *e) {
+    e->describe=[this](const Str &s){hint->setPlainText(s);};
+    e->navigate=[this](const Symbol &s){navigate(s);};
+    e->beforeNavigate=[this]{rememberPosition();};
+    e->goBack=[this]{returnToPosition();};
+    e->showForm=[this]{formView();};
+    e->copied=[this](const Str &value){rememberCopy(value);};
+    connect(e->textEdit(),&QPlainTextEdit::cursorPositionChanged,this,[this,e] {
+        if(editor()==e) updateNavigation(false);
+    });
+}
+void Workbench::openImplementation(const Str &file,const Str &library,int line,const Str &command) {
+    auto page=libraryPages.value(file);
+    std::unique_ptr<CompletionIndex> names;
+    Str source;
+    if(!page) {
+        QFileInfo info(file);
+        require(info.isAbsolute() && info.suffix().compare("ecc",Qt::CaseInsensitive)==0 &&
+                info.isFile() && info.isReadable(),"无法读取支持库源码 "+file);
+        source=utf8(readFile(file));
+        names=std::make_unique<CompletionIndex>(symbols.forLibrary(file,source));
+    }
+    if(!command.isEmpty()) {
+        const auto declarations=(page?page->names:names)->fileSymbols(file);
+        const bool found=std::any_of(declarations.cbegin(),declarations.cend(),[&](const Symbol &s) {
+            return s.line==line && s.category=="子程序" && !s.name.compare(command,Qt::CaseInsensitive);
+        });
+        require(found,"未在第 "+Str::number(line)+" 行找到子程序 “"+command+"”。请刷新支持库后重试。");
+        rememberPosition();
+    }
+    if(!page) {
+        page=new LibraryPage(file,source,library,std::move(names));
+        linkEditor(page);
+        libraryPages.insert(file,page);
+        libraryOrigins.insert(file,library);
+        page->setProperty("path",file);
+        int tab=docs->addTab(page,art().strip(146,0),display(file)+" ["+library+" · 只读]");
+        docs->setTabToolTip(tab,"支持库 "+library+"\n"+QDir::toNativeSeparators(file));
+    }
+    docs->setCurrentWidget(page);
+    if(line>0) page->go(line);
+    page->textEdit()->setFocus();
+}
+void Workbench::navigate(const Symbol &s) {
+    if(!s.library.isEmpty()) {
+        if(s.file.isEmpty()) {
+            showInfo(s.description()+"\n\n支持库 "+s.library+" 未提供此命令的 .ecc 源码。");
+            return;
+        }
+        try {openImplementation(s.file,s.library,s.line,s.name);}
+        catch(const Error &e) {showInfo(s.description()+"\n\n"+e.message);}
+        return;
+    }
+    if(s.imported) {
+        auto items=libraries->findItems(s.name,Qt::MatchExactly|Qt::MatchRecursive);
+        for(auto item:items) {
+            if(item->data(0,Qt::UserRole+3)!=s.unit || item->data(0,Qt::UserRole+4)!=s.owner) continue;
+            showLeft->setChecked(true);
+            leftPane->show();left->setCurrentWidget(libraries);
+            for(auto p=item->parent();p;p=p->parent()) p->setExpanded(true);
+            libraries->setCurrentItem(item);
+            libraries->scrollToItem(item,QAbstractItemView::PositionAtCenter);
+            showInfo(item->data(0,Qt::UserRole).toString());
+            break;
+        }
+        return;
+    }
+    activate(s.file,s.line);
+    if(auto d=designer()) {
+        int index=-1;
+        if(s.category=="组件") {
+            auto controls=d->data()["组件"].toArray();
+            for(int i=0;i<controls.size();++i)
+                if(controls.at(i).toObject()["名称"]==s.name) {index=i;break;}
+        }
+        d->select(index);
+    }
+}
 Designer *Workbench::designer() const {return designers.value(currentFile());}
 void Workbench::activate(const Str &file,int line) {
+    if(libraryOrigins.contains(file)) {
+        guarded([&]{openImplementation(file,libraryOrigins.value(file),line);});
+        return;
+    }
     if(file.isEmpty() || !project.files.contains(file)) return;
     QWidget *page=editors.value(file);
     if(!page) page=designers.value(file);
@@ -499,41 +628,8 @@ void Workbench::activate(const Str &file,int line) {
             e->setBreakpointConditions(conditions.value(file));
             e->setBookmarks(savedBookmarks.take(file));
             e->breakpointsChanged=[this]{updateBreakpoints();};
-            e->describe=[this](const Str &s){hint->setPlainText(s);};
-            e->navigate=[this](const Symbol &s) {
-                if(s.imported) {
-                    auto items=libraries->findItems(s.name,Qt::MatchExactly|Qt::MatchRecursive);
-                    for(auto item:items) {
-                        if(item->data(0,Qt::UserRole+3)!=s.unit || item->data(0,Qt::UserRole+4)!=s.owner) continue;
-                        showLeft->setChecked(true);
-                        leftPane->show();left->setCurrentWidget(libraries);
-                        for(auto p=item->parent();p;p=p->parent()) p->setExpanded(true);
-                        libraries->setCurrentItem(item);
-                        libraries->scrollToItem(item,QAbstractItemView::PositionAtCenter);
-                        showInfo(item->data(0,Qt::UserRole).toString());
-                        break;
-                    }
-                    return;
-                }
-                activate(s.file,s.line);
-                if(auto d=designer()) {
-                    int index=-1;
-                    if(s.category=="组件") {
-                        auto controls=d->data()["组件"].toArray();
-                        for(int i=0;i<controls.size();++i)
-                            if(controls.at(i).toObject()["名称"]==s.name) {index=i;break;}
-                    }
-                    d->select(index);
-                }
-            };
-            e->beforeNavigate=[this]{rememberPosition();};
-            e->goBack=[this]{returnToPosition();};
-            e->showForm=[this]{formView();};
-            e->copied=[this](const Str &value){rememberCopy(value);};
+            linkEditor(e);
             editors.insert(file,e);
-            connect(e->textEdit(),&QPlainTextEdit::cursorPositionChanged,this,[this,e] {
-                if(editor()==e) updateNavigation(false);
-            });
             connect(e->textEdit()->document(),&QTextDocument::contentsChange,this,[this](int,int removed,int added){
                 if(removed || added) dirty();
             });
@@ -568,9 +664,9 @@ void Workbench::activate(const Str &file,int line) {
 }
 void Workbench::removePage(int i) {
     if(i<0) return;
-    sync();
     auto page=docs->widget(i);
     auto key=page->property("path").toString();
+    if(!libraryPages.remove(key)) sync();
     if(auto e=editors.value(key)) {
         breakpoints[key]=e->breakpoints();
         conditions[key]=e->breakpointConditions();
@@ -591,6 +687,9 @@ void Workbench::activePage() {
         left->setCurrentIndex(2);refreshProps();
     } else if(left->currentIndex()==2) left->setCurrentIndex(1);
     sourceView->setChecked(editor() && editor()->currentIndex()==1);
+    const auto reading=libraryPages.contains(currentFile());
+    for(auto action:writingActions) action->setEnabled(projectOpen && !reading);
+    deleteLineAction->setEnabled(projectOpen && !reading && !stopAction->isEnabled());
     updateNavigation();
     updateTitle();
 }
@@ -616,7 +715,7 @@ void Workbench::updateNavigation(bool rebuild) {
         files->setCurrentIndex(index);
         procedures->clear();
         auto unit=files->itemData(index,Qt::UserRole+1).toInt()?files->itemText(index):Str{};
-        for(const auto &s:symbols.fileSymbols(file))
+        for(const auto &s:activeSymbols().fileSymbols(file))
             if(s.category=="子程序" && (unit.isEmpty() || s.unit==unit))
                 procedures->addItem(s.name,s.line);
     }
@@ -728,7 +827,7 @@ void Workbench::clearProject() {
             page->deleteLater();
         }
     }
-    editors.clear();designers.clear();
+    editors.clear();designers.clear();libraryPages.clear();libraryOrigins.clear();libraryCommands.clear();
     conditions.clear();savedBookmarks.clear();
     breakpoints.clear();watches->clear();updateWatches();
     project=Project{};path.clear();modified=false;
@@ -988,8 +1087,9 @@ void Workbench::rememberPosition() {
 void Workbench::returnToPosition() {
     while(!history.isEmpty()) {
         auto visit=history.takeLast();
-        if(!project.files.contains(visit.file)) continue;
+        if(!project.files.contains(visit.file) && !libraryOrigins.contains(visit.file)) continue;
         activate(visit.file);
+        if(currentFile()!=visit.file) continue;
         if(auto e=editor()) e->restore(visit.location);
         return;
     }

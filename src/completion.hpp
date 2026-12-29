@@ -16,7 +16,7 @@ struct EditorSettings {
     void save() const;
 };
 struct Symbol {
-    Str name,category,type,owner,scope,unit,file,help,initials,english,qualifiedOwner;
+    Str name,category,type,owner,scope,unit,file,help,initials,english,qualifiedOwner,library;
     int line=0;
     bool callable=false,visible=true,variadic=false,imported=false;
     QStringList args,notes;
@@ -51,6 +51,7 @@ class CompletionIndex {
 public:
     EditorSettings settings;
     void reset(const Project &p,const QVector<Library> &libs);
+    CompletionIndex forLibrary(const Str &file,const Str &source) const;
     bool update(const Str &file,const Str &text);
     bool excluded(const Str &file,int line) const {
         auto it=inactive.constFind(file);
