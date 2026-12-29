@@ -107,6 +107,18 @@ struct Library {
     QMap<int,QStringList> commandPlatforms,constantPlatforms;
     // One-based SDK type ordinal -> trusted, zero-argument native constructor.
     QMap<int,Str> nativeTypes;
+    // Plain SDK records have a declared layout, with no native constructor.
+    QSet<int> nativeRecords,nativeComponents;
+    // Qt controls with an SDK-driven command table and native widget factory.
+    QSet<int> widgetTypes;
+    // Resolved from an actual source library, never copied from an .elib snapshot.
+    struct Implementation { Str file; int line=0; };
+    QMap<int,Implementation> implementations;
+    // Set only by the .ecc support library loader. Imported FNEs and editing
+    // snapshots cannot supply native entry points or link options.
+    Str sourceProject;
+    QSet<Str> extensionCommands;
+    QMap<int,QSet<Str>> writableProperties;
     QMap<Str,QJsonValue> constantValues;
     QMap<int,QMap<Str,int>> enums;
     // .e stores one-based entry ordinals, not the enum's numeric values.

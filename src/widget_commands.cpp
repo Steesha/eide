@@ -1,7 +1,14 @@
 #include "frontend.hpp"
 
 namespace e::ir {
-bool Generator::binaryProperty(const Str &kind,const Str &name) {
+Str Generator::widgetProperty(const Str &kind,const Str &name) const {
+    auto api=widgetLibraries.constFind(kind);
+    if(api==widgetLibraries.cend()) return {};
+    const auto owner=api->types.indexOf(kind)+1;
+    return api->propTypes.value(owner).value(api->props.value(owner).indexOf(name));
+}
+bool Generator::binaryProperty(const Str &kind,const Str &name) const {
+    if(widgetProperty(kind,name)=="字节集") return true;
     if(kind=="画板" || kind=="标签") return name=="底图";
     if(kind=="图片框" || kind=="按钮" || kind=="选择框" || kind=="单选框") return name=="图片";
     if(kind=="图形按钮") return name=="正常图片" || name=="点燃图片" || name=="按下图片" || name=="禁止图片";
@@ -19,7 +26,9 @@ V Generator::itemCommand(V object,const Expr &call) {
     bool canvas=object.widget=="画板";
     bool printer=object.widget=="打印机";
     bool animated=object.widget=="动画框" || object.widget=="动画物体";
-    const auto &api=(canvas || printer)?core:animated?animation:controls;
+    auto widget=widgetLibraries.constFind(object.widget);
+    bool extension=widget!=widgetLibraries.cend();
+    const auto &api=extension?*widget:(canvas || printer)?core:animated?animation:controls;
     auto index=api.types.indexOf(object.widget)+1;
     int op=-1;
     for(auto i:api.members.value(index)) if(api.commands[i]==call.text) {op=i;break;}
@@ -45,10 +54,31 @@ V Generator::itemCommand(V object,const Expr &call) {
         if(i>=args.size() || args.at(i).empty()) {
             require(spec.startsWith('['),name+" 缺少参数 "+spec);
         } else {
-            auto value=spec.contains("字节集")?binaryLiteral(args[i]):expr(args[i]);
+            bool generic=extension && spec.contains("通用型");
+            int at=qMin(i,signature.args.size()-1);
+            bool scalarOrArray=signature.abi && (signature.abi->parameters.value(at).flags&64);
+            bool fractional=extension && (spec.contains(" 双精度小数型") || spec.contains(" 小数型"));
+            auto value=(spec.contains("字节集") || (generic && args[i].kind==Expr::Array))?
+                binaryLiteral(args[i]):expr(args[i]);
             bool string=spec.contains("文本型");
             char tag='i';
-            if(canvas && op==305 && i==4) {
+            if(generic && value.t==Widget) tag='w';
+            else if(generic && scalarOrArray && value.t==Array && value.elem==Widget) tag='W';
+            else if(generic || fractional) {
+                if(fractional) value=convert(value,Real);
+                if(value.t==Dynamic) tag='v';
+                else {
+                    require(value.t>=Byte && value.t<=Binary,name+" 需要基本类型");
+                    auto slot=alloc(type(value.t),"component.argument");
+                    b.CreateStore(value.v,slot);
+                    number=b.getInt32(value.t);
+                    value.v=slot;
+                    tag='t';
+                }
+            } else if(extension && spec.contains(" 打印机")) {
+                require(value.t==Widget && value.widget=="打印机",name+" 需要打印机对象");
+                tag='w';
+            } else if(canvas && op==305 && i==4) {
                 require(value.t==Widget && value.widget=="画板",name+" 需要目标画板");
                 tag='w';
             } else if(spec.contains("动画物体")) {
@@ -61,7 +91,7 @@ V Generator::itemCommand(V object,const Expr &call) {
                 require(value.t==Binary,name+" 需要字节集");
                 tag='b';
             } else if(value.t==Array || spec.contains("数组")) {
-                require(value.t==Array && ((!animated && op==16 && i>=1) || ((animated || canvas || printer) && spec.contains("数组"))) &&
+                require(value.t==Array && ((!animated && op==16 && i>=1) || ((animated || canvas || printer || extension) && (spec.contains("数组") || scalarOrArray))) &&
                         (string?value.elem==Text:value.elem==Int || value.elem==Bool),name+" 数组类型不符合 "+spec);
                 tag='a';
             } else if(string || spec.contains("通用型")) {
@@ -75,7 +105,16 @@ V Generator::itemCommand(V object,const Expr &call) {
         numbers<<number;
     }
     SmallVector<Value*,6> params{object.v,b.getInt32(op),str(tags),count?indices(numbers):zero(Pointer),refs};
-    if(signature.result=="整数型[]") return managedCall("e_item_object",params,Array,Int);
+    if(extension) {
+        if(signature.result=="双精度小数型" || signature.result=="小数型")
+            return convert({Real,runtime("e_item_real",type(Real),params)},resolve(signature.result));
+        if(signature.result=="双精度小数型[]") return managedCall("e_item_reals",params,Array,Real);
+        if(signature.result=="字体") return managedCall("e_item_font",params,resolve("字体"));
+        auto t=userTypes.value(key(api.name+"."+signature.result));
+        if(nativeObject(t)) return managedCall("e_item_native",params,t);
+    }
+    if(signature.result=="通用型") return managedCall("e_item_variant",params,Dynamic);
+    if(signature.result=="整数型[]") return managedCall("e_item_indices",params,Array,Int);
     if(signature.result=="字节集") return managedCall("e_item_object",params,Binary);
     if(signature.result=="文本型") return managedCall("e_item_object",params);
     auto result=runtime("e_item_number",type(Int),params);

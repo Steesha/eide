@@ -49,6 +49,24 @@ void Generator::debugVariables() {
     }
 }
 void Generator::trace(const Line &line) {
+    // A cancelled worker leaves through an ordinary return so locals and
+    // class destructors run. A loop with an empty body still reaches trace().
+    if(threads && proc && proc->method->name()!="_销毁") {
+        if(!threadExit) {
+            auto outer=b.saveIP();
+            auto active=temps;
+            temps.clear();
+            threadExit=block("thread.exit");
+            at(threadExit);
+            finish({});
+            temps=std::move(active);
+            b.restoreIP(outer);
+        }
+        auto next=block("thread.continue");
+        auto stop=runtime("e_thread_stopping",type(Int));
+        b.CreateCondBr(b.CreateIsNotNull(stop),threadExit,next);
+        at(next);
+    }
     if(debug && !line.synthetic) runtime("e_trace_line",type(Void),{b.getInt32(line.number)});
 }
 } // namespace e::ir

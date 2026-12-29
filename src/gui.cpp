@@ -1,5 +1,6 @@
 #include "frontend.hpp"
 #include "hierarchy.hpp"
+#include <QtEndian>
 
 namespace e::ir {
 void Generator::initForms() {
@@ -16,10 +17,19 @@ void Generator::initForms() {
         for(auto item:f["组件"].toArray()) {
             auto c=item.toObject();
             Str type=c["类型"].toString(),n=c["名称"].toString();
-            require(widgetTypes.contains(type) && type!="窗口",path+" 尚未移植组件 "+type+" "+n);
             auto k=key(name+"."+n);
             require(!n.isEmpty() && !controls.contains(k),path+" 缺少组件名称或名称重复 "+n);
-            controls[k]={name+"."+n,type,unit};
+            auto &cinfo=controls[k];
+            cinfo={name+"."+n,type,unit};
+            // Nonvisual components (e.g. ZIP压缩) participate in the same
+            // naming and event model, without a placeholder QWidget.
+            auto t=userTypes.value(key(type));
+            if(nativeObject(t) && nativeTypes[t].component) {
+                auto line=splitLine(".程序集变量 "+n+", "+type,1,path);
+                cinfo.component=slot(line,true,"@"+key(name)+".");
+                continue;
+            }
+            require(widgetTypes.contains(type) && type!="窗口",path+" 尚未移植组件 "+type+" "+n);
             if(type=="图片框" || type=="图形按钮" || type=="按钮" || type=="选择框" || type=="单选框") {
                 Str ref=c["图片"].toString();
                 if(ref.isEmpty()) {
@@ -45,6 +55,29 @@ void Generator::initForms() {
                     if(ref.isEmpty()) continue;
                     require(project.paths("资源").contains(ref),"找不到动画资源 "+ref);
                     c[asset]=Str::fromLatin1(project.files[ref].toBase64());
+                }
+            }
+            if(auto api=widgetLibraries.constFind(type);api!=widgetLibraries.cend()) {
+                // Private design-time attributes are split into hex and resource
+                // fragments by the legacy reader. Recreate one bounded byte stream.
+                Bytes raw;
+                for(auto fragment:c["原格式"].toObject()["属性"].toArray()) {
+                    if(fragment.isString()) raw+=Bytes::fromHex(fragment.toString().toLatin1());
+                    else if(fragment.isObject()) {
+                        auto path=fragment.toObject()["资源"].toString();
+                        require(project.paths("资源").contains(path),"找不到组件资源 "+path);
+                        const auto &data=project.files[path];
+                        auto size=qToLittleEndian<quint32>(data.size());
+                        raw.append(reinterpret_cast<const char*>(&size),sizeof size);
+                        raw+=data;
+                    }
+                    require(raw.size()<=256*1024*1024,"组件属性数据过长 "+n);
+                }
+                if(!raw.isEmpty()) c["原属性"]=Str::fromLatin1(raw.toBase64());
+                for(const auto &property:api->props.value(api->types.indexOf(type)+1)) {
+                    if(!binaryProperty(type,property)) continue;
+                    auto ref=c[property].toString();
+                    if(project.paths("资源").contains(ref)) c[property]=Str::fromLatin1(project.files[ref].toBase64());
                 }
             }
             c.remove("原格式");
@@ -87,13 +120,21 @@ Control Generator::control(const Expr &x) {
     require(!result.path.isEmpty(),"找不到组件 "+n);
     return result;
 }
+V Generator::controlValue(const Expr &x) {
+    auto c=control(x);
+    if(c.component.addr) return load(c.component);
+    return {Widget,str(c.path),Void,c.kind};
+}
 V Generator::get(const Expr &x) {
     if(auto a=windowField(x);a.addr) return load(a);
     auto c=expr(x.args[0]);
+    if(nativeObject(c.t)) return nativeProperty(c,x.text);
     if(c.t!=Widget) return load(field(c,x.text));
-    if(x.text=="字体") {
-        auto result=managedCall("e_control_font",{c.v},resolve("字体"));
+    if(x.text=="字体" || widgetProperty(c.widget,x.text)=="字体") {
+        auto property=str(x.text);
+        auto result=managedCall("e_control_font",{c.v,property},resolve("字体"));
         result.fontOwner=c.v;
+        result.fontKey=property;
         return result;
     }
     if(binaryProperty(c.widget,x.text)) return managedCall("e_get_bytes",{c.v,str(x.text)},Binary);
@@ -105,13 +146,17 @@ V Generator::get(const Expr &x) {
                        "右边空","底边空","当前页号","已打印份数","打印区宽度","打印区高度"}.contains(x.text))
             return convert({Real,runtime("e_to_number",type(Real),{s.v})},Int);
     }
-    if(c.widget=="动画框" || c.widget=="动画物体") {
-        static const auto api=nativeLibrary("iext2");
+    auto widget=widgetLibraries.constFind(c.widget);
+    if(c.widget=="动画框" || c.widget=="动画物体" || widget!=widgetLibraries.cend()) {
+        static const auto animation=nativeLibrary("iext2");
+        const auto &api=widget==widgetLibraries.cend()?animation:*widget;
         auto index=api.types.indexOf(c.widget)+1;
         auto kind=api.propTypes[index].value(api.props[index].indexOf(x.text));
         if(kind=="文本型") return s;
         if(kind=="逻辑型") return binary("＝",s,literal("真"));
         if(kind=="整数型") return convert({Real,runtime("e_to_number",type(Real),{s.v})},Int);
+        if(kind=="小数型" || kind=="双精度小数型") return convert({Real,runtime("e_to_number",type(Real),{s.v})},resolve(kind));
+        if(kind=="日期时间型") return {Date,runtime("e_date",type(Date),{s.v})};
     }
     if(QStringList{"今天","公历日期","首选择日","尾选择日","最小日期","最大日期"}.contains(x.text))
         return {Date,runtime("e_date",type(Date),{s.v})};
@@ -160,6 +205,11 @@ V Generator::command(const Expr &call) {
         return invoke(*f,args,object.v);
     }
     require(object.t==Widget,"需要类对象或组件 "+name);
+    auto widget=widgetLibraries.constFind(object.widget);
+    if(widget!=widgetLibraries.cend()) {
+        for(auto id:widget->members.value(widget->types.indexOf(object.widget)+1))
+            if(widget->commands.value(id)==name) return itemCommand(object,call);
+    }
     static const QMap<Str,int> lists{
         {"取项目数",236},{"取项目数值",237},{"置项目数值",238},{"取项目文本",239},{"置项目文本",240},
         {"加入项目",241},{"插入项目",242},{"删除项目",243},{"清空",244},{"选择",245},{"取顶端可见项目",246},
@@ -167,6 +217,10 @@ V Generator::command(const Expr &call) {
         {"选择项目",256},{"取焦点项目",257},{"置焦点项目",258},{"是否被选中",276},{"选中项目",277},
         {"是否被允许",278},{"允许",279}};
     auto kind=object.widget;
+    if(name=="取窗口句柄") {
+        require(args.isEmpty(),"取窗口句柄不需要参数");
+        return {Int,runtime("e_control_handle",type(Int),{object.v})};
+    }
     if(name=="取标记组件") {
         require(args.size()==1 && !args.first().empty(),"取标记组件需要一个标记值");
         auto index=convert(expr(args.first()),Int);
@@ -328,6 +382,7 @@ void Generator::bind() {
         for(auto &f:methods) {
             if(f.unit!=c.unit || !key(f.method->name()).startsWith(prefix)) continue;
             auto event=f.method->name().mid(prefix.size());
+            if(c.component.addr && !nativeTypes[c.component.t].events.contains(event,Qt::CaseInsensitive)) continue;
             if(f.ret!=Void && f.ret!=Bool && !numeric(f.ret))
                 f.method->head.error("事件返回值应为逻辑或数值类型 "+event);
             // One ABI for all event callbacks. The adapter converts each Qt
@@ -338,23 +393,45 @@ void Generator::bind() {
             b.SetInsertPoint(BasicBlock::Create(ctx,"dispatch",adapter));
             SmallVector<Value*,8> parameters;
             auto context=adapter->getArg(0);
+            auto api=widgetLibraries.constFind(c.kind);
+            auto signatureArgs=api==widgetLibraries.cend()?QStringList{}:
+                api->eventSignature(api->types.indexOf(c.kind)+1,event).args;
+            struct Output { int index; T t; Value *slot; };
+            QVector<Output> outputs;
             for(int i=0;i<f.params.size();++i) {
                 auto &p=f.params.at(i);
-                if(p.ref || p.t>Text) f.method->params[i].error("不支持此事件参数 "+p.name);
+                if(p.t>Text || (p.ref && !signatureArgs.value(i).contains("参考")))
+                    f.method->params[i].error("不支持此事件参数 "+p.name);
                 auto index=b.getInt32(i);
-                if(p.t==Text) parameters.push_back(managedCall("e_event_text",{context,index}).v);
+                Value *value=nullptr;
+                if(p.t==Text) value=p.ref?runtime("e_event_text",type(Text),{context,index}):
+                                           managedCall("e_event_text",{context,index}).v;
                 else {
                     auto x=runtime("e_event_number",type(Real),{context,index});
-                    parameters.push_back(convert({Real,x},p.t).v);
+                    value=convert({Real,x},p.t).v;
                 }
+                if(p.ref) {
+                    // Allocate in this callback, not in the caller's main().
+                    auto address=b.CreateAlloca(type(p.t));
+                    b.CreateStore(value,address);
+                    outputs.append({i,p.t,address});
+                    parameters.push_back(address);
+                } else parameters.push_back(value);
                 if(p.optional) parameters.push_back(b.CreateICmpSGT(runtime("e_event_count",type(Int),{context}),index));
             }
             eventHandlers.append(f.fn);
             auto answer=b.CreateCall(f.fn,parameters);
+            for(const auto &out:outputs) {
+                runtime("e_event_set",type(Void),{context,b.getInt32(out.index),out.slot,b.getInt32(out.t)});
+                if(out.t==Text) releaseSlot(out.slot);
+            }
             cleanup();
             b.CreateRet(f.ret==Void?b.getInt32(-1):convert({f.ret,answer},Int).v);
             b.restoreIP(outer);
-            runtime("e_bind",type(Void),{str(c.path),str(event),adapter});
+            if(c.component.addr) {
+                auto object=b.CreateLoad(type(c.component.t),c.component.addr);
+                runtime("e_native_bind",type(Void),{object,str(event),adapter});
+            } else runtime("e_bind",type(Void),{str(c.path),str(event),adapter});
         }
     }
 }

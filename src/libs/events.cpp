@@ -1,5 +1,5 @@
 #include "events.hpp"
-#include "../rt.hpp"
+#include "variant.hpp"
 namespace e::rt {
 namespace {
 int state(Qt::KeyboardModifiers keys) {
@@ -112,6 +112,20 @@ bool Events::eventFilter(QObject *obj,QEvent *event) {
 
 using namespace e::rt;
 extern "C" {
+void e_native_get(NativeObject *object,const char *name,void *slot,i32 type) {
+    auto key=QString::fromUtf8(name);
+    if(!object || !writeValue(slot,type,object->property(key))) error("无法读取支持库属性 "+key);
+}
+void e_native_put(NativeObject *object,const char *name,const void *slot,i32 type) {
+    auto key=QString::fromUtf8(name);
+    if(!object || !object->setProperty(key,readValue(slot,type))) error("无法设置支持库属性 "+key);
+}
+void e_native_bind(NativeObject *object,const char *event,NativeObject::Handler callback) {
+    if(object && callback) object->handlers.insert(QString::fromUtf8(event).toCaseFolded(),callback);
+}
+void e_event_set(QVariantList *args,i32 index,const void *slot,i32 type) {
+    if(args && index>=0 && index<args->size()) (*args)[index]=readValue(slot,type);
+}
 i32 e_event_count(const QVariantList *args) {return args?args->size():0;}
 double e_event_number(const QVariantList *args,i32 i) {return args?args->value(i).toDouble():0;}
 Object *e_event_text(const QVariantList *args,i32 i) {return text(args?args->value(i).toString():QString{});}

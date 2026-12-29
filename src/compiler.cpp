@@ -13,7 +13,7 @@
 #include <llvm/TargetParser/Host.h>
 
 namespace e::ir {
-static const QStringList types{"无返回值","字节型","短整数型","整数型","长整数型","小数型","双精度小数型","逻辑型","日期时间型","文本型","字节集","数组","子程序指针","窗口组件"};
+static const QStringList types{"无返回值","字节型","短整数型","整数型","长整数型","小数型","双精度小数型","逻辑型","日期时间型","文本型","字节集","数组","子程序指针","窗口组件","通用型"};
 T Generator::resolve(const Str &name,bool result) const {
     if(name.isEmpty()) return result?Void:Int;
     if(name=="字节集型") return Binary;
@@ -212,17 +212,18 @@ void Generator::store(const Expr &dest,V x) {
     if(auto a=windowField(dest);a.addr) return assign(a,x);
     if(dest.kind==Expr::Member) {
         auto target=expr(dest.args[0]);
+        if(nativeObject(target.t)) {nativeProperty(target,dest.text,&x);return;}
         if(target.t!=Widget) {
             assign(field(target,dest.text),x);
-            if(target.fontOwner) runtime("e_control_set_font",type(Void),{target.fontOwner,target.v});
+            if(target.fontOwner) runtime("e_control_set_font",type(Void),{target.fontOwner,target.fontKey,target.v});
             return;
         }
         if(target.widget=="打印机")
             require(!QStringList{"当前页号","已打印份数","打印区宽度","打印区高度","打印被中止"}.contains(dest.text),
                     "打印机."+dest.text+" 是只读属性");
-        if(dest.text=="字体") {
+        if(dest.text=="字体" || widgetProperty(target.widget,dest.text)=="字体") {
             require(x.t==resolve("字体"),"字体属性需要字体数据");
-            runtime("e_control_set_font",type(Void),{target.v,x.v});
+            runtime("e_control_set_font",type(Void),{target.v,str(dest.text),x.v});
             return;
         }
         if(binaryProperty(target.widget,dest.text)) {
@@ -374,6 +375,7 @@ void Generator::finish(V result) {
 }
 void Generator::body(Proc &f) {
     proc=&f;
+    threadExit=nullptr;
     fn=f.fn;
     locals.clear();owned.clear();temps.clear();flow.clear();
     localInstances.clear();instanceUses.clear();exits.clear();
@@ -451,11 +453,11 @@ void Generator::mainFunction() {
     if(!forms.isEmpty()) {
         auto json=QJsonDocument(forms).toJson(QJsonDocument::Compact);
         runtime("e_ui_init",type(Void),{fn->getArg(0),fn->getArg(1),b.CreateGlobalString(json.toStdString())});
-        bind();
-    }
+    } else runtime("e_core_init",type(Void),{fn->getArg(0),fn->getArg(1)});
+    for(auto &a:managedGlobals) if(!instanceFactory(a) && (a.t==Array || a.t>=Native)) initialize(a);
+    if(!forms.isEmpty()) bind();
     if(debug) debugInit();
     auto instances=globalInstances();
-    for(auto &a:managedGlobals) if(!instanceFactory(a) && (a.t==Array || a.t>=Native)) initialize(a);
     for(auto &a:instances) initialize(a);
     for(auto entry:project.index["模块初始化"].toArray()) {
         auto init=function(entry.toString());
@@ -472,6 +474,7 @@ void Generator::mainFunction() {
         cleanup();
     }
     if(!forms.isEmpty()) status={Int,runtime("e_ui_run",type(Int))};
+    if(threads) runtime("e_threads_shutdown",type(Void),{status.v});
     for(auto &a:instances) releaseSlot(a.addr);
     for(auto &a:managedGlobals) if(!instanceFactory(a)) releaseSlot(a.addr);
     if(debug) runtime("e_trace_end",type(Void));
@@ -527,8 +530,14 @@ Bytes compile(const Project &project,Output kind,bool debug) {
 Toolchain toolchain(bool debug) {
     Toolchain kit;
     kit.runtime=QCoreApplication::applicationDirPath()+"/"+ECC_RT;
-    kit.libraries<<Str(ECC_QT_PRINT);
-    if(debug) kit.libraries<<Str(ECC_QT_NETWORK);
+    kit.libraries<<Str(ECC_QT_PRINT)<<Str(ECC_SQLITE)<<Str(ECC_QT_SQL);
+    Q_UNUSED(debug)
+    kit.libraries<<Str(ECC_QT_NETWORK);
+#ifdef Q_OS_MACOS
+    kit.libraries<<"-Wl,-framework,CoreFoundation";
+#elif defined(ECC_ICU_I18N)
+    kit.libraries<<Str(ECC_ICU_I18N)<<Str(ECC_ICU_CORE);
+#endif
 #ifdef ECC_QT_MEDIA
     kit.libraries<<Str(ECC_QT_MEDIA);
 #endif

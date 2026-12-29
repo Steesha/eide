@@ -129,7 +129,9 @@ void locateLibrary() {
     auto explicitRef=program("");
     Dependencies::addLibrary(explicitRef,file);
     require(!json(explicitRef.files.value(explicitRef.paths("支持库").last()))["按源码引用"].toBool() &&
-            !Dependencies::inspect(explicitRef).nativeTargets().contains("Linux"),"显式添加的支持库不依赖源码声明");
+            Dependencies::inspect(explicitRef).items.last().name=="BmpOperate" &&
+            Dependencies::inspect(explicitRef).nativeTargets()==allPlatforms(),
+            "显式添加的原生位图库不依赖源码声明，且不应收窄编译平台");
     auto p=program("#ifdef 界面\n.支持库 BmpOperate.fne\n#endif");
     p.root=QDir::currentPath();
     p.index["宏定义"]=Json{{"界面",1}};

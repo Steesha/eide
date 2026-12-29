@@ -1,4 +1,5 @@
 #include "fonts.hpp"
+#include "extensions.hpp"
 #include "animation.hpp"
 #include "drawing.hpp"
 #include <QtEndian>
@@ -21,13 +22,18 @@ QByteArray encodeFont(const Object *data) {
     result.replace(28,family.size(),family);
     return result;
 }
-Object *controlFont(QWidget *target) {
+Object *controlFont(QWidget *target,const QString &key) {
     if(!target) error("此组件没有字体");
-    auto data=animationBytes(target,"字体").value_or(target->property("_ecc_font").toByteArray());
+    if(auto api=extension(target);api && api->readBytes)
+        if(auto bytes=api->readBytes(target,key)) return decodeFont(*bytes,target->font());
+    if(key!="字体") error("此组件没有字体属性 "+key);
+    auto data=animationBytes(target,key).value_or(target->property("_ecc_font").toByteArray());
+    return decodeFont(data,target->font());
+}
+Object *decodeFont(const QByteArray &data,const QFont &baseline) {
     static const char kinds[7]={0,0,0,0,0,0,1};
     auto record=new Record(7,kinds,nullptr,0,nullptr);
     auto &f=record->fields;
-    auto baseline=target->font();
     if(data.size()==60) {
         auto integer=[&](int i){return qFromLittleEndian<qint32>(data.constData()+i);};
         f[0].value=integer(8);
@@ -43,9 +49,11 @@ Object *controlFont(QWidget *target) {
     }
     return record;
 }
-void setControlFont(QWidget *target,Object *data) {
+void setControlFont(QWidget *target,const QString &key,Object *data) {
     if(!target) error("此组件没有字体");
     auto raw=encodeFont(data);
+    if(auto api=extension(target);api && api->writeBytes && api->writeBytes(target,key,raw)) return;
+    if(key!="字体") error("此组件没有字体属性 "+key);
     target->setProperty("_ecc_font",raw);
     target->setFont(logFont(raw,target->font()));
     writeAnimation(target,"字体",raw);

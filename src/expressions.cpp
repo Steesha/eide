@@ -8,6 +8,14 @@ namespace e::ir {
 V Generator::convert(V x,T t) {
     require(x.t!=Void && x.v,"需要有返回值的表达式");
     if(t==x.t) return x;
+    if(x.t==Dynamic && t>=Byte && t<=Binary) {
+        auto value=alloc(type(t),"component.value");
+        b.CreateStore(zero(t),value);
+        runtime("e_unbox",type(Void),{x.v,value,b.getInt32(t)});
+        auto result=b.CreateLoad(type(t),value);
+        if(managed(t)) temps.append(result);
+        return {t,result};
+    }
     if(t>=Named && derives(x.t,t)) {x.t=t;return x;}
     if(t==Bool && (numeric(x.t)||x.t==Date))
         return {Bool,fp(x.t)?b.CreateFCmpONE(x.v,zero(x.t)):b.CreateICmpNE(x.v,zero(x.t))};
@@ -28,6 +36,7 @@ V Generator::literal(const Bytes &data,T t) {
     return managedCall("e_literal",{ptr,b.getInt32(data.size())},t);
 }
 V Generator::toText(V x) {
+    if(x.t==Dynamic) return convert(x,Text);
     if(x.t==Text) return x;
     if(x.t==Date) return managedCall("e_date_text",{x.v});
     if(x.t==Bool) return managedCall("e_bool_text",{convert(x,Int).v});
@@ -38,6 +47,11 @@ V Generator::toText(V x) {
 }
 V Generator::binary(const Str &op,V a,V c) {
     int id=operatorId(op);
+    if(a.t==Dynamic && c.t==Dynamic) {
+        auto kind=(id==38 || id==39)?Text:Real;
+        a=convert(a,kind);c=convert(c,kind);
+    } else if(a.t==Dynamic) a=convert(a,c.t);
+    else if(c.t==Dynamic) c=convert(c,a.t);
     require(a.t!=Void && c.t!=Void,"运算符两侧必须有值");
     if((id==38 || id==39) && (a.t>=Named || a.t==Widget || a.t==Pointer)) {
         require(a.t==c.t || derives(a.t,c.t) || derives(c.t,a.t),"对象类型不兼容");
@@ -118,11 +132,11 @@ V Generator::expr(const Expr &x) {
     case Expr::Boolean:return boolean(x.text=="真");
     case Expr::Name:
         if(auto a=lookup(x.text);a.addr) return load(a);
-        if(isControl(x)) {auto c=control(x);return {Widget,str(c.path),Void,c.kind};}
+        if(isControl(x)) return controlValue(x);
         fail("未声明的变量 "+x.text);
     case Expr::Index:return load(address(x));
     case Expr::Member:
-        if(isControl(x)) {auto c=control(x);return {Widget,str(c.path),Void,c.kind};}
+        if(isControl(x)) return controlValue(x);
         return get(x);
     case Expr::Call:return builtin(x);
     case Expr::Operator:return operation(x.text,x.args);
@@ -159,17 +173,7 @@ V Generator::expr(const Expr &x) {
         }
         fail("未定义常量 #"+x.text);
     }
-    case Expr::Array:{
-        if(x.args.isEmpty()) return literal({},Binary);
-        auto a=expr(x.args.first());
-        require(a.t!=Void && a.t!=Array,"不支持此数组成员");
-        auto array=managedCall("e_array",{b.getInt32(managed(a.t)),b.getInt32(1),indices({b.getInt32(x.args.size())}),zero(Pointer)},Array,a.t);
-        for(int i=0;i<x.args.size();++i) {
-            auto slot=runtime("e_slot",type(Text),{array.v,b.getInt32(1),indices({b.getInt32(i+1)})});
-            assign({a.t,slot},i?expr(x.args[i]):a);
-        }
-        return array;
-    }
+    case Expr::Array:return arrayLiteral(x);
     case Expr::Pointer:{
         auto f=function(x.text);
         require(f && !f->owner,"需要普通子程序 "+x.text);
@@ -178,6 +182,20 @@ V Generator::expr(const Expr &x) {
     }
     default:fail("缺少参数值");
     }
+}
+V Generator::arrayLiteral(const Expr &x,T elem) {
+    if(x.args.isEmpty() && elem==Void) return literal({},Binary);
+    V first;
+    if(!x.args.isEmpty()) first=expr(x.args.first());
+    if(elem==Void) elem=first.t;
+    require(elem!=Void && elem!=Array,"不支持此数组成员");
+    auto array=managedCall("e_array",{b.getInt32(managed(elem)),b.getInt32(1),
+                           indices({b.getInt32(x.args.size())}),zero(Pointer)},Array,elem);
+    for(int i=0;i<x.args.size();++i) {
+        auto slot=runtime("e_slot",type(Text),{array.v,b.getInt32(1),indices({b.getInt32(i+1)})});
+        assign({elem,slot},i?expr(x.args[i]):first);
+    }
+    return array;
 }
 namespace {
 // 易语言的数值宽度由数据类型决定，逻辑型的文件表示固定为四字节。
@@ -203,6 +221,7 @@ V Generator::binaryLiteral(const Expr &x) {
     return literal(content,Binary);
 }
 V Generator::toBinary(V x) {
+    if(x.t==Dynamic) return convert(x,Binary);
     if(x.t==Binary) return x;
     if(x.t==Text) return managedCall("e_string",{b.getInt32(102),x.v,b.getInt32(0)},Binary);
     if(x.t==Array) {
@@ -411,7 +430,7 @@ V Generator::builtin(const Expr &call) {
     }
     if(name=="取启动时间") {arity(0,0);return {Int,runtime("e_ticks",type(Int))};}
     if(name=="处理事件") {arity(0,0);runtime("e_pump",type(Void));return {};}
-    if(name=="延时" || name=="延迟") {arity(1,1);runtime("e_delay",type(Void),{n(0)});return {};}
+    if(name=="延时" || name=="延迟") {arity(1,1);runtime(threads?"e_thread_delay":"e_delay",type(Void),{n(0)});return {};}
     if(name=="运行") {
         arity(1,3);
         return convert({Int,runtime("e_run_command",type(Int),{s(0),n(1),n(2)})},Bool);
@@ -620,10 +639,12 @@ V Generator::builtin(const Expr &call) {
         return {};
     }
     if(name=="到文本") {arity(1,1);return toText(arg(0));}
-    if(name=="到数值" || name=="到整数" || name=="到长整数" || name=="到小数" || name=="到双精度小数") {
+    if(name=="到字节" || name=="到短整数" || name=="到数值" || name=="到整数" || name=="到长整数" || name=="到小数" || name=="到双精度小数") {
         arity(1,1);
         V x=arg(0);
         if(x.t==Text) x={Real,runtime("e_to_number",type(Real),{x.v})};
+        if(name=="到字节") return convert(x,Byte);
+        if(name=="到短整数") return convert(x,Short);
         return convert(x,name=="到整数"?Int:name=="到长整数"?Long:name=="到小数"?Float:Real);
     }
     static const QStringList maths{"取符号","取绝对值","取整","绝对取整","四舍五入","求次方","求平方根","求正弦","求余弦",

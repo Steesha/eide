@@ -1023,7 +1023,11 @@ void coreSymbols(Library &lib) {
         // Each property list is relative to its owner. The SDK's eight
         // fixed window properties are shared by most controls.
         static const QMap<int,Str> properties{
+            {1,"* caption border BackColor BackPic BackPicMode BackMusic PlayCount CtrlBtn MaxBtn MinBtn pos CanMove icon EnterToNext EscClose F1OpenHelp HelpFileName HelpContext ShowInTaskBar HitMove shape Topmost KeepTitleBarActive ClassName"},
             {3,"caption Picked disable visible"},
+            {4,"orient FontBold FontItalic StrikeOut UnderLine FontSize FontName"},
+            {34,"name type MaxTextLen"},
+            {40,"Paper Orient LeftMargin TopMargin RightMargin BottomMargin PageNum PrintCopies FirstPageNum IsPrintIntoFile FileName AutoFill AutoAddLine PageMode RangeMode Begin End LinesPrePage Scale"},
             {5,"* context border TextColor BackColor font HideSel MaxAllowLength AllowMultiLines ScrollBar AlignMode InputMode PasswordChar ConvertMode spin SpinMin SpinMax SelStart SelLength SelText DataSource DataCol"},
             {6,"* border BackColor pic PicDrawMode PlayGif DataSource DataCol"},
             {7,"* BackColor shape effect LineStyle LineWidth LineColor FillColor"},

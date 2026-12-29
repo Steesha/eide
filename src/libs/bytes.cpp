@@ -36,7 +36,7 @@ Object *e_unpack_string(Object *data,i32 pos,i32 *index) {
     auto end=raw.indexOf('\0',pos-1);
     if(end<0) end=raw.size();
     nextIndex(index,qint64(end)+2,raw.size());
-    return text(decode(raw.mid(pos-1,end-pos+1)));
+    return fromAnsi(raw.mid(pos-1,end-pos+1));
 }
 Object *e_byte_slice(Object *data,i32 pos,i32 length,i32 right) {
     auto raw=bytes(data);

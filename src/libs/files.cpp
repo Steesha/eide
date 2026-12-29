@@ -269,7 +269,7 @@ bool formatValue(Stream &stream,void *slot,int kind,bool input) {
     if(kind==10 || kind==11) {
         auto value=static_cast<Object**>(slot);
         if(!input) {
-            if(kind==10) return stream.write(ansi(str(*value))+'\0');
+            if(kind==10) return stream.write(ansiBytes(*value)+'\0');
             auto b=bytes(*value);
             auto n=qToLittleEndian<quint32>(quint32(b.size()));
             return stream.write(QByteArray(reinterpret_cast<const char*>(&n),4)) && stream.write(b);
@@ -279,7 +279,7 @@ bool formatValue(Stream &stream,void *slot,int kind,bool input) {
             bool ok;
             auto raw=stream.readText(-1,false,true,&ok);
             if(!ok) return false;
-            item=text(decode(raw));
+            item=fromAnsi(raw);
         } else {
             auto head=stream.read(4);
             if(head.size()!=4) return false;
@@ -405,13 +405,13 @@ Object *e_stream_read(i32 id,i32 op,i32 length) {
     auto f=streams.value(id);
     if(!f) return new Text({});
     if(op==165) return new Text(f->read(length));
-    return text(decode(f->readText(length,op==169)));
+    return fromAnsi(f->readText(length,op==169));
 }
 i32 e_stream_write(i32 id,i32 op,Object *value) {
     auto f=streams.value(id);
     if(!f) return false;
     if(op==166) return f->write(bytes(value));
-    auto data=ansi(str(value));
+    auto data=ansiBytes(value);
     if(op==170) data.append("\r\n");
     return f->write(data);
 }

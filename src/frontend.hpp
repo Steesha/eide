@@ -15,7 +15,7 @@ struct V {
     Value *v=nullptr;
     T elem=Void;
     Str widget;
-    Value *fontOwner=nullptr;
+    Value *fontOwner=nullptr,*fontKey=nullptr;
     bool classTemporary=false;
     V()=default;
     V(T t,Value *v,T elem=Void,Str kind={}):t(t),v(v),elem(elem),widget(std::move(kind)){}
@@ -60,6 +60,10 @@ struct NativeType {
     Str name;
     Function *create=nullptr;
     QMap<Str,NativeCommand> methods;
+    QStringList events;
+    bool component=false;
+    QMap<Str,Str> properties;
+    QSet<Str> writable;
 };
 struct Aggregate {
     Str name;
@@ -76,6 +80,7 @@ struct Aggregate {
 };
 struct Control {
     Str path,kind,unit;
+    Slot component{};
 };
 struct Flow {
     Str tag,location;
@@ -100,6 +105,7 @@ struct Generator {
     QMap<Str,T> userTypes;
     QMap<T,Aggregate> aggregates;
     QSet<Str> widgetTypes;
+    QMap<Str,Library> widgetLibraries;
     QMap<Str,Slot> globals,locals;
     QVector<Slot> managedGlobals;
     QMap<Str,Expr> constants;
@@ -117,7 +123,8 @@ struct Generator {
     QVector<Instruction*> exits;
     QVector<Flow> flow;
     int exprDepth=0;
-    bool debug=false;
+    bool debug=false,threads=false;
+    BasicBlock *threadExit=nullptr;
     const Line *statement=nullptr;
     void debugInit();
     void debugVariables();
@@ -180,15 +187,19 @@ struct Generator {
     V builtin(const Expr &call);
     V toBinary(V value);
     V binaryLiteral(const Expr &value);
+    V arrayLiteral(const Expr &value,T elem=Void);
     V readBinary(const QVector<Expr> &args);
     V invoke(Proc &target,const QVector<Expr> &args,Value *object=nullptr);
     Proc *function(const Str &name);
     Control control(const Expr &x);
     bool isControl(const Expr &x);
+    V controlValue(const Expr &x);
+    V nativeProperty(V object,const Str &name,const V *input=nullptr);
     V get(const Expr &x);
     V command(const Expr &call);
     V itemCommand(V object,const Expr &call);
-    static bool binaryProperty(const Str &kind,const Str &name);
+    Str widgetProperty(const Str &kind,const Str &name) const;
+    bool binaryProperty(const Str &kind,const Str &name) const;
     void initForms();
     void bind();
     void line(const Line &l);

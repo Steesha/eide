@@ -5,6 +5,8 @@
 #include <QMutex>
 #include <array>
 #include <optional>
+#include <cmath>
+#include <cstring>
 
 namespace e {
 namespace {
@@ -125,6 +127,10 @@ void coreFallback(Library &lib) {
     }
     lib.props[4]=fontFields;
     lib.propTypes[4]=fontTypes;
+    lib.props[34]=Str("名称 类型 最大文本长度").split(' ');
+    lib.propTypes[34]=Str("文本型 整数型 整数型").split(' ');
+    lib.props[40]=Str("纸张类型 纸张方向 左边距 上边距 右边距 下边距 页号位置 打印份数 首页打印页号 是否打印到文件 打印文件名 自动填充 自动添加表格线 奇偶页方式 打印范围方式 起始打印位置 结束打印位置 每页打印行数 打印缩放比").split(' ');
+    lib.propTypes[40]=Str("整数型 整数型 整数型 整数型 整数型 整数型 整数型 整数型 整数型 逻辑型 文本型 逻辑型 逻辑型 整数型 整数型 整数型 整数型 整数型 整数型").split(' ');
     for(int index:{5,14}) {
         auto &types=lib.propTypes[index];
         auto names=lib.props.value(index);
@@ -150,7 +156,7 @@ Str key(Str guid) { return guid.remove(QRegularExpression("[-{}]")).toLower(); }
 
 // Read only published LIB_INFO fields. No loads, relocations or execution.
 class Image {
-    struct Section { Id va, size, file; bool executable; };
+    struct Section { Id va, size, file; bool executable; Id memory; };
     Bytes b;
     QVector<Section> sections;
 public:
@@ -162,7 +168,7 @@ public:
         int count = int(u(p+4)>>16);
         require(count<=128,"支持库节表无效");
         Id base=u(p+52), off=p+24+(u(p+20)&65535);
-        for(int i=0;i<count;++i,off+=40) sections.append({base+u(off+12),u(off+16),u(off+20),bool(u(off+36)&0x20000000)});
+        for(int i=0;i<count;++i,off+=40) sections.append({base+u(off+12),u(off+16),u(off+20),bool(u(off+36)&0x20000000),u(off+8)});
     }
     Id u(quint64 p) const {
         if (p+4>quint64(b.size())) fail("支持库数据越界");
@@ -206,6 +212,49 @@ public:
         }
         return list;
     }
+    // Some SDK builds register a table from the C++ data initializer. Only
+    // accept stores into the public LIB_INFO fields, with the same range and
+    // count checks as an on-disk table. Never call a library entry point.
+    void tableInitializers(int info) {
+        if(u(info+100) || u(info+104)) return;
+        for(const auto &s:sections) {
+            if(Id(info)<s.file || Id(info)-s.file>=s.size) continue;
+            auto base=s.va+(Id(info)-s.file);
+            constantWrites(info+84,base+84,56,[](Id delta){
+                switch(delta) {
+                case 0: case 4: case 8: case 12: case 16: case 20: case 48: case 52:return true;
+                default:return false;
+                }
+            });
+            break;
+        }
+    }
+    // A few older builds leave the command table in the zero-filled tail
+    // of a section. Allocate backing just for that declared SDK array.
+    void commandInitializers(int field) {
+        auto count=u(field),base=u(field+4);
+        if(!count || count>8192 || !base) return;
+        auto size=count*36;
+        auto pos=address(field+4);
+        if(pos>=0) {
+            if(size>Id(b.size()-pos)) return;
+            for(Id i=0;i<count;++i) if(!u(pos+36*i)) {
+                constantWrites(pos,base,size,[](Id){return true;});
+                break;
+            }
+            return;
+        }
+        for(auto s:sections) {
+            auto rel=base-s.va;
+            if(base<s.va || rel<s.size || rel>s.memory || size>s.memory-rel) continue;
+            if(b.size()>INT_MAX-int(size)) return;
+            int offset=b.size();
+            sections.append({base,size,Id(offset),false,size});
+            b.append(Bytes(int(size),0));
+            constantWrites(offset,base,size,[](Id){return true;});
+            break;
+        }
+    }
     // Older MSVC support libraries fill LIB_DATA_TYPE_INFO at startup.
     // Recover constants written directly to that table only. For example
     // iext 2.0 at 10001150 fills four initially empty type records. No code
@@ -219,13 +268,17 @@ public:
             auto t=offset+56*j;
             if(!u(t) || ((u(t+20)&64) && !u(t+36))) incomplete=true;
         }
-        if(!incomplete) return;
+        if(incomplete) constantWrites(offset,base,count*56,[](Id){return true;});
+    }
+    template<typename Allowed>
+    void constantWrites(int offset,Id base,Id length,Allowed allowed) {
         QMap<int,Id> writes;
-        auto put=[&](Id target,std::optional<Id> value) {
+        auto put=[&](Id target,std::optional<Id> value,Id width=4) {
             auto delta=target-base;
-            if(delta>=count*56 || delta%4 || !value || !*value) return;
-            auto pos=offset+int(delta);
-            if(!u(pos)) writes[pos]=*value;
+            if(delta>=length || delta%width || !allowed(delta) || !value || !*value) return;
+            auto pos=offset+int(delta&~3u);
+            Id shift=8*(delta&3),mask=(width==2?0xffffu:~0u)<<shift;
+            if(!(u(pos)&mask)) writes[pos]=(writes.value(pos,u(pos))&~mask)|((*value<<shift)&mask);
         };
         for(auto &sec:sections) {
             if(!sec.executable || sec.file>=Id(b.size())) continue;
@@ -234,7 +287,15 @@ public:
             for(int pc=int(sec.file);pc<=end-10;) {
                 auto op=uchar(b.at(pc)),mod=uchar(b.at(pc+1));
                 auto r=(mod>>3)&7;
-                if(op==0xc7 && mod==5) {
+                if(op==0x66 && mod==0x89 && (uchar(b.at(pc+2))&0xc7)==5) {
+                    put(u(pc+3),reg[(uchar(b.at(pc+2))>>3)&7],2);pc+=7;
+                } else if(op==0x66 && mod==0xa3) {
+                    put(u(pc+2),reg[0],2);pc+=6;
+                } else if(op==0x66 && mod==0xc7 && uchar(b.at(pc+2))==5) {
+                    put(u(pc+3),qFromLittleEndian<quint16>(b.constData()+pc+7),2);pc+=9;
+                } else if(op==0x83 && (mod&0xf8)==0xc8 && uchar(b.at(pc+2))==0xff) {
+                    reg[mod&7]=~0u;pc+=3;
+                } else if(op==0xc7 && mod==5) {
                     put(u(pc+2),u(pc+6));pc+=10;
                 } else if((op==0x89 && (mod&0xc7)==5) || op==0xa3) {
                     put(u(pc+(op==0xa3?1:2)),reg[op==0xa3?0:r]);pc+=op==0xa3?5:6;
@@ -245,6 +306,10 @@ public:
                     pc+=op==0xa1?5:6;
                 } else if(op>=0xb8 && op<=0xbf) {
                     reg[op-0xb8]=u(pc+1);pc+=5;
+                } else if(op>=0x50 && op<=0x57) {
+                    ++pc;
+                } else if(op>=0x58 && op<=0x5f) {
+                    reg[op-0x58].reset();++pc;
                 } else if(op==0x33 && mod>=0xc0 && (mod&7)==r) {
                     reg[r]=0;pc+=2;
                 } else {
@@ -264,10 +329,26 @@ public:
             x.caption=name(p+36);
             if(key(x.guid).size()>=30 && !x.caption.isEmpty() && u(p+8)<10000 && u(p+100)<65536) {
                 x.major=u(p+8); x.minor=u(p+12);
+                tableInitializers(p);
                 typeInitializers(p+84);
+                commandInitializers(p+100);
                 x.commands=names(p+100,36);
                 x.constants=names(p+132,32,&x.constantEnglish);
                 x.types=names(p+84,56,&x.typeEnglish);
+                int constants=address(p+136);
+                for(int i=0;i<x.constants.size();++i) {
+                    auto text=x.constants.at(i);
+                    if(text.isEmpty()) continue;
+                    int c=constants+32*i;
+                    auto kind=u(c+12)>>16;
+                    if(kind==3) x.constantValues[text]=name(c+16,32768);
+                    else if(kind==1 || kind==2) {
+                        quint64 bits=qFromLittleEndian<quint64>(b.constData()+c+24);
+                        double number;
+                        std::memcpy(&number,&bits,sizeof(number));
+                        if(std::isfinite(number)) x.constantValues[text]=kind==2?QJsonValue(bool(number)):QJsonValue(number);
+                    }
+                }
                 int labels=address(p+96);
                 for(Id i=0;labels>=0 && i<u(p+92) && i<1024;++i) {
                     int end=b.indexOf('\0',labels);
@@ -287,7 +368,11 @@ public:
                 for(int i=0;i<x.commands.size();++i) {
                     auto entry=cmds+36*i;
                     auto category=u(entry+12);
-                    x.group<<((category>>16)&0xc?0:qint16(category));
+                    // eImgConverter and eCompress use category zero for
+                    // public global commands with a single category.
+                    auto group=qint16(category);
+                    if(group==0 && u(p+92)==1 && !x.commands[i].isEmpty()) group=1;
+                    x.group<<((category>>16)&0xc?0:group);
                     x.help<<name(entry+8,4096);
                     Library::Signature sig;
                     sig.english=alias(entry+4);
@@ -338,8 +423,29 @@ public:
                             }
                     }
                     auto props=x.props[i+1]=names(t+36,20);
+                    if(!(u(t+20)&((1u<<22)|64)) && props.isEmpty()) {
+                        int data=address(t+52);
+                        auto count=u(t+48);
+                        if(data>=0 && count<=4096 && data+count*28<=Id(b.size())) {
+                            for(Id j=0;j<count;++j) {
+                                int entry=data+28*j;
+                                if(u(entry+20)&2) { // LES_HIDED still consumes a field ordinal.
+                                    x.props[i+1]<<Str{};
+                                    x.propTypes[i+1]<<Str{};
+                                    continue;
+                                }
+                                auto item=name(entry+8);
+                                auto word=alias(entry+12);
+                                if(!item.isEmpty() && !word.isEmpty()) x.memberEnglish[i+1][item]=word;
+                                x.props[i+1]<<item;
+                                auto kind=typeName(u(entry));
+                                if(u(entry+4)) kind+="[]";
+                                x.propTypes[i+1]<<kind;
+                            }
+                        }
+                    }
                     int fields=address(t+40);
-                    static const QStringList propertyTypes{"整数型","整数型","双精度小数型","逻辑型","日期时间型","文本型","整数型","文本型","文本型","字节集","字节集","字节集","字节集","字体","整数型","整数型","文本型","整数型","","","","","","","字节集"};
+                    static const QStringList propertyTypes{"整数型","整数型","双精度小数型","逻辑型","日期时间型","文本型","整数型","文本型","文本型","字节集","字节集","字节集","字节集","字体","整数型","整数型","文本型","整数型","","","","","","字节集","字节集"};
                     for(int j=0;j<props.size();++j) {
                         x.propTypes[i+1]<<propertyTypes.value(int(u(fields+20*j+12)&0xffff)-1000);
                         auto word=alias(fields+20*j+4);
@@ -485,13 +591,23 @@ Json Library::references(const QSet<Str> &used) const {
     }
     record("枚举",enumeration);
     record("枚举顺序",order);
-    Json properties;
+    Json properties,propertyTypes;
     for(auto it=props.cbegin();it!=props.cend();++it) {
         if(!used.contains(types.value(it.key()-1))) continue;
         auto fields=select(it.value());
-        if(!fields.isEmpty()) properties[Str::number(it.key())]=fields;
+        if(fields.isEmpty()) continue;
+        auto owner=Str::number(it.key());
+        properties[owner]=fields;
+        Json kinds;
+        const auto names=propTypes.value(it.key());
+        for(auto f=fields.constBegin();f!=fields.constEnd();++f) {
+            auto type=names.value(f.key().toInt());
+            if(!type.isEmpty()) kinds[f.key()]=type;
+        }
+        if(!kinds.isEmpty()) propertyTypes[owner]=kinds;
     }
     record("属性",properties);
+    record("属性类型",propertyTypes);
     Json ownerMap;
     for(auto it=members.cbegin();it!=members.cend();++it) {
         List ids;
@@ -575,6 +691,21 @@ void Library::applyReferences(const Json &reference) {
     auto fields=reference["属性"].toObject();
     for(auto it=fields.begin();it!=fields.end();++it)
         assign(it.value().toObject(),props[it.key().toInt()]);
+    auto fieldTypes=reference["属性类型"].toObject();
+    for(auto it=fieldTypes.begin();it!=fieldTypes.end();++it) {
+        bool ok=false;
+        auto owner=it.key().toInt(&ok);
+        require(ok && owner>0 && owner<=types.size() && it->isObject(),"非法属性所属类型");
+        auto names=props.value(owner);
+        auto kinds=it->toObject();
+        auto &known=propTypes[owner];
+        for(auto f=kinds.begin();f!=kinds.end();++f) {
+            int id=f.key().toInt(&ok);
+            require(ok && !names.value(id).isEmpty() && f->isString(),"非法属性类型编号");
+            while(known.size()<=id) known<<Str{};
+            if(known[id].isEmpty()) known[id]=f->toString();
+        }
+    }
     auto owners=reference["成员命令"].toObject();
     for(auto it=owners.begin();it!=owners.end();++it) {
         auto &m=members[it.key().toInt()];

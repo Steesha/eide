@@ -1,58 +1,9 @@
-#include "project.hpp"
+#include "catalog.hpp"
 
 namespace e {
 void widgetInterface(Library &lib);
 namespace {
-constexpr Id integer=0x80000301,boolean=0x80000002,date=0x80000003,string=0x80000004,binary=0x80000005;
-constexpr Id optional=2,ref=4;
-struct Parameter {const char *name; Id type; Id flags=0; int initial=0;};
-struct Catalog : Library {
-    Catalog(Str name,Str guid,Str caption,int major,int minor,int count) {
-        this->name=name;this->guid=guid;this->caption=caption;
-        this->major=major;this->minor=minor;
-        categories<<caption;
-        group.resize(count);
-        for(int i=0;i<count;++i) {commands<<Str{};help<<Str{};}
-    }
-    void command(int ordinal,const char *name,const char *symbol,Id result,
-                 std::initializer_list<Parameter> args,const char *description="") {
-        Signature sig;
-        sig.abi.emplace();
-        sig.abi->result=result;
-        auto typeName=[&](Id id) {
-            if(id && id<=Id(types.size())) return types.value(int(id)-1);
-            if(id==0x80000000) return Str("通用型");
-            return basicType(id);
-        };
-        sig.result=typeName(result);
-        for(const auto &arg:args) {
-            auto value=Str(arg.name)+" "+typeName(arg.type);
-            if(arg.flags&ref) value+=" 参考";
-            if(arg.flags&32) value+=" 数组";
-            if(arg.flags&3) value="["+value+"]";
-            if(arg.flags&1)
-                sig.defaults[sig.args.size()]=arg.type==boolean?QJsonValue(bool(arg.initial)):QJsonValue(arg.initial);
-            sig.args<<value;
-            sig.abi->parameters.append({arg.type,arg.flags,arg.initial});
-        }
-        group[ordinal]=1;
-        commands[ordinal]=name;
-        signatures[ordinal]=sig;
-        help[ordinal]=description;
-        if(symbol) nativeSymbols[ordinal]=symbol;
-    }
-    void method(int owner,int ordinal,const char *name,const char *symbol,Id result,
-                std::initializer_list<Parameter> args={},bool array=false,const char *description="") {
-        command(ordinal,name,symbol,result,args,description);
-        group[ordinal]=-1;
-        members[owner].append(ordinal);
-        if(array) {
-            auto &sig=signatures[ordinal];
-            sig.abi->flags|=64;
-            sig.result+="[]";
-        }
-    }
-};
+using namespace catalog;
 Catalog calendar() {
     Catalog c("CnCalendar","{18C0788E-59AE-4112-B452-6BF0C1B727FB}","农历日期支持库",2,0,53);
     c.types=Str("农历日期框 天干 地支 属相 节气      农历月历").split(' ');
@@ -426,16 +377,40 @@ Catalog special() {
 Str compactGuid(Str s) {return s.remove('-').remove('{').remove('}').toLower();}
 } // namespace
 
+static const QVector<Library> &ports();
 const QSet<Str> &nativeWidgets() {
-    static const QSet<Str> supported{"菜单","按钮","图形按钮","标签","编辑框","选择框","单选框","分组框","组合框","列表框","选择列表框",
+    static const QSet<Str> supported=[] {
+        QSet<Str> kinds{"菜单","按钮","图形按钮","标签","编辑框","选择框","单选框","分组框","组合框","列表框","选择列表框",
         "通用对话框","打印机","驱动器框","目录框","文件框","进度条","滑块条","纵向滚动条","横向滚动条","画板","图片框","超级链接框","时钟","动画框","动画物体","颜色选择器","选择夹","高级选择夹",
         "农历日期框","农历月历","日期框","月历","树型框","工具条","超级列表框","状态条","超级按钮","分隔条","透明标签","超级编辑框","IP编辑框","外形框"};
+        for(const auto &lib:ports()) for(auto i:lib.widgetTypes)
+            if(!lib.types.value(i-1).isEmpty()) kinds.insert(lib.types.at(i-1));
+        return kinds;
+    }();
     return supported;
 }
 
 static const QVector<Library> &ports() {
     static const QVector<Library> catalog{calendar(),widgets(1),widgets(2),widgets(3),encodings(),dataProcessing(),
-                                          regularExpressions(false),regularExpressions(true),special(),calculation(),desktop()};
+                                          regularExpressions(false),regularExpressions(true),special(),calculation(),desktop(),
+                                          catalog::sqliteLibrary(true),catalog::sqliteLibrary(false),
+                                          catalog::structuresLibrary(),
+                                          catalog::commobjLibrary(),
+                                          catalog::bitmapLibrary(),
+                                          catalog::zipLibrary(),
+                                          catalog::consoleLibrary(),
+                                          catalog::imageconvertLibrary(),
+                                          catalog::cncnvLibrary(),
+                                          catalog::edbLibrary(),
+                                          catalog::ipcLibrary(),
+                                          catalog::threadsLibrary(),
+                                          catalog::mysqlLibrary(),
+                                          catalog::gridLibrary(),
+                                          catalog::chartLibrary(),
+                                          catalog::logoLibrary(),
+                                          catalog::iext6Library(),
+                                          catalog::iext5Library(),
+                                          catalog::xmlLibrary()};
     return catalog;
 }
 QStringList nativeLibraryNames() {

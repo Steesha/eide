@@ -3,6 +3,7 @@
 #include <QtWidgets>
 namespace e::rt {
 QByteArray encodeFont(const Object *data);
-Object *controlFont(QWidget *target);
-void setControlFont(QWidget *target,Object *data);
+Object *decodeFont(const QByteArray &bytes,const QFont &baseline=QFont());
+Object *controlFont(QWidget *target,const QString &key);
+void setControlFont(QWidget *target,const QString &key,Object *data);
 } // namespace e::rt

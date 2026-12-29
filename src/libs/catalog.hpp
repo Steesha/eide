@@ -1,0 +1,76 @@
+#pragma once
+#include "project.hpp"
+#include <initializer_list>
+
+namespace e::catalog {
+constexpr Id integer=0x80000301,boolean=0x80000002,date=0x80000003,string=0x80000004,binary=0x80000005;
+constexpr Id optional=2,ref=4;
+// Native-only calling conventions. These flags never come from a project.
+constexpr Id tagged=0x10000, textOrBinary=0x20000, presence=0x40000;
+struct Parameter {const char *name; Id type; Id flags=0; int initial=0;};
+struct Catalog : Library {
+    Catalog(Str name,Str guid,Str caption,int major,int minor,int count) {
+        this->name=name;this->guid=guid;this->caption=caption;
+        this->major=major;this->minor=minor;
+        categories<<caption;
+        group.resize(count);
+        for(int i=0;i<count;++i) {commands<<Str{};help<<Str{};}
+    }
+    void command(int ordinal,const char *name,const char *symbol,Id result,
+                 std::initializer_list<Parameter> args={},const char *description="") {
+        Signature sig;
+        sig.abi.emplace();
+        sig.abi->result=result;
+        auto typeName=[&](Id id) {
+            if(id && id<=Id(types.size())) return types.value(int(id)-1);
+            if(id==0x80000000) return Str("通用型");
+            return basicType(id);
+        };
+        sig.result=typeName(result);
+        for(const auto &arg:args) {
+            auto value=Str(arg.name)+" "+typeName(arg.type);
+            if(arg.flags&ref) value+=" 参考";
+            if(arg.flags&32) value+=" 数组";
+            if(arg.flags&3) value="["+value+"]";
+            if(arg.flags&1)
+                sig.defaults[sig.args.size()]=arg.type==boolean?QJsonValue(bool(arg.initial)):QJsonValue(arg.initial);
+            sig.args<<value;
+            sig.abi->parameters.append({arg.type,arg.flags,arg.initial});
+        }
+        group[ordinal]=1;
+        commands[ordinal]=name;
+        signatures[ordinal]=sig;
+        help[ordinal]=description;
+        if(symbol) nativeSymbols[ordinal]=symbol;
+    }
+    void method(int owner,int ordinal,const char *name,const char *symbol,Id result,
+                std::initializer_list<Parameter> args={},bool array=false,const char *description="") {
+        command(ordinal,name,symbol,result,args,description);
+        group[ordinal]=-1;
+        members[owner].append(ordinal);
+        if(array) {
+            auto &sig=signatures[ordinal];
+            sig.abi->flags|=64;
+            sig.result+="[]";
+        }
+    }
+};
+Library xmlLibrary();
+Library sqliteLibrary(bool modern);
+Library structuresLibrary();
+Library commobjLibrary();
+Library bitmapLibrary();
+Library zipLibrary();
+Library consoleLibrary();
+Library imageconvertLibrary();
+Library cncnvLibrary();
+Library edbLibrary();
+Library ipcLibrary();
+Library threadsLibrary();
+Library mysqlLibrary();
+Library gridLibrary();
+Library chartLibrary();
+Library logoLibrary();
+Library iext6Library();
+Library iext5Library();
+} // namespace e::catalog

@@ -199,6 +199,7 @@ struct LibraryUse {
         for(const auto &name:lib.types) {
             if(!name.isEmpty() && types.contains(name.toCaseFolded()) && !nativeWidgets().contains(name) &&
                !port.enums.contains(port.types.indexOf(name)+1) &&
+               !port.nativeRecords.contains(port.types.indexOf(name)+1) &&
                !port.nativeTypes.contains(port.types.indexOf(name)+1))
                 missing<<"类型 "+name;
         }
@@ -519,8 +520,13 @@ static Dependencies inspectResolved(const Project &p,const MacroTarget &target=M
             d.requested=ref["路径"].toString();
             d.builtin=builtin(ref);
             d.platforms=libraryTargets(ref);
-            if(d.builtin) d.library=Library::load(folder,d.name,ref["标识"].toString());
-            else {
+            if(d.builtin) {
+                // Keep an explicitly located SDK as an interface/build input.
+                // The native implementation remains available after a move.
+                if(!d.requested.isEmpty()) d.path=findFile(project,d.requested,libraryFile(d.name),false);
+                const auto sdk=d.path.isEmpty()?folder:QFileInfo(d.path).absolutePath();
+                d.library=Library::load(sdk,d.name,ref["标识"].toString());
+            } else {
                 try {
                     if(!owner.isEmpty()) d.path=overridePath(libraryFile(d.name));
                     if(d.path.isEmpty()) d.path=findFile(project,d.requested,libraryFile(d.name),false);
@@ -713,7 +719,7 @@ QStringList Dependencies::inputs(const Project &p,const Str &entry) const {
     for(const auto &item:items) {
         if(item.kind==DependencyKind::External) continue;
         auto file=item.path;
-        if(item.builtin && safeName(item.name)==item.name) {
+        if(file.isEmpty() && item.builtin && safeName(item.name)==item.name) {
             auto owner=item.owner.isEmpty()?entry:item.owner;
             file=actualFile(libraryPath(owner),libraryFile(item.name));
         }

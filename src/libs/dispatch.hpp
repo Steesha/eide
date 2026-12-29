@@ -56,7 +56,7 @@ public:
     bool has(const QString &key,const QString &event) const {
         return handlers.value(receiver(key)).contains(event);
     }
-    int invoke(const QString &key,const QString &event,const QVariantList *args) {
+    int invoke(const QString &key,const QString &event,QVariantList *args) {
         auto fn=handlers.value(receiver(key)).value(event);
         if(!fn) return -1;
         if(depth>=256) error("窗口事件嵌套过深");
@@ -69,7 +69,7 @@ public:
         for(auto &event:events(key)) {
             if(bound[key].contains(event)) continue;
             bound[key].insert(event);
-            connect(key,event,[this,key,event](const QVariantList *args){return invoke(key,event,args);});
+            connect(key,event,[this,key,event](QVariantList *args){return invoke(key,event,args);});
         }
     }
 };

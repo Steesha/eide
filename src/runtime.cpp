@@ -20,8 +20,10 @@
 
 #include "rt_record.hpp"
 #include "libs/dates.hpp"
+#include "libs/variant.hpp"
 #include "libs/datecontrols.hpp"
 #include "libs/extra.hpp"
+#include "libs/extensions.hpp"
 #include "libs/editbox.hpp"
 #include "libs/lists.hpp"
 #include "libs/items.hpp"
@@ -168,6 +170,7 @@ QString Interface::read(const QString &name,const QString &key) {
     if(auto animation=readAnimation(obj,key)) return *animation;
     if(auto file=readFileControl(obj,key)) return *file;
     if(auto date=readDateControl(obj,key)) return *date;
+    if(auto api=extension(obj)) if(auto value=api->read(obj,key)) return *value;
     if(auto extra=readExtraControl(obj,key)) return *extra;
     if(auto items=readItems(obj,key)) return *items;
     if(auto value=pictureProperty(obj,key)) return *value;
@@ -223,6 +226,7 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
     if(writeDateControl(obj,key,s)) return;
     if(key=="是否允许多行" && controls.value(name).attrs["类型"]=="编辑框")
         return changeMode(name,qobject_cast<QWidget*>(obj),s=="真" || s.toInt()!=0);
+    if(auto api=extension(obj);api && api->write(obj,key,s)) return;
     if(writeExtraControl(obj,key,s)) return;
     if(writeItems(obj,key,s)) return;
     if(setPictureProperty(obj,key,s)) return;
@@ -443,12 +447,16 @@ void e_store(Object **dst,Object *src) {
     *dst=src;
 }
 Object *e_literal(const char *ptr,i32 size) {return new Text(QByteArray(ptr,size));}
-Object *e_cat(Object *a,Object *b) {return new Text(bytes(a)+bytes(b));}
+Object *e_cat(Object *a,Object *b) {
+    if((a && !static_cast<Text*>(a)->original.isNull()) || (b && !static_cast<Text*>(b)->original.isNull()))
+        return fromAnsi(ansiBytes(a)+ansiBytes(b));
+    return new Text(bytes(a)+bytes(b));
+}
 Object *e_int_text(i64 n) {return text(QString::number(qlonglong(n)));}
 Object *e_real_text(double d) {return text(QString::number(d,'g',15));}
 Object *e_bool_text(i32 b) {return text(b?"真":"假");}
 i32 e_binary_cmp(Object *a,Object *b) {return bytes(a).compare(bytes(b));}
-i32 e_cmp(Object *a,Object *b) {return ansi(str(a)).compare(ansi(str(b)));}
+i32 e_cmp(Object *a,Object *b) {return ansiBytes(a).compare(ansiBytes(b));}
 i32 e_similar(Object *a,Object *b) {return bytes(a).startsWith(bytes(b));}
 double e_to_number(Object *a) {
     auto b=bytes(a).trimmed();
@@ -544,17 +552,17 @@ Object *e_console_input(i32 echo) {
 void e_check(i32 failed,const char *location) {
     if(failed) std::fprintf(stderr,"%s  检查条件未成立\n",location);
 }
-i32 e_len(Object *s,i32 binary) {return binary?bytes(s).size():ansi(str(s)).size();}
+i32 e_len(Object *s,i32 binary) {return binary?bytes(s).size():ansiBytes(s).size();}
 Object *e_slice(Object *s,i32 pos,i32 length,i32 op) {
-    auto x=ansi(str(s));
+    auto x=ansiBytes(s);
     if(op==78) pos=qMax(1,x.size()-length+1);
     if(length<=0 || pos<=0) return text("");
-    return text(decode(x.mid(pos-1,length)));
+    return fromAnsi(x.mid(pos-1,length));
 }
 Object *e_string(i32 op,Object *s,i32 count) {
     auto x=str(s);
     switch(op) {
-    case 80: return text(decode(QByteArray(1,char(count))));
+    case 80: return fromAnsi(QByteArray(1,char(count)));
     case 84: return text(x.toUpper());
     case 85: return text(x.toLower());
     case 86:case 87:
@@ -574,31 +582,31 @@ Object *e_string(i32 op,Object *s,i32 count) {
         if(op==97) x=" ";
         if(qint64(x.size())*count>100000000) error("重复文本过长");
         return text(x.repeated(qMax(0,count)));
-    case 102: return new Text(ansi(x));
-    case 90: return text(decode(bytes(s)));
+    case 102: return new Text(ansiBytes(s));
+    case 90: return fromAnsi(bytes(s));
     default:error("未知文本命令");
     }
 }
 i32 e_code(Object *s,i32 pos) {
-    auto data=ansi(str(s));
+    auto data=ansiBytes(s);
     return pos<1 || pos>data.size()?0:uchar(data[pos-1]);
 }
 i32 e_compare(Object *s,Object *t,i32 sensitive) {
     return sensitive?e_cmp(s,t):ansi(str(s).toUpper()).compare(ansi(str(t).toUpper()));
 }
 Object *e_splice(Object *s,i32 pos,i32 n,Object *replacement) {
-    auto data=ansi(str(s));
-    if(pos>0 && pos<=data.size()+1) data.replace(pos-1,qMax(0,n),ansi(str(replacement)));
-    return text(decode(data));
+    auto data=ansiBytes(s);
+    if(pos>0 && pos<=data.size()+1) data.replace(pos-1,qMax(0,n),ansiBytes(replacement));
+    return fromAnsi(data);
 }
 i32 e_find(Object *s,Object *sub,i32 pos,i32 reverse,i32 insensitive) {
-    auto a=ansi(str(s)),b=ansi(str(sub));
+    auto a=ansiBytes(s),b=ansiBytes(sub);
     if(insensitive) {a=a.toLower();b=b.toLower();}
     int index=reverse?a.lastIndexOf(b,pos>0?pos-1:-1):a.indexOf(b,qMax(pos,1)-1);
     return index<0?-1:index+1;
 }
 Object *e_replace(Object *s,Object *from,Object *to,i32 pos,i32 count,i32 sensitive) {
-    auto a=ansi(str(s)),b=ansi(str(from)),c=ansi(str(to));
+    auto a=ansiBytes(s),b=ansiBytes(from),c=ansiBytes(to);
     int start=qMax(0,pos-1);
     if(!b.isEmpty()) while(count!=0) {
         auto index=sensitive?a.indexOf(b,start):a.toLower().indexOf(b.toLower(),start);
@@ -607,7 +615,7 @@ Object *e_replace(Object *s,Object *from,Object *to,i32 pos,i32 count,i32 sensit
         start=index+c.size();
         if(count>0) --count;
     }
-    return text(decode(a));
+    return fromAnsi(a);
 }
 Object *e_array(i32 managed,i32 count,i32 *dims,Object *(*make)()) {
     auto a=new Array(managed);
@@ -731,6 +739,12 @@ Object *e_split(Object *s,Object *sep,i32 limit) {
 }
 void e_exit(i32 code) {endProgram(code);}
 
+void e_core_init(i32 argc,char **argv) {
+    // A non-GUI project still needs Qt's plugin search paths and event
+    // dispatcher, e.g. for database drivers and asynchronous components.
+    static int count=argc;
+    static QCoreApplication app(count,argv);
+}
 void e_ui_init(i32 argc,char **argv,const char *forms) {
     static int count=argc;
     ui.app=std::make_unique<QApplication>(count,argv);
@@ -802,6 +816,7 @@ static void constructControl(const QString &name) {
         ui.items[name]=timer;
         return;
     } else control=makeDateControl(kind,c,w);
+    if(!control) control=makeExtension(kind,c,w);
     if(!control) control=makeExtraControl(kind,c,w);
     if(!control) control=makeListControl(kind,c,w);
     if(!control) control=makeItems(kind,c,w);
@@ -894,15 +909,17 @@ i32 e_window_shape(const char *name,Object *data,i32 file,i32 transparent) {
     w->window()->setMask(QPixmap::fromImage(image).mask());
     return 1;
 }
-Object *e_control_font(const char *target) {
-    return controlFont(qobject_cast<QWidget*>(ui.get(QString::fromUtf8(target))));
+Object *e_control_font(const char *target,const char *key) {
+    return controlFont(qobject_cast<QWidget*>(ui.get(QString::fromUtf8(target))),QString::fromUtf8(key));
 }
-void e_control_set_font(const char *target,Object *value) {
-    setControlFont(qobject_cast<QWidget*>(ui.get(QString::fromUtf8(target))),value);
+void e_control_set_font(const char *target,const char *key,Object *value) {
+    setControlFont(qobject_cast<QWidget*>(ui.get(QString::fromUtf8(target))),QString::fromUtf8(key),value);
 }
 void e_visit(const char *target) {visitLink(ui.get(QString::fromUtf8(target)));}
 Object *e_get_bytes(const char *target,const char *key) {
     auto obj=ui.get(QString::fromUtf8(target));
+    if(auto api=extension(obj);api && api->readBytes)
+        if(auto data=api->readBytes(obj,QString::fromUtf8(key))) return new Text(*data);
     if(auto data=pictureData(obj,QString::fromUtf8(key))) return new Text(*data);
     if(auto data=listBytes(obj,QString::fromUtf8(key))) return new Text(*data);
     if(auto canvas=dynamic_cast<Canvas*>(obj)) return new Text(canvas->sheet.background);
@@ -911,6 +928,7 @@ Object *e_get_bytes(const char *target,const char *key) {
 }
 void e_put_bytes(const char *target,const char *key,Object *value) {
     auto obj=ui.get(QString::fromUtf8(target));
+    if(auto api=extension(obj);api && api->writeBytes && api->writeBytes(obj,QString::fromUtf8(key),bytes(value))) return;
     if(setPictureData(obj,QString::fromUtf8(key),bytes(value))) return;
     if(setListBytes(obj,QString::fromUtf8(key),bytes(value))) return;
     if(auto canvas=dynamic_cast<Canvas*>(obj)) return canvas->setPicture(bytes(value));
@@ -935,6 +953,7 @@ static void bindEvent(const QString &name,const QString &evt,EventHandler handle
     }
     if(bindFileControl(obj,evt,handler)) return;
     if(bindDateControl(obj,evt,handler)) return;
+    if(auto api=extension(obj);api && api->bind(obj,evt,handler)) return;
     if(bindExtraControl(obj,evt,handler)) return;
     if(bindListControl(obj,evt,handler)) return;
     if(bindAnimation(obj,evt,handler)) return;
@@ -1022,6 +1041,9 @@ i32 e_copy_widget(const char *source,const char **out,const char *kind) {
     }
     *out=ui.dispatch.identity(name);
     return 1;
+}
+i32 e_control_handle(const char *target) {
+    return controlHandle(ui.get(QString::fromUtf8(target)));
 }
 const char *e_find_widget(const char *target,i32 tag) {
     auto window=QString::fromUtf8(target).section('.',0,0);
@@ -1149,31 +1171,46 @@ static Object *rowIndices(const QVariantList &rows) {
 Object *e_list_selection(const char *name) {
     return rowIndices(listCommand(ui.get(QString::fromUtf8(name)),254,0,{},0).toList());
 }
+struct ComponentValue final: Object {
+    QVariant value;
+    explicit ComponentValue(QVariant v):value(std::move(v)){}
+};
+void e_unbox(const ComponentValue *value,void *slot,i32 type) {
+    if(!value || !writeValue(slot,type,value->value)) error("组件返回的数据类型无法转换");
+}
 static QVariant callItem(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
     QVariantList args;
     for(int i=0;tags[i];++i) {
         switch(tags[i]) {
         case '-':args<<QVariant{};break;
         case 'i':args<<numbers[i];break;
+        case 't':args<<readValue(refs[i],numbers[i]);break;
+        case 'v':args<<static_cast<ComponentValue*>(refs[i])->value;break;
         case 's':args<<str(refs[i]);break;
         case 'f':args<<encodeFont(refs[i]);break;
         case 'b':args<<bytes(refs[i]);break;
         case 'w':args<<QVariant::fromValue(ui.get(QString::fromUtf8(reinterpret_cast<const char*>(refs[i]))));break;
+        case 'W':
         case 'a':{
             auto a=dynamic_cast<Array*>(refs[i]);
             if(!a || a->dims.size()!=1) error("组件方法需要一维数组");
             QVariantList values;
             values.reserve(int(a->data.size()));
             for(auto &item:a->data) {
-                if(a->managed) values<<str(item.object);
+                if(tags[i]=='W') {
+                    auto path=loadValue<const char *>(&item);
+                    values<<QVariant::fromValue(path?ui.get(QString::fromUtf8(path)):nullptr);
+                } else if(a->managed) values<<str(item.object);
                 else values<<i32(item.value);
             }
-            args<<QVariant(values);
+            if(tags[i]=='W') args+=values;
+            else args<<QVariant(values);
             break;
         }
         }
     }
     auto obj=ui.get(QString::fromUtf8(target));
+    if(auto api=extension(obj)) if(auto result=api->command(obj,op,args)) return *result;
     if(auto printer=dynamic_cast<Printer*>(obj)) return printer->invoke(op,args);
     if(auto canvas=dynamic_cast<Canvas*>(obj)) return canvas->invoke(op,args);
     if(auto result=animationCommand(obj,op,args)) return *result;
@@ -1185,7 +1222,33 @@ i32 e_item_number(const char *target,i32 op,const char *tags,const i32 *numbers,
 Object *e_item_object(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
     auto value=callItem(target,op,tags,numbers,refs);
     if(value.type()==QVariant::ByteArray) return new Text(value.toByteArray());
-    return op==58?rowIndices(value.toList()):text(value.toString());
+    return text(value.toString());
+}
+Object *e_item_indices(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
+    return rowIndices(callItem(target,op,tags,numbers,refs).toList());
+}
+double e_item_real(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
+    return callItem(target,op,tags,numbers,refs).toDouble();
+}
+Object *e_item_reals(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
+    const auto rows=callItem(target,op,tags,numbers,refs).toList();
+    auto array=new Array(false);
+    array->dims.push_back(rows.size());
+    array->data.resize(size_t(rows.size()));
+    for(int i=0;i<rows.size();++i) storeValue(&array->data[i],rows.at(i).toDouble());
+    return array;
+}
+Object *e_item_font(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
+    return decodeFont(callItem(target,op,tags,numbers,refs).toByteArray());
+}
+Object *e_item_native(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
+    // The statically compiled factory transfers one owned reference.
+    auto value=callItem(target,op,tags,numbers,refs);
+    if(value.userType()!=QMetaType::VoidStar || !value.value<void*>()) error("组件方法未返回对象");
+    return static_cast<Object*>(value.value<void*>());
+}
+Object *e_item_variant(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
+    return new ComponentValue(callItem(target,op,tags,numbers,refs));
 }
 Object *e_status_cmd(const char *target,i32 op,i32 index,Object *value,i32 width,Object *tip,i32 icon,i32 style) {
     return text(statusCommand(ui.get(QString::fromUtf8(target)),op,index,str(value),width,str(tip),icon,style));

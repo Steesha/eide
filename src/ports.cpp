@@ -1,10 +1,17 @@
 #include "frontend.hpp"
+#include "libs/catalog.hpp"
+#include <algorithm>
 
 namespace e::ir {
 void Generator::addLibrary(const Library &lib) {
     // Link only compiled-in symbols. Neither a legacy library nor an editing
     // snapshot gets to choose a symbol or a C calling convention.
     const auto port=nativeLibrary(lib.name,lib.guid);
+    for(const auto i:port.widgetTypes) {
+        auto name=port.types.value(i-1);
+        require(!name.isEmpty() && !widgetLibraries.contains(name),"支持库组件名重复 "+name);
+        widgetLibraries.insert(name,port);
+    }
     QMap<Id,T> types;
     for(auto it=port.nativeTypes.cbegin();it!=port.nativeTypes.cend();++it) {
         auto name=port.types.value(it.key()-1);
@@ -14,6 +21,12 @@ void Generator::addLibrary(const Library &lib) {
         require(t<Named,"支持库类型数量超限");
         auto &native=nativeTypes[t];
         native.name=name;
+        native.events=port.events.value(it.key());
+        native.component=port.nativeComponents.contains(it.key()) || !native.events.isEmpty();
+        native.writable=port.writableProperties.value(it.key());
+        auto properties=port.props.value(it.key()),kinds=port.propTypes.value(it.key());
+        for(int i=0;i<properties.size();++i) if(!properties[i].isEmpty() && !kinds.value(i).isEmpty())
+            native.properties.insert(properties[i],kinds.at(i));
         auto factory=it.value().toLatin1();
         auto signature=FunctionType::get(b.getPtrTy(),{},false);
         native.create=cast<Function>(module.getOrInsertFunction(factory.constData(),signature).getCallee());
@@ -21,7 +34,26 @@ void Generator::addLibrary(const Library &lib) {
         if(!userTypes.contains(key(name))) userTypes[key(name)]=t;
         types[it.key()]=t;
     }
+    for(int index=1;index<=port.types.size();++index) {
+        if(!port.nativeRecords.contains(index)) continue;
+        const auto name=port.types.at(index-1);
+        auto qualified=key(lib.name+"."+name);
+        auto fields=port.props.value(index),kinds=port.propTypes.value(index);
+        require(!name.isEmpty() && !userTypes.contains(qualified) && fields.size()==kinds.size(),
+                "支持库数据类型定义错误 "+qualified);
+        auto t=T(Named+aggregates.size());
+        auto &a=aggregates[t];
+        a.name=name;
+        a.head=splitLine(".数据类型 "+name,1,lib.name);
+        for(int i=0;i<fields.size();++i)
+            a.members.append(splitLine(".成员 "+fields[i]+", "+kinds[i],i+2,lib.name));
+        userTypes[qualified]=t;
+        if(!userTypes.contains(key(name))) userTypes[key(name)]=t;
+        types[index]=t;
+    }
+    for(auto it=port.enums.cbegin();it!=port.enums.cend();++it) types[it.key()]=Int;
     for(auto it=types.cbegin();it!=types.cend();++it) {
+        if(!nativeObject(it.value())) continue;
         auto &members=nativeTypes[it.value()].methods;
         for(auto i:port.members.value(it.key())) {
             auto symbol=port.nativeSymbols.value(i);
@@ -40,6 +72,7 @@ void Generator::addLibrary(const Library &lib) {
             auto sig=port.signatures.value(i);
             require(sig.abi.has_value(),"支持库缺少命令原型 "+name);
             nativeCommands.insert(key(name),{symbol,lib.name,name,*sig.abi,types});
+            if(symbol=="e_thread_start") threads=true;
         } else if(lib.name.compare("krnln",Qt::CaseInsensitive)) unported.insert(key(name),lib.name);
     }
     for(auto it=port.constantValues.cbegin();it!=port.constantValues.cend();++it)
@@ -47,6 +80,27 @@ void Generator::addLibrary(const Library &lib) {
     for(auto it=lib.enums.cbegin();it!=lib.enums.cend();++it)
         for(auto e=it->cbegin();e!=it->cend();++e)
             libraryConstants[key(lib.types.value(it.key()-1)+"."+e.key())]=e.value();
+}
+
+V Generator::nativeProperty(V object,const Str &name,const V *input) {
+    const auto &api=nativeTypes[object.t];
+    auto kind=api.properties.value(name);
+    require(!kind.isEmpty(),api.name+" 没有此属性 "+name);
+    auto t=resolve(kind);
+    require(t>=Byte && t<=Binary,"支持库属性类型暂不支持 "+kind);
+    auto slot=alloc(type(t),"native.property");
+    if(input) {
+        require(api.writable.contains(name),api.name+"."+name+" 属性只读");
+        auto v=convert(*input,t);
+        b.CreateStore(v.v,slot);
+        runtime("e_native_put",type(Void),{object.v,str(name),slot,b.getInt32(t)});
+        return {};
+    }
+    b.CreateStore(zero(t),slot);
+    runtime("e_native_get",type(Void),{object.v,str(name),slot,b.getInt32(t)});
+    auto value=b.CreateLoad(type(t),slot);
+    if(managed(t)) temps.append(value);
+    return {t,value};
 }
 
 V Generator::special(const Str &name,const QVector<Expr> &args) {
@@ -98,11 +152,44 @@ V Generator::special(const Str &name,const QVector<Expr> &args) {
 V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Value *object) {
     const auto &params=cmd.abi.parameters;
     auto location=cmd.lib+"."+cmd.name;
-    require(args.size()<=params.size(),location+" 参数过多");
+    bool variadic=(cmd.abi.flags&32) && !params.isEmpty() && (params.last().flags&catalog::tagged);
+    require(args.size()<=(variadic?512:params.size()),location+" 参数过多");
+    if(cmd.symbol=="e_thread_start") {
+        // Always cross the native boundary with void(i32). A literal source
+        // procedure reference lets us check the signature before LLVM IR is
+        // emitted, even if the procedure does not take an argument.
+        require(!args.isEmpty() && args[0].kind==Expr::Pointer,"启动线程需要 &子程序名");
+        auto target=function(args[0].text);
+        require(target && !target->owner,"启动线程需要普通子程序");
+        bool hasValue=args.size()>1 && !args[1].empty();
+        require(target->params.size()==int(hasValue) && (!hasValue ||
+                (target->params[0].t==Int && !target->params[0].indirect && !target->params[0].optional)),
+                "线程子程序应当无参数或接收一个整数型参数，且与启动线程的第二个参数一致");
+        if(proc) instanceUses.append({b.GetInsertBlock(),target->fn});
+        auto outer=b.saveIP();
+        auto signature=FunctionType::get(type(Void),{type(Int)},false);
+        auto entry=Function::Create(signature,Function::InternalLinkage,"thread.entry",module);
+        b.SetInsertPoint(BasicBlock::Create(ctx,"entry",entry));
+        SmallVector<Value*,1> pass;
+        if(hasValue) pass.push_back(entry->getArg(0));
+        auto result=b.CreateCall(target->fn,pass);
+        if(managed(target->ret)) runtime("e_release",type(Void),{result});
+        b.CreateRetVoid();
+        b.restoreIP(outer);
+        auto input=hasValue?convert(expr(args[1]),Int).v:zero(Int);
+        Value *handle=zero(Pointer);
+        if(args.size()>2 && !args[2].empty()) {
+            auto output=address(args[2]);
+            require(output.t==Int,"线程句柄必须为整数型变量");
+            handle=output.addr;
+        }
+        return convert({Int,runtime("e_thread_start",type(Int),{entry,input,handle})},Bool);
+    }
     SmallVector<Value*,8> values;
     if(object) values.push_back(object);
     auto nativeType=[&](Id id) {
         if(!id) return Void;
+        if(id==0x10004) return resolve("字体");
         if(cmd.types.contains(id)) return cmd.types.value(id);
         require(!basicType(id).isEmpty(),"支持库原型中存在未知类型 "+location);
         return resolve(basicType(id));
@@ -113,20 +200,79 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
         auto t=selector?Text:nativeType(p.type);
         auto message=location+" 的第 "+Str::number(i+1)+" 个参数";
         auto ref=p.flags&4;
-        if(i>=args.size() || args.at(i).empty()) {
+        bool absent=i>=args.size() || args.at(i).empty();
+        if(variadic && i==params.size()-1) {
+            require(!absent || (p.flags&3),message+" 不可省略");
+            auto count=qMax(0,args.size()-i);
+            auto slots=ArrayType::get(type(Pointer),qMax(1,count));
+            auto pointers=alloc(slots,"native.arguments");
+            QVector<Value*> tags;
+            for(int j=0;j<count;++j) {
+                const auto &arg=args.at(i+j);
+                auto dst=b.CreateInBoundsGEP(slots,pointers,{b.getInt32(0),b.getInt32(j)});
+                if(arg.empty()) {
+                    require(p.flags&3,location+" 缺少可变参数");
+                    tags.append(b.getInt32(0));
+                    b.CreateStore(zero(Pointer),dst);
+                    continue;
+                }
+                // The original ABI distinguishes {65, 0, 66} (a byte array)
+                // from a 字节集 variable holding the same three bytes.
+                bool octets=arg.kind==Expr::Array && std::all_of(arg.args.cbegin(),arg.args.cend(),[](const Expr &e) {
+                    bool ok=false;
+                    auto n=e.text.toUInt(&ok);
+                    return e.kind==Expr::Number && ok && n<256;
+                });
+                auto v=octets?arrayLiteral(arg,Byte):expr(arg);
+                auto kind=v.t==Array?v.elem:v.t;
+                require(kind>=Byte && kind<=Binary && (v.t!=Array || (p.flags&64)),
+                        location+" 的可变参数需要基本类型或其数组");
+                auto slot=alloc(type(v.t),"native.argument");
+                b.CreateStore(v.v,slot);
+                b.CreateStore(slot,dst);
+                tags.append(b.getInt32(v.t==Array?256+kind:kind));
+            }
+            values.push_back(b.getInt32(count));
+            values.push_back(pointers);
+            values.push_back(count?indices(tags):zero(Pointer));
+            break;
+        }
+        if(absent) {
             require(p.flags&3,message+" 不可省略");
-            if(p.flags&64) {
+            if(p.flags&(64|catalog::tagged|catalog::textOrBinary)) {
                 values.push_back(zero(Pointer));
                 values.push_back(b.getInt32(0));
             } else if(p.flags&32) values.push_back(zero(Pointer));
             else if(!ref && (t==Int || t==Bool)) values.push_back(b.getInt32(p.initial));
             else values.push_back(zero(ref?Pointer:t));
+        } else if(p.flags&catalog::tagged) {
+            Value *slot;
+            if(ref) {
+                auto dst=address(args.at(i));
+                t=dst.t;
+                slot=dst.addr;
+            } else {
+                auto &arg=args.at(i);
+                auto v=arg.kind==Expr::Array?binaryLiteral(arg):expr(arg);
+                t=v.t;
+                require(t>=Byte && t<=Binary,message+" 需要基本类型");
+                slot=alloc(type(t),"native.value");
+                b.CreateStore(v.v,slot);
+            }
+            require(t>=Byte && t<=Binary,message+" 需要基本类型变量");
+            values.push_back(slot);
+            values.push_back(b.getInt32(t));
+        } else if(p.flags&catalog::textOrBinary) {
+            auto &arg=args.at(i);
+            auto v=arg.kind==Expr::Array?binaryLiteral(arg):expr(arg);
+            require(v.t==Text || v.t==Binary,message+" 需要文本或字节集");
+            values.push_back(v.v);
+            values.push_back(b.getInt32(v.t==Binary));
         } else if(p.flags&64) {
-            // AS_RECEIVE_ALL_TYPE_DATA can supply either text or an entire
-            // array. Keep the same pointer + tag ABI for every call site.
+            // Either one managed value or an array of exactly that type.
             auto v=expr(args.at(i));
-            require(t==Text && (v.t==Text || (v.t==Array && v.elem==Text)),
-                    message+" 需要文本或文本数组");
+            require(managed(t) && (v.t==t || (v.t==Array && v.elem==t)),
+                    message+(t==Text?Str(" 需要文本或文本数组"):" 需要 "+typeName(t)+" 或其数组"));
             values.push_back(v.v);
             values.push_back(b.getInt32(v.t==Array));
         } else if(p.flags&32) {
@@ -152,9 +298,10 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
                 values.push_back(toText(v).v);
             }
         } else {
-            auto v=convert(expr(args.at(i)),t);
+            auto v=t==Binary?binaryLiteral(args.at(i)):convert(expr(args.at(i)),t);
             values.push_back(t==Bool?convert(v,Int).v:v.v);
         }
+        if(p.flags&catalog::presence) values.push_back(b.getInt32(!absent));
     }
     auto ret=nativeType(cmd.abi.result);
     auto symbol=cmd.symbol.toLatin1();

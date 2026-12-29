@@ -218,7 +218,7 @@ bool Symbols::legacyX86Command(int lib,Id index) const {
         {"spec","a512548e76954b6e92c21055517615b0",{0,1,2,3,6,8,9,10,11,15}},
         {"BmpOperate","4230593206e647a5ac798bdcdc58df61",{23}},          // Bitmap pointers
         {"CodeStyleEdit","e5e6a8e356a843bd94609ddd678bd6d8",{125,126,127,128,129}}, // Document pointers
-        {"commobj","a068799b755146b98ca8eef8357afea4",{70,130}},        // Buffer addresses
+        {"commobj","a068799b755146b98ca8eef8357afea4",{70,71,130,131}}, // Acquire/release a raw buffer
         {"shellEx","da19ac3add2f4121aad84ac5fbcafc71",{12}}              // Structure address
     };
     const auto &library=libs.at(lib);
@@ -245,8 +245,15 @@ QPair<int,Id> Symbols::findCommand(const Str &s,Id receiver) const {
     for(int i=0;i<libs.size();++i) {
         if(receiver && int(receiver>>16)!=i+1) continue;
         if(receiver) {
-            for(auto cmd:libs[i].members.value(receiver&65535))
-                if(matches(libs[i].commands.value(cmd),s)) return {i,Id(cmd)};
+            // SDK constructors can have the same name as a callable
+            // method (e.g. 创建). Prefer visible members over lifecycle
+            // hooks. Older projects may only have the command names.
+            for(auto cmd:libs[i].members.value(receiver&65535)) {
+                if(!matches(libs[i].commands.value(cmd),s)) continue;
+                if(libs[i].group.value(cmd)!=0) return {i,Id(cmd)};
+                if(fallback.first<0) fallback={i,Id(cmd)};
+            }
+            if(fallback.first>=0) return fallback;
         }
         const auto &lib=libs[i];
         for(int ix=0;ix<lib.commands.size();++ix) {
