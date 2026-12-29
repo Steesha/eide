@@ -5,9 +5,11 @@ namespace e::ir {
 void Generator::declareTypes() {
     auto add=[&](const Line &head,bool isClass) {
         auto name=head.name();
-        if(name.isEmpty() || userTypes.contains(key(name)) || basicId(name)!=~Id(0))
+        // A wrapper class can have the same name as its SDK type. Keep
+        // the qualified library name while the local class owns the short one.
+        if(name.isEmpty() || name.contains('.') || userTypes.value(key(name))>=Named || basicId(name)!=~Id(0))
             head.error("类型名称为空或重复 "+name);
-        auto t=T(Named+userTypes.size());
+        auto t=T(Named+aggregates.size());
         userTypes[key(name)]=t;
         auto &a=aggregates[t];
         a.name=name; a.head=head; a.isClass=isClass;

@@ -219,6 +219,10 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
         sdk<<s;
     }
     for(auto &lib:libs) {
+        auto addSymbol=[&](Symbol s) {
+            if(!s.owner.isEmpty() && !lib.name.isEmpty()) s.qualifiedOwner=(lib.name+"."+s.owner).toCaseFolded();
+            sdk<<s;
+        };
         auto command=[&](int id,Str owner={}) {
             auto name=lib.commands.value(id);
             if(name.isEmpty() || name=="构造函数" || name=="析构函数" || name=="复制构造函数" ||
@@ -226,7 +230,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
             const auto &sig=lib.signatures.value(id);
             if(sig.abi && (sig.abi->flags&12)) return;
             libraryCommands.insert(name.toCaseFolded());
-            sdk<<commandSymbol(lib,id,owner);
+            addSymbol(commandSymbol(lib,id,owner));
         };
         for(auto &name:lib.completions) {
             auto s=make(name.name,name.owner.isEmpty()?"数据类型":"COM 成员",{},name.owner);
@@ -247,6 +251,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
                 continue;
             }
             sdk<<make(type,"数据类型");
+            if(!lib.name.isEmpty()) sdk<<make(type,"数据类型",{},"."+lib.name.toCaseFolded());
             auto props=lib.props.value(i+1);
             if(props.contains("左边") && props.contains("顶边")) windowTypes.insert(type);
             for(int j=0;j<props.size();++j) {
@@ -258,7 +263,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
                     if(QStringList{"标题","内容","标记","被选择文本"}.contains(name)) kind="文本型";
                     if(QStringList{"禁止","可视","选中"}.contains(name)) kind="逻辑型";
                 }
-                sdk<<make(name,"属性",kind,type);
+                addSymbol(make(name,"属性",kind,type));
             }
             for(int id:lib.members.value(i+1)) {
                 members.insert(id);command(id,type);
@@ -269,7 +274,11 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
         for(auto &c:lib.constants) if(!c.isEmpty()) sdk<<make(c,"常量");
     }
     byOwner.clear();
-    for(int i=0;i<sdk.size();++i) byOwner[sdk.at(i).owner].append(i);
+    for(int i=0;i<sdk.size();++i) {
+        auto &s=sdk.at(i);
+        byOwner[s.owner].append(i);
+        if(!s.qualifiedOwner.isEmpty()) byOwner[s.qualifiedOwner].append(i);
+    }
 }
 
 
@@ -356,7 +365,9 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
     }
     Str unit,scope;
     QMap<Str,Str> bases;
+    QSet<Str> localTypes;
     for(auto it=sources.cbegin();it!=sources.cend();++it) for(auto &s:it.value()) {
+        if(s.category=="类" || s.category=="数据类型") localTypes.insert(s.name.toCaseFolded());
         if(s.category=="类" && !s.type.isEmpty()) bases[s.name]=s.type;
         if(it.key()!=file || s.line>line) continue;
         if(s.category=="程序集" || s.category=="类") {unit=s.name;scope.clear();}
@@ -366,6 +377,7 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
     auto derive=[&](Str type) {
         QStringList chain;
         if(type.endsWith("[]")) type.chop(2);
+        if(type.contains('.')) type=type.toCaseFolded();
         while(!type.isEmpty() && !chain.contains(type)) {
             chain<<type;
             type=bases.value(type);
@@ -391,6 +403,11 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
         }
     };
     auto rank=[&](const Symbol &s,const QStringList &chain) {
+        if(!s.qualifiedOwner.isEmpty()) {
+            int level=chain.indexOf(s.qualifiedOwner);
+            if(level>=0) return level;
+            if(localTypes.contains(s.owner.toCaseFolded())) return 100;
+        }
         if(!chain.isEmpty()) {
             if(s.owner.isEmpty()) return 100;
             if(!s.visible && !inClass.contains(s.owner)) return 100;
@@ -430,6 +447,8 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
     // Walk backwards through a receiver, skipping balanced calls and
     // subscripts. A name to the right of '.' is resolved only on that type.
     auto receiver=[&](int dot) {
+        if(typed && dot>0 && before[dot-1].kind==K::Identifier)
+            return QStringList{"."+before[dot-1].spelling.toCaseFolded()};
         QVector<QPair<Str,bool>> parts;
         for(int i=dot-1;i>=0 && parts.size()<32;) {
             bool call=false;
@@ -453,7 +472,10 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
         for(auto &part:parts) {
             auto found=resolve(part.first,chain,part.second);
             if(!found || found->type.isEmpty()) return QStringList{};
-            chain=derive(found->type);
+            auto type=found->type;
+            if(!found->qualifiedOwner.isEmpty() && (type==found->owner || type==found->owner+"[]"))
+                type=found->qualifiedOwner;
+            chain=derive(type);
         }
         return chain;
     };

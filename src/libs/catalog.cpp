@@ -28,6 +28,7 @@ struct Catalog : Library {
         for(const auto &arg:args) {
             auto value=Str(arg.name)+" "+typeName(arg.type);
             if(arg.flags&ref) value+=" 参考";
+            if(arg.flags&32) value+=" 数组";
             if(arg.flags&3) value="["+value+"]";
             if(arg.flags&1)
                 sig.defaults[sig.args.size()]=arg.type==boolean?QJsonValue(bool(arg.initial)):QJsonValue(arg.initial);
@@ -251,6 +252,78 @@ Catalog calculation() {
     c.method(1,10,"取虚数","e_complex_imag",real);
     c.method(1,11,"置实数","e_complex_set_real",boolean,{{"要设置的数据",real}});
     c.method(1,12,"置虚数","e_complex_set_imag",boolean,{{"要设置的数据",real}});
+
+    constexpr Id arr=32;
+    for(int type=2;type<=8;++type) c.nativeTypes[type]="e_science_new";
+    Parameter ma{"实数矩阵1",real,arr},mb{"实数矩阵2",real,arr},m{"实数矩阵",real,arr};
+    c.method(2,13,"矩阵相乘","e_matrix_mul",real,{ma,mb},true);
+    c.method(2,15,"矩阵相加","e_matrix_add",real,{ma,mb},true);
+    c.method(2,17,"实矩阵逆","e_matrix_inverse",real,{m,{"保留参数",real,ref|optional}},true);
+    c.method(2,19,"矩阵转置","e_matrix_transpose",real,{m},true);
+    c.method(2,21,"求矩阵特征","e_matrix_eigen",0,{m,{"向量",real,arr},{"返回实数矩阵",real,arr},
+        {"记数",integer,ref},{"收敛标志",boolean,ref}});
+    c.method(2,22,"矩阵标量乘积","e_matrix_scale",real,{m,{"标量操作数",real}},true);
+
+    Parameter re{"数据集实值",real,arr},im{"数据集虚值",real,arr},count{"数据点数",integer};
+    c.method(3,24,"求傅立叶变换","e_fft",boolean,{re,im,count});
+    c.method(3,25,"求傅立叶反变换","e_fft_inverse",boolean,{re,im,count});
+    c.method(3,26,"窗口傅立叶","e_fft_window",boolean,{re,im,count,{"抽样数据窗口",integer}});
+    c.method(3,27,"二维傅立叶变换","e_fft_2d",boolean,{re,im,{"标志",boolean}});
+    c.method(3,28,"求能谱周期图","e_fft_power",boolean,{re,im,{"时间间隔",real}});
+
+    c.method(4,29,"离散化数值积分","e_sample_integral",real,{{"浮点向量",real,arr},
+        {"样本区间",real},{"积分下限",integer},{"积分上限",integer}});
+    c.method(4,30,"函数数值积分","e_exp_integral",real,{{"样本区间",integer},{"积分下限",real},{"积分上限",real}},
+        false,"用辛普森公式对 exp(x) 积分。自定义函数请用算式解析的求积分表达式。");
+    c.method(4,31,"一阶微分方程","e_first_order",boolean,{{"x已知值",real},{"y已知值",real},
+        {"要求解的x",real},{"允许误差",real},{"初始步长",real},{"最小步长",real},{"y的估值",real,ref},{"状态",boolean,ref}},
+        false,"求解 y′ ＝ y ＋ exp(2x)，将估值和收敛状态写回。");
+
+    c.method(5,32,"统计数据概要","e_statistics",boolean,{{"原数据",real,arr},{"最小值",real,arr},
+        {"最大值",real,arr},{"范围值",real,arr},{"总和",real,arr},{"平均值",real,arr},{"方差值",real,arr},
+        {"标准偏差值",real,arr},{"标准误差",real,arr},{"众数值",real,arr}});
+    c.method(6,33,"线性方程组","e_linear_solve",boolean,{{"x变量系数",real,arr},{"y向量",real,arr},
+        {"x变量解",real,arr},{"x变量系数逆阵",real,arr},{"x矩阵行列式",real,ref}});
+    Parameter fitted{"y估值",real,arr},residual{"残差值",real,arr},se{"标准误差",real,ref},
+        seCoeff{"估计标准误差",real,arr},rsq{"r平方值",real,ref},corr{"r值",real,ref};
+    c.method(7,35,"多重回归","e_regress",boolean,{{"原始数据",real,arr},{"x矩阵行列式",real,arr},
+        {"回归方程系数",real,arr},fitted,residual,se,seCoeff,rsq,corr,{"是否回归矩阵奇异",integer,ref}});
+    c.method(8,36,"二乘曲线拟合","e_fit_curve",boolean,{{"独立变量观察值",real,arr},{"相关变量观察值",real,arr},
+        {"多项式系数",real,arr},fitted,residual,se,seCoeff,rsq,corr,{"是否奇异",integer,ref}});
+    Parameter sx{"x值",real,arr},spline{"三次样条方程系数",real,arr};
+    c.method(8,37,"三次多项式方程","e_spline",boolean,{sx,{"y值",real,arr},spline});
+    c.method(8,38,"三次样条插值","e_interpolate",boolean,{sx,spline,{"插值x",real},{"y值",real,ref}});
+
+    c.nativeTypes[9]="e_science_new";
+    Parameter x{"x",real},y{"y",real},a{"a",real},b{"b",real},gamma{"欲求Gamma的值",real},
+        code{"错误码",integer,ref},order{"n",real},degree{"n",integer};
+    c.method(9,39,"求双曲正切","e_tanh",real,{x});
+    c.method(9,40,"求双曲余弦","e_cosh",real,{x});
+    c.method(9,41,"求双曲正弦","e_sinh",real,{x});
+    c.method(9,42,"求双曲正割","e_sech",real,{x});
+    c.method(9,43,"求反双曲正切","e_atanh",real,{x});
+    c.method(9,44,"求伽玛","e_gamma",real,{gamma,code});
+    c.method(9,45,"求伽玛对数","e_log_gamma",real,{gamma});
+    c.method(9,46,"求不完全伽玛","e_gamma_p",real,{a,x});
+    c.method(9,47,"求不完全伽玛2","e_gamma_q",real,{a,x});
+    c.method(9,48,"求贝它","e_beta",real,{x,y,code});
+    c.method(9,49,"求不完全贝它","e_beta_i",real,{a,b,x});
+    c.method(9,50,"求贝塞尔","e_bessel_j",real,{{"v",real},x,code});
+    c.method(9,51,"求修正贝塞尔","e_bessel_i",real,{order,y,code});
+    c.method(9,52,"求修正贝塞尔R","e_bessel_r",real,{order,y,code});
+    c.method(9,53,"求高斯误差","e_erf",real,{x,code});
+    c.method(9,54,"求误差余","e_erfc",real,{x,code});
+    c.method(9,55,"求误差实部","e_erf_real",real,{x,y,code});
+    c.method(9,56,"求误差虚部","e_erf_imag",real,{x,y});
+    c.method(9,57,"求厄密多项式","e_hermite",real,{degree,x,code});
+    c.method(9,58,"求勒让德方程系数","e_legendre",real,{degree,x,code});
+    c.method(9,59,"求拉格尔","e_laguerre",real,{degree,a,x,code});
+    c.method(9,60,"求雅各比方程","e_jacobi",real,{degree,a,b,x,code});
+    c.method(9,61,"求车切多项式","e_chebyshev",real,{degree,x,code});
+    c.nativeTypes[11]="e_science_new";
+    c.method(11,109,"求积分表达式","e_integral_expression",boolean,{{"计算表达式",string},{"积分上限",real},
+        {"积分下限",real},{"误差",real},{"计算结果",real,ref}},false,
+        "按给定误差计算表达式在指定上下限之间的积分。变量为 x，ln 表示自然对数，log 表示常用对数。");
 
     c.nativeTypes[big]="e_big_new";
     Parameter other{"计算数据",big},compare{"比较数据",big},precision{"计算精度",integer,1,3};

@@ -114,7 +114,12 @@ Str Symbols::type(Id id) const {
     int lib=int(id>>16)-1;
     if(lib>=0 && lib<libs.size()) {
         auto t=libs[lib].types.value(int(id&65535)-1);
-        if(!t.isEmpty() && findType(t)==id) {used.insert(t);return t;}
+        if(!t.isEmpty()) {
+            used.insert(t);
+            if(findType(t)==id) return t;
+            auto qualified=libs[lib].name+"."+t;
+            if(!libs[lib].name.isEmpty() && findType(qualified)==id) return qualified;
+        }
     }
     return "_类型_"+hex(id);
 }
@@ -123,8 +128,10 @@ Id Symbols::findType(const Str &s) const {
     auto id=basicId(s);
     if(id!=~Id(0)) return id;
     for(int k:{0x41,0x49}) if((id=find(s,0,k))) return id;
+    int dot=s.indexOf('.');
     for(int i=0;i<libs.size();++i) {
-        int j=indexOf(libs[i].types,s);
+        if(dot>=0 && !matches(s.left(dot),libs[i].name)) continue;
+        int j=indexOf(libs[i].types,s.mid(dot+1));
         if(j>=0) return (Id(i+1)<<16)+j+1;
     }
     fail("未找到类型 "+s);

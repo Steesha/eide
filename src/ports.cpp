@@ -8,7 +8,8 @@ void Generator::addLibrary(const Library &lib) {
     QMap<Id,T> types;
     for(auto it=port.nativeTypes.cbegin();it!=port.nativeTypes.cend();++it) {
         auto name=port.types.value(it.key()-1);
-        require(!name.isEmpty() && !userTypes.contains(key(name)),"支持库类型名重复 "+name);
+        auto qualified=key(lib.name+"."+name);
+        require(!name.isEmpty() && !userTypes.contains(qualified),"支持库类型名重复 "+qualified);
         T t=T(Native+nativeTypes.size());
         require(t<Named,"支持库类型数量超限");
         auto &native=nativeTypes[t];
@@ -16,7 +17,8 @@ void Generator::addLibrary(const Library &lib) {
         auto factory=it.value().toLatin1();
         auto signature=FunctionType::get(b.getPtrTy(),{},false);
         native.create=cast<Function>(module.getOrInsertFunction(factory.constData(),signature).getCallee());
-        userTypes[key(name)]=t;
+        userTypes[qualified]=t;
+        if(!userTypes.contains(key(name))) userTypes[key(name)]=t;
         types[it.key()]=t;
     }
     for(auto it=types.cbegin();it!=types.cend();++it) {
@@ -113,8 +115,15 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
         auto ref=p.flags&4;
         if(i>=args.size() || args.at(i).empty()) {
             require(p.flags&3,message+" 不可省略");
-            if(!ref && (t==Int || t==Bool)) values.push_back(b.getInt32(p.initial));
+            if(p.flags&32) values.push_back(zero(Pointer));
+            else if(!ref && (t==Int || t==Bool)) values.push_back(b.getInt32(p.initial));
             else values.push_back(zero(ref?Pointer:t));
+        } else if(p.flags&32) {
+            // The SDK passes array storage directly. A native routine may
+            // update elements, but cannot replace the caller's array handle.
+            auto v=expr(args.at(i));
+            require(v.t==Array && v.elem==t,message+" 需要 "+typeName(t)+" 数组");
+            values.push_back(v.v);
         } else if(ref) {
             auto dst=address(args.at(i));
             require(dst.t==t,message+" 需要 "+typeName(t)+" 变量");

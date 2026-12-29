@@ -14,7 +14,7 @@ struct EditorSettings {
     void save() const;
 };
 struct Symbol {
-    Str name,category,type,owner,scope,unit,file,help,initials,english;
+    Str name,category,type,owner,scope,unit,file,help,initials,english,qualifiedOwner;
     int line=0;
     bool callable=false,visible=true,variadic=false;
     QStringList args,notes;
