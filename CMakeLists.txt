@@ -95,8 +95,15 @@ target_compile_definitions(efront PRIVATE
 add_executable(ecc src/main.cpp)
 target_link_libraries(ecc PRIVATE efront)
 add_dependencies(ecc ert)
+# Consumers can point EasyLanguage_DIR at the same folder as ecc.
+set(easy_config "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EasyLanguageConfig.cmake")
+configure_file("${easy_config}" EasyLanguageConfig.cmake COPYONLY)
+foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+  configure_file("${easy_config}" "${config}/EasyLanguageConfig.cmake" COPYONLY)
+endforeach()
 add_library(eclassic STATIC src/workbench.cpp src/dependency_dialog.cpp src/panes.cpp src/classic.cpp src/editor.cpp src/completion.cpp src/edit_language.cpp src/argument_rows.cpp src/edit_actions.cpp src/editor_settings.cpp src/search.cpp src/designer.cpp src/appearance_editor.cpp src/collection_editor.cpp)
-target_sources(eclassic PRIVATE src/debug_ui.cpp)
+target_sources(eclassic PRIVATE src/debug_ui.cpp src/cmake_ui.cpp)
+target_compile_definitions(eclassic PRIVATE ECC_CMAKE="${CMAKE_COMMAND}")
 target_link_libraries(eclassic PUBLIC eproject Qt5::Widgets Qt5::Network PRIVATE ert)
 add_executable(eide src/ide.cpp)
 target_link_libraries(eide PRIVATE eclassic)
@@ -120,7 +127,7 @@ if(APPLE)
   add_custom_target(app ALL
       COMMAND /usr/bin/plutil -replace CFBundleDocumentTypes -json "${ECC_DOCUMENTS}"
               "$<TARGET_BUNDLE_DIR:eide_app>/Contents/Info.plist"
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ecc> $<TARGET_FILE:ert>
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ecc> $<TARGET_FILE:ert> "${easy_config}"
               "$<TARGET_FILE_DIR:eide_app>/"
       DEPENDS eide_app ecc ert VERBATIM)
 endif()
@@ -131,10 +138,18 @@ if(BUILD_TESTING)
   target_link_libraries(e_tests PRIVATE efront)
   add_dependencies(e_tests ecc)
   add_test(NAME core COMMAND e_tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+  add_executable(e_cmake_tests tests/cmake.cpp)
+  target_link_libraries(e_cmake_tests PRIVATE eproject)
+  add_dependencies(e_cmake_tests ecc)
+  add_test(NAME cmake_project COMMAND e_cmake_tests "${CMAKE_COMMAND}" "${CMAKE_GENERATOR}"
+           WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+  set_tests_properties(cmake_project PROPERTIES TIMEOUT 240)
   add_executable(e_ui_tests tests/ui.cpp)
   target_link_libraries(e_ui_tests PRIVATE eclassic Qt5::Test)
   add_dependencies(e_ui_tests ecc)
   add_test(NAME ui COMMAND e_ui_tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+  add_test(NAME cmake_ide COMMAND e_ui_tests --cmake "${CMAKE_GENERATOR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+  set_tests_properties(cmake_ide PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240)
   set_tests_properties(ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
   if(EXISTS "${CMAKE_SOURCE_DIR}/installed/e")
     add_test(NAME original_files COMMAND ecc verify installed/e --disk WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")

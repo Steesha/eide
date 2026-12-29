@@ -840,6 +840,69 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         w.stopAction->trigger();finish();
     }
 public:
+    static void cmakeProject(const Str &generator) {
+        BuildDirectory folder;
+        check(folder.isValid(),"CMake 临时目录");
+        auto path=folder.filePath("示例 项目/循环求和.eproj");
+        auto p=Project::read("examples/循环求和/循环求和.eproj");
+        p.write(path);
+        Workbench w;
+        w.show();w.open(path);flush();
+        auto click=[&](const Str &id) {
+            auto a=w.findChild<QAction*>(id);
+            check(a && a->isEnabled(),"CMake 菜单动作 "+id);
+            a->trigger();flush();
+        };
+        auto finish=[&](bool debug=false) {
+            QElapsedTimer timer;timer.start();
+            while(w.stopAction->isEnabled() && !w.paused && timer.elapsed()<90000) QTest::qWait(10);
+            auto log=w.log->toPlainText();
+            check(w.paused==debug && w.cmake.task==Workbench::CMakeTask::Idle && w.stopAction->isEnabled()==debug,
+                  "等待 CMake 或运行结束\n"+log);
+            return log;
+        };
+        auto file=QFileInfo(path).absolutePath()+"/CMakeLists.txt";
+        check(w.cmakeMenu->isEnabled() && !w.useCMake->isChecked() && !QFileInfo(file).exists(),"打开普通工程不生成 CMake 项目");
+        click("cmakeCreate");
+        auto text=readFile(file);
+        click("cmakeCreate");
+        check(w.log->toPlainText().contains("已存在") && readFile(file)==text,"保留已有 CMake 文件");
+        w.cmake.generator=generator;
+        click("cmakeConfigure");
+        auto log=finish();
+        check(w.cmake.configured && w.cmake.target=="app" && w.cmake.targets.value("app")=="program","配置并识别目标\n"+log);
+        bool selected=false;
+        QTimer::singleShot(0,&w,[&] {
+            auto d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!d) return;
+            auto target=d->findChild<QComboBox*>("cmakeTarget");
+            selected=target && target->currentText()=="app" && target->findText("app")>=0;
+            d->accept();
+        });
+        click("cmakeSettings");
+        check(selected,"构建设置中列出目标");
+        w.activate("源码/程序集1.ecc",6);w.editor()->toggleBreakpoint();
+        click("useCMake");w.runAction->trigger();
+        finish(true);
+        check(w.editor()->textEdit()->textCursor().blockNumber()==5 && w.debugSocket,"CMake Debug 产物命中源文件断点");
+        w.runAction->trigger();
+        log=finish();
+        check(log.contains("合计为 28") && log.contains("退出码 0"),"从 CMake 启动并继续执行\n"+log);
+        w.editor()->toggleBreakpoint();
+        auto c=w.editor()->textEdit()->document()->find("合计为");
+        c.insertText("和是");
+        click("cmakeRun");log=finish();
+        check(log.contains("和是 28") && !w.modified,"自动保存后重新构建\n"+log);
+        c=w.editor()->textEdit()->document()->find("返回 (0)");
+        c.insertText("返回 (错误的变量)");
+        click("cmakeRun");log=finish();
+        check(log.contains("失败") && !log.contains("正在运行") && !w.debugSocket,"构建失败不得运行旧产物\n"+log);
+        w.closeProject();
+        check(!w.cmakeMenu->isEnabled() && w.cmake.targets.isEmpty() && !w.useCMake->isChecked(),"关闭工程重置 CMake 会话");
+        w.open(path);
+        check(w.process.state()==QProcess::NotRunning && w.cmake.targets.isEmpty(),"重开工程不执行 CMake 脚本");
+        w.close();
+    }
     static void openOnly(const Str &path,bool prompt) {
         // Exercise the same editor and designer as a user opening an external
         // sample. Do not save, build or execute anything from the project.
@@ -1426,7 +1489,8 @@ int main(int argc,char **argv) {
     e::ide::classicStyle(app);
     try {
         auto args=app.arguments();
-        if(args.size()==3 && (args[1]=="--open-only" || args[1]=="--open-prompt"))
+        if(args.size()==3 && args[1]=="--cmake") e::ide::UiTest::cmakeProject(args[2]);
+        else if(args.size()==3 && (args[1]=="--open-only" || args[1]=="--open-prompt"))
             e::ide::UiTest::openOnly(args[2],args[1]=="--open-prompt");
         else {e::ide::UiTest::run();std::puts("窗口设计、表格、事件、编译运行通过");}
         return 0;

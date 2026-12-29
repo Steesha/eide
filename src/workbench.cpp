@@ -103,6 +103,13 @@ Workbench::Workbench() {
         }
     });
     process.setProcessChannelMode(QProcess::MergedChannels);
+    connect(&process,&QProcess::started,this,[this] {
+        outputDecoder.reset(QTextCodec::codecForName("UTF-8")->makeDecoder());
+        auto cursor=log->textCursor();
+        cursor.movePosition(QTextCursor::End);
+        if(!cursor.block().text().isEmpty()) cursor.insertBlock();
+        log->setTextCursor(cursor);
+    });
     connect(&process,&QProcess::readyReadStandardOutput,this,[this]{processOutput();});
     connect(&process,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,&Workbench::processFinished);
     connect(&process,&QProcess::errorOccurred,this,[this](QProcess::ProcessError code){
@@ -305,6 +312,7 @@ void Workbench::createActions() {
     add(build,"检查目标平台...",-1,{},[this]{
         sync();dependencies=Dependencies::inspect(project);refreshPlatforms();showInfo(dependencies.summary(),true);
     });
+    createCMakeMenu(build);
     add(options,"支持库浏览...",-1,{},[this]{leftPane->show();showLeft->setChecked(true);left->setCurrentIndex(0);});
     auto prefs=add(options,"系统配置...",-1,{},[this]{editorSettings();});
     add(options,"刷新支持库和程序树",-1,{},[this]{sync();fillLibrary();refreshIndex();});
@@ -590,7 +598,7 @@ void Workbench::goToEvent(const Str &event) {
     }
 }
 void Workbench::updateTitle() {
-    Str state=paused?" [运行暂停]":stopAction->isEnabled()?(launching?" [正在编译]":" [正在运行]"):"";
+    Str state=paused?" [运行暂停]":stopAction->isEnabled()?((launching || cmake.task!=CMakeTask::Idle)?" [正在编译]":" [正在运行]"):"";
     if(!projectOpen) {setWindowTitle("易语言");return;}
     setWindowTitle(project.index["名称"].toString()+(modified?" *":"")+state+" - 易语言  ["+
                    (currentFile().isEmpty()?"程序":display(currentFile()))+"]");
@@ -628,6 +636,7 @@ void Workbench::clearProject() {
     editors.clear();designers.clear();
     breakpoints.clear();watches->clear();updateWatches();
     project=Project{};path.clear();modified=false;
+    resetCMake();
     auto prefs=symbols.settings;
     symbols=CompletionIndex{};
     symbols.settings=prefs;
@@ -649,6 +658,7 @@ void Workbench::setProject(Project p,const Str &file) {
     p.validate();
     clearProject();
     project=std::move(p);path=file;projectOpen=true;
+    resetCMake();
     projectActions->setEnabled(true);
     findChild<QToolBar*>("navigationTools")->setEnabled(true);
     debugActions(true);
@@ -763,7 +773,10 @@ bool Workbench::save(bool choose) {
             copy.write(target);
             project=std::move(copy);
         } else project.write(target,true);
-        path=target;
+        if(path!=target) {
+            path=target;
+            resetCMake();
+        }
     }
     modified=false;
     updateTitle();
@@ -890,6 +903,10 @@ void Workbench::showError(const Str &s) {
 }
 void Workbench::step(bool compileAndRun,bool checkOnly) {
     if(!projectOpen || process.state()!=QProcess::NotRunning) return;
+    if(useCMake->isChecked() && !checkOnly) {
+        cmakeStart(compileAndRun?CMakeTask::Run:CMakeTask::Build);
+        return;
+    }
     sync();
     dependencies=Dependencies::inspect(project);
     refreshPlatforms();
@@ -923,16 +940,17 @@ void Workbench::step(bool compileAndRun,bool checkOnly) {
     process.start(QCoreApplication::applicationDirPath()+"/ecc"+nativeSuffix,args);
 }
 void Workbench::processOutput() {
-    auto text=Str::fromUtf8(process.readAllStandardOutput());
+    auto bytes=process.readAllStandardOutput();
+    auto text=outputDecoder?outputDecoder->toUnicode(bytes):Str::fromUtf8(bytes);
     if(!text.isEmpty()) {
         auto c=log->textCursor();c.movePosition(QTextCursor::End);
-        if(c.position() && !c.block().text().isEmpty()) c.insertBlock();
         c.insertText(text);
         log->setTextCursor(c);
     }
 }
 void Workbench::processFinished(int result,QProcess::ExitStatus status) {
     processOutput();
+    if(cmake.task!=CMakeTask::Idle && cmakeFinished(result,status)) return;
     if(launching && !result && status==QProcess::NormalExit && !stopping) {
         launching=false;showInfo("编译通过，正在运行。",true);
         try {listenForDebugger();}

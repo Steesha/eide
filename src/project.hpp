@@ -59,6 +59,7 @@ struct Project {
     static Project read(const Str &path);
     void write(const Str &path, bool overwrite = false) const;
     void validate() const;
+    Str writeCMake(const Str &path) const;
     static Project create(const Str &name, bool window = true);
     static Project createModule(const Str &name);
 };

@@ -85,6 +85,9 @@ void usage() {
        <<Str("  ecc export  <工程.eproj|源码.ecc> <程序.e|模块.ec>\n")
        <<Str("  ecc inspect <工程或源码>\n")
        <<Str("  ecc targets <工程或源码>\n")
+       <<Str("  ecc inputs  <工程或源码> [--json]\n")
+       <<Str("  ecc cmake   <工程.eproj>\n")
+       <<Str("  ecc toolchain --json\n")
        <<Str("  ecc add     <工程.eproj> <内置库名|支持库.fne|包装库.npk|模块.ec>\n")
        <<Str("  ecc source  <工程或源码>\n")
        <<Str("  ecc tokens  <工程或源码> [--json]\n")
@@ -92,13 +95,20 @@ void usage() {
        <<Str("  ecc library <支持库.fne|包装库.npk> [--types|--json]\n")
        <<Str("  ecc check   <工程或源码>\n")
        <<Str("  ecc ir      <工程或源码> [输出.ll]\n")
-       <<Str("  ecc object  <工程或源码> <程序.o>\n")
+       <<Str("  ecc object  <工程或源码> <程序.o> [--debug] [--module 模块.ec] [--replace-output]\n")
        <<Str("  ecc build   <工程或源码> <可执行文件> [--debug]\n")
        <<Str("  ecc run     <工程或源码> [运行参数...]\n");
 }
 int run(QStringList args) {
     if(args.size()<2 || args[1]=="--help") {usage();return 0;}
     Str cmd=args[1],path=args.value(2),dest=args.value(3);
+    if(cmd=="toolchain") {
+        auto kit=toolchain(true);
+        out<<Str::fromUtf8(dump({{"runtime",kit.runtime},{"libraries",List::fromStringList(kit.libraries)},
+                                  {"rpath",kit.rpath},{"platform",hostPlatform()},
+                                  {"architecture",QSysInfo::buildCpuArchitecture()},{"bits",int(sizeof(void*)*8)}}));
+        return 0;
+    }
     require(!path.isEmpty(),"请指定输入文件或工程目录");
     if(cmd=="verify") return verify(path,args.contains("--disk"));
     if(cmd=="library") {
@@ -148,6 +158,25 @@ int run(QStringList args) {
     }
     Stats stats;
     auto p=e::open(path,&stats);
+    if(cmd=="cmake") {
+        require(args.size()==3,"用法  ecc cmake 工程.eproj");
+        out<<Str("已创建 ")<<p.writeCMake(path)<<Qt::endl;
+        return 0;
+    }
+    if(cmd=="inputs") {
+        auto inputs=Dependencies::inspect(p).inputs(p,path);
+        if(args.contains("--json"))
+            out<<Str::fromUtf8(dump({{"inputs",List::fromStringList(inputs)},
+                                     {"kind",p.index["类型"]=="易模块"?"module":"program"}}));
+        else out<<inputs.join("\n")<<Qt::endl;
+        return 0;
+    }
+    auto checkOutput=[&](bool managed) {
+        if(!QFileInfo::exists(dest)) return;
+        require(managed && args.mid(4).contains("--replace-output"),"输出文件已存在 "+dest);
+        for(auto &input:Dependencies::inspect(p).inputs(p,path))
+            require(QFileInfo(dest)!=QFileInfo(input),"输出文件与工程输入冲突 "+dest);
+    };
     if(cmd=="targets" || cmd=="deps") {
         auto deps=Dependencies::inspect(p);
         out<<deps.summary()<<Qt::endl;
@@ -193,13 +222,33 @@ int run(QStringList args) {
         compile(p,Output::Check);
         out<<Str("LLVM 校验通过")<<Qt::endl;
     } else if(cmd=="ir" || cmd=="object" || cmd=="build") {
+        // CMake module targets can live outside the source tree. Bind
+        // their freshly built files for this invocation only.
+        if(cmd=="object") for(int i=4;i<args.size();++i) {
+            if(args[i]!="--module") continue;
+            auto file=args.value(++i);
+            require(!file.isEmpty(),"--module 需要 .ec 文件");
+            auto deps=Dependencies::inspect(p);
+            auto name=QFileInfo(file).fileName();
+            bool bound=false;
+            for(int j=0;j<deps.items.size();++j) {
+                auto &d=deps.items[j];
+                if(d.kind!=DependencyKind::Module || !d.owner.isEmpty()) continue;
+                auto filename=Str(d.requested).replace('\\','/').section('/',-1);
+                if(filename.startsWith('$')) filename.remove(0,1);
+                if(filename.compare(name,Qt::CaseInsensitive)!=0) continue;
+                deps.locate(p,j,file);bound=true;break;
+            }
+            if(!bound) Dependencies::addModule(p,file);
+        }
         bool debug=args.mid(3).contains("--debug");
         if(dest=="--debug") dest=args.value(4);
         if(cmd=="ir" && dest.isEmpty()) out<<Str::fromUtf8(compile(p,Output::IR,debug));
         else {
             if(dest=="-o") dest=args.value(4);
             require(!dest.isEmpty(),"请指定输出路径");
-            require(!QFileInfo::exists(dest),"输出文件已存在 "+dest);
+            auto ext=QFileInfo(dest).suffix().toLower();
+            checkOutput(cmd=="object" && (ext=="o" || ext=="obj"));
             if(cmd=="build") build(p,dest,debug);
             else saveFile(dest,compile(p,cmd=="ir"?Output::IR:Output::Object,debug));
             out<<Str("已生成 ")<<dest<<Qt::endl;
@@ -247,7 +296,7 @@ int run(QStringList args) {
             p.index["类型"]="易模块";
         auto ext=p.index["类型"]=="易模块"?".ec":".e";
         require(dest.endsWith(ext,Qt::CaseInsensitive),Str("目标文件扩展名必须为 ")+ext);
-        require(!QFileInfo::exists(dest),"输出文件已存在 "+dest);
+        checkOutput(ext==Str(".ec"));
         auto data=encodeLegacy(p,libraryPath(path));
         saveFile(dest,data);
         out<<Str("已导出 ")<<dest<<Qt::endl;

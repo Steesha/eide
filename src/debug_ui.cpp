@@ -74,6 +74,7 @@ void Workbench::debugActions(bool idle) {
     pauseAction->setEnabled(!idle && !paused && debugSocket);
     checkAction->setEnabled(idle);
     buildAction->setEnabled(idle);
+    cmakeMenu->setEnabled(idle && projectOpen);
     updateTitle();
 }
 void Workbench::listenForDebugger() {

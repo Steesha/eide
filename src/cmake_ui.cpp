@@ -1,0 +1,200 @@
+#include "workbench.hpp"
+
+namespace e::ide {
+namespace {
+Str absolute(const Str &folder,const Str &name) {
+    return QDir::cleanPath(QDir(folder).absoluteFilePath(QDir::fromNativeSeparators(name)));
+}
+Str defaultBuild(const Str &source,const Str &config) {
+    return absolute(source,"build/ecc-"+config.toLower());
+}
+}
+void Workbench::createCMakeMenu(QMenu *build) {
+    cmakeMenu=build->addMenu("CMake");
+    cmakeMenu->setObjectName("cmakeMenu");
+    auto add=[&](const Str &label,const Str &id,std::function<void()> fn) {
+        auto action=cmakeMenu->addAction(label);
+        action->setObjectName(id);
+        connect(action,&QAction::triggered,this,[this,fn]{guarded(fn);});
+        return action;
+    };
+    add("创建 CMakeLists.txt","cmakeCreate",[this] {
+        sync();
+        if((modified || !path.endsWith(".eproj",Qt::CaseInsensitive)) && !save(!path.endsWith(".eproj",Qt::CaseInsensitive))) return;
+        auto dest=project.writeCMake(path);
+        resetCMake();
+        showInfo("已创建 "+dest+"\n选择“编译 → CMake → 配置”或直接构建。",true);
+    });
+    add("构建设置和目标...","cmakeSettings",[this]{cmakeSettings();});
+    cmakeMenu->addSeparator();
+    add("配置","cmakeConfigure",[this]{cmakeStart(CMakeTask::Configure);});
+    add("构建","cmakeBuild",[this]{cmakeStart(CMakeTask::Build);});
+    add("构建并运行","cmakeRun",[this]{debugMode="run";cmakeStart(CMakeTask::Run);});
+    cmakeMenu->addSeparator();
+    useCMake=add("本次打开期间用 CMake 编译和运行","useCMake",[this] {
+        showInfo(useCMake->isChecked()?"本项目改用 CMake，构建前会保存修改。":"本项目使用 ECC 直接编译。",true);
+    });
+    useCMake->setCheckable(true);
+}
+void Workbench::resetCMake() {
+    cmake=CMakeState{};
+    cmakeMenu->setEnabled(projectOpen && process.state()==QProcess::NotRunning);
+    useCMake->setChecked(false);
+    if(!projectOpen) return;
+    cmake.tool=QStandardPaths::findExecutable("cmake");
+    if(cmake.tool.isEmpty()) cmake.tool=ECC_CMAKE;
+    if(path.isEmpty()) return;
+    cmake.source=QFileInfo(path).absolutePath();
+    cmake.build=defaultBuild(cmake.source,cmake.config);
+}
+void Workbench::cmakeSettings() {
+    QDialog dialog(this);
+    dialog.setWindowTitle("CMake 构建设置");
+    dialog.setObjectName("cmakeSettingsDialog");
+    auto form=new QFormLayout(&dialog);
+    auto location=[&](const Str &label,const Str &value,bool exe) {
+        auto row=new QHBoxLayout;
+        auto field=new QLineEdit(QDir::toNativeSeparators(value));
+        field->setMinimumWidth(360);
+        auto browse=new QPushButton("浏览...");
+        row->addWidget(field);row->addWidget(browse);
+        connect(browse,&QPushButton::clicked,&dialog,[&,field,exe] {
+            auto file=exe?QFileDialog::getOpenFileName(&dialog,"选择 cmake",field->text())
+                         :QFileDialog::getExistingDirectory(&dialog,"选择目录",field->text());
+            if(!file.isEmpty()) field->setText(QDir::toNativeSeparators(file));
+        });
+        form->addRow(label,row);
+        return field;
+    };
+    auto tool=location("CMake 程序",cmake.tool,true);
+    auto source=location("源码目录",cmake.source,false);
+    auto output=location("构建目录",cmake.build,false);
+    auto config=new QComboBox;
+    config->setObjectName("cmakeConfig");
+    config->addItems({"Debug","Release","RelWithDebInfo","MinSizeRel"});
+    config->setCurrentText(cmake.config);
+    form->addRow("配置",config);
+    auto generator=new QLineEdit(cmake.generator);
+    generator->setPlaceholderText("留空使用 CMake 默认值，例如 Ninja");
+    form->addRow("生成器",generator);
+    auto targets=new QComboBox;
+    targets->setObjectName("cmakeTarget");
+    targets->setEditable(true);
+    targets->addItems(cmake.targets.keys());
+    targets->setCurrentText(cmake.target);
+    targets->lineEdit()->setPlaceholderText("自动匹配当前工程，也可输入其他目标名");
+    form->addRow("构建目标",targets);
+    auto note=new QLabel("配置或构建会执行所选目录内的 CMake 脚本，请确认工程来源可信。\n构建前会保存工程。Debug 可用断点和单步调试。");
+    form->addRow(note);
+    auto buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setText("确定");
+    buttons->button(QDialogButtonBox::Cancel)->setText("取消");
+    form->addRow(buttons);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    if(!dialog.exec()) return;
+    auto src=absolute(QFileInfo(path).absolutePath(),source->text());
+    auto cfg=config->currentText();
+    auto dest=absolute(src,output->text());
+    if(output->text().isEmpty() || dest==defaultBuild(cmake.source,cmake.config)) dest=defaultBuild(src,cfg);
+    require(src!=dest && QFileInfo(src)!=QFileInfo(dest),"请使用单独的构建目录");
+    require(!tool->text().trimmed().isEmpty(),"请指定 CMake 程序。");
+    if(src!=cmake.source) cmake.targets.clear();
+    cmake.tool=QDir::fromNativeSeparators(tool->text().trimmed());
+    cmake.source=src;cmake.build=dest;cmake.config=cfg;
+    cmake.generator=generator->text().trimmed();
+    cmake.target=targets->currentText().trimmed();
+    cmake.configured=false;
+}
+void Workbench::cmakeStart(CMakeTask task) {
+    if(!projectOpen || process.state()!=QProcess::NotRunning) return;
+    require(path.endsWith(".eproj",Qt::CaseInsensitive),"请先保存为 .eproj 工程。");
+    require(QFileInfo(cmake.source+"/CMakeLists.txt").isFile(),"没有找到 CMakeLists.txt。请先创建或在构建设置中指定源码目录。");
+    require(!cmake.tool.isEmpty(),"请在构建设置中指定 CMake 程序。");
+    require(!cmake.target.startsWith('-') && !cmake.target.contains(QRegularExpression("[\\r\\n;]")),"无效的 CMake 目标");
+    require(task!=CMakeTask::Run || project.index["类型"]!="易模块","易模块不能单独运行");
+    if(task==CMakeTask::Run && cmake.config!="Debug")
+        require(debugMode=="run","请在 CMake 构建设置中选择 Debug 后再单步调试。");
+    sync();
+    if(modified && !save(false)) return;
+    cmake.task=task;
+    stopping=false;launching=false;
+    log->clear();
+    process.setProcessEnvironment(QProcessEnvironment::systemEnvironment());
+    process.setWorkingDirectory(cmake.source);
+    debugActions(false);
+    if(task!=CMakeTask::Configure && cmake.configured && QFileInfo(cmake.build+"/CMakeCache.txt").isFile()) {
+        cmakeBuild();
+        return;
+    }
+    cmake.configuring=true;
+    cmake.configured=false;
+    cmake.targets.clear();
+    QStringList args{"-S",cmake.source,"-B",cmake.build,
+                     "-DEasyLanguage_DIR:PATH="+QCoreApplication::applicationDirPath(),
+                     "-DCMAKE_BUILD_TYPE:STRING="+cmake.config};
+    if(!cmake.generator.isEmpty()) args<<"-G"<<cmake.generator;
+    showInfo("正在配置 CMake    "+cmake.source+"\n构建目录    "+cmake.build,true);
+    cmake.outputStart=log->document()->characterCount()-1;
+    process.start(cmake.tool,args);
+}
+void Workbench::cmakeBuild() {
+    cmake.configuring=false;
+    auto target=cmake.target;
+    if(cmake.task==CMakeTask::Run) {
+        if(cmake.targets.value(target)!="program") {
+            showError("请选择 easy_add_executable 声明的程序目标，然后再运行。");
+            cmake.task=CMakeTask::Idle;
+            debugActions(true);
+            return;
+        }
+        target+="_ecc_path";
+    }
+    QStringList args{"--build",cmake.build,"--config",cmake.config};
+    if(!target.isEmpty()) args<<"--target"<<target;
+    showInfo("正在构建    "+(cmake.target.isEmpty()?Str("默认目标"):cmake.target)+"    "+cmake.config,true);
+    cmake.outputStart=log->document()->characterCount()-1;
+    process.start(cmake.tool,args);
+}
+bool Workbench::cmakeFinished(int result,QProcess::ExitStatus status) {
+    auto task=cmake.task;
+    bool success=!stopping && !result && status==QProcess::NormalExit;
+    if(success) {
+        auto lines=log->toPlainText().mid(cmake.outputStart).split('\n');
+        static const QRegularExpression target("^-- EasyLanguage (program|module) (\\S+) \\| (.+)$");
+        Str output;
+        for(const auto &line:lines) {
+            auto match=target.match(line.trimmed());
+            if(match.hasMatch()) {
+                auto name=match.captured(2);
+                cmake.targets[name]=match.captured(1);
+                if(cmake.target.isEmpty() && QFileInfo(path)==QFileInfo(match.captured(3))) cmake.target=name;
+            }
+            if(line.trimmed().startsWith("ECC_RUN=")) output=line.trimmed().mid(8);
+        }
+        if(cmake.configuring) {
+            cmake.configured=true;cmake.configuring=false;
+            if(!cmake.targets.isEmpty()) showInfo("易语言目标    "+cmake.targets.keys().join("、"),true);
+            if(task!=CMakeTask::Configure) {
+                cmakeBuild();
+                return true;
+            }
+        } else if(task==CMakeTask::Run) {
+            if(!QFileInfo(output).isFile() || !QFileInfo(output).isExecutable()) {
+                showError("CMake 未返回有效的程序路径。");
+                cmake.task=CMakeTask::Idle;
+                debugActions(true);
+                return true;
+            } else {
+                launching=true;
+                executable=output;
+                process.setWorkingDirectory(QFileInfo(path).absolutePath());
+                if(cmake.config!="Debug") showInfo("当前配置没有启用易语言断点和单步。",true);
+            }
+        }
+    } else if(!stopping) showInfo("CMake "+Str(cmake.configuring?"配置":"构建")+"失败。",true);
+    cmake.task=CMakeTask::Idle;
+    cmake.configuring=false;
+    return false;
+}
+} // namespace e::ide

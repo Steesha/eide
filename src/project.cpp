@@ -186,7 +186,37 @@ void Project::write(const Str &path, bool overwrite) const {
         if (overwrite && QFileInfo::exists(target) && readFile(target)==it.value()) continue;
         saveFile(target, it.value());
     }
-    saveFile(path, dump(index));
+    auto content=dump(index);
+    if(!overwrite || !info.exists() || readFile(path)!=content) saveFile(path,content);
+}
+Str Project::writeCMake(const Str &path) const {
+    QFileInfo entry(path);
+    require(entry.suffix().compare("eproj",Qt::CaseInsensitive)==0 && entry.isFile(),"请先保存为 .eproj 工程");
+    auto file=entry.fileName();
+    require(!file.contains(QRegularExpression(R"([;<>#\r\n\\])")),"CMake 不支持此工程文件名 "+file);
+    // Bracket arguments keep $, quotes, parentheses and spaces literal.
+    auto literal=[](const Str &value) {
+        Str equal="=";
+        while(value.contains("]"+equal+"]")) equal+="=";
+        return "["+equal+"["+value+"]"+equal+"]";
+    };
+    bool module=index["类型"]=="易模块";
+    auto target=Str(module?"module":"app");
+    auto command=Str(module?"easy_add_module":"easy_add_executable");
+    auto text=Str("cmake_minimum_required(VERSION 3.20)\n"
+                  "project(EasyProject LANGUAGES CXX)\n"
+                  "find_package(EasyLanguage CONFIG REQUIRED)\n\n")+
+              command+"("+target+" PROJECT "+literal(file)+" OUTPUT_NAME "+literal(entry.completeBaseName())+")\n";
+    auto dest=entry.dir().absoluteFilePath("CMakeLists.txt");
+    QFile output(dest);
+    require(output.open(QIODevice::WriteOnly|QIODevice::NewOnly),QFileInfo::exists(dest)
+            ?"已存在 CMakeLists.txt，保留原文件。":"无法新建 "+dest+" "+output.errorString());
+    auto bytes=text.toUtf8();
+    if(output.write(bytes)!=bytes.size() || !output.flush()) {
+        output.remove();
+        fail("写入失败 "+dest);
+    }
+    return dest;
 }
 Project Project::create(const Str &name, bool window) {
     Project p;

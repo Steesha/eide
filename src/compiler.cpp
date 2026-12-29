@@ -477,34 +477,42 @@ Bytes compile(const Project &project,Output kind,bool debug) {
     }
     return {data.data(),int(data.size())};
 }
+Toolchain toolchain(bool debug) {
+    Toolchain kit;
+    kit.runtime=QCoreApplication::applicationDirPath()+"/"+ECC_RT;
+    kit.libraries<<Str(ECC_QT_PRINT);
+    if(debug) kit.libraries<<Str(ECC_QT_NETWORK);
+#ifdef ECC_QT_MEDIA
+    kit.libraries<<Str(ECC_QT_MEDIA);
+#endif
+    kit.libraries<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE);
+#ifdef Q_OS_WIN
+    kit.libraries<<"user32.lib"<<"shell32.lib"<<"ole32.lib"<<"uuid.lib"<<"advapi32.lib";
+#else
+    QDir folder=QFileInfo(ECC_QT_CORE).absoluteDir();
+#ifdef Q_OS_MACOS
+    while(folder.absolutePath().contains(".framework") && folder.cdUp()) {}
+#endif
+    kit.rpath=folder.absolutePath();
+#endif
+    return kit;
+}
 void build(const Project &project,const Str &output,bool debug) {
     require(project.index["类型"]!="易模块","易模块请生成对象文件，不能直接运行");
     QTemporaryDir d;
     require(d.isValid(),"无法创建临时链接目录");
     auto obj=d.filePath("program.o");
     saveFile(obj,compile(project,Output::Object,debug));
-    auto rt=QCoreApplication::applicationDirPath()+"/"+ECC_RT;
-    require(QFileInfo::exists(rt),"找不到运行库 "+rt);
+    auto kit=toolchain(debug);
+    require(QFileInfo::exists(kit.runtime),"找不到运行库 "+kit.runtime);
     auto dest=QFileInfo(output).absoluteFilePath();
     QProcess linker;
-    QStringList args{obj,rt,Str(ECC_QT_PRINT)};
-    if(debug) args<<Str(ECC_QT_NETWORK);
-#ifdef ECC_QT_MEDIA
-    args<<Str(ECC_QT_MEDIA);
-#endif
+    QStringList args{obj,kit.runtime};
+    args<<kit.libraries;
 #ifdef Q_OS_WIN
-    args<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE)<<"user32.lib"
-        <<"shell32.lib"<<"ole32.lib"<<"uuid.lib"<<"advapi32.lib"<<"/Fe:"+dest;
+    args<<"/Fe:"+dest;
 #else
-    args<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE);
-#ifdef Q_OS_MACOS
-    QDir folder=QFileInfo(ECC_QT_CORE).absoluteDir();
-    while(folder.absolutePath().contains(".framework") && folder.cdUp()) {}
-    args<<"-Wl,-rpath,"+folder.absolutePath();
-#else
-    args<<"-Wl,-rpath,"+QFileInfo(ECC_QT_CORE).absolutePath();
-#endif
-    args<<"-o"<<dest;
+    args<<"-Wl,-rpath,"+kit.rpath<<"-o"<<dest;
 #endif
     linker.setProcessChannelMode(QProcess::MergedChannels);
     linker.start(ECC_CXX,args);

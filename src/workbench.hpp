@@ -57,7 +57,24 @@ class Workbench:public QMainWindow {
     void updateWatches();
     void addWatch(const Str &name);
     void debugActions(bool idle);
+    enum class CMakeTask { Idle, Configure, Build, Run };
+    struct CMakeState {
+        Str tool,source,build,target,config="Debug",generator;
+        QMap<Str,Str> targets;
+        CMakeTask task=CMakeTask::Idle;
+        bool configured=false,configuring=false;
+        int outputStart=0;
+    } cmake;
+    QMenu *cmakeMenu=nullptr;
+    QAction *useCMake=nullptr;
+    void createCMakeMenu(QMenu *);
+    void resetCMake();
+    void cmakeSettings();
+    void cmakeStart(CMakeTask task);
+    void cmakeBuild();
+    bool cmakeFinished(int result,QProcess::ExitStatus status);
     QProcess process;
+    std::unique_ptr<QTextDecoder> outputDecoder;
     std::unique_ptr<BuildDirectory> buildDir;
     Str executable;
     QStringList runArguments,declaredLibraries;

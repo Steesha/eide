@@ -22,6 +22,7 @@ struct Dependencies {
     static Dependencies inspect(const Project &p);
     QStringList problems(const Str &target={}) const;
     QStringList nativeTargets() const;
+    QStringList inputs(const Project &p,const Str &entry) const;
     Str summary() const;
     void check(const Str &target) const;
     Project link(const Project &p) const;

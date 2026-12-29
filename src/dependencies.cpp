@@ -501,6 +501,29 @@ Dependencies Dependencies::inspect(const Project &p) {
 }
 
 
+QStringList Dependencies::inputs(const Project &p,const Str &entry) const {
+    QStringList result{QFileInfo(entry).absoluteFilePath()};
+    if(entry.endsWith(".eproj",Qt::CaseInsensitive)) {
+        // Use the on-disk index. Legacy interface migration can remove
+        // members from the in-memory project while they remain build inputs.
+        auto index=json(readFile(entry));
+        for(auto kind:{"源码","窗口","支持库","资源"})
+            for(auto member:index[kind].toArray())
+                result<<QDir(p.root).absoluteFilePath(member.toString());
+    }
+    for(const auto &item:items) {
+        if(item.kind==DependencyKind::External) continue;
+        auto file=item.path;
+        if(item.builtin && safeName(item.name)==item.name) {
+            auto owner=item.owner.isEmpty()?entry:item.owner;
+            file=actualFile(libraryPath(owner),libraryFile(item.name));
+        }
+        if(!file.isEmpty() && QFileInfo(file).isFile()) result<<file;
+    }
+    result.removeDuplicates();
+    return result;
+}
+
 QStringList Dependencies::problems(const Str &target) const {
     QStringList result;
     for(auto &d:items) {

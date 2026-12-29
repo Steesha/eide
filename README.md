@@ -18,6 +18,32 @@ build/ecc run examples/循环求和/循环求和.eproj
 
 macOS 也可打开 `build/易语言.app`。在 Finder 的“打开方式”中选取该应用即可直接打开 `.e`、`.ec`、`.ecc` 或 `.eproj`。再次打开当前文件会保留未保存的内容。开发构建使用本机的 Qt、LLVM 和 C++ 链接器。运行时需保留 `ecc` 同目录下的静态运行库。IDE 可切换表格式编辑和源码编辑，双击设计器中的控件进入事件子程序，F5 构建并运行当前编辑内容。
 
+## 从 CMake 构建易工程
+
+已有的 `.eproj` 继续管理源码、窗口、资源、支持库和模块。下面从仓库根目录新建项目，生成可独立提交的 `CMakeLists.txt`。若目录已有该文件，`ecc cmake` 会保留原件并退出。
+
+```sh
+build/ecc new 计算程序/计算程序.eproj --console
+build/ecc cmake 计算程序/计算程序.eproj
+cmake -S 计算程序 -B build/计算程序 -DEasyLanguage_DIR="$PWD/build" -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/计算程序 --config Debug --target app
+```
+
+在现有 CMake 3.20+ 工程中启用 CXX，设置 `EasyLanguage_DIR` 指向含 `ecc`、运行库和 `EasyLanguageConfig.cmake` 的目录。可按下面的写法直接加入已有工程。单独构建程序时省略模块行和 `MODULES` 即可。
+
+```cmake
+find_package(EasyLanguage CONFIG REQUIRED)
+easy_add_module(math PROJECT "计算/计算.eproj" OUTPUT_NAME "计算")
+easy_add_executable(app PROJECT "我的程序/我的程序.eproj" OUTPUT_NAME "我的程序" MODULES math)
+enable_testing()
+add_test(NAME smoke COMMAND app)
+```
+
+- `app` 是标准可执行目标，可使用 `target_sources`、`target_link_libraries`、`install` 等命令。CMake 负责链接，`ecc` 通过 LLVM 生成本机对象。目标名使用英文标识符，文件名可含中文和空格。交叉编译暂未支持。
+- `easy_add_module` 将可导出旧格式的模块生成到构建目录下的 `modules/<配置>`。用 `MODULES` 把生成的 `.ec` 传给程序，同名引用只在本次构建中替换。外部生成的其他文件可以通过 `DEPENDS` 加入构建依赖。
+- `ecc inputs 工程.eproj` 可查看构建输入。修改清单、源码、窗口、资源和间接模块会触发相应目标更新。编译粒度是整个易工程。
+- IDE 的“编译 → CMake”可创建脚本、配置、选目标、构建或运行。已有脚本的源码目录和生成器可在“构建设置和目标”中指定。运行和断点调试使用 `easy_add_executable` 目标，调试选 Debug。勾选“本次打开期间用 CMake 编译和运行”后常规运行和编译快捷键也走 CMake。CMake 构建前会自动保存，关闭项目后恢复直接编译。打开工程不会执行构建脚本。
+
 ## 在表格里写代码
 
 声明表、语句和展开的参数共用一份可连续编辑的文档。打开 [窗口问候](examples/窗口问候/窗口问候.eproj)，在窗口程序集的子程序内试写 `bq1.bt = "1"`。输入 `bq1.` 时会出现标签组件的成员，接着输入 `bt` 可选中标题。回车得到 `标签1.标题 ＝ “1”`。输入 `bq1.ks=jia` 可得到 `标签1.可视 ＝ 假`。字符串和注释里的缩写原样保留。
