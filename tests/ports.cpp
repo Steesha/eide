@@ -153,6 +153,7 @@ int main(int argc,char **argv) {
             {"drop",dropTests},
             {"directx",directxTests},
             {"mmedia",mmediaTests},
+            {"mixer",mixerTests},
             {"film",filmTests},
             {"accordion",accordionTests},
             {"iconv",iconvTests},

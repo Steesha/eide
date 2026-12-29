@@ -670,7 +670,7 @@ Toolchain toolchain(bool debug) {
     kit.libraries<<Str(ECC_QT_NETWORK);
 #ifdef Q_OS_MACOS
     kit.libraries<<"-Wl,-framework,CoreFoundation"<<"-Wl,-framework,Foundation"
-                 <<"-Wl,-framework,AVFoundation"<<"-Wl,-framework,CoreMIDI"<<"-lobjc";
+                 <<"-Wl,-framework,AVFoundation"<<"-Wl,-framework,CoreMIDI"<<"-Wl,-framework,CoreAudio"<<"-lobjc";
 #elif defined(ECC_ICU_I18N)
     kit.libraries<<Str(ECC_ICU_I18N)<<Str(ECC_ICU_CORE);
 #endif

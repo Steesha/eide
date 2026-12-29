@@ -76,7 +76,7 @@ add_library(ert STATIC
 # implementation. Extra translation units share the same catalog.
 set(ecc_platform_ports
     geometry desktop xmlrpc graphics surfaces drop capture playback office scene speech mail download
-    transport wizard webform internet torrent phone wnet ui midi
+    transport wizard webform internet torrent phone wnet ui midi mixer
 )
 foreach(port IN LISTS ecc_platform_ports)
     target_sources(eproject PRIVATE src/platform/${port}_catalog.cpp)
@@ -155,7 +155,7 @@ if(APPLE)
     set_property(TARGET ert PROPERTY OBJCXX_STANDARD 17)
     target_sources(ert PRIVATE src/platform/speech_mac.mm)
     set_source_files_properties(src/platform/speech_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_link_libraries(ert PRIVATE "-framework CoreFoundation" "-framework Foundation" "-framework AVFoundation" "-framework CoreMIDI" objc)
+    target_link_libraries(ert PRIVATE "-framework CoreFoundation" "-framework Foundation" "-framework AVFoundation" "-framework CoreMIDI" "-framework CoreAudio" objc)
 elseif(NOT WIN32)
     find_package(Qt5TextToSpeech 5.15 QUIET HINTS "${Qt5_DIR}/../Qt5TextToSpeech")
     if(TARGET Qt5::TextToSpeech)
@@ -379,7 +379,7 @@ if(BUILD_TESTING)
   add_executable(e_port_tests tests/ports.cpp)
   set(ecc_integration_ports
       accordion advancedtabs btdownload cncnv directx downlib drop eapi editcontrol ewizard film iconv
-      iext iext2extras imagegroups internet isapi java mmedia office ogrelib opengl phone pop3 range richedit
+      iext iext2extras imagegroups internet isapi java mmedia mixer office ogrelib opengl phone pop3 range richedit
       shellex sock speech support twain wnet xmlrpc xp
   )
   foreach(port IN LISTS ecc_integration_ports ecc_native_ports)

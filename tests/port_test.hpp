@@ -18,6 +18,7 @@ void openglTests();
 void dropTests();
 void directxTests();
 void mmediaTests();
+void mixerTests();
 void filmTests();
 void accordionTests();
 void iconvTests();
