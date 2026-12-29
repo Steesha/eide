@@ -520,6 +520,65 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         w.setProject(empty,{});
         check(w.editor()->currentUnit()=="执行","同时存在启动子程序和窗口事件时默认进入启动程序集");
     }
+    static void mouseNavigation(const Str &path) {
+        Workbench w;
+        w.symbols.settings=EditorSettings{};
+        w.open(path);w.show();flush();QApplication::setActiveWindow(&w);
+        auto code=w.editor();
+        auto edit=code->textEdit();
+        auto source=code->source();
+        auto hit=[](Editor *e,int n,const Str &word) {
+            auto edit=e->textEdit();
+            auto b=edit->document()->findBlockByNumber(n-1);
+            auto i=b.text().indexOf(word);
+            check(i>=0,"测试用标识符 "+word);
+            QTextCursor c(b);
+            c.setPosition(b.position()+i);
+            auto left=edit->cursorRect(c);
+            c.setPosition(c.position()+word.size());
+            return QPoint((left.x()+edit->cursorRect(c).x())/2,left.center().y());
+        };
+        auto jump=[&](QPlainTextEdit *target,QPoint pt) {
+            QTest::mouseClick(target->viewport(),Qt::LeftButton,Qt::ShiftModifier,pt);
+            QTest::mouseDClick(target->viewport(),Qt::LeftButton,Qt::ShiftModifier,pt);flush();
+        };
+        auto back=[&] {QTest::keyClick(w.editor()->textEdit(),Qt::Key_J,Qt::ControlModifier);flush();};
+        const Str call="生成问候语";
+        auto definition=[&] {
+            check(w.editor()!=code && w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 "+call),
+                  "Shift 双击跳到另一个源码文件中的实现");
+        };
+        code->go(5);flush();
+        auto point=hit(code,4,call);
+        jump(edit,point);definition();
+        auto other=w.editor();
+        jump(other->textEdit(),hit(other,6,"名字"));
+        check(other->textEdit()->textCursor().block().text().startsWith(".参数 名字"),"定位到当前子程序的参数");
+        back();
+        check(w.editor()==other && other->textEdit()->textCursor().blockNumber()==5,"跳回参数引用");
+        back();
+        check(w.editor()==code && code->currentWord()==call && !edit->textCursor().hasSelection(),"跳回调用位置并消除第一次按下产生的选区");
+        code->showSource(true);flush();
+        jump(edit,hit(code,4,call));definition();back();
+        check(w.editor()==code && code->currentIndex()==1,"源码视图也能跳转并返回");
+        code->showSource(false);code->go(4);code->execute(Editor::ExpandParameters);flush();
+        QTest::keyClick(edit,Qt::Key_Down);QTest::keyClick(edit,Qt::Key_Tab);flush();
+        auto arg=edit->inputMethodQuery(Qt::ImCursorRectangle).toRect().center()-edit->viewport()->pos();
+        arg.rx()+=edit->fontMetrics().horizontalAdvance(call)/2;
+        jump(edit,arg);definition();back();
+        check(w.editor()==code && code->location().argument==1 && code->currentWord()==call,"跳回展开参数中原来的词");
+        QTest::mouseClick(edit->viewport(),Qt::LeftButton,Qt::ControlModifier,arg);flush();
+        definition();back();
+        code->go(4);code->execute(Editor::ExpandParameters);flush();
+        jump(edit,hit(code,5,"再问候一次"));
+        check(w.editor()==code && w.history.isEmpty() && code->source()==source,"双击字符串不会跳转或修改程序");
+        QTest::mouseDClick(edit->viewport(),Qt::LeftButton,Qt::AltModifier,hit(code,4,call));flush();
+        auto marks=edit->extraSelections();
+        check(marks.size()==1 && marks[0].cursor.selectedText()==call,"Alt 双击高亮鼠标所指的单词");
+        QTest::mouseDClick(edit->viewport(),Qt::LeftButton,Qt::AltModifier,hit(code,4,call));flush();
+        check(edit->extraSelections().isEmpty(),"再次高亮时取消标记");
+        w.hide();
+    }
     static void searches(const Str &path) {
         Workbench w;
         w.symbols.settings=EditorSettings{};
@@ -772,6 +831,7 @@ public:
               encodeLegacy(decoded,libraryPath())==nested,"页号、父子关系和旧格式往返");
         pages.close();
         unitNavigation();
+        mouseNavigation(path);
         searches(path);
         Workbench w;
         w.symbols.settings=EditorSettings{};

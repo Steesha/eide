@@ -35,7 +35,7 @@ class Workbench:public QMainWindow {
     QAction *stepIntoAction=nullptr,*stepOverAction=nullptr,*stepOutAction=nullptr,*pauseAction=nullptr;
     QAction *breakpointAction=nullptr;
     QAction *deleteLineAction=nullptr;
-    struct Visit {Str file;int position;};
+    struct Visit {Str file;Editor::Location location;};
     QVector<Visit> history;
     QLocalServer debugServer;
     QPointer<QLocalSocket> debugSocket;

@@ -463,6 +463,15 @@ class Editor::Sheet final:public QPlainTextEdit {
         layout->requestUpdate();
         refreshGutter();viewport()->update();
     }
+    template<class F>
+    void marksIn(const Str &text,F paint) const {
+        if(highlighted.isEmpty()) return;
+        int at=0;
+        while((at=text.indexOf(highlighted,at,Qt::CaseInsensitive))>=0) {
+            paint(at,highlighted.size());
+            at+=highlighted.size();
+        }
+    }
     void paintText(QPainter &p,const Str &value,int x,const QRect &rect,int begin=-1) {
         auto c=textCursor();
         QTextLayout text(value,font());
@@ -474,6 +483,11 @@ class Editor::Sheet final:public QPlainTextEdit {
         line.setLineWidth(1e7);
         text.endLayout();
         QVector<QTextLayout::FormatRange> selected;
+        marksIn(value,[&](int start,int length) {
+            QTextCharFormat mark;
+            mark.setBackground(QColor("#fff07a"));
+            selected.append({start,length,mark});
+        });
         if(begin>=0 && c.hasSelection()) {
             int start=qBound(0,c.selectionStart()-begin,value.size()),end=qBound(start,c.selectionEnd()-begin,value.size());
             QTextCharFormat ink;
@@ -773,6 +787,11 @@ class Editor::Sheet final:public QPlainTextEdit {
             auto shown=col.value;
             if(focus && preediting) shown.insert(qBound(0,c.position()-begin,shown.size()),composing);
             p.save();p.setClipRect(rect.adjusted(1,1,-1,-1));
+            if(!selected) marksIn(shown,[&](int at,int length) {
+                int x=rect.left()+pad+fontMetrics().horizontalAdvance(shown.left(at));
+                int w=fontMetrics().horizontalAdvance(shown.mid(at,length));
+                p.fillRect(x,base-fontMetrics().ascent(),w,fontMetrics().height(),QColor("#fff07a"));
+            });
             p.drawText(rect.left()+pad,base,shown);
             p.restore();
             if(!selected && start<last) {
@@ -882,7 +901,72 @@ class Editor::Sheet final:public QPlainTextEdit {
         cursor.insertText(updated);
         locate(cursor.blockNumber(),i);
     }
+    // A gesture targets the glyph under the pointer. The first press of a
+    // Shift-double-click may already have selected text spanning many lines.
+    // Never resolve that selection or a neighbouring word in the whitespace.
+    static int characterAt(const QTextLine &line,qreal x) {
+        if(x<line.x() || x>=line.x()+line.horizontalAdvance()) return -1;
+        return line.xToCursor(x,QTextLine::CursorOnCharacter);
+    }
+    int projectedCharacter(const Str &value,int x) const {
+        if(x<0 || value.isEmpty()) return -1;
+        QTextLayout layout(value,font());
+        layout.beginLayout();
+        auto line=layout.createLine();
+        line.setLineWidth(1e7);
+        layout.endLayout();
+        return characterAt(line,x);
+    }
+    void wordGesture(QPoint pt,bool mark) {
+        closePopup();
+        anchor=dragField=-1;
+        auto b=blockAt(pt.y());
+        if(!b.isValid() || !area(b).contains(pt)) return;
+        int part=fieldAtPoint(b,pt.y());
+        int pos=-1;
+        auto text=b.text();
+        if(part>=0) {
+            auto &arg=BlockView::get(b)->rows.at(part);
+            auto offset=projectedCharacter(text.mid(arg.begin,arg.end-arg.begin),pt.x()-valueLeft(b,arg));
+            if(offset>=0) pos=arg.begin+offset;
+        } else if(auto r=row(b.blockNumber())) {
+            for(int i=0;i<r->columns.size();++i) {
+                auto rect=cell(b,*r,i);
+                if(!rect.contains(pt)) continue;
+                auto &col=r->columns[i];
+                if(col.check || col.title=="备 注") return;
+                auto offset=projectedCharacter(col.value,pt.x()-rect.left()-5);
+                if(offset>=0) pos=col.begin+offset;
+                break;
+            }
+        } else if(b.layout()->lineCount()) {
+            pos=characterAt(b.layout()->lineAt(0),pt.x()-contentOffset().x());
+        }
+        if(pos<0) return;
+        for(const auto &token:Lexer(text).all()) {
+            if(pos<token.offset || pos>=token.offset+token.length) continue;
+            if(token.kind!=TokenKind::Identifier && token.kind!=TokenKind::Boolean &&
+               token.kind!=TokenKind::Directive) return;
+            resetField();
+            QTextCursor cursor(b);
+            cursor.setPosition(b.position()+pos);
+            setTextCursor(cursor);
+            if(part>=0) showField(part,pos);
+            if(mark) highlightWord(token.spelling);
+            else definition();
+            return;
+        }
+    }
+    void highlightWord(const Str &word) {
+        highlighted=highlighted==word?Str{}:word;
+        setExecutionLine(executionLine);
+        viewport()->update();
+    }
     void mousePressEvent(QMouseEvent *e) override {
+        if(e->button()==Qt::LeftButton && (e->modifiers()&(Qt::ControlModifier|Qt::MetaModifier))) {
+            wordGesture(e->pos(),false);
+            return;
+        }
         closePopup();
         auto under=blockAt(e->y());
         int part=fieldAtPoint(under,e->y());
@@ -909,10 +993,6 @@ class Editor::Sheet final:public QPlainTextEdit {
             pos=hit(e->pos(),col,b);
         }
         anchor=-1;
-        if(e->button()==Qt::LeftButton && (e->modifiers()&(Qt::ControlModifier|Qt::MetaModifier))) {
-            QTextCursor c(document());
-            c.setPosition(pos);setTextCursor(c);definition();return;
-        }
         if(e->button()!=Qt::LeftButton || col<0) {
             QPlainTextEdit::mousePressEvent(e);
             if(e->button()==Qt::LeftButton) anchor=textCursor().anchor();
@@ -946,7 +1026,11 @@ class Editor::Sheet final:public QPlainTextEdit {
         QPlainTextEdit::mouseReleaseEvent(e);
     }
     void mouseDoubleClickEvent(QMouseEvent *e) override {
-        if(e->modifiers()&Qt::AltModifier) {execute(HighlightWord);return;}
+        if(e->button()==Qt::LeftButton) {
+            if(e->modifiers()&Qt::ShiftModifier) {wordGesture(e->pos(),false);return;}
+            if(e->modifiers()&Qt::AltModifier) {wordGesture(e->pos(),true);return;}
+            if(e->modifiers()&(Qt::ControlModifier|Qt::MetaModifier)) return;
+        }
         if(auto item=field()) {
             showField(activeField,item->begin);
             showField(activeField,item->end,true);
@@ -1517,7 +1601,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         relative("到下相关位置\tCtrl+Shift+↓",NextRelative);
         relative("到上一组件\tCtrl+Alt+↑",PreviousMethod);
         relative("到下一组件\tCtrl+Alt+↓",NextMethod);
-        item("跳转到定义处\tCtrl+B",[this]{definition();});
+        item("跳转到定义处\tCtrl+B / Ctrl+单击 / Shift+双击",[this]{definition();});
         item("跳回先前位置\tCtrl+J",[this]{if(owner->goBack) owner->goBack();});
         item("到对应窗口\tCtrl+U",[this]{if(owner->showForm) owner->showForm();});
         menu.addSeparator();
@@ -2086,11 +2170,7 @@ public:
             bookmarks.append(QTextCursor(b));
             gutter->update();return;
         }
-        if(action==HighlightWord) {
-            auto word=owner->currentWord();
-            highlighted=highlighted==word?Str{}:word;
-            setExecutionLine(executionLine);return;
-        }
+        if(action==HighlightWord) {highlightWord(owner->currentWord());return;}
         if(action==LastEdit) {
             if(!lastEdit.isNull()) {go(lastEdit.blockNumber()+1);setTextCursor(lastEdit);ensureCursorVisible();}
             return;
@@ -2143,6 +2223,18 @@ public:
                 return t.spelling;
         }
         return {};
+    }
+    Location location() const {
+        auto c=textCursor();
+        c.clearSelection();
+        return {c,c.position(),field()?activeField:-1};
+    }
+    void restoreArgument(int i) {
+        auto c=textCursor();
+        if(i<0 || i>=fieldCount(c.block())) return;
+        auto &item=BlockView::get(c.block())->rows.at(i);
+        if(c.positionInBlock()>=item.begin && c.positionInBlock()<=item.end)
+            showField(i,c.positionInBlock());
     }
     void goDisplayed(int line) {
         if(!raw) for(int i=0;i<rows.size();++i) if(rows[i].number==line) {go(i+1);return;}
@@ -2249,6 +2341,11 @@ void Editor::definition() {sheet->definition();}
 void Editor::execute(Action action) {sheet->execute(action);}
 void Editor::goDisplayed(int line) {commit();sheet->goDisplayed(line);}
 Str Editor::currentWord() const {return sheet->word();}
+Editor::Location Editor::location() const {return sheet->location();}
+void Editor::restore(const Location &where) {
+    selectRange(where.position(),0);
+    sheet->restoreArgument(where.argument);
+}
 void Editor::selectRange(int start,int length) {
     auto doc=sheet->document();
     start=qBound(0,start,doc->characterCount()-1);

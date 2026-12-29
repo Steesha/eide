@@ -37,6 +37,13 @@ public:
     void wrap(const Str &tag,bool convert=false);
     void goDisplayed(int line);
     void selectRange(int start,int length);
+    struct Location {
+        QTextCursor cursor;
+        int offset,argument;
+        int position() const {return cursor.isNull()?offset:cursor.position();}
+    };
+    Location location() const;
+    void restore(const Location &where);
     Str currentWord() const;
     QWidget *currentWidget() const;
     int currentIndex() const;

@@ -789,8 +789,10 @@ void Workbench::newProcedure() {
 }
 void Workbench::rememberPosition() {
     if(auto e=editor()) {
-        Visit pos{currentFile(),e->textEdit()->textCursor().position()};
-        if(!history.isEmpty() && history.last().file==pos.file && history.last().position==pos.position) return;
+        Visit pos{currentFile(),e->location()};
+        if(!history.isEmpty() && history.last().file==pos.file &&
+           history.last().location.position()==pos.location.position() &&
+           history.last().location.argument==pos.location.argument) return;
         history.append(pos);
         if(history.size()>128) history.removeFirst();
     }
@@ -800,7 +802,7 @@ void Workbench::returnToPosition() {
         auto visit=history.takeLast();
         if(!project.files.contains(visit.file)) continue;
         activate(visit.file);
-        if(auto e=editor()) e->selectRange(visit.position,0);
+        if(auto e=editor()) e->restore(visit.location);
         return;
     }
 }
