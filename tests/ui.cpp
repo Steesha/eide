@@ -1040,6 +1040,7 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         };
         auto jump=[&](QPlainTextEdit *target,QPoint pt) {
             QTest::mouseClick(target->viewport(),Qt::LeftButton,Qt::ShiftModifier,pt);
+            check(!target->textCursor().hasSelection(),"Shift 单击不从前一个插入点延伸选区");
             QTest::mouseDClick(target->viewport(),Qt::LeftButton,Qt::ShiftModifier,pt);flush();
         };
         auto back=[&] {QTest::keyClick(w.editor()->textEdit(),Qt::Key_J,Qt::ControlModifier);flush();};
@@ -1050,6 +1051,13 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         };
         code->go(5);flush();
         auto point=hit(code,4,call);
+        QTest::mouseMove(edit->viewport(),point);flush();
+        check(edit->viewport()->cursor().shape()==Qt::ArrowCursor,"代码编辑区默认使用箭头指针");
+        QTest::mouseClick(edit->viewport(),Qt::LeftButton,Qt::ShiftModifier,point);
+        check(!edit->textCursor().hasSelection() && code->currentWord()==call && w.history.isEmpty(),
+              "Shift 单击跨行移动光标，等待双击再跳转");
+        QTest::keyClick(edit,Qt::Key_Right,Qt::ShiftModifier);
+        check(edit->textCursor().selectedText().size()==1,"Shift 加方向键仍可选择字符");
         jump(edit,point);definition();
         auto other=w.editor();
         jump(other->textEdit(),hit(other,6,"名字"));
@@ -1057,7 +1065,7 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         back();
         check(w.editor()==other && other->textEdit()->textCursor().blockNumber()==5,"跳回参数引用");
         back();
-        check(w.editor()==code && code->currentWord()==call && !edit->textCursor().hasSelection(),"跳回调用位置并消除第一次按下产生的选区");
+        check(w.editor()==code && code->currentWord()==call && !edit->textCursor().hasSelection(),"跳回调用位置时光标未选中任何字符");
         code->showSource(true);flush();
         jump(edit,hit(code,4,call));definition();back();
         check(w.editor()==code && code->currentIndex()==1,"源码视图也能跳转并返回");

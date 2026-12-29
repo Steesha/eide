@@ -921,9 +921,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         cursor.insertText(updated);
         locate(cursor.blockNumber(),i);
     }
-    // A gesture targets the glyph under the pointer. The first press of a
-    // Shift-double-click may already have selected text spanning many lines.
-    // Never resolve that selection or a neighbouring word in the whitespace.
+    // Resolve the glyph under the pointer, never a neighbouring word in whitespace.
     static int characterAt(const QTextLine &line,qreal x) {
         if(x<line.x() || x>=line.x()+line.horizontalAdvance()) return -1;
         return line.xToCursor(x,QTextLine::CursorOnCharacter);
@@ -990,16 +988,17 @@ class Editor::Sheet final:public QPlainTextEdit {
         closePopup();
         auto under=blockAt(e->y());
         int part=fieldAtPoint(under,e->y());
-        bool extend=e->modifiers()&Qt::ShiftModifier;
-        if(!extend && field() && (under!=activeBlock || part!=activeField)) finishField();
+        // Shift+left is the first half of a jump gesture. Place the caret
+        // here, so neither a single click nor a slow double click selects
+        // everything back to the old caret. Keyboard selection is unchanged.
+        if(field() && (under!=activeBlock || part!=activeField)) finishField();
         if(part>=0 && part<fieldCount(under) && e->button()==Qt::LeftButton) {
             int pos=fieldHit(under,part,e->x());
-            bool keep=extend && under==activeBlock && part==activeField;
             if(under!=textCursor().block()) {
                 finishLine(false);
                 setTextCursor(QTextCursor(under));
             }
-            showField(part,pos,keep);
+            showField(part,pos);
             dragField=part;
             e->accept();
             return;
@@ -1008,20 +1007,25 @@ class Editor::Sheet final:public QPlainTextEdit {
         int col;
         QTextBlock b;
         int pos=hit(e->pos(),col,b);
-        if(!extend && pending && b!=textCursor().block()) {
+        if(pending && b!=textCursor().block()) {
             finishLine(false);
             pos=hit(e->pos(),col,b);
         }
         anchor=-1;
         if(e->button()!=Qt::LeftButton || col<0) {
-            QPlainTextEdit::mousePressEvent(e);
+            if(e->button()==Qt::LeftButton && (e->modifiers()&Qt::ShiftModifier)) {
+                QMouseEvent click(e->type(),e->localPos(),e->windowPos(),e->screenPos(),e->button(),
+                                  e->buttons(),e->modifiers()&~Qt::ShiftModifier,e->source());
+                QPlainTextEdit::mousePressEvent(&click);
+                e->setAccepted(click.isAccepted());
+            } else QPlainTextEdit::mousePressEvent(e);
             if(e->button()==Qt::LeftButton) anchor=textCursor().anchor();
             return;
         }
-        locate(b.blockNumber(),col,pos-b.position(),extend);
+        locate(b.blockNumber(),col,pos-b.position(),false);
         anchor=textCursor().anchor();
         auto r=row(b.blockNumber());
-        if(r && !extend && r->columns[col].check && e->y()>=cell(b,*r,col).top()) {
+        if(r && !(e->modifiers()&Qt::ShiftModifier) && r->columns[col].check && e->y()>=cell(b,*r,col).top()) {
             toggle(*r,col);
             anchor=-1;
         }
@@ -2098,6 +2102,7 @@ public:
     }
     Sheet(Editor *parent,CompletionIndex *index,const Str &text):QPlainTextEdit(parent),owner(parent),symbols(index) {
         setObjectName("source");setLineWrapMode(NoWrap);
+        viewport()->setCursor(Qt::ArrowCursor);
         setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
         setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
         setFont(sourceFont());
