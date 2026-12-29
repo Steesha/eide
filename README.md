@@ -4,7 +4,11 @@
 
 ## 构建与运行
 
-使用 C++17、CMake 3.20 以上、Qt 5.15（Widgets、Network、PrintSupport 和 Test）、Boost 头文件（Multiprecision 和 Math）以及带开发头文件和 CMake 配置的 LLVM。已用 macOS arm64 上的 LLVM 23、Debian arm64 和 Windows x64 上的 LLVM 19 构建。Boost 安装在其他位置时可传入 `-DECC_BOOST_INCLUDE_DIR=包含boost目录的路径`。Homebrew 安装的 `qt@5` 和 `llvm` 会自动被查找，其他路径可以用 `CMAKE_PREFIX_PATH`、`LLVM_DIR` 指定。
+使用 C++17、CMake 3.20 以上、Qt 5.15（Widgets、Network、PrintSupport、Sql、Xml，测试还需 Test）、Boost 头文件（Multiprecision 和 Math）以及带开发头文件和 CMake 配置的 LLVM。已用 macOS arm64 上的 LLVM 23、Debian arm64 和 Windows x64 上的 LLVM 19 构建。Boost 安装在其他位置时可传入 `-DECC_BOOST_INCLUDE_DIR=包含boost目录的路径`。Homebrew 安装的 `qt@5` 和 `llvm` 会自动被查找，其他路径可以用 `CMAKE_PREFIX_PATH`、`LLVM_DIR` 指定。
+
+SQLite 使用系统开发库，Windows 优先使用 SDK 中的 winsqlite3。Linux 需要 ICU 的 i18n 和 uc。Qt Multimedia、Gamepad、Linux 上的 Qt TextToSpeech 和 eSpeak NG 按安装情况启用。数据库连接实际可用的驱动还取决于 Qt 的 SQL 插件和本机已配置的驱动。
+
+Java 支持库可通过 `-DECC_JAVA_HOME=本机JDK目录` 指定与目标架构一致的 JDK，或用 `-DECC_WITH_JAVA=OFF` 关闭。构建时没有找到 JNI 和 JVM 时，调用者会收到对应的不可用说明。其他程序启动时不需要 JVM。
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -16,7 +20,7 @@ build/ecc run examples/循环求和/循环求和.eproj
 
 直接运行 `build/eide` 会进入空白工作区。可以拖入一个 `.eproj`、`.e`、`.ec`、`.ecc` 文件，或直接包含一个 `.eproj` 的文件夹。通过“程序 → 关闭项目”或 Ctrl+Shift+W 回到空白工作区。切换或关闭项目时会询问是否保存修改。
 
-macOS 也可打开 `build/易语言.app`。在 Finder 的“打开方式”中选取该应用即可直接打开 `.e`、`.ec`、`.ecc` 或 `.eproj`。再次打开当前文件会保留未保存的内容。开发构建使用本机的 Qt、LLVM 和 C++ 链接器。运行时需保留 `ecc` 同目录下的静态运行库。IDE 可切换表格式编辑和源码编辑，双击设计器中的控件进入事件子程序，F5 构建并运行当前编辑内容。
+macOS 也可打开 `build/易语言.app`。在 Finder 的“打开方式”中选取该应用即可直接打开 `.e`、`.ec`、`.ecc` 或 `.eproj`。再次打开当前文件会保留未保存的内容。开发构建使用本机的 Qt、LLVM 和 C++ 链接器。拷贝工具链时请一起保留与 `ecc` 配套的运行库、工程静态库、`EasyLanguageConfig.cmake` 和 `support/`。支持库源码和原生实现都从这里读取。IDE 可切换表格式编辑和源码编辑，双击设计器中的控件进入事件子程序，F5 构建并运行当前编辑内容。
 
 ## 从 CMake 构建易工程
 
@@ -43,10 +47,52 @@ add_test(NAME smoke COMMAND app)
 
 - `app` 是标准可执行目标，可使用 `target_sources`、`target_link_libraries`、`install` 等命令。CMake 负责链接，`ecc` 通过 LLVM 生成本机对象。目标名使用英文标识符，文件名可含中文和空格。交叉编译暂未支持。
 - `easy_add_module` 将可导出旧格式的模块生成到构建目录下的 `modules/<配置>`。用 `MODULES` 把生成的 `.ec` 传给程序，同名引用只在本次构建中替换。外部生成的其他文件可以通过 `DEPENDS` 加入构建依赖。
-- 两类目标都接受 `DEFINITIONS 特性=1`。给程序目标设宏还可用 `target_compile_definitions(app PRIVATE "跟踪=$<CONFIG:Debug>")`。易模块是自定义目标，可用 `set_property(TARGET math APPEND PROPERTY COMPILE_DEFINITIONS 特性=1)`。目标上的值优先于工程里的同名宏。
+- 程序、易模块和支持库都接受 `DEFINITIONS 特性=1`。给程序目标设宏还可用 `target_compile_definitions(app PRIVATE "跟踪=$<CONFIG:Debug>")`。易模块是自定义目标，可用 `set_property(TARGET math APPEND PROPERTY COMPILE_DEFINITIONS 特性=1)`。目标上的值优先于工程里的同名宏。
 - `cmake --build build/计算程序 --target app_ecc_check` 会先准备需要的模块，再按程序目标的宏做 LLVM 校验，跳过链接和运行。易模块的检查复用导出目标。
 - `ecc inputs 工程.eproj` 可查看构建输入。修改清单、源码、窗口、资源和间接模块会触发相应目标更新。编译粒度是整个易工程。配置阶段的 `ecc inputs --scan` 会额外扫描各分支写明的支持库。如果通过生成表达式动态生成库名，请用 `DEPENDS` 列出相关文件。
 - IDE 的“编译 → CMake”可创建脚本、配置、选目标、检查、构建或运行。每次操作前重新配置以核实目标和工程的对应关系。多个目标匹配时可从列表选择。手填的其他目标可单独构建，运行和检查只接受当前工程。已有脚本的源码目录和生成器可在“构建设置和目标”中指定。运行和断点调试使用 `easy_add_executable` 目标，调试选 Debug。勾选“本次打开期间用 CMake 检查、编译和运行”后常规检查、编译和运行快捷键也走 CMake。CMake 构建前会自动保存，关闭项目后恢复直接编译。打开工程不会执行构建脚本。
+
+## 用易语言编写支持库
+
+[源码支持库示例](examples/源码支持库/示例.eproj) 可直接在 IDE 中打开。它将混用 CRLF、CR、LF 的文本转成统一的 UTF-8 数据，再解码核对。换行处理在 [行尾.ecc](examples/源码支持库/可移植文本/行尾.ecc)，[编码.ecc](examples/源码支持库/可移植文本/编码.ecc) 通过 `.支持库 ePlatform` 调用共享的字符编码接口。应用只引用公开命令。
+
+```sh
+build/ecc run examples/源码支持库/示例.eproj
+cmake -S examples/源码支持库 -B build/text-demo -DEasyLanguage_DIR="$PWD/build"
+cmake --build build/text-demo --config Release
+ctest --test-dir build/text-demo -C Release --output-on-failure
+```
+
+新建支持库可以选择“程序 → 新建程序”里的支持库工程。将需要给调用方使用的子程序、数据类型或常量标为公开。在应用中选“插入 → 引用源码支持库”，选取该库的 `.eproj`。命令行的同一操作如下。
+
+```sh
+build/ecc new 工具库/工具库.eproj --support
+build/ecc new 应用/应用.eproj --console
+build/ecc add 应用/应用.eproj 工具库/工具库.eproj
+build/ecc check 应用/应用.eproj
+build/ecc cmake 应用/应用.eproj
+```
+
+应用的 `.eproj` 用 `"源码支持库": ["../工具库/工具库.eproj"]` 记录相对路径。CMake 能沿引用自动建立静态库目标。要设置目标名、编译宏或额外依赖，可以显式声明目标。两种引用指向同一个工程时只构建一份。
+
+```cmake
+find_package(EasyLanguage CONFIG REQUIRED)
+easy_add_support_library(portable_text PROJECT "可移植文本/可移植文本.eproj")
+easy_add_executable(text_demo PROJECT "示例.eproj" SUPPORT_LIBRARIES portable_text)
+```
+
+`portable_text_ecc_check` 和 `text_demo_ecc_check` 分别检查库和程序。应用的宏和库的宏各自在本工程内生效。命令行可用 `ecc check 应用.eproj --support 工具库.eproj` 临时加入引用。仅在 CMake 里指定的依赖不会改写工程，日常编辑建议同时在 `.eproj` 中保存引用。
+
+支持库工程可在 `命令平台` 和 `常量平台` 里限定单项功能。键分别为库内公开子程序的名字和公开常量名，值可填一个系统名或系统名数组。以下示例只让实际调用“查询盘符”的代码依赖 Windows。
+
+```json
+{
+  "命令平台": {"查询盘符": "Windows"},
+  "常量平台": {"桌面选项": ["Windows", "Linux"]}
+}
+```
+
+系统名可取 `Windows`、`Linux`、`macOS`。IDE 和 `ecc targets` 按激活的条件分支、实际使用的成员和依赖逐项检查。平台专用调用可以用 `#ifdef WINDOWS` 等指令包住。新写的源码支持库没有原版 FNE 的命令表，引用它的工程不能直接导出到旧格式。移植已有 FNE 时可按 [WNet](support/WNet/WNet.eproj) 的形式映射标识、原命令编号和成员类型。只在新版提供的方法应标记为扩展命令。
 
 ## 条件编译
 
@@ -141,6 +187,8 @@ build/ecc targets examples/条件编译与类/条件编译与类.eproj
 
 ## 在表格里写代码
 
+编辑区默认使用箭头指针。Shift+左键定位光标，拖动鼠标可选择文字。打开旧文件会恢复已收缩的子程序和缩略程序块。跳到隐藏的语句时，编辑器会展开包住该行的范围。切换文本视图可以直接查看完整内容。
+
 声明表、语句和展开的参数共用一份可连续编辑的文档。打开 [窗口问候](examples/窗口问候/窗口问候.eproj)，在窗口程序集的子程序内试写 `bq1.bt = "1"`。输入 `bq1.` 时会出现标签组件的成员，接着输入 `bt` 可选中标题。回车得到 `标签1.标题 ＝ “1”`。输入 `bq1.ks=jia` 可得到 `标签1.可视 ＝ 假`。字符串和注释里的缩写原样保留。
 
 子程序和参数共用一张声明表，参数名或备注变长、缩短时，上下列宽一起调整。回车添加参数，Tab 换列，点击或按空格切换参考、可空、数组。局部变量单独成表。源代码和宏预览优先使用宋体，macOS 可使用简宋。Linux 建议安装 Noto Serif CJK SC。英文、数字和中文引号按字形原有间距排版。
@@ -158,7 +206,7 @@ build/ecc targets examples/条件编译与类/条件编译与类.eproj
 | Ins、F10 | 在语句区插行、删行。在可变参数中插入和删除项，最后一项回车追加。固定参数按 F10 清空。调试暂停时 F10 单步执行 |
 | Ctrl+L、Ctrl+G、Ctrl+N | 加入局部变量、全局变量、当前单元。声明表内用 Tab 换列 |
 | Ctrl+K、Ctrl+M | 屏蔽、解除屏蔽选中的语句 |
-| Shift+双击、Ctrl+单击、Ctrl+B 或 F12 | 跳到子程序实现或声明。支持表格、语句、展开参数和纯文本源码 |
+| Shift+双击、Ctrl+单击、Ctrl+B 或 F12 | 跳到子程序、支持库实现或声明。支持表格、语句、展开参数和纯文本源码 |
 | Ctrl+J | 跳回原位置，保留展开参数中的光标 |
 | Alt+双击或 Ctrl+Q | 高亮当前词，再次操作取消高亮 |
 | Ctrl+F6、F6、Shift+F6 | 切换书签、到下一书签、到上一书签 |
@@ -205,6 +253,27 @@ build/ecc verify installed/e --disk
 `verify --disk` 在临时目录写入每个工程，从磁盘重新加载，再脱离原支持库写出二进制并逐字节比较。原安装目录可放在 `installed/e`，也可设置 `ECC_LIB` 指向含 `krnln.fne` 的支持库目录。解析器静态读取 FNE 的 SDK 表，不加载其中的 DLL 代码。安装包、图标和原版示例均不随源码分发。
 
 ## 支持库、模块与编译平台
+
+### 跳到实现
+
+在调用处按 **Shift+双击**、**Ctrl+单击** 或 **Ctrl+B**，也可从“支持库”树查看实现。以 [示例](examples/源码支持库/启动.ecc) 的 `编码为UTF8行` 为例，先进入库的公开子程序，再点其中的 `统一行尾` 查看库内私有方法，或点 `系统编码文本` 查看共享平台层的 C++ 实现。**Ctrl+J** 逐层返回调用位置。库的引用页只读。要编辑库，请直接打开相应的支持库工程。
+
+内置命令可定位到编译器分支、运行库入口或控件的具体分派分支。在只读的原生源码中也可以查看随当前工具链提供的头文件和能够唯一定位的辅助函数。只有二进制接口、目标有歧义或实现与当前接口不符时，IDE 会保留接口和帮助。原版适用系统和当前移植的限制分开显示。
+
+### 查看接入范围
+
+```sh
+build/ecc ports
+build/ecc ports installed/e/lib
+build/ecc library support/WNet/WNet.eproj --json
+build/ecc targets examples/源码支持库/示例.eproj
+```
+
+`ports` 展示当前工具链注册的库，给出原版目录时逐个读取其中的 FNE 接口。直接绑定命令数包含易语言源码命令。控件还会通过命令分派处理方法，核心命令也可能由编译器直接实现。已接入的库仍可能有未实现的命令。用 `--json` 可查看已知的不可用项和平台条件，`library --json` 还会按编号列出源码位置。
+
+例如 `WNet` 在 Windows 上可以查询指定的已映射盘符，扩展方法“拆分资源路径”在三平台只处理字符串。`eDB` 能离线读写平面 XML 和 ADTG 行集，嵌套行集和 OLE 对象暂不支持。`btdownload` 提供离线 v1 元数据读取和单文件制作。`PhoneCortrol` 可使用调用方提供的本地 PCM 音片，电话线路功能尚未接入。`Javalib` 仅开放已适配的 JDK 类型和方法。
+
+### 定位依赖
 
 打开旧工程时，导入器先查找支持库和包装库接口，用它们恢复源码里的命令和类型名。缺少库或易模块时，IDE 会列出依赖并允许定位相应文件。可以先关闭对话框继续阅读和编辑。命令行用 `build/ecc targets 工程.eproj` 查看依赖、原生目标和能否导出旧格式，用 `build/ecc check 工程.eproj` 检查当前平台的编译语义。
 

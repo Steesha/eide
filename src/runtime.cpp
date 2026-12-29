@@ -10,7 +10,7 @@
 #include <random>
 #include <vector>
 #ifdef Q_OS_WIN
-#include <qt_windows.h>
+#include "platform/localfile_win.hpp"
 #include <fcntl.h>
 #include <io.h>
 #else
@@ -25,6 +25,7 @@
 #include "libs/extra.hpp"
 #include "libs/extensions.hpp"
 #include "libs/editbox.hpp"
+#include "libs/range.hpp"
 #include "libs/lists.hpp"
 #include "libs/items.hpp"
 #include "libs/window.hpp"
@@ -204,10 +205,7 @@ QString Interface::read(const QString &name,const QString &key) {
     if(key=="禁止") return w->isEnabled()?"假":"真";
     if(key=="标记") return w->property("tag").toString();
     if(key=="选中" && qobject_cast<QAbstractButton*>(w)) return qobject_cast<QAbstractButton*>(w)->isChecked()?"真":"假";
-    if(key=="位置") {
-        if(auto x=qobject_cast<QAbstractSlider*>(w)) return QString::number(x->value());
-        if(auto x=qobject_cast<QProgressBar*>(w)) return QString::number(x->value());
-    }
+    if(auto x=dynamic_cast<range::Properties*>(w)) if(auto value=x->read(key)) return *value;
     if(key=="标题" || key=="内容") {
         if(w->isWindow()) return w->windowTitle();
         if(auto x=qobject_cast<QLabel*>(w)) return x->text();
@@ -264,10 +262,7 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
     if(key=="禁止") return w->setDisabled(yes);
     if(key=="标记") {w->setProperty("tag",s);return;}
     if(key=="选中") if(auto x=qobject_cast<QAbstractButton*>(w)) return x->setChecked(yes);
-    if(key=="位置") {
-        if(auto x=qobject_cast<QAbstractSlider*>(w)) return x->setValue(s.toInt());
-        if(auto x=qobject_cast<QProgressBar*>(w)) return x->setValue(s.toInt());
-    }
+    if(auto x=dynamic_cast<range::Properties*>(w);x && x->write(key,s)) return;
     if(key=="标题" || key=="内容") {
         if(w->isWindow()) return w->setWindowTitle(s);
         if(auto x=qobject_cast<QLabel*>(w)) return x->setText(s);
@@ -453,13 +448,24 @@ i32 e_run_command(Object *command,i32 wait,i32 display) {
     return child.waitForStarted() && child.waitForFinished(-1);
 }
 Object *e_file_read(Object *path) {
-    QFile f(QDir::fromNativeSeparators(str(path).replace('\\','/')));
-    if(!f.open(QIODevice::ReadOnly) || f.size()>512*1024*1024) return new Text({});
+    constexpr int limit=512*1024*1024;
+    auto filename=str(path).replace('\\','/');
+#ifdef Q_OS_WIN
+    if(filename.endsWith(".lnk",Qt::CaseInsensitive))
+        return new Text(winfile::readLocal(winfile::localPath(filename),limit));
+#endif
+    QFile f(filename);
+    if(!f.open(QIODevice::ReadOnly) || f.size()>limit) return new Text({});
     return new Text(f.readAll());
 }
 i32 e_file_write(Object *path,Object *data) {
-    QSaveFile f(str(path).replace('\\','/'));
+    auto filename=str(path).replace('\\','/');
     auto content=bytes(data);
+#ifdef Q_OS_WIN
+    if(filename.endsWith(".lnk",Qt::CaseInsensitive))
+        return winfile::saveShortcut(filename,content);
+#endif
+    QSaveFile f(filename);
     return f.open(QIODevice::WriteOnly) && f.write(content)==content.size() && f.commit();
 }
 Object *e_retain(Object *o) {return retain(o);}
@@ -675,6 +681,18 @@ Object *e_array(i32 managed,i32 count,i32 *dims,Object *(*make)()) {
     a->resize(false,count,dims);
     return a;
 }
+void e_append_texts(Array *dest,Object *value,i32 array) {
+    // dest is a fresh one-dimensional temporary. Retain its elements before
+    // evaluating another argument, which may change the source variable.
+    const auto input=array?static_cast<const Array*>(value):nullptr;
+    const auto count=input?input->data.size():size_t(!array);
+    if(dest->data.size()+count>32000000) error("文本数组成员数超出范围");
+    auto start=dest->data.size();
+    dest->data.resize(start+count);
+    for(size_t n=0;n<count;++n)
+        dest->data[start+n].object=retain(input?input->data[n].object:value);
+    dest->dims[0]=i32(dest->data.size());
+}
 Object *e_array_bytes(Object *object,i32 width,i32 boolean) {
     auto a=static_cast<Array*>(object);
     if(!a) return nullptr;
@@ -848,10 +866,7 @@ static void constructControl(const QString &name) {
     else if(kind=="选择框") control=new QCheckBox(title,w);
     else if(kind=="单选框") control=new QRadioButton(title,w);
     else if(kind=="分组框") control=new QGroupBox(title,w);
-    else if(kind=="进度条") control=new QProgressBar(w);
-    else if(kind=="滑块条") control=new QSlider(Qt::Horizontal,w);
-    else if(kind=="横向滚动条" || kind=="纵向滚动条")
-        control=new QScrollBar(kind=="横向滚动条"?Qt::Horizontal:Qt::Vertical,w);
+    else if(range::supports(kind)) control=range::make(kind,c,w);
     else if(kind=="画板") control=new Canvas(c,w);
     else if(kind=="打印机") control=new Printer(c,w,ui.options);
     else if(kind=="颜色选择器") {
@@ -891,6 +906,7 @@ static void constructControl(const QString &name) {
     if((kind=="按钮" || kind=="选择框" || kind=="单选框") && c.contains("图片"))
         setPictureData(control,"图片",QByteArray::fromBase64(c["图片"].toString().toLatin1()));
     control->setHidden(design.temporary || kind=="打印机" || kind=="超级菜单" || kind=="脚本组件" ||
+        kind=="客户" || kind=="服务器" || kind=="数据报" ||
         kind=="通用提供者" || kind=="数据库提供者" || kind=="外部数据提供者" || kind=="通用对话框" || kind=="动画物体" || !c["可视"].toBool(true));
     control->setDisabled(c["禁止"].toBool(false));
     if(auto b=qobject_cast<QAbstractButton*>(control)) b->setChecked(c["选中"].toBool(false));
@@ -1045,6 +1061,7 @@ static void bindEvent(const QString &name,const QString &evt,EventHandler handle
     error("无法绑定事件 "+name+"."+evt);
 }
 const char *e_event_source() {return ui.dispatch.current();}
+i32 e_same_native(const NativeObject *a,const NativeObject *b) {return a==b || (a && b && a->same(b));}
 i32 e_same_widget(const char *a,const char *b) {return a==b || (a && b && std::strcmp(a,b)==0);}
 i32 e_transfer(const char *source,const char *destination) {
     if(!source) return 0;
@@ -1301,7 +1318,7 @@ Object *e_list_selection(const char *name) {
     return rowIndices(listCommand(ui.get(QString::fromUtf8(name)),254,0,{},0).toList());
 }
 ComponentValue *e_box(const void *slot,i32 type) {
-    return new ComponentValue(readValue(slot,type));
+    return new ComponentValue(typedValue(slot,type));
 }
 ComponentValue *e_box_record(const Record *record,const char *layout) {
     if(!record || record->fields.size()!=std::strlen(layout)) error("组件参数的记录格式不匹配");
@@ -1328,7 +1345,7 @@ static QVariant callItem(const char *target,i32 op,const char *tags,const i32 *n
         case 'R':
         case '-':args<<QVariant{};break;
         case 'i':args<<numbers[i];break;
-        case 't':args<<readValue(refs[i],numbers[i]);break;
+        case 't':args<<typedValue(refs[i],numbers[i]);break;
         case 'o':
             if(!dynamic_cast<NativeObject*>(refs[i])) error("组件方法需要支持库对象");
             Q_FALLTHROUGH();

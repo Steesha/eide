@@ -1,6 +1,7 @@
 #include "extensions.hpp"
 #include "script.hpp"
 #include "datasource.hpp"
+#include "endpoints.hpp"
 #include "oa.hpp"
 #include "extmenu.hpp"
 #include "../platform/capture.hpp"
@@ -27,6 +28,7 @@ namespace e::rt {
 namespace {
 const Extension implementations[]{
     {makeScript,readScript,writeScript,bindScript,scriptCommand},
+    {makeEndpoints,readEndpoints,writeEndpoints,bindEndpoints,endpointsCommand},
     {makeDataSource,readDataSource,writeDataSource,bindDataSource,dataSourceCommand},
     {makeOA,readOA,writeOA,bindOA,oaCommand},
     {makeCapture,readCapture,writeCapture,bindCapture,captureCommand},

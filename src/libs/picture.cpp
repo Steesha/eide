@@ -4,6 +4,15 @@
 #include <memory>
 
 namespace e::rt {
+const QJsonObject &labelDefaults() {
+    static const QJsonObject defaults{
+        {"效果",0},{"边框",0},{"渐变边框宽度",8},{"渐变边框颜色1",0x808080},
+        {"渐变边框颜色2",0xffffff},{"渐变边框颜色3",0x808080},{"文本颜色",0},
+        {"背景颜色",defaultColor},{"底图方式",1},{"渐变背景方式",0},
+        {"渐变背景颜色1",0x808080},{"渐变背景颜色2",0xffffff},{"渐变背景颜色3",0x808080},
+        {"横向对齐方式",1},{"纵向对齐方式",1},{"是否自动折行",false}};
+    return defaults;
+}
 namespace {
 void border(QFrame *widget,int style) {
     widget->setFrameShape(style==0?QFrame::NoFrame:style==5?QFrame::Box:QFrame::Panel);
@@ -12,17 +21,40 @@ void border(QFrame *widget,int style) {
 }
 class Label final:public QLabel {
     QImage image;
+    QShortcut *accelerator=nullptr;
     void align() {
         int x=attrs["横向对齐方式"].toInt(),y=attrs["纵向对齐方式"].toInt();
         setAlignment((x==1?Qt::AlignHCenter:x==2?Qt::AlignRight:Qt::AlignLeft)|
                      (y==1?Qt::AlignVCenter:y==2?Qt::AlignBottom:Qt::AlignTop));
     }
+    int gradientFrame(QPainter &p) const {
+        int depth=qBound(0,attrs["渐变边框宽度"].toInt(),qMin(width(),height())/2);
+        if(!depth) return 0;
+        QRectF outer(rect()),inner=outer.adjusted(depth,depth,-depth,-depth);
+        QPointF a[]{outer.topLeft(),outer.topRight(),outer.bottomRight(),outer.bottomLeft()};
+        QPointF b[]{inner.topLeft(),inner.topRight(),inner.bottomRight(),inner.bottomLeft()};
+        p.setPen(Qt::NoPen);
+        for(int i=0;i<4;++i) {
+            int j=(i+1)%4;
+            QLinearGradient fill((a[i]+a[j])/2,(b[i]+b[j])/2);
+            for(int k=0;k<3;++k)
+                fill.setColorAt(k*.5,rgbOf(attrs["渐变边框颜色"+QString::number(k+1)].toInt()));
+            p.setBrush(fill);
+            QPointF side[]{a[i],a[j],b[j],b[i]};
+            p.drawPolygon(side,4);
+        }
+        return depth;
+    }
 public:
     QJsonObject attrs;
     QByteArray raw;
-    explicit Label(const QJsonObject &c,QWidget *parent):QLabel(c["标题"].toString(),parent),attrs(c) {
+    explicit Label(const QJsonObject &c,QWidget *parent):QLabel(parent),attrs(c) {
+        const auto &defaults=labelDefaults();
+        for(auto it=defaults.begin();it!=defaults.end();++it)
+            if(!attrs.contains(it.key())) attrs[it.key()]=it.value();
         setTextFormat(Qt::PlainText);
-        setWordWrap(c["是否自动折行"].toBool(true));
+        caption(c["标题"].toString());
+        setWordWrap(attrs["是否自动折行"].toBool());
         load(QByteArray::fromBase64(c["底图"].toString().toLatin1()));
         style();
     }
@@ -31,19 +63,50 @@ public:
         image=decodeImage(raw);
         update();
     }
+    void caption(const QString &value) {
+        setText(value);
+        if(accelerator) accelerator->setKey({});
+        // macOS disables QLabel's automatic ampersand accelerators. Keep the
+        // Windows Alt+letter convention local to this window in that case.
+        if(!QKeySequence::mnemonic(value).isEmpty()) return;
+        for(int i=0;i+1<value.size();++i) {
+            if(value.at(i)!='&') continue;
+            auto letter=value.at(++i).toUpper();
+            if(letter=='&') continue;
+            if(!letter.isLetterOrNumber()) break;
+            if(!accelerator) {
+                accelerator=new QShortcut(this);
+                connect(accelerator,&QShortcut::activated,this,[this] {
+                    if(auto next=buddy()) next->setFocus(Qt::ShortcutFocusReason);
+                });
+            }
+            accelerator->setKey(QKeySequence(Qt::ALT|int(letter.unicode())));
+            break;
+        }
+    }
     void style() {
         auto p=palette();
         p.setColor(QPalette::WindowText,rgbOf(attrs["文本颜色"].toInt(0)));
         setPalette(p);
         align();
         auto edge=attrs["边框"].toInt();
-        border(this,edge>=0 && edge<=6?edge:0);
+        border(this,edge>=0 && edge<6?edge:0);
         update();
     }
 protected:
-    void paintEvent(QPaintEvent *e) override {
-        if(attrs["效果"].toInt()!=4) {
-            QPainter p(this);
+    void showEvent(QShowEvent *event) override {
+        // A caption mnemonic transfers focus to the next tab stop.
+        for(auto w=nextInFocusChain();w!=this;w=w->nextInFocusChain())
+            if((w->focusPolicy()&Qt::TabFocus) && w->isEnabled() && !w->isHidden()) {
+                setBuddy(w);
+                break;
+            }
+        QLabel::showEvent(event);
+    }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        int effect=attrs["效果"].toInt();
+        if(effect!=4) {
             auto bg=attrs["背景颜色"].toInt(defaultColor);
             if(bg>=0) p.fillRect(rect(),rgbOf(bg));
             auto d=attrs["渐变背景方式"].toInt();
@@ -66,13 +129,27 @@ protected:
                 p.fillRect(rect(),fill);
             }
         }
-        QLabel::paintEvent(e);
+        auto area=contentsRect();
+        if(attrs["边框"].toInt()==6) {
+            int margin=gradientFrame(p);
+            area.adjust(margin,margin,-margin,-margin);
+        } else drawFrame(&p);
+        if(area.isEmpty()) return;
+        p.setClipRect(area,Qt::IntersectClip);
+        int flags=alignment()|Qt::TextShowMnemonic;
+        if(wordWrap()) flags=(flags&~Qt::AlignVertical_Mask)|Qt::AlignTop|Qt::TextWordWrap;
+        auto caption=QString(text()).replace("\r\n","\n");
+        auto ink=palette().color(isEnabled()?QPalette::Active:QPalette::Disabled,QPalette::WindowText);
+        if(effect==1 || effect==2 || effect==3) {
+            p.setPen(effect==1?palette().light().color():palette().dark().color());
+            int offset=effect==3?2:1;
+            p.drawText(area.translated(offset,offset),flags,caption);
+            if(effect==2) ink=palette().light().color();
+        }
+        p.setPen(ink);
+        p.drawText(area,flags,caption);
     }
 };
-bool labelField(const QString &key) {
-    static const QStringList names=QString("效果 边框 文本颜色 背景颜色 底图方式 渐变背景方式 渐变背景颜色1 渐变背景颜色2 渐变背景颜色3 横向对齐方式 纵向对齐方式").split(' ');
-    return names.contains(key);
-}
 class Picture final:public QFrame {
     QBuffer buffer;
     std::unique_ptr<QMovie> movie;
@@ -213,7 +290,7 @@ QWidget *makePicture(const QString &kind,const QJsonObject &c,QWidget *parent,bo
 std::optional<QString> pictureProperty(QObject *obj,const QString &name) {
     if(auto label=dynamic_cast<Label*>(obj)) {
         if(name=="是否自动折行") return label->wordWrap()?"真":"假";
-        if(labelField(name)) return QString::number(label->attrs[name].toInt());
+        if(labelDefaults().contains(name)) return QString::number(label->attrs[name].toInt());
     }
     if(auto pic=dynamic_cast<Picture*>(obj)) {
         if(name=="显示方式") return QString::number(pic->mode);
@@ -233,8 +310,13 @@ std::optional<QString> pictureProperty(QObject *obj,const QString &name) {
 }
 bool setPictureProperty(QObject *obj,const QString &name,const QString &value) {
     if(auto label=dynamic_cast<Label*>(obj)) {
-        if(name=="是否自动折行") label->setWordWrap(value=="真" || value.toInt());
-        else if(labelField(name)) {label->attrs[name]=value.toInt();label->style();}
+        if(name=="标题") label->caption(value);
+        else if(name=="是否自动折行") label->setWordWrap(value=="真" || value.toInt());
+        else if(labelDefaults().contains(name)) {
+            int n=value.toInt();
+            label->attrs[name]=name=="渐变边框宽度" && n<2?5:n;
+            label->style();
+        }
         else return false;
         return true;
     }

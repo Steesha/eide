@@ -425,7 +425,8 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
                 omitted.push_back(local);
             }
         } else {
-            auto arg=p.t==Binary?binaryLiteral(x):convert(expr(x),p.t);
+            auto arg=p.t==Binary?binaryLiteral(x):
+                     p.t==Dynamic && x.kind==Expr::Array?convert(binaryLiteral(x),Dynamic):convert(expr(x),p.t);
             require(arg.elem==p.elem,"数组参数类型不符合 "+p.name);
             values.push_back(copyValue(arg).v);
         }
@@ -663,6 +664,7 @@ Bytes compile(const Project &project,Output kind,bool debug) {
 Toolchain toolchain(bool debug) {
     Toolchain kit;
     kit.runtime=QCoreApplication::applicationDirPath()+"/"+ECC_RT;
+    kit.libraries<<QCoreApplication::applicationDirPath()+"/"+ECC_PROJECT;
     kit.libraries<<Str(ECC_QT_PRINT)<<Str(ECC_SQLITE)<<Str(ECC_QT_SQL)<<Str(ECC_QT_XML);
     Q_UNUSED(debug)
     kit.libraries<<Str(ECC_QT_NETWORK);
@@ -686,7 +688,7 @@ Toolchain toolchain(bool debug) {
 #endif
     kit.libraries<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE);
 #ifdef Q_OS_WIN
-    kit.libraries<<"user32.lib"<<"shell32.lib"<<"ole32.lib"<<"uuid.lib"<<"advapi32.lib"<<"sapi.lib";
+    kit.libraries<<"user32.lib"<<"shell32.lib"<<"ole32.lib"<<"uuid.lib"<<"advapi32.lib"<<"sapi.lib"<<"mpr.lib";
 #else
     QDir folder=QFileInfo(ECC_QT_CORE).absoluteDir();
 #ifdef Q_OS_MACOS

@@ -628,7 +628,7 @@ void Workbench::navigate(const Symbol &s) {
     auto page=currentFile();
     if(libraryPages.contains(page) && !s.file.isEmpty() && QFileInfo(s.file).isAbsolute()) {
         auto entry=libraryProjects.value(page);
-        if(entry.isEmpty()) return;
+        if(entry.isEmpty() && s.nativeName.isEmpty()) return;
         try {openImplementation(s.file,libraryOrigins.value(page),s.line,entry,&s);}
         catch(const Error &e) {showInfo(s.description()+"\n\n"+e.message);}
         return;
@@ -689,6 +689,7 @@ void Workbench::activate(const Str &file,int line) {
             page=d;
         } else if(project.editableSources().contains(file)) {
             auto e=new Editor(file,utf8(project.files.value(file)),&symbols);
+            e->restoreFolds(legacyFolds(project,file));
             e->setBreakpoints(breakpoints.value(file));
             e->setBreakpointConditions(conditions.value(file));
             e->setBookmarks(savedBookmarks.take(file));

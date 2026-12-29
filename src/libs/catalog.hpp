@@ -25,12 +25,16 @@ struct Catalog : Library {
     }
     void command(int ordinal,const char *name,const char *symbol,Id result,
                  std::initializer_list<Parameter> args={},const char *description="") {
+        require(ordinal>=0 && ordinal<commands.size(),this->name+" 命令编号越界 "+Str::number(ordinal));
+        if(this->name=="ePlatform" && !commands.at(ordinal).isEmpty())
+            fail("平台命令编号 "+Str::number(ordinal)+" 重复，已有 "+commands.at(ordinal)+"，无法注册 "+name);
         Signature sig;
         sig.abi.emplace();
         sig.abi->result=result;
         auto typeName=[&](Id id) {
             if(id && id<=Id(types.size())) return types.value(int(id)-1);
             if(id==0x80000000) return Str("通用型");
+            if(id==0x80000008) return Str("语句");
             if(id==0x10004) return Str("字体");
             return basicType(id);
         };

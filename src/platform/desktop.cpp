@@ -3,7 +3,7 @@
 #include <QtPrintSupport/QPrinterInfo>
 #include <cmath>
 #ifdef Q_OS_WIN
-#include <qt_windows.h>
+#include "localfile_win.hpp"
 #endif
 
 using namespace e::rt;
@@ -25,19 +25,18 @@ Object *stringArray(const QStringList &values) {
     return out;
 }
 QSize imageExtent(QString path) {
+#ifdef Q_OS_WIN
+    path=winfile::localPath(path);
+    if(path.isEmpty() || path.endsWith(".lnk",Qt::CaseInsensitive)) return {};
+#else
     path=QDir::fromNativeSeparators(path);
     if(path.isEmpty() || path.contains(QChar::Null) || path.contains("://") ||
        path.startsWith("//") || path.startsWith(':')) return {};
     QFileInfo info(path);
-#ifdef Q_OS_WIN
-    auto absolute=QDir::fromNativeSeparators(info.absoluteFilePath());
-    if(absolute.size()<3 || absolute.mid(1,2)!=":/" || absolute.mid(2).contains(':')) return {};
-    auto root=QDir::toNativeSeparators(absolute.left(3)).toStdWString();
-    auto drive=GetDriveTypeW(root.c_str());
-    if(drive!=DRIVE_FIXED && drive!=DRIVE_RAMDISK && drive!=DRIVE_REMOVABLE) return {};
-#endif
     if(!info.isFile() || info.isSymLink()) return {};
-    QFile file(info.absoluteFilePath());
+    path=info.absoluteFilePath();
+#endif
+    QFile file(path);
     if(!file.open(QIODevice::ReadOnly)) return {};
     auto header=file.peek(12);
     QByteArray format;

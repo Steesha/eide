@@ -157,7 +157,11 @@ void ModuleImports::sections(List &order,const Source &src,const State &st,const
     // changed. Old projects can include unknown IDs, zeroes or duplicates.
     QSet<Id> removed;
     for(auto row:originalUnits) {
-        auto n=id(row.toObject()["编号"]);
+        const auto unit=row.toObject();
+        // A new source project may store only method folding preferences.
+        // Such a unit has no previous class ID to remove.
+        if(row.isObject() && !unit.contains("编号")) continue;
+        auto n=id(unit["编号"]);
         if((n>>24)==0x49) removed.insert(n);
     }
     QMap<Id,Id> flags,changed;

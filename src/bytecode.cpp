@@ -172,6 +172,7 @@ Id Symbols::propertyType(Id owner,Id member) const {
     int lib=int(owner>>16)-1;
     if(lib<0 || lib>=libs.size() || !member) return 0;
     auto type=libs[lib].propTypes.value(owner&65535).value(int(member-1));
+    if(type.endsWith("[]")) type.chop(2);
     if(type.isEmpty()) return 0;
     if(type=="字体") return 0x10004;
     auto id=basicId(type);
@@ -450,7 +451,7 @@ struct Decoder {
         return x;
     }
     Str note,source;
-    int flags=0,zeroComment=0;
+    int flags=0,zeroComment=0,foldEnd=-1;
     Expr call(bool statement) {
         auto cmd=r.u32();
         int lib=qint16(r.u16());
@@ -468,6 +469,9 @@ struct Decoder {
         if(statement) {
             note=comment; source=original; flags=state;
             zeroComment=note.isEmpty()?commentBytes:0;
+            // A folded selection is a comment record. In that one case
+            // the command field stores the length of the following bytecode.
+            foldEnd=(lib==-1 && (state&8) && cmd && cmd<=Id(r.left()))?r.pos+int(cmd):-1;
         }
         if(lib==-1) return {};
         if(lib==0 && object.empty()) {
@@ -528,6 +532,7 @@ struct LegacyGuards {
 QVector<Str> Code::decode(const Symbols &symbols,Stats &stats,List &attributes,QSet<int> &x86Lines) const {
     Decoder d(data,symbols);
     LegacyGuards guards;
+    QMap<int,QVector<int>> folded;
     auto offsets=numbers(lines);
     QVector<Str> out;
     int indent=0;
@@ -535,7 +540,18 @@ QVector<Str> Code::decode(const Symbols &symbols,Stats &stats,List &attributes,Q
         if(s.isEmpty()) out.append(Str{});
         else out.append(Str(4*qBound(0,indent,96),' ')+s);
     };
+    // Store a source span only for an exact instruction boundary. The old
+    // file's raw offsets remain recoverable by the normal bytecode patches.
+    auto finishFolds=[&] {
+        if(folded.isEmpty() || !folded.contains(d.r.pos)) return;
+        for(int index:folded.take(d.r.pos)) {
+            auto attr=attributes.at(index).toArray();
+            int count=out.size()-attr.at(0).toInt()-1;
+            if(count>0) {attr.append(count);attributes[index]=attr;}
+        }
+    };
     while(d.r.left()) {
+        finishFolds();
         int start=d.r.pos;
         int op=d.r.u8();
         switch(op) {
@@ -559,6 +575,7 @@ QVector<Str> Code::decode(const Symbols &symbols,Stats &stats,List &attributes,Q
             d.x86Only=false;
             auto statement=d.call(true);
             auto extra=d.flags&~32;
+            if(d.foldEnd>=0 && op==0x6a) folded[d.foldEnd].append(attributes.size());
             if(extra || d.zeroComment) attributes.append(List{out.size(),extra,d.zeroComment});
             Str line=statement.format();
             if(!d.source.isEmpty()) {
@@ -581,6 +598,7 @@ QVector<Str> Code::decode(const Symbols &symbols,Stats &stats,List &attributes,Q
             d.r.pos=until>start?until:data.size();
         }
     }
+    finishFolds();
     guards.finish(out.size(),x86Lines);
     stats.x86Statements+=guards.hits;
     return out;
@@ -829,21 +847,36 @@ Code Code::encode(const QVector<Line> &lines,const Symbols &symbols,const List &
     Encoder enc(symbols);
     int next=0;
     qint64 total=0;
+    struct Selection {int command,begin;};
+    QMap<int,QVector<Selection>> selections;
     for(int i=0;i<lines.size();++i) {
         const auto &line=lines[i];
-        int flags=0;
+        int flags=0,count=0;
         enc.padding=0;
         if(next<attributes.size() && attributes.at(next).toArray().at(0).toInt(-1)==i) {
             auto data=attributes.at(next++).toArray();
             flags=data.at(1).toInt()&0xffdf;
             enc.padding=data.at(2).toInt();
+            if((flags&8) && data.size()>3) {
+                count=data.at(3).toInt();
+                require(line.commentOnly() && count>0 && count<lines.size()-i,"缩略程序块范围无效");
+            }
             total+=enc.padding;
             require(enc.padding>=0 && total<=64*1024*1024,"原备注占位长度无效");
         }
+        const int offset=enc.code.data.size();
         try {enc.statement(line,flags);}
         catch(const Error &err) {
             if(err.message.startsWith(line.location()+" ")) throw;
             line.error(err.message);
+        }
+        // A folded range can contain flow markers without a line index and
+        // can nest inside another folded selection. Resolve offsets only when
+        // the final source line (including its closing marker) has been emitted.
+        if(count) selections[i+count].append(Selection{offset+1,enc.code.data.size()});
+        if(!selections.isEmpty() && selections.firstKey()==i) {
+            for(auto span:selections.take(i))
+                enc.code.data.replace(span.command,4,dword(enc.code.data.size()-span.begin));
         }
     }
     require(enc.stack.isEmpty(),"缺少语句块结束命令");

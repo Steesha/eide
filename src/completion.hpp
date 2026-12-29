@@ -17,7 +17,7 @@ struct EditorSettings {
 };
 struct Symbol {
     Str name,category,type,owner,scope,unit,file,help,initials,english,qualifiedOwner,library;
-    Str sourceProject,sourceName,nativeName;
+    Str sourceProject,sourceName,nativeName,currentHelp;
     int line=0;
     bool callable=false,visible=true,variadic=false,imported=false;
     QStringList args,notes;
@@ -26,6 +26,9 @@ struct Symbol {
     QMap<int,Str> defaults;
     std::optional<Library::Signature::Abi> abi;
     static Symbol command(const Library &library,int id,const Str &owner={});
+    static Symbol record(const Library &library,int id);
+    static Symbol field(const Library &library,int id,int index);
+    static Symbol constant(const Library &library,int index);
     bool isFinal() const;
     Str parameter(int index) const;
     Str parameterHelp(int index) const;

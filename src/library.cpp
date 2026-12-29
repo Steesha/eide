@@ -95,6 +95,8 @@ void coreFallback(Library &lib) {
     };
     for(auto it=events.cbegin();it!=events.cend();++it)
         lib.events[it.key()]=it.value().split(' ');
+    if(!lib.eventSignatures.value(5).contains("调节钮被按下"))
+        lib.eventSignatures[5]["调节钮被按下"]={"",{"按钮值, 整数型"}};
     // Runtime-initialized member indices returned by the core 5.7 SDK.
     static const QMap<int, QVector<int>> members{
         {1,{215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,333,334,428,430,432,450,451,626}},
@@ -127,19 +129,32 @@ void coreFallback(Library &lib) {
     }
     lib.props[4]=fontFields;
     lib.propTypes[4]=fontTypes;
+    for(int index:{17,18,19,20}) {
+        auto &types=lib.propTypes[index];
+        if(types.size()==lib.props.value(index).size()) continue;
+        types.clear();
+        for(auto &property:lib.props.value(index)) {
+            if(property=="标记") types<<"文本型";
+            else if(property=="鼠标指针") types<<"字节集";
+            else if(property=="可视" || property=="禁止" || property=="允许拖动跟踪" || property=="允许选择")
+                types<<"逻辑型";
+            else types<<"整数型";
+        }
+    }
     lib.props[34]=Str("名称 类型 最大文本长度").split(' ');
     lib.propTypes[34]=Str("文本型 整数型 整数型").split(' ');
     lib.props[40]=Str("纸张类型 纸张方向 左边距 上边距 右边距 下边距 页号位置 打印份数 首页打印页号 是否打印到文件 打印文件名 自动填充 自动添加表格线 奇偶页方式 打印范围方式 起始打印位置 结束打印位置 每页打印行数 打印缩放比").split(' ');
     lib.propTypes[40]=Str("整数型 整数型 整数型 整数型 整数型 整数型 整数型 整数型 整数型 逻辑型 文本型 逻辑型 逻辑型 整数型 整数型 整数型 整数型 整数型 整数型").split(' ');
-    for(int index:{5,14}) {
+    for(int index:{5,10,14}) {
         auto &types=lib.propTypes[index];
         auto names=lib.props.value(index);
         while(types.size()<names.size()) types<<Str{};
         for(int i=0;i<names.size();++i) {
             auto name=names[i];
-            if(QStringList{"标记","内容","被选择文本","密码遮盖字符"}.contains(name)) types[i]="文本型";
-            else if(QStringList{"可视","禁止","隐藏选择","是否允许多行","自动排序","除去重复"}.contains(name)) types[i]="逻辑型";
-            else if(QStringList{"列表项目","项目数值"}.contains(name)) types[i]="字节集";
+            if(QStringList{"标记","标题","内容","被选择文本","密码遮盖字符"}.contains(name)) types[i]="文本型";
+            else if(QStringList{"可视","禁止","隐藏选择","是否允许多行","是否自动折行","自动排序","除去重复"}.contains(name)) types[i]="逻辑型";
+            else if(QStringList{"列表项目","项目数值","底图"}.contains(name) ||
+                    (index!=14 && name=="鼠标指针")) types[i]="字节集";
             else if(types[i].isEmpty() && !name.startsWith("数据")) types[i]="整数型";
         }
     }

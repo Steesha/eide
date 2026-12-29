@@ -102,8 +102,10 @@ Str commandHelp(const Symbol &s,int active=-1) {
         if(s.variadic && i==s.args.size()-1) text+="，可重复提供";
         text+="。";
         auto note=s.notes.value(i).trimmed();
-        if(!note.isEmpty()) text+=note;
-        else if(active>=0 && !s.help.isEmpty()) text+="\n"+s.help.trimmed();
+        if(!note.isEmpty()) {
+            text+=note;
+            if(active>=0 && !s.currentHelp.isEmpty()) text+="\n"+s.currentHelp;
+        } else if(active>=0 && !s.help.isEmpty()) text+="\n"+s.help.trimmed();
         if(active>=0) return text;
         details<<text;
     }
@@ -131,6 +133,43 @@ Str commandHelp(const Symbol &s,int active=-1) {
     return doc;
 }
 }
+namespace {
+void locateSource(Symbol &symbol,const Library &lib,const Library::Implementation &definition) {
+    if(lib.sourceProject.isEmpty() || definition.line<1 || definition.file.isEmpty()) return;
+    symbol.file=definition.file;
+    symbol.line=definition.line;
+    symbol.sourceProject=lib.sourceProject;
+    symbol.library=lib.name;
+    symbol.unit=lib.caption;
+}
+}
+Symbol Symbol::record(const Library &lib,int id) {
+    auto item=make(lib.types.value(id-1),"数据类型");
+    item.english=lib.typeEnglish.value(id-1);
+    item.help=lib.unavailableTypes.value(id);
+    locateSource(item,lib,lib.recordDefinitions.value(id));
+    return item;
+}
+Symbol Symbol::field(const Library &lib,int id,int index) {
+    auto name=lib.props.value(id).value(index);
+    auto kind=lib.propTypes.value(id).value(index);
+    if(kind.isEmpty()) {
+        if(QStringList{"左边","顶边","宽度","高度","颜色","位置","现行选中项"}.contains(name)) kind="整数型";
+        if(QStringList{"标题","内容","标记","被选择文本"}.contains(name)) kind="文本型";
+        if(QStringList{"禁止","可视","选中"}.contains(name)) kind="逻辑型";
+    }
+    auto item=make(name,"属性",kind,lib.types.value(id-1));
+    item.english=lib.memberEnglish.value(id).value(name);
+    locateSource(item,lib,lib.memberDefinitions.value(id).value(name));
+    return item;
+}
+Symbol Symbol::constant(const Library &lib,int index) {
+    auto item=make(lib.constants.value(index),"常量");
+    item.english=lib.constantEnglish.value(index);
+    if(lib.constantPlatforms.contains(index)) item.help="本机实现仅支持 "+lib.constantPlatforms.value(index).join("、");
+    locateSource(item,lib,lib.constantDefinitions.value(item.name));
+    return item;
+}
 Symbol Symbol::command(const Library &lib,int id,const Str &owner) {
     auto sig=lib.signatures.value(id);
     auto s=make(lib.commands.value(id),"命令",sig.result,owner);
@@ -144,7 +183,12 @@ Symbol Symbol::command(const Library &lib,int id,const Str &owner) {
         s.defaults[it.key()]=value;
         arg.insert(arg.endsWith(']')?arg.size()-1:arg.size()," ＝ "+value);
     }
-    s.help=lib.help.value(id);s.unit=lib.caption;s.library=lib.name;
+    s.help=libraryCommandHelp(lib,id,owner,&s.currentHelp);s.unit=lib.caption;s.library=lib.name;
+    if(lib.commandPlatforms.contains(id)) {
+        const auto restriction="本机实现仅支持 "+lib.commandPlatforms.value(id).join("、");
+        for(auto target:{&s.help,&s.currentHelp})
+            *target+= (target->isEmpty()?Str{}:"\n")+restriction;
+    }
     auto implementation=lib.implementations.constFind(id);
     if(implementation!=lib.implementations.cend() && implementation->line>0) {
         s.file=implementation->file;
@@ -413,14 +457,6 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
     }
     for(auto &lib:libs) {
         bool coreLibrary=isCore(lib) || eq(lib.name,"krnln");
-        auto locate=[&](Symbol &s,const Library::Implementation &definition) {
-            if(lib.sourceProject.isEmpty() || definition.line<1) return;
-            s.file=definition.file;
-            s.line=definition.line;
-            s.sourceProject=lib.sourceProject;
-            s.library=lib.name;
-            s.unit=lib.caption;
-        };
         auto addSymbol=[&](Symbol s) {
             if(!s.owner.isEmpty() && !lib.name.isEmpty()) s.qualifiedOwner=(lib.name+"."+s.owner).toCaseFolded();
             else if(coreLibrary && s.owner.isEmpty() && s.category=="命令") s.qualifiedOwner=".krnln";
@@ -457,9 +493,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
                 }
                 continue;
             }
-            auto dataType=make(type,"数据类型");
-            dataType.english=lib.typeEnglish.value(i);
-            locate(dataType,lib.recordDefinitions.value(i+1));
+            auto dataType=Symbol::record(lib,i+1);
             sdk<<dataType;
             if(!lib.name.isEmpty()) {
                 dataType.owner="."+lib.name.toCaseFolded();
@@ -470,16 +504,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
             for(int j=0;j<props.size();++j) {
                 auto name=props[j];
                 if(name.isEmpty()) continue;
-                auto kind=lib.propTypes.value(i+1).value(j);
-                if(kind.isEmpty()) {
-                    if(QStringList{"左边","顶边","宽度","高度","颜色","位置","现行选中项"}.contains(name)) kind="整数型";
-                    if(QStringList{"标题","内容","标记","被选择文本"}.contains(name)) kind="文本型";
-                    if(QStringList{"禁止","可视","选中"}.contains(name)) kind="逻辑型";
-                }
-                auto property=make(name,"属性",kind,type);
-                property.english=memberAliases.value(name);
-                locate(property,lib.memberDefinitions.value(i+1).value(name));
-                addSymbol(property);
+                addSymbol(Symbol::field(lib,i+1,j));
             }
             for(int id:lib.members.value(i+1)) {
                 members.insert(id);command(id,type);
@@ -488,10 +513,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
         for(int i=0;i<lib.commands.size();++i)
             if(lib.group.value(i,1)>0 && !members.contains(i) && !controlFlow.contains(lib.commands[i])) command(i);
         for(int i=0;i<lib.constants.size();++i) if(!lib.constants[i].isEmpty()) {
-            auto item=make(lib.constants[i],"常量");
-            item.english=lib.constantEnglish.value(i);
-            locate(item,lib.constantDefinitions.value(item.name));
-            sdk<<item;
+            sdk<<Symbol::constant(lib,i);
         }
     }
     byOwner.clear();

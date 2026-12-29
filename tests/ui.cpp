@@ -3,6 +3,7 @@
 #include "edit_language.hpp"
 #include "libs/advancedtabs.hpp"
 #include "libs/extensions.hpp"
+#include <QCryptographicHash>
 #include <QtEndian>
 #include <QtTest/QTest>
 #include <cstdio>
@@ -1151,6 +1152,67 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         check(edit->extraSelections().isEmpty(),"再次高亮时取消标记");
         w.hide();
     }
+    static void rangeProperties() {
+        Workbench w;
+        auto app=Project::create("位置控件");
+        auto file=app.paths("窗口").first();
+        w.setProject(app,{});w.activate(file);w.show();flush();
+        auto page=w.designer();
+        check(page,"位置控件设计器");
+        auto row=[&](const Str &key) {
+            for(int i=0;i<w.props->rowCount();++i) if(w.props->item(i,0)->text()==key) return i;
+            check(false,"缺少位置属性 "+key);return -1;
+        };
+        auto pick=[&](const Str &key,int i,const Str &label) {
+            auto choices=qobject_cast<QComboBox*>(w.props->cellWidget(row(key),1));
+            check(choices && choices->itemText(i)==label,"原版选项 "+key);
+            choices->setCurrentIndex(i);choices->activated(i);flush();
+        };
+        auto edit=[&](const Str &key,int value) {
+            auto item=w.props->item(row(key),1);
+            check(item && item->flags().testFlag(Qt::ItemIsEditable),"可输入位置属性 "+key);
+            item->setText(Str::number(value));flush();
+            check(page->selected().value(key).toInt()==value,"整数位置属性 "+key);
+        };
+        page->add("横向滚动条",{8,8,210,20});
+        pick("允许拖动跟踪",0,"假");
+        edit("行改变值",2);edit("页改变值",12);edit("位置",5);
+        page->add("纵向滚动条",{312,8,18,150});
+        check(page->selected().value("最大位置").toInt()==100,"滚动条默认范围");
+        page->add("滑块条",{8,40,210,56});
+        pick("刻度类型",3,"3. 双向");pick("允许选择",1,"真");
+        edit("单位刻度值",2);edit("首选择位置",3);edit("选择长度",4);
+        page->add("进度条",{8,108,210,22});
+        pick("边框",5,"5. 单线边框式");
+        pick("显示方式",1,"1. 连续");
+        pick("方向",1,"1. 纵向");edit("位置",52);
+        auto before=page->data();
+        bool seen=false;
+        QTimer::singleShot(0,&w,[&] {
+            auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dialog) return;
+            auto horizontal=dialog->findChild<QScrollBar*>("横向滚动条1");
+            auto vertical=dialog->findChild<QScrollBar*>("纵向滚动条1");
+            auto slider=dialog->findChild<QSlider*>("滑块条1");
+            auto progress=dialog->findChild<QProgressBar*>("进度条1");
+            if(horizontal && vertical && slider && progress) {
+                QTest::keyClick(horizontal,Qt::Key_Right);
+                QTest::keyClick(horizontal,Qt::Key_PageDown);
+                seen=horizontal->value()==19 && !horizontal->hasTracking() && vertical->orientation()==Qt::Vertical &&
+                     slider->tickPosition()==QSlider::TicksBothSides && slider->tickInterval()==2 &&
+                     progress->orientation()==Qt::Vertical && progress->value()==52;
+            }
+            dialog->accept();
+        });
+        page->preview();flush();
+        check(seen && page->data()==before,"控件预览响应按键且不改动设计值");
+        auto encoded=encodeLegacy(w.project,{});
+        auto restored=decodeLegacy(encoded,{});
+        auto items=json(restored.files.value(restored.paths("窗口").first()))["组件"].toArray();
+        check(items.at(0).toObject()["位置"]==5 && items.at(2).toObject()["选择长度"]==4 &&
+              items.at(3).toObject()["显示方式"]==1 && encodeLegacy(restored,{})==encoded,"位置控件 .e 设计参数往返");
+        w.hide();
+    }
 #include "ui_datasource.hpp"
     static void libraryNavigation() {
         QTemporaryDir temp;
@@ -1271,6 +1333,30 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
                      "调试输出 (编码转换 (到字节集 (“跨平台”), #编码_GBK, #编码_UTF_8))\n返回 (0)\n");
         w.open(app,false);
         caller=w.editor();
+        auto browseTree=[&](const Str &owner,const Str &word,bool click=false) {
+            auto tree=w.libraries;
+            w.showLeft->setChecked(true);
+            w.leftPane->show();
+            w.left->setCurrentWidget(tree);
+            QTreeWidgetItem *entry=nullptr;
+            for(auto it=w.libraryCommands.cbegin();it!=w.libraryCommands.cend();++it)
+                if(it->name==word && it->owner==owner) {entry=it.key();break;}
+            check(entry && entry->toolTip(0).contains("Ctrl+B"),"支持库树里没有可定位的 "+word);
+            tree->setCurrentItem(entry);
+            for(auto item=entry->parent();item;item=item->parent()) item->setExpanded(true);
+            tree->scrollToItem(entry);
+            tree->setFocus();flush();
+            if(click) QTest::mouseClick(tree->viewport(),Qt::LeftButton,Qt::ControlModifier,
+                                        tree->visualItemRect(entry).center());
+            else QTest::keyClick(tree,Qt::Key_B,Qt::ControlModifier);
+            flush();
+            check(w.editor()!=caller && w.editor()->textEdit()->isReadOnly() &&
+                  w.editor()->textEdit()->textCursor().block().text().contains(word),
+                  "从支持库树查看定义 "+word+" "+w.hint->toPlainText());
+            ctrl(Qt::Key_J);
+            check(w.editor()==caller && !w.modified,"从支持库树跳转后可返回工程");
+        };
+        browseTree({},"编码_UTF_8");
         locate(5,"编码_UTF_8");ctrl(Qt::Key_B);
         check(w.editor()!=caller && w.editor()->textEdit()->isReadOnly() &&
               w.editor()->textEdit()->textCursor().block().text().startsWith(".常量 编码_UTF_8,"),
@@ -1325,10 +1411,18 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
             check(w.editor()==caller && caller->currentWord()==word && !w.modified,
                   "从控件实现退回调用点 "+Str(word));
         }
+        auto network=Symbol::command(nativeLibrary("WNet"),9,"局域网操作");
+        check(network.description().contains("本机实现仅支持 Windows") &&
+              network.currentHelp.contains("本机实现仅支持 Windows"),"完整帮助与活动参数说明都能看到命令平台");
         auto control=nativeLibrary("iext3");
         auto definition=nativeDefinition(control,1);
         check(!definition.file.isEmpty() && !nativeDefinitionMatches(definition.file,{},definition.symbol,definition.line),
               "过期的控件分派位置不应被信任");
+        auto mismatch=control;
+        mismatch.signatures[1].result="无效类型";
+        check(nativeDefinition(mismatch,1).file.isEmpty(),"同名命令返回值不同不能跳转到另一版实现");
+        mismatch=control;mismatch.guid.clear();
+        check(nativeDefinition(mismatch,1).file.isEmpty(),"未知库标识不能定位本机实现");
         control.commands[1]="另一条命令";
         check(nativeDefinition(control,1).file.isEmpty(),"控件快照不能通过相同编号跳入其他命令");
         saveFile(app,".版本 2\n.支持库 Exmlrpc\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
@@ -1359,6 +1453,92 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
             check(w.editor()==caller && !w.modified,"从记录定义返回调用位置");
         }
 
+        browseTree({},"灯光",true);
+        browseTree("灯光","漫射光颜色");
+        saveFile(app,".版本 2\n.支持库 internet\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     "调试输出 (取文本长度 (“甲”))\nHTTP读文件 (“”)\n返回 (0)\n");
+        w.open(app,false);caller=w.editor();
+        locate(5,"取文本长度");ctrl(Qt::Key_B);
+        auto builtIn=w.editor();
+        check(builtIn!=caller && builtIn->textEdit()->isReadOnly() && w.currentFile().endsWith("expressions.cpp") &&
+              builtIn->textEdit()->textCursor().block().text().contains("取文本长度"),
+              "内建命令定位编译分支 "+w.hint->toPlainText());
+        librarySource=builtIn->source();
+        auto namePoint=locate(lineOf("runtime(\"e_len\""),"e_len");
+        QTest::mouseDClick(builtIn->textEdit()->viewport(),Qt::LeftButton,Qt::ShiftModifier,namePoint);
+        flush();
+        check(w.currentFile().endsWith("runtime.cpp") &&
+              w.editor()->textEdit()->textCursor().block().text().contains("e_len("),
+              "从 LLVM 生成代码继续查看运行库实现 "+w.hint->toPlainText());
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        check(w.editor()==caller && caller->currentWord()=="取文本长度","从原生实现返回内建命令");
+        locate(6,"HTTP读文件");ctrl(Qt::Key_B);
+        librarySource=w.editor()->source();
+        locate(lineOf("返回 (平台HTTP读取"),"平台HTTP读取");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("internet.cpp"),"互联网支持库源文件能查看平台实现");
+        librarySource=w.editor()->source();
+        auto helperLine=lineOf("auto data=readHttp(");
+        locate(helperLine,"readHttp");ctrl(Qt::Key_B);
+        check(w.editor()->textEdit()->textCursor().block().text().startsWith("QByteArray readHttp("),
+              "从命令入口定位到当前文件内的辅助函数");
+        check(nativeReference(w.currentFile(),"// readHttp()",5).file.isEmpty() &&
+              nativeReference(w.currentFile(),"x.readHttp()",5).file.isEmpty() &&
+              nativeReference(w.currentFile(),"\"readHttp()\"",5).file.isEmpty(),
+              "注释、对象方法和字符串不应跳到同名函数");
+        ctrl(Qt::Key_J);
+        check(w.editor()->textEdit()->textCursor().blockNumber()+1==helperLine,"从辅助函数返回同文件调用位置");
+        auto runtimeFile=w.currentFile();
+        auto headerLine=lineOf("http::get(manager,url)");
+        locate(headerLine,"get(");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("platform/http.hpp") && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().contains("*get("),
+              "跨文件跳转到所含头文件的命名空间函数 "+w.hint->toPlainText());
+        check(nativeReference(runtimeFile,"mystery::get(manager,url)",12).file.isEmpty() &&
+              nativeReference(runtimeFile,"#include \"../legacy.hpp\"",14).file.isEmpty() &&
+              nativeReference(runtimeFile,"#include \"../libs/edb_adtg.hpp\"",22).file.isEmpty(),
+              "无法从任意命名空间或未包含的头文件跳转");
+        ctrl(Qt::Key_J);
+        check(w.currentFile()==runtimeFile && w.editor()->textEdit()->textCursor().blockNumber()+1==headerLine,
+              "从头文件回到所在行");
+        locate(lineOf("#include \"http.hpp\""),"http.hpp");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("platform/http.hpp") && w.editor()->textEdit()->textCursor().blockNumber()==0,
+              "通过包含指令查看同版本运行库头文件");
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        check(w.editor()==caller && !w.modified,"跨语言导航不更改工程");
+        saveFile(app,".版本 2\n.支持库 eDB\n.程序集 主程序\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 数据, 记录集\n数据.保存到ADTG (“示例.adtg”)\n返回 (0)\n");
+        w.open(app,false);caller=w.editor();
+        locate(6,"保存到ADTG");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("libs/edb.cpp"),"从数据库命令跳转到实际原生入口 "+w.hint->toPlainText());
+        librarySource=w.editor()->source();
+        locate(lineOf("adtg::save("),"save(");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("libs/edb_adtg.hpp") && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith("bool save("),
+              "从数据库入口继续查看行集编码实现");
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        check(w.editor()==caller && caller->currentWord()=="保存到ADTG" && !w.modified,"从行集编码实现返回工程");
+        w.open("examples/源码支持库/示例.eproj",false);
+        caller=w.editor();
+        librarySource=caller->source();
+        auto exampleLine=lineOf("编码为UTF8行 (");
+        locate(exampleLine,"编码为UTF8行");ctrl(Qt::Key_B);
+        auto encoding=w.editor();
+        check(encoding!=caller && w.currentFile().endsWith("可移植文本/编码.ecc") &&
+              encoding->textEdit()->isReadOnly(),"示例工程定位第三方库的公开命令 "+w.hint->toPlainText());
+        librarySource=encoding->source();
+        auto call=lineOf("系统编码文本 (");
+        locate(call,"统一行尾");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("可移植文本/行尾.ecc") &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 统一行尾,"),
+              "示例库跨文件定位未公开的辅助方法");
+        ctrl(Qt::Key_J);
+        locate(call,"系统编码文本");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("platform/text.cpp") &&
+              w.editor()->textEdit()->textCursor().block().text().contains("e_os_encode("),
+              "第三方源码支持库可查看共享平台层实现");
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        check(w.editor()==caller && caller->textEdit()->textCursor().blockNumber()==exampleLine-1 &&
+              caller->currentWord()=="编码为UTF8行" && !w.modified,"逐层回到示例程序调用点");
         auto base=Project::createSupport("基础库");
         base.files[base.paths("源码").first()]=".版本 2\n.支持库 cncnv\n.程序集 基础\n"
             ".子程序 下层方法, 文本型, 公开\n返回 (内码转换 (“示例”, 0))\n";
@@ -2129,7 +2309,58 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
                     files.size(),w.project.paths("窗口").size(),w.dependencies.problems().size(),
                     local,methods(w.currentFile()),cached);
     }
+    static void originalFolds() {
+        auto p=Project::create("收缩测试",false);
+        p.files[p.editableSources().first()]=
+            ".版本 2\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n.局部变量 数, 整数型\n"
+            "' *** 缩略程序块 ***\n.如果真 (真)\n.禁用   ' 内层\n数 ＝ 1\n.如果真结束\n返回 (数)\n"
+            ".子程序 另一段, , 公开\n返回 ()\n";
+        p=decodeLegacy(encodeLegacy(p,libraryPath()),libraryPath());
+        auto file=p.editableSources().first();
+        auto original=p.index["原格式"].toObject();
+        auto units=original["程序集"].toArray();
+        auto unit=units.at(0).toObject();
+        auto methods=unit["子程序"].toArray();
+        auto first=methods.at(0).toObject();
+        QStringList text;
+        const auto source=Source::parse(p);
+        for(const auto &line:source.units.first().methods.first().body)
+            text.append(line.text+"\t"+line.comment);
+        first["源码核对"]=Str::fromLatin1(QCryptographicHash::hash(text.join('\n').toUtf8(),QCryptographicHash::Sha256).toHex());
+        first["标志"]=48;
+        first["行属性"]=List{List{0,8,0,4},List{2,8,0,1}};
+        methods[0]=first;unit["子程序"]=methods;units[0]=unit;original["程序集"]=units;p.index["原格式"]=original;
+        auto bytes=encodeLegacy(p,libraryPath());
+        auto decoded=decodeLegacy(bytes,libraryPath());
+        check(encodeLegacy(decoded,libraryPath())==bytes &&
+              legacyFolds(decoded,file)==QMap<int,int>{{3,0},{5,9},{7,8}},"子程序和嵌套缩略程序块原格式范围");
+        Workbench w;
+        w.setProject(decoded,{});
+        auto page=w.editor();
+        check(page && w.currentFile()==file,"已打开折叠文件");
+        auto doc=page->textEdit()->document();
+        auto visible=[&](int n) {return doc->findBlockByNumber(n-1).isVisible();};
+        check(visible(3) && !visible(4) && !visible(10) && visible(11) && visible(12),"原版收缩不遮盖下个子程序");
+        page->go(3);page->toggleFold();page->refreshColors();
+        check(visible(4) && visible(5) && !visible(6) && !visible(8) && visible(10),"重绘保留收缩的程序块");
+        page->go(5);page->toggleFold();
+        check(visible(6) && visible(7) && !visible(8),"展开外层仍保留内层收缩");
+        page->showSource(true);
+        check(visible(8) && visible(9),"文本模式显示全部折叠内容");
+        page->showSource(false);page->go(5);page->toggleFold();
+        check(!visible(6) && !visible(8),"切回表格仍可收缩");
+        page->go(8);
+        check(visible(6) && visible(8) && page->textEdit()->textCursor().blockNumber()==7 &&
+              !w.modified && !doc->isUndoAvailable() && page->source().toUtf8()==decoded.files.value(file),
+              "跳转展开所有包含目标的缩略范围，不改正文");
+        auto edited=decoded;
+        edited.files[file].replace("＝ 1","＝ 2");
+        check(legacyFolds(edited,file)==QMap<int,int>{{3,0}},"编辑后不再套用过期的程序块长度");
+        edited.files[file].replace("_启动子程序","另一个子程序");
+        check(legacyFolds(edited,file).isEmpty(),"改名后不把收缩状态应用到同一位置的其他方法");
+    }
     static void run() {
+        originalFolds();
         extensionPreview();
         QTemporaryDir temp;
         check(temp.isValid(),"创建临时工程");
@@ -2177,6 +2408,7 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         projectLifecycle(path,temp.path());
         unitNavigation();
         mouseNavigation(path);
+        rangeProperties();
         dataSourceProperties();
         libraryNavigation();
         supportProject();

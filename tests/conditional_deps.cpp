@@ -1,4 +1,5 @@
 #include "dependencies.hpp"
+#include "support.hpp"
 #include "preprocessor.hpp"
 #include <QCoreApplication>
 #include <QTextStream>
@@ -85,6 +86,49 @@ void shadowedNames() {
     require(Dependencies::inspect(inherited).nativeTargets()==allPlatforms(),"子类调用同名基类方法");
     inherited.add("源码","源码/调用.ecc",".程序集 调用\n.子程序 读取, 文本型\n返回 (查询快捷方式 (“例”))\n");
     require(Dependencies::inspect(inherited).nativeTargets()==QStringList{"Windows"},"其他类中同名方法不会隐藏真实支持库调用");
+}
+void supportRestrictions() {
+    QTemporaryDir dir;
+    require(dir.isValid(),"平台相关支持库测试目录");
+    auto lib=Project::createSupport("平台文本");
+    lib.files[lib.paths("源码").first()]=R"ecc(.版本 2
+.常量 界面选项, 1, 公开
+.程序集 示例
+.子程序 共享, 整数型, 公开
+返回 (0)
+.子程序 平台方法, 整数型, 公开
+返回 (1)
+)ecc";
+    lib.index["命令平台"]=Json{{"平台方法",List{"windows","Linux"}}};
+    lib.index["常量平台"]=Json{{"界面选项","MACOS"}};
+    lib.write(dir.filePath("库/平台文本.eproj"));
+    auto p=Project::create("调用",false);
+    p.root=dir.path();
+    p.index["源码支持库"]=List{"库/平台文本.eproj"};
+    auto &code=p.files[p.paths("源码").first()];
+    auto probe=[&](const Bytes &body) {
+        code=".版本 2\n.程序集 测试\n.子程序 _启动子程序, 整数型\n"+body+"\n";
+        return Dependencies::inspect(p);
+    };
+    require(probe("返回 (共享 ())").nativeTargets()==allPlatforms(),"未使用的库命令不限制目标");
+    auto named=probe("返回 (平台方法 ())");
+    require(named.nativeTargets()==QStringList{"Windows","Linux"} &&
+            named.problems("macOS").join(" ").contains("平台方法 需要 Windows、Linux"),
+            "仅引用的源码命令选择平台 "+named.summary());
+    require(probe("返回 (#界面选项)").nativeTargets()==QStringList{"macOS"},"公开常量限制");
+    require(probe("返回 (平台方法 () ＋ #界面选项)").nativeTargets().isEmpty(),"命令与常量要求取交集");
+    require(probe("#ifdef MACOS\n返回 (#界面选项)\n#else\n返回 (平台方法 ())\n#endif").nativeTargets()==allPlatforms(),
+            "平台专用调用可由条件编译隔开");
+    require(probe("返回 (平台方法 ())\n.子程序 平台方法, 整数型\n返回 (2)").nativeTargets()==allPlatforms(),
+            "同名本地函数不限制平台");
+    for(auto rules:List{Json{{"平台方法",List{}}},Json{{"没有此方法","Windows"}},Json{{"平台方法","WinXP"}},List{1}}) {
+        auto broken=lib;
+        broken.index["命令平台"]=rules;
+        bool rejected=false;
+        try {sourceInterface(broken);}
+        catch(const Error &e) {rejected=e.message.contains("命令平台");}
+        require(rejected,"无效的平台声明不能静默放行");
+    }
 }
 void rebaseModules() {
     QTemporaryDir folder;
@@ -210,6 +254,7 @@ int main(int argc,char **argv) {
         targets();
         conditionalLibraries();
         shadowedNames();
+        supportRestrictions();
         rebaseModules();
         locateLibrary();
         rebaseLibraries();

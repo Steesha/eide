@@ -57,21 +57,51 @@ else()
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-add_library(eproject STATIC src/project.cpp src/gb.cpp src/libs/iext_rows.cpp src/dependencies.cpp src/lexer.cpp src/preprocessor.cpp src/syntax.cpp src/library.cpp src/wrappers.cpp src/corelib.cpp src/libs/pinyin.cpp src/libs/catalog.cpp src/libs/widgets.cpp
-    src/legacy.cpp src/module_io.cpp src/module_interface.cpp src/forms.cpp src/iext_forms.cpp src/bytecode.cpp)
+add_library(eproject STATIC
+    src/project.cpp src/gb.cpp src/libs/iext_rows.cpp src/dependencies.cpp src/lexer.cpp
+    src/preprocessor.cpp src/syntax.cpp src/library.cpp src/wrappers.cpp src/corelib.cpp
+    src/libs/pinyin.cpp src/libs/catalog.cpp src/libs/widgets.cpp src/legacy.cpp src/module_io.cpp
+    src/module_interface.cpp src/forms.cpp src/iext_forms.cpp src/bytecode.cpp
+)
 target_link_libraries(eproject PUBLIC Qt5::Core)
 target_include_directories(eproject PUBLIC src)
-target_sources(eproject PRIVATE src/class_extensions.cpp src/support.cpp src/platform/catalog.cpp src/platform/geometry_catalog.cpp src/platform/desktop_catalog.cpp src/platform/xmlrpc_catalog.cpp src/platform/graphics_catalog.cpp src/platform/surfaces_catalog.cpp src/platform/drop_catalog.cpp src/platform/capture_catalog.cpp src/platform/playback_catalog.cpp src/platform/office_catalog.cpp src/platform/scene_catalog.cpp src/platform/speech_catalog.cpp src/platform/mail_catalog.cpp src/platform/ui_catalog.cpp)
-add_library(ert STATIC src/runtime.cpp src/gb.cpp src/libs/iext_rows.cpp src/libs/items.cpp src/libs/images.cpp src/libs/window.cpp src/libs/filecontrols.cpp src/libs/files.cpp src/libs/regex.cpp src/libs/pinyin.cpp src/libs/bytes.cpp src/libs/data.cpp src/libs/calendar.cpp src/libs/dates.cpp src/libs/datecontrols.cpp src/libs/events.cpp src/libs/editbox.cpp src/libs/extra.cpp src/libs/lists.cpp)
-target_sources(ert PRIVATE src/platform/geometry.cpp src/platform/desktop.cpp src/platform/xmlrpc.cpp src/platform/graphics.cpp src/platform/drop.cpp src/platform/surfaces.cpp src/platform/capture.cpp src/platform/playback.cpp src/platform/encoding.cpp src/platform/scene.cpp src/platform/scene_resources.cpp src/platform/scene_render.cpp src/platform/scene_image.cpp src/platform/scene_model.cpp src/platform/office.cpp src/platform/excel.cpp src/platform/word.cpp src/platform/powerpoint.cpp src/platform/speech.cpp src/platform/mail.cpp src/platform/text.cpp src/platform/ui.cpp src/libs/film.cpp src/libs/accordion.cpp src/libs/advancedtabs.cpp src/libs/iext2extras.cpp src/libs/richedit.cpp src/libs/extensions.cpp src/debug_runtime.cpp src/libs/media.cpp src/libs/picture.cpp src/libs/canvas.cpp src/libs/printer.cpp src/libs/drawing.cpp src/libs/fonts.cpp src/libs/profile.cpp src/libs/preferences.cpp src/libs/special.cpp src/libs/sprite.cpp src/libs/animation_layout.cpp src/libs/animation.cpp)
+target_sources(eproject PRIVATE src/class_extensions.cpp src/support.cpp src/platform/catalog.cpp)
+add_library(ert STATIC
+    src/runtime.cpp src/libs/items.cpp src/libs/images.cpp src/libs/window.cpp src/libs/filecontrols.cpp
+    src/libs/files.cpp src/libs/regex.cpp src/libs/bytes.cpp src/libs/data.cpp src/libs/calendar.cpp
+    src/libs/dates.cpp src/libs/datecontrols.cpp src/libs/events.cpp src/libs/editbox.cpp
+    src/libs/extra.cpp src/libs/lists.cpp
+)
+# Register each platform capability with its signature table and its
+# implementation. Extra translation units share the same catalog.
+set(ecc_platform_ports
+    geometry desktop xmlrpc graphics surfaces drop capture playback office scene speech mail download
+    transport wizard webform internet torrent java phone wnet ui
+)
+foreach(port IN LISTS ecc_platform_ports)
+    target_sources(eproject PRIVATE src/platform/${port}_catalog.cpp)
+    target_sources(ert PRIVATE src/platform/${port}.cpp)
+endforeach()
+target_sources(ert PRIVATE
+    src/platform/encoding.cpp src/platform/scene_resources.cpp src/platform/scene_render.cpp
+    src/platform/scene_image.cpp src/platform/scene_model.cpp src/platform/excel.cpp
+    src/platform/word.cpp src/platform/powerpoint.cpp src/platform/wizard_actions.cpp
+    src/platform/wizard_source.cpp src/platform/text.cpp src/libs/film.cpp src/libs/accordion.cpp
+    src/libs/advancedtabs.cpp src/libs/iext2extras.cpp src/libs/richedit.cpp src/libs/extensions.cpp
+    src/debug_runtime.cpp src/libs/media.cpp src/libs/picture.cpp src/libs/canvas.cpp
+    src/libs/printer.cpp src/libs/drawing.cpp src/libs/fonts.cpp src/libs/profile.cpp
+    src/libs/preferences.cpp src/libs/special.cpp src/libs/sprite.cpp src/libs/animation_layout.cpp
+    src/libs/animation.cpp
+)
 target_sources(ert PRIVATE src/libs/calc.cpp src/libs/matrix.cpp src/libs/fourier.cpp src/libs/fitting.cpp
                            src/libs/calculus.cpp src/libs/special_math.cpp src/libs/desktop.cpp)
 if(WIN32)
-    target_link_libraries(ert PRIVATE shell32 ole32 uuid advapi32 sapi)
+    target_link_libraries(ert PRIVATE shell32 ole32 uuid advapi32 sapi mpr)
 endif()
 # Keep the SDK metadata, runtime implementation and integration test for
 # each port together. The runtime alone links to toolkit-specific backends.
 set(ecc_native_ports
+    endpoints
     script
     datasource
     oa
@@ -91,8 +121,11 @@ foreach(port IN LISTS ecc_native_ports)
     target_sources(ert PRIVATE src/libs/${port}.cpp)
 endforeach()
 target_include_directories(ert SYSTEM PRIVATE "${ECC_BOOST_INCLUDE_DIR}")
-target_link_libraries(ert PRIVATE Qt5::Widgets Qt5::Network Qt5::PrintSupport Qt5::Sql Qt5::Xml)
-add_library(efront STATIC src/compiler.cpp src/expressions.cpp src/flow.cpp src/gui.cpp src/widget_commands.cpp src/records.cpp src/foreign.cpp src/ports.cpp)
+target_link_libraries(ert PRIVATE eproject Qt5::Widgets Qt5::Network Qt5::PrintSupport Qt5::Sql Qt5::Xml)
+add_library(efront STATIC
+    src/compiler.cpp src/expressions.cpp src/flow.cpp src/gui.cpp src/widget_commands.cpp src/records.cpp
+    src/foreign.cpp src/ports.cpp
+)
 target_include_directories(efront SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
 target_sources(efront PRIVATE src/debug_ir.cpp)
 target_link_libraries(efront PUBLIC eproject)
@@ -143,6 +176,50 @@ elseif(NOT WIN32)
     target_compile_definitions(efront PRIVATE ECC_ICU_I18N="$<TARGET_LINKER_FILE:ICU::i18n>"
         ECC_ICU_CORE="$<TARGET_LINKER_FILE:ICU::uc>")
 endif()
+# JNI is optional. Keep headers and the loadable VM from the same JDK,
+# and don't require a JVM at program startup for projects that never use it.
+option(ECC_WITH_JAVA "Enable Javalib when a native JDK is installed" ON)
+set(ECC_JAVA_HOME "" CACHE PATH "JDK root for the native Javalib backend")
+if(ECC_WITH_JAVA)
+    if(APPLE)
+        set(jni_platform darwin)
+        set(jvm_file lib/server/libjvm.dylib)
+    elseif(WIN32)
+        set(jni_platform win32)
+        set(jvm_file bin/server/jvm.dll)
+    else()
+        set(jni_platform linux)
+        set(jvm_file lib/server/libjvm.so)
+    endif()
+    set(jdk_roots "${ECC_JAVA_HOME}")
+    if(NOT ECC_JAVA_HOME)
+        find_program(ecc_javac javac)
+        if(ecc_javac)
+            get_filename_component(javac_path "${ecc_javac}" REALPATH)
+            get_filename_component(javac_bin "${javac_path}" DIRECTORY)
+            get_filename_component(javac_home "${javac_bin}" DIRECTORY)
+        endif()
+        list(APPEND jdk_roots "$ENV{JAVA_HOME}" "${javac_home}")
+        if(APPLE)
+            list(APPEND jdk_roots /opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home
+                /usr/local/opt/openjdk/libexec/openjdk.jdk/Contents/Home)
+        endif()
+    endif()
+    foreach(jdk IN LISTS jdk_roots)
+        file(TO_CMAKE_PATH "${jdk}" jdk)
+        if(IS_ABSOLUTE "${jdk}" AND EXISTS "${jdk}/include/jni.h"
+            AND EXISTS "${jdk}/include/${jni_platform}/jni_md.h" AND EXISTS "${jdk}/${jvm_file}")
+            set(ecc_jni ON)
+            target_include_directories(ert SYSTEM PRIVATE "${jdk}/include" "${jdk}/include/${jni_platform}")
+            target_compile_definitions(ert PRIVATE ECC_HAS_JNI=1 ECC_JVM_FILE="${jdk}/${jvm_file}")
+            message(STATUS "Javalib uses ${jdk}/${jvm_file}")
+            break()
+        endif()
+    endforeach()
+    if(ECC_JAVA_HOME AND NOT ecc_jni)
+        message(FATAL_ERROR "ECC_JAVA_HOME needs JNI headers and ${jvm_file} in the same JDK")
+    endif()
+endif()
 if(TARGET Qt5::Gamepad)
     target_link_libraries(ert PRIVATE Qt5::Gamepad)
     target_compile_definitions(ert PRIVATE ECC_HAS_GAMEPAD=1)
@@ -162,6 +239,7 @@ endif()
 target_compile_definitions(efront PRIVATE
     ECC_CXX="${CMAKE_CXX_COMPILER}"
     ECC_RT="$<TARGET_FILE_NAME:ert>"
+    ECC_PROJECT="$<TARGET_FILE_NAME:eproject>"
     ECC_QT_SQL="$<TARGET_LINKER_FILE:Qt5::Sql>"
     ECC_QT_XML="$<TARGET_LINKER_FILE:Qt5::Xml>"
     ECC_QT_PRINT="$<TARGET_LINKER_FILE:Qt5::PrintSupport>"
@@ -171,7 +249,11 @@ target_compile_definitions(efront PRIVATE
     ECC_QT_CORE="$<TARGET_LINKER_FILE:Qt5::Core>")
 # Build support libraries from their public Easy Language sources. This
 # compiler emits an object without needing a runtime archive to link it.
-set(ecc_source_ports pop3 ESpeechEngine eExcel2000 eWord2000 ePPT2000 ogrelib iconv eMMedia EdirectX edroptarget OPenGL Exmlrpc eAPI cncnv xplib shellEx)
+set(ecc_source_ports
+    btdownload cncnv downlib eAPI EdirectX edroptarget eExcel2000 eMMedia ePPT2000 ESpeechEngine ewizard
+    eWord2000 Exmlrpc iconv internet isapi Javalib ogrelib OPenGL PhoneCortrol pop3 shellEx sock WNet
+    xplib
+)
 list(JOIN ecc_source_ports "," ecc_support_names)
 target_compile_definitions(eproject PRIVATE ECC_SUPPORT_NAMES="${ecc_support_names}"
     ECC_SUPPORT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/support")
@@ -207,8 +289,16 @@ configure_file("${easy_config}" EasyLanguageConfig.cmake COPYONLY)
 foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
   configure_file("${easy_config}" "${config}/EasyLanguageConfig.cmake" COPYONLY)
 endforeach()
-add_library(eclassic STATIC src/workbench.cpp src/dependency_dialog.cpp src/panes.cpp src/classic.cpp src/editor.cpp src/completion.cpp src/edit_language.cpp src/argument_rows.cpp src/edit_actions.cpp src/editor_settings.cpp src/search.cpp src/designer.cpp src/appearance_editor.cpp src/collection_editor.cpp)
-target_sources(eclassic PRIVATE src/debug_ui.cpp src/cmake_ui.cpp src/macro_ui.cpp src/class_ui.cpp src/shortcuts.cpp src/classic_fonts.qrc)
+add_library(eclassic STATIC
+    src/workbench.cpp src/dependency_dialog.cpp src/panes.cpp src/classic.cpp src/editor.cpp
+    src/completion.cpp src/edit_language.cpp src/argument_rows.cpp src/edit_actions.cpp
+    src/editor_settings.cpp src/search.cpp src/designer.cpp src/appearance_editor.cpp
+    src/collection_editor.cpp
+)
+target_sources(eclassic PRIVATE
+    src/debug_ui.cpp src/cmake_ui.cpp src/macro_ui.cpp src/class_ui.cpp src/shortcuts.cpp
+    src/classic_fonts.qrc
+)
 set_property(TARGET eclassic PROPERTY AUTORCC ON)
 target_compile_definitions(eclassic PRIVATE ECC_CMAKE="${CMAKE_COMMAND}"
     ECC_RUNTIME_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -216,17 +306,26 @@ target_sources(eclassic PRIVATE src/native_source.cpp)
 # Ship the matching runtime source for read-only navigation. No external
 # SDK, project files or generated lookup tables are needed by the viewer.
 get_target_property(runtime_sources ert SOURCES)
-# Some runtime entry points are defined inline in implementation headers.
-list(APPEND runtime_sources src/platform/scene_shader.hpp)
+# Include the inline definitions used by runtime translation units. Only
+# these files may be followed by the IDE's native source browser.
+file(GLOB runtime_headers CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+    "src/platform/*.hpp" "src/libs/*.hpp" "src/rt*.hpp")
+list(APPEND runtime_sources ${runtime_headers} src/expressions.cpp)
+set(runtime_files)
 foreach(source IN LISTS runtime_sources)
     if(source MATCHES "^src/((platform/|libs/)?[^/]+[.](cpp|hpp|mm))$")
         set(relative "${CMAKE_MATCH_1}")
+        list(APPEND runtime_files "${relative}")
         configure_file("${source}" "support/runtime/${relative}" COPYONLY)
         foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
             configure_file("${source}" "${config}/support/runtime/${relative}" COPYONLY)
         endforeach()
     endif()
 endforeach()
+list(REMOVE_DUPLICATES runtime_files)
+list(JOIN runtime_files "," runtime_files)
+set_property(SOURCE src/native_source.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    "ECC_RUNTIME_FILES=\"${runtime_files}\"")
 target_link_libraries(eclassic PUBLIC eproject Qt5::Widgets Qt5::Network PRIVATE ert Qt5::PrintSupport)
 add_executable(eide src/ide.cpp)
 target_link_libraries(eide PRIVATE eclassic)
@@ -250,7 +349,7 @@ if(APPLE)
   add_custom_target(app ALL
       COMMAND /usr/bin/plutil -replace CFBundleDocumentTypes -json "${ECC_DOCUMENTS}"
               "$<TARGET_BUNDLE_DIR:eide_app>/Contents/Info.plist"
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ecc> $<TARGET_FILE:ert> "${easy_config}"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ecc> $<TARGET_FILE:ert> $<TARGET_FILE:eproject> "${easy_config}"
               "$<TARGET_FILE_DIR:eide_app>/"
       COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_FILE_DIR:ecc>/support"
               "$<TARGET_FILE_DIR:eide_app>/support"
@@ -263,14 +362,25 @@ if(BUILD_TESTING)
   target_link_libraries(e_tests PRIVATE efront)
   add_dependencies(e_tests ecc)
   add_test(NAME core COMMAND e_tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-  add_executable(e_port_tests tests/ports.cpp tests/port_pop3.cpp tests/port_speech.cpp tests/port_twain.cpp tests/port_iext2extras.cpp tests/port_office.cpp tests/port_ogrelib.cpp tests/port_imagegroups.cpp tests/port_richedit.cpp tests/port_advancedtabs.cpp tests/port_iconv.cpp tests/port_accordion.cpp tests/port_film.cpp tests/port_mmedia.cpp tests/port_directx.cpp tests/port_drop.cpp tests/port_opengl.cpp tests/port_xmlrpc.cpp tests/port_support.cpp tests/port_eapi.cpp tests/port_cncnv.cpp tests/port_shellex.cpp tests/port_xp.cpp)
-  foreach(port IN LISTS ecc_native_ports)
+  add_executable(e_port_tests tests/ports.cpp)
+  set(ecc_integration_ports
+      accordion advancedtabs btdownload cncnv directx downlib drop eapi editcontrol ewizard film iconv
+      iext2extras imagegroups internet isapi java mmedia office ogrelib opengl phone pop3 range richedit
+      shellex sock speech support twain wnet xmlrpc xp
+  )
+  foreach(port IN LISTS ecc_integration_ports ecc_native_ports)
     target_sources(e_port_tests PRIVATE tests/port_${port}.cpp)
   endforeach()
-  target_link_libraries(e_port_tests PRIVATE efront)
+  target_link_libraries(e_port_tests PRIVATE efront Qt5::Network)
+  if(TARGET Qt5::Multimedia)
+    target_compile_definitions(e_port_tests PRIVATE ECC_HAS_AUDIO=1)
+  endif()
+  if(ecc_jni)
+    target_compile_definitions(e_port_tests PRIVATE ECC_HAS_JNI=1)
+  endif()
   add_dependencies(e_port_tests ecc)
   add_test(NAME native_ports COMMAND e_port_tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-  set_tests_properties(native_ports PROPERTIES TIMEOUT 240 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  set_tests_properties(native_ports PROPERTIES TIMEOUT 480 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_test(NAME cmake_support COMMAND "${CMAKE_COMMAND}" "-DKIT=$<TARGET_FILE_DIR:ecc>"
       "-DGENERATOR=${CMAKE_GENERATOR}" "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake_support.cmake")

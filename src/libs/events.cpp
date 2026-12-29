@@ -82,9 +82,14 @@ bool Events::eventFilter(QObject *obj,QEvent *event) {
             int result=invoke("字符输入",{int(code)});
             if(!result) return true;
             if(result>0 && result<=65535 && result!=code) {
-                QString replacement{QChar(ushort(result))};
-                if(auto box=qobject_cast<QLineEdit*>(owner)) {box->insert(replacement);return true;}
-                if(auto edit=qobject_cast<QPlainTextEdit*>(owner)) {edit->insertPlainText(replacement);return true;}
+                if(qobject_cast<QLineEdit*>(owner) || qobject_cast<QPlainTextEdit*>(owner)) {
+                    // A character returned by 字符输入 is still user input.
+                    // Honor read-only mode, limits and conversions just like IME.
+                    QInputMethodEvent replacement;
+                    replacement.setCommitString(QString(QChar(ushort(result))));
+                    QCoreApplication::sendEvent(owner,&replacement);
+                    return true;
+                }
             }
         }
         break;

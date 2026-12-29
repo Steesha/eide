@@ -106,7 +106,7 @@ struct Library {
     // can belong to unrelated component types in the same library.
     QMap<int,Str> typeEnglish,constantEnglish;
     QMap<int,QMap<Str,Str>> memberEnglish;
-    QMap<int,Str> nativeSymbols,unavailableCommands;
+    QMap<int,Str> nativeSymbols,unavailableCommands,unavailableTypes;
     // Native restrictions apply only when the corresponding SDK command
     // or constant is actually referenced by an active statement.
     QMap<int,QStringList> commandPlatforms,constantPlatforms;
@@ -119,7 +119,7 @@ struct Library {
     // Qt controls with an SDK-driven command table and native widget factory.
     QSet<int> widgetTypes;
     // Resolved from an actual source library, never copied from an .elib snapshot.
-    struct Implementation { Str file; int line=0; };
+    struct Implementation { Str file; int line=0; Str note{}; };
     QMap<int,Implementation> implementations;
     QMap<Str,Implementation> constantDefinitions;
     QMap<int,Implementation> recordDefinitions;
@@ -152,6 +152,15 @@ struct Library {
     static Library fromFile(const Str &path);
     static Library load(const Str &folder, const Str &name, const Str &guid = {});
 };
+// Template transformations run in user programs too. Restrict those reads
+// to compiled-in interfaces, even when the developer kit is installed.
+class LocalCatalogScope {
+public:
+    LocalCatalogScope();
+    ~LocalCatalogScope();
+    LocalCatalogScope(const LocalCatalogScope &)=delete;
+    LocalCatalogScope &operator=(const LocalCatalogScope &)=delete;
+};
 Library nativeLibrary(const Str &name,const Str &guid={});
 QStringList nativeLibraryNames();
 const QSet<Str> &nativeWidgets();
@@ -161,5 +170,7 @@ Str libraryPath(const Str &input = {});
 Project decodeLegacy(const Bytes &, const Str &libDir, Stats *stats = nullptr,
                      const QMap<Str,Library> &libraries = {}, const Str &root = {});
 Bytes encodeLegacy(const Project &, const Str &libDir);
+// One-based source line -> inclusive last line. Zero selects the whole method.
+QMap<int,int> legacyFolds(const Project &project,const Str &file);
 Project open(const Str &path, Stats *stats = nullptr);
 } // namespace e

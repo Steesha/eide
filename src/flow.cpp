@@ -53,7 +53,7 @@ void Generator::line(const Line &l) {
             }
         } else if(target.kind==Expr::Name) {
             auto dest=address(target);
-            assign(dest,expr(value));
+            assign(dest,dest.t==Binary?binaryLiteral(value):expr(value));
         } else store(target,expr(value));
     } else if(x.kind==Expr::Call && x.args[0].empty() && x.text=="返回") {
         require(x.args.size()<=2,"返回只能有一个参数");

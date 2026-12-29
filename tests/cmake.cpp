@@ -56,6 +56,9 @@ void integration(const QStringList &args) {
         if(item["名称"]=="ExtMenu") foundComponent=item["组件"].toArray().contains("超级菜单");
     }
     require(foundSource && foundComponent && inventory["源码支持库"].toInt()>0,"支持库实现、组件和源码入口");
+    auto paths=json(run(ecc,{"library",kit+"/support/WNet/WNet.eproj","--json"}).toUtf8());
+    require(paths["命令平台"].toObject().size()==2 &&
+            paths["命令平台"].toObject()["10"].toArray()==List{"Windows"},"按编号报告来源库的命令平台");
     auto wrapper=json(run(ecc,{"library",kit+"/support/iconv/iconv.eproj","--json"}).toUtf8());
     bool navigable=false;
     for(auto value:wrapper["实现位置"].toObject()) {

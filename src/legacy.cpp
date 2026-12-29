@@ -709,7 +709,7 @@ void registerDecls(State &st,const Source &src,const Globals &g,const Project &p
         if(isClass && window && !wasClass) u.head.error("窗口程序集不能转换为类 "+u.name());
         // The high byte of the ID encodes the declaration kind. Positional
         // matching after a rename or #if must never silently change it back.
-        if(isClass!=wasClass) m={};
+        if(previous && isClass!=wasClass) m={};
         int kind=isClass?0x49:window?0x19:0x09;
         m=ensure(st,m,kind);
         st.names.define(get(m),u.name());
@@ -995,6 +995,74 @@ List defaults(const Project &p,bool module,const State &st) {
 
 namespace e {
 using namespace legacy;
+
+QMap<int,int> legacyFolds(const Project &project,const Str &file) {
+    QHash<Str,QHash<Str,Json>> folded;
+    for(auto item:project.index.value("原格式").toObject().value("程序集").toArray()) {
+        const auto unit=item.toObject();
+        if(unit.value("文件").toString()!=file) continue;
+        for(auto record:unit.value("子程序").toArray()) {
+            const auto method=record.toObject();
+            bool block=false;
+            for(auto entry:method.value("行属性").toArray()) {
+                const auto attr=entry.toArray();
+                if(attr.size()>=4 && (attr.at(1).toInt()&8)) {block=true;break;}
+            }
+            if(block || (method.value("标志").toInt()&0x30)==0x30)
+                folded[unit.value("名称").toString()][method.value("名称").toString()]=method;
+        }
+    }
+    if(folded.isEmpty()) return {};
+    QMap<int,int> result;
+    try {
+        // Legacy offsets address the compact Win32 body, before the importer
+        // surrounded architecture-specific statements with source guards.
+        auto source=utf8(project.files.value(file));
+        QVector<int> mapping;
+        auto macros=project.index.value("宏定义").toObject();
+        if(!macros.isEmpty() || hasDirectives(source)) {
+            auto expanded=expandSource(source,file,macros,MacroTarget::legacy(),true);
+            source=expanded.text;
+            mapping=expanded.sourceLines;
+        }
+        const auto lines=sourceLines(source,file,mapping);
+        QHash<Str,Json> methods;
+        for(int i=0;i<lines.size();++i) {
+            const auto &head=lines[i];
+            if(head.directive=="程序集" || head.directive=="类") {
+                methods=folded.value(head.name());
+                continue;
+            }
+            if(head.directive!="子程序") continue;
+            const auto method=methods.take(head.name());
+            if(method.isEmpty()) continue;
+            if((method.value("标志").toInt()&0x30)==0x30) result.insert(head.number,0);
+            if(!method.contains("行属性")) continue;
+            QVector<Line> body;
+            for(int n=i+1;n<lines.size();++n) {
+                const auto &line=lines[n];
+                const auto &tag=line.directive;
+                if(tag=="子程序" || tag=="程序集" || tag=="类" || !lifecycleName(tag).isEmpty()) break;
+                if(tag!="参数" && tag!="局部变量") body.append(line);
+            }
+            // A stale byte count may point into unrelated statements after
+            // an edit. Use the same content check as the legacy writer.
+            if(token(bodyText(body).toUtf8())!=method.value("源码核对").toString()) continue;
+            for(auto entry:method.value("行属性").toArray()) {
+                const auto attr=entry.toArray();
+                if(attr.size()<4 || !(attr.at(1).toInt()&8)) continue;
+                int start=attr.at(0).toInt(-1),count=attr.at(3).toInt();
+                if(start<0 || start>=body.size() || count<1 || count>=body.size()-start) continue;
+                if(!body[start].commentOnly()) continue;
+                result.insert(body[start].number,body[start+count].number);
+            }
+        }
+    } catch(const Error &) {
+        // An incomplete source file must still be editable.
+        return {};
+    }
+    return result;
+}
 Project decodeLegacy(const Bytes &data,const Str &libDir,Stats *stats,const QMap<Str,Library> &resolved,const Str &root) {
     State st;
     Project p;

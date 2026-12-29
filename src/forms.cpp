@@ -138,15 +138,22 @@ QVector<Property> fields(Id type,const Json &control,const Bytes &data) {
         {"是否允许多行",6,true},{"滚动条",7},{"对齐方式",8},{"输入方式",9}};
     case 0x10007:return {{"背景颜色",1},{"外形",2},{"线条效果",3},{"线型",4},{"线宽",5},{"线条颜色",6},{"填充颜色",7}};
     case 0x10009:return {{"对齐方式",1},{"文本颜色",2},{"背景颜色",3}};
-    case 0x1000a:return {{"效果",1},{"边框",2},{"文本颜色",7},{"背景颜色",8},{"底图方式",9},{"渐变背景方式",10},{"渐变背景颜色1",11},{"渐变背景颜色2",12},{"渐变背景颜色3",13},{"横向对齐方式",14},{"是否自动折行",15,true},{"纵向对齐方式",16}};
+    case 0x1000a:return {{"效果",1},{"渐变边框宽度",2},{"边框",3},{"渐变边框颜色1",4},
+                        {"渐变边框颜色2",5},{"渐变边框颜色3",6},{"文本颜色",7},{"背景颜色",8},
+                        {"底图方式",9},{"渐变背景方式",10},{"渐变背景颜色1",11},{"渐变背景颜色2",12},
+                        {"渐变背景颜色3",13},{"横向对齐方式",14},{"纵向对齐方式",15},{"是否自动折行",16,true}};
     case 0x1000b:return {{"横向对齐方式",2},{"纵向对齐方式",3}};
     case 0x1000c:case 0x1000d:return {{"文本颜色",6},{"背景颜色",7},{"选中",8,true}};
     case 0x1000e:return {{"类型值",1},{"最大文本长度",2},{"自动排序",5,true},{"行间距",6},{"文本颜色",7},{"背景颜色",8},{"现行选中项",9}};
     case 0x1000f:return {{"边框",1},{"自动排序",2,true},{"多列",3,true},{"行间距",4},{"文本颜色",5},{"背景颜色",6},
                           {"允许选择多项",7,true},{"现行选中项",8}};
     case 0x10010:return {{"边框",1},{"自动排序",2,true},{"多列",3,true},{"行间距",4},{"单选",5,true},{"现行选中项",6}};
-    case 0x10011:case 0x10012:return {{"最小位置",1},{"最大位置",2},{"位置",5}};
-    case 0x10013:return {{"最大位置",5},{"位置",6}};
+    case 0x10011:case 0x10012:return {{"最小位置",1},{"最大位置",2},{"页改变值",3},{"行改变值",4},
+                                        {"位置",5},{"允许拖动跟踪",6,true}};
+    case 0x10013:return {{"边框",1},{"方向",2},{"显示方式",3},{"最小位置",4},{"最大位置",5},{"位置",6}};
+    case 0x10014:return {{"边框",1},{"方向",2},{"刻度类型",3},{"单位刻度值",4},{"允许选择",5,true},
+                         {"首选择位置",6},{"选择长度",7},{"页改变值",8},{"行改变值",9},
+                         {"最小位置",10},{"最大位置",11},{"位置",12}};
     case 0x10015:return {{"表头方向",1},{"允许多行表头",2,true},{"现行子夹",3}};
     case 0x1001a:return {{"边框",1},{"背景颜色",2}};
     case 0x1001b:return {{"允许选择多项",1,true},{"通常",2,true},{"存档",3,true},{"只读",4,true},{"系统",5,true},
@@ -529,7 +536,7 @@ struct Collection {
                 r.skip(12);r.blob();r.blob();
                 start=r.pos;
                 Reader sub(r.blob());
-                auto n=sub.u32();
+                auto n=sub.left()?sub.u32():0;
                 if(n>4096) return false;
                 for(Id i=0;i<n;++i)
                     items.append(Json{{"宽度",qint32(sub.u32())},{"类型",qint32(sub.u32())},
@@ -684,6 +691,14 @@ int dateOffset(const Str &kind) {
     return -1;
 }
 
+// Two generations of the UDP control share the same public name. The
+// form retains the exact original type number alongside the display name.
+Str controlTypeName(const State &st,Id type) {
+    if(type==0x10024 && !st.names.libs.isEmpty() &&
+       st.names.libs.first().types.value(35)=="数据报" && st.names.libs.first().types.value(34)=="数据报")
+        return "数据报";
+    return st.names.type(type);
+}
 Json control(State &st, Project &p, Id id, Reader &r, const Str &window, Id unit) {
     auto type=r.u32();
     auto header=r.take(20);
@@ -691,7 +706,7 @@ Json control(State &st, Project &p, Id id, Reader &r, const Str &window, Id unit
     auto name=gb(rawName);
     if(id>>24==6 && name.isEmpty()) name=window;
     if(id>>24!=6) name=st.names.define(id,name,unit,type);
-    auto kind=st.names.type(type);
+    auto kind=controlTypeName(st,type);
     Json c{{"编号",double(id)},{"类型",kind},{"名称",name},{"备注",gb(rawDoc)}};
     Json layout{{"类型号",double(type)}};
     if(rawName.isEmpty()) layout["匿名"]=true;
@@ -781,6 +796,9 @@ Bytes standardProps(Id type,const Str &text) {
         case 0x1000e: return pack({3,1,0,0,0,0,1,0,0xffffff,0xffffffff,0,0,0})+word(0)+Bytes(12,0);
         case 0x1000f: return pack({3,1,0,0,1,0,0xffffff,0,0xffffffff,0,0})+word(0)+Bytes(12,0);
         case 0x10010: return pack({1,1,0,0,0,0,0xffffffff,0,0})+word(0);
+        case 0x10011:case 0x10012: return pack({1,1,100,10,1,1,1});
+        case 0x10013: return pack({1,3,0,0,0,100,0});
+        case 0x10014: return pack({1,0,0,2,1,0,0,0,5,1,1,10,1});
         case 0x10019: return dword(1)+Bytes(1,0)+pack({0,0,0xffffff,0});
         case 0x1001a: return pack({1,1,0xffffff,0});
         case 0x1001b: return pack({1,0,1,1,1,0,0,0,0,0,0,1,0,0xffffff,0,0});
@@ -805,7 +823,7 @@ Bytes standardProps(Id type,const Str &text) {
 Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
     const auto meta=c["原格式"].toObject();
     Id type=meta.contains("类型号")?id(meta["类型号"]):st.names.findType(c["类型"].toString());
-    require(st.names.type(type)==c["类型"].toString(),"更改组件类型需要新建组件");
+    require(controlTypeName(st,type)==c["类型"].toString() || st.names.type(type)==c["类型"].toString(),"更改组件类型需要新建组件");
     auto name=c["名称"].toString();
     auto rawName=(main || meta["匿名"].toBool())?Str{}:physicalName(name,id(c["编号"]));
     auto head=bytes(meta["头"]).leftJustified(20,'\0');
@@ -842,7 +860,13 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
         int date=dateOffset(kind);
         auto value=c[kind=="日期框"?"今天":"公历日期"];
         if(date>=0 && props.size()>=date+8 && value.isDouble()) props.replace(date,8,real(value.toDouble()));
-        props=writeExtended(c,p,props);
+        // An untouched status bar may have no private record at all.
+        // Materialize the standard block only when adding its first panel.
+        if(kind=="状态条" && props.isEmpty() && !c["栏目"].toArray().isEmpty()) {
+            auto initial=c;
+            initial.remove("原格式");
+            props=writeExtended(initial,p,{});
+        } else props=writeExtended(c,p,props);
         FileOptions().write(c,props,type);
         Appearance().write(type,props,c,p);
         if(c.contains("栏目") || c.contains("列表项目") || c.contains("项目数值") || (kind=="组合框" && c.contains("内容"))) {
@@ -877,6 +901,13 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
     if(kind=="超级编辑框" && meta.isEmpty())
         return b+update(pack({1,0,1,0xff000000,1,1,0,1,0,0,0}))+string(title);
     auto props=join(p,meta["属性"].toArray());
+    if(type>=0x10011 && type<=0x10014 && props.isEmpty()) {
+        // Original controls with untouched defaults store no private block.
+        for(auto &property:fields(type,c,props)) if(c.contains(property.name)) {
+            props=standardProps(type,{});
+            break;
+        }
+    }
     Str original=type==0x1000b?"按钮":"";
     bool defaults=meta.isEmpty() && (type==0x1000e || type==0x1000f || type==0x10010 || type==0x1000a || type==0x10005 || type==0x1000b ||
         type==0x10009 || type==0x1000c || type==0x1000d || type==0x10020 || type==0x1001c || type==0x10015);

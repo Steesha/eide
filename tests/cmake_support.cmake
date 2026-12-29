@@ -172,5 +172,21 @@ run(log FALSE ${configure} -DTEST_BAD_TARGET=OFF)
 if(NOT log MATCHES "Circular EasyLanguage|循环引用")
   fail("Expected a circular support dependency diagnostic, got ${log}")
 endif()
+
+# Exercise the checked-in example with the real runtime and platform API.
+# A successful CTest run means the program checked the exact UTF-8 byte
+# count and all three incoming line-ending styles.
+set(example "${CMAKE_CURRENT_LIST_DIR}/../examples/源码支持库")
+set(build "${root}/text")
+set(configure "${CMAKE_COMMAND}" -S "${example}" -B "${build}" -G "${GENERATOR}"
+  "-DEasyLanguage_DIR=${KIT}" -DCMAKE_BUILD_TYPE=Release)
+if(PLATFORM)
+  list(APPEND configure -A "${PLATFORM}")
+endif()
+run(log TRUE ${configure})
+make(portable_text_ecc_check)
+make(text_demo_ecc_check)
+make(text_demo)
+run(log TRUE "${CMAKE_CTEST_COMMAND}" --test-dir "${build}" -C Release --output-on-failure --no-tests=error)
 file(REMOVE_RECURSE "${root}")
 message(STATUS "EasyLanguage static support library targets and dependency checks passed")

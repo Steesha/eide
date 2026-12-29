@@ -1,6 +1,8 @@
 #include "workbench.hpp"
 #include "libs/drawing.hpp"
 #include "libs/menu_design.hpp"
+#include "libs/picture.hpp"
+#include "libs/range.hpp"
 
 namespace e::ide {
 namespace {
@@ -117,7 +119,7 @@ QWidget *bindingEditor(Designer *d,const Json &object,const Str &key,std::functi
             QDialog dialog(edit->window());
             dialog.setWindowTitle("编辑查询 SQL");dialog.resize(480,260);
             auto layout=new QVBoxLayout(&dialog);
-            layout->addWidget(new QLabel("运行程序调用刷新或添加时读取查询结果。设计器不会连接数据库。"));
+            layout->addWidget(new QLabel("程序运行时调用刷新或添加才会执行一条只读查询。设计器不会连接数据库。"));
             auto entry=new QPlainTextEdit(value.toString());
             entry->setObjectName("dataSourceQuery");
             entry->setPlaceholderText("SELECT …");
@@ -139,7 +141,7 @@ QWidget *bindingEditor(Designer *d,const Json &object,const Str &key,std::functi
         entry->setFrame(false);
         if(key=="连接文本") {
             entry->setPlaceholderText("QSQLITE:路径");
-            entry->setToolTip("支持 :memory:、QSQLITE:本地路径 和 QODBC:连接文本。工程会保存此文本，请勿填入密码。");
+            entry->setToolTip("只读本地 SQLite，支持 :memory: 和 QSQLITE:本地路径。工程会保存此文本，请勿填入密码。");
             if(value.toString().contains('=') && !value.toString().startsWith("QSQLITE:",Qt::CaseInsensitive))
                 entry->setEchoMode(QLineEdit::Password);
         } else {
@@ -155,13 +157,30 @@ QWidget *bindingEditor(Designer *d,const Json &object,const Str &key,std::functi
     const bool tableFlag=type=="表格" && QStringList{"允许选择块","显示标尺","显示空表格线","禁止调整行高",
                                                  "禁止调整列宽","允许粘贴扩展"}.contains(key);
     const bool editFlag=type=="编辑框" && (key=="是否允许多行" || key=="隐藏选择");
-    bool logical=sourceFlag || tableFlag || editFlag;
+    const bool rangeFlag=rt::range::supports(type) && (key=="允许选择" || key=="允许拖动跟踪");
+    bool logical=sourceFlag || tableFlag || editFlag || rangeFlag || (type=="标签" && key=="是否自动折行");
     QStringList options;
     if(logical) options<<"假"<<"真";
+    else if(rt::range::supports(type)) {
+        if(key=="方向") options<<"横向"<<"纵向";
+        if(key=="显示方式") options<<"分块"<<"连续";
+        if(key=="刻度类型") options<<"无"<<"上/左"<<"下/右"<<"双向";
+        if(key=="边框") options<<"无边框"<<"凹入式"<<"凸出式"<<"浅凹入式"<<"镜框式"<<"单线边框式";
+    }
     else if(type=="数据库提供者" && key=="字节集字段处理") options<<"字节集"<<"图片"<<"文本";
+    else if(type=="标签") {
+        if(key=="效果") options<<"通常"<<"凹入"<<"凸出"<<"阴影"<<"透明";
+        if(key=="边框") options<<"无边框"<<"凹入式"<<"凸出式"<<"浅凹入式"<<"镜框式"<<"单线边框式"<<"渐变镜框式";
+        if(key=="底图方式") options<<"图片居左上"<<"图片平铺"<<"图片居中";
+        if(key=="渐变背景方式") options<<"无渐变背景"<<"从上到下"<<"从左到右"<<"从左上到右下"<<"从右上到左下"
+                                        <<"从下到上"<<"从右到左"<<"从右下到左上"<<"从左下到右上";
+        if(key=="横向对齐方式") options<<"左对齐"<<"居中"<<"右对齐";
+        if(key=="纵向对齐方式") options<<"顶对齐"<<"居中"<<"底对齐";
+    }
     else if(type=="编辑框") {
         if(key=="输入方式") options=Str("通常 只读 密码 整数 小数 字节 短整数 整数型 长整数 小数型 双精度小数 日期时间").split(' ');
         if(key=="转换方式") options<<"不转换"<<"小写"<<"大写";
+        if(key=="调节器方式") options<<"无调节器"<<"自动调节器"<<"手动调节器";
         if(key=="滚动条") options<<"无"<<"横向"<<"纵向"<<"横向和纵向";
         if(key=="对齐方式") options<<"左对齐"<<"居中"<<"右对齐";
         if(key=="边框") options<<"无边框"<<"凹入式"<<"凸出式"<<"浅凹入式"<<"镜框式"<<"单线边框";
@@ -186,6 +205,7 @@ const auto boolKeys=Str("接收文本 接收超文本 接收URL 接收文件 离
     "通常 存档 只读 系统 隐藏 创建时提示 文件必须存在 文件覆盖提示 目录必须存在 不改变目录 加粗 倾斜 删除线 下划线").split(' ');
 const auto numericKeys=Str("打印份数 最小页号 最大页号 首页页号 末页页号 打印选择区 左边空 顶边空 右边空 底边空 画板背景色 底图方式 绘画单位 画笔类型 画出方式 画笔粗细 画笔颜色 刷子类型 刷子颜色 文本背景颜色 显示方式 访问后的颜色 热点颜色 透明颜色 透明色 透明度 缩放比 动画间隔时间 动画自动销毁 趋向色 趋向程度 亮度 角度 生存时间 翻转 效果 渐变背景方式 渐变背景颜色1 渐变背景颜色2 渐变背景颜色3 横向对齐方式 纵向对齐方式 左边 顶边 宽度 高度 时钟周期 位置 最小位置 最大位置 现行选中项 现行子夹 类型值 最大文本长度 最大允许长度 行间距 "
     "起始选择位置 被选择字符数 输入方式 转换方式 调节器方式 调节器底限值 调节器上限值 滚动条 对齐方式 "
+    "渐变边框宽度 渐变边框颜色1 渐变边框颜色2 渐变边框颜色3 "
     "图标对齐方式 排序方式 行高 检查框状态数 边框 起始空白 层次 快捷键 文本颜色 文本背景色 背景颜色 初始过滤器 字体颜色 字体大小 帮助命令 帮助标志值").split(' ');
 }
 void Workbench::createPanes() {
@@ -222,6 +242,20 @@ void Workbench::createPanes() {
         if(!item) return;
         auto doc=item->data(0,Qt::UserRole).toString();
         if(!doc.isEmpty()) showInfo(doc.startsWith(item->text(0)+" ")?doc:item->text(0)+"\n"+doc);
+    });
+    libraries->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(libraries,&QTreeWidget::customContextMenuRequested,this,[this](QPoint point){
+        auto item=libraries->itemAt(point);
+        if(!libraryCommands.contains(item)) return;
+        const auto symbol=libraryCommands.value(item);
+        libraries->setCurrentItem(item);
+        QMenu menu(this);
+        auto jump=menu.addAction("查看实现\tCtrl+B");
+        if(menu.exec(libraries->viewport()->mapToGlobal(point))==jump) navigate(symbol);
+    });
+    connect(libraries,&QTreeWidget::itemClicked,this,[this](QTreeWidgetItem *item,int){
+        if((QApplication::keyboardModifiers()&(Qt::ControlModifier|Qt::MetaModifier)) && libraryCommands.contains(item))
+            navigate(libraryCommands.value(item));
     });
     connect(libraries,&QTreeWidget::itemActivated,this,[this](QTreeWidgetItem *item,int){
         if(libraryCommands.contains(item) && ((QApplication::keyboardModifiers()&Qt::ShiftModifier) ||
@@ -377,6 +411,7 @@ void Workbench::setupProperties() {
         guarded([&]{
             QJsonValue v=text;
             if(numericKeys.contains(key) ||
+               rt::range::designDefaults(d->selected().value("类型").toString()).value(key).isDouble() ||
                (d->selected()["类型"]=="超级菜单" && (menu::colors.contains(key) || key=="菜单条底图")) ||
                (d->selected()["类型"]=="表格" && key=="表格线颜色") ||
                (d->selected()["类型"]=="通用提供者" && (key=="初始行数" || key=="初始列数"))) {
@@ -402,6 +437,9 @@ void Workbench::refreshProps() {
     auto c=d->selected();
     int row=props->currentRow(),pos=props->verticalScrollBar()->value();
     auto type=c["类型"].toString("窗口");
+    const auto defaults=type=="标签"?rt::labelDefaults():rt::range::designDefaults(type);
+    for(auto it=defaults.constBegin();it!=defaults.constEnd();++it)
+        if(!c.contains(it.key())) c[it.key()]=it.value();
     objects->clear();events->clear();
     objects->addItem(d->data()["名称"].toString()+"  窗口");
     for(auto item:d->data()["组件"].toArray()) {
@@ -612,16 +650,19 @@ void Workbench::fillLibrary() {
             groups<<node(root,name,2);
         }
         if(groups.isEmpty()) groups<<node(root,"命令",2);
+        auto link=[&](QTreeWidgetItem *item,const Symbol &symbol) {
+            if(symbol.file.isEmpty()) return;
+            libraryCommands.insert(item,symbol);
+            item->setToolTip(0,"Shift+双击、Ctrl+单击或 Ctrl+B 查看实现\n"+
+                                QDir::toNativeSeparators(symbol.file)+"    第 "+Str::number(symbol.line)+" 行");
+        };
         auto cmd=[&](QTreeWidgetItem *parent,int i) {
             auto s=lib.commands.value(i);
             if(s.isEmpty()) return;
             auto owner=lib.group.value(i)<0?parent->text(0):Str{};
             auto command=Symbol::command(lib,i,owner);
             auto child=node(parent,s,3,command.description());
-            if(!command.file.isEmpty()) {
-                libraryCommands.insert(child,command);
-                child->setToolTip(0,"Shift+双击或 Ctrl+B 查看实现\n"+QDir::toNativeSeparators(command.file));
-            }
+            link(child,command);
             Str text=s+" ()";
             static const QMap<Str,Str> pairs{{"如果","否则\n\n.如果结束"},{"如果真","如果真结束"},
                 {"判断","默认\n\n.判断结束"},{"计次循环首","计次循环尾 ()"},{"变量循环首","变量循环尾 ()"},
@@ -637,9 +678,15 @@ void Workbench::fillLibrary() {
         for(int i=0;i<lib.types.size();++i) {
             auto type=lib.types[i];
             if(type.isEmpty()) continue;
-            auto t=node(types,type,5);
+            auto dataType=Symbol::record(lib,i+1);
+            auto t=node(types,type,5,dataType.description());
+            link(t,dataType);
             for(auto index:lib.members.value(i+1)) cmd(t,index);
-            for(auto &field:lib.props.value(i+1)) if(!field.isEmpty()) node(t,field,6);
+            const auto fields=lib.props.value(i+1);
+            for(int j=0;j<fields.size();++j) if(!fields[j].isEmpty()) {
+                auto field=Symbol::field(lib,i+1,j);
+                link(node(t,field.name,6,field.description()),field);
+            }
         }
         QMap<Str,QTreeWidgetItem*> wrapped;
         for(auto &item:lib.completions) {
@@ -647,7 +694,12 @@ void Workbench::fillLibrary() {
             else node(wrapped.value(item.owner,types),item.name,6,item.help);
         }
         auto constants=node(root,"常量",7);
-        for(auto &c:lib.constants) if(!c.isEmpty()) node(constants,c,8)->setData(0,Qt::UserRole+2,"#"+c);
+        for(int i=0;i<lib.constants.size();++i) if(!lib.constants[i].isEmpty()) {
+            auto constant=Symbol::constant(lib,i);
+            auto item=node(constants,constant.name,8,constant.description());
+            item->setData(0,Qt::UserRole+2,"#"+constant.name);
+            link(item,constant);
+        }
     }
     refreshPalette(sdk);
     symbols.reset(project,sdk);

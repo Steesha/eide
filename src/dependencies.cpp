@@ -1,4 +1,5 @@
 #include "dependencies.hpp"
+#include "libs/catalog.hpp"
 #include "preprocessor.hpp"
 #include "support.hpp"
 #include "wire.hpp"
@@ -206,17 +207,29 @@ struct LibraryUse {
     }
     bool referenced(const Str &name) const {return calls.contains(name) || members.contains(name);}
     void restrictTargets(Dependency &dependency,const Library &port) const {
-        auto apply=[&](const QMap<int,QStringList> &rules,const QStringList &names,
-                       const QSet<Str> &used,const Str &prefix) {
-            for(auto it=rules.cbegin();it!=rules.cend();++it) {
-                auto name=names.value(it.key());
-                if(!used.contains(name.toCaseFolded())) continue;
-                intersect(dependency.platforms,*it);
-                dependency.restrictions<<prefix+name+" 需要 "+it->join("、");
-            }
+        auto limit=[&](const Str &label,const QStringList &platforms) {
+            intersect(dependency.platforms,platforms);
+            dependency.restrictions<<label+" 需要 "+platforms.join("、");
         };
-        apply(port.commandPlatforms,port.commands,calls,{});
-        apply(port.constantPlatforms,port.constants,constants,"#");
+        for(auto rule=port.commandPlatforms.cbegin();rule!=port.commandPlatforms.cend();++rule) {
+            const auto id=rule.key();
+            const auto name=port.commands.value(id);
+            if(port.group.value(id)>0) {
+                if(calls.contains(name.toCaseFolded())) limit(name,*rule);
+            } else {
+                // Resolve method names against the receiver. A homonym on a
+                // different type must not restrict the whole project's target.
+                for(auto it=port.members.cbegin();it!=port.members.cend();++it) {
+                    if(!it->contains(id)) continue;
+                    const auto label=port.types.value(it.key()-1)+"."+name;
+                    if(members.contains(label.toCaseFolded())) limit(label,*rule);
+                }
+            }
+        }
+        for(auto rule=port.constantPlatforms.cbegin();rule!=port.constantPlatforms.cend();++rule) {
+            const auto name=port.constants.value(rule.key());
+            if(constants.contains(name.toCaseFolded())) limit("#"+name,*rule);
+        }
     }
     Str unsupported(const Library &lib,const Library &port) const {
         QStringList missing;
@@ -225,7 +238,7 @@ struct LibraryUse {
                !port.enums.contains(port.types.indexOf(name)+1) &&
                !port.nativeRecords.contains(port.types.indexOf(name)+1) &&
                !port.nativeTypes.contains(port.types.indexOf(name)+1))
-                missing<<"类型 "+name;
+                missing<<("类型 "+name+" "+port.unavailableTypes.value(port.types.indexOf(name)+1)).trimmed();
         }
         for(auto it=port.unavailableCommands.cbegin();it!=port.unavailableCommands.cend();++it) {
             auto name=port.commands.value(it.key());
@@ -267,6 +280,19 @@ Library verifyLibrary(const Json &ref,const Str &path) {
     }
     return lib;
 }
+// SDK declarations remain authoritative for .e import, signatures, defaults
+// and parameter notes. Match a compiled implementation only for display.
+const Library *compiledHelp(const Library &lib) {
+    static const auto catalogs=[] {
+        LocalCatalogScope scope;
+        QHash<Str,Library> list;
+        for(const auto &name:nativeLibraryNames())
+            list.insert(name.toCaseFolded(),name=="krnln"?catalog::wedbLibrary():nativeLibrary(name));
+        return list;
+    }();
+    auto found=catalogs.constFind(lib.name.toCaseFolded());
+    return found==catalogs.cend()?nullptr:&found.value();
+}
 Json describeLibrary(const Library &lib,const Str &path) {
     Json ref{{"名称",lib.name},{"说明",lib.caption},{"标识",lib.guid},{"版本",Str("%1.%2").arg(lib.major).arg(lib.minor)}};
     if(!path.isEmpty()) ref["路径"]=path;
@@ -277,6 +303,102 @@ Json describeLibrary(const Library &lib,const Str &path) {
     ref["引用"]=lib.references(all);
     return ref;
 }
+}
+bool matchesNativeCommand(const Library &lib,const Library &port,int id,const Str &owner) {
+    if(id<0 || lib.guid.isEmpty() || port.guid.isEmpty() || lib.name.isEmpty() ||
+       lib.name.compare(port.name,Qt::CaseInsensitive) || lib.major>port.major ||
+       (lib.major==port.major && lib.minor>port.minor) || !lib.sourceProject.isEmpty() ||
+       !lib.sourceCommands.isEmpty() || !lib.sourceOwners.isEmpty() || !lib.implementations.isEmpty() ||
+       !port.sourceProject.isEmpty()) return false;
+    // SDKs use both 32-digit and braced GUIDs. Avoid parsing identical IDs
+    // when completion builds hundreds of symbols from the same library.
+    if(port.guid.compare(lib.guid,Qt::CaseInsensitive)) {
+        static const QRegularExpression layout(
+            "^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$",
+            QRegularExpression::CaseInsensitiveOption);
+        auto key=lib.guid;
+        if(key.startsWith('{') && key.endsWith('}')) key=key.mid(1,key.size()-2);
+        if(!layout.match(key).hasMatch() || guid(key)!=guid(port.guid)) return false;
+    }
+    if(lib.commands.value(id).isEmpty() || lib.commands.at(id)!=port.commands.value(id) ||
+       id>=lib.group.size() || id>=port.group.size()) return false;
+    // A hidden SDK method has group zero. The member table still gives
+    // the exact receiver type and ordinal without making the method public.
+    bool member=false,matched=false;
+    for(auto it=lib.members.cbegin();it!=lib.members.cend();++it) {
+        if(!it->contains(id)) continue;
+        member=true;
+        auto type=lib.types.value(it.key()-1);
+        if(!owner.isNull() && type!=owner) continue;
+        if(type.isEmpty() || type!=port.types.value(it.key()-1) ||
+           !port.members.value(it.key()).contains(id)) return false;
+        matched=true;
+    }
+    if(member) {
+        if(!matched || lib.group.at(id)>0 || port.group.at(id)>0) return false;
+    } else if(!owner.isEmpty() || lib.group.at(id)<=0 || port.group.at(id)<=0) return false;
+    auto a=lib.signatures.constFind(id),b=port.signatures.constFind(id);
+    if(a==lib.signatures.cend() || b==port.signatures.cend() ||
+       a->result!=b->result || a->args.size()!=b->args.size() || a->variadic!=b->variadic) return false;
+    // Some built-in controls publish only a normalized prototype. In this
+    // case match every argument, including names, brackets and modifiers.
+    if(!b->abi) {
+        for(int i=0;i<a->args.size();++i) {
+            auto expected=b->args.at(i).simplified();
+            if(expected.isEmpty() || a->args.at(i).simplified()!=expected) return false;
+        }
+        return true;
+    }
+    // The built-in krnln fallback provides normalized declarations without
+    // the original FNE binary type table.
+    if(!a->abi) return port.name=="krnln" && a->args==b->args;
+    auto sameType=[&](Id actual,Id reference) {
+        // Within krnln the SDK can qualify its own record types with the
+        // core-library prefix. External libraries must keep this distinction.
+        if(port.name=="krnln") {
+            if(actual>0x10000 && actual<0x20000) actual-=0x10000;
+            if(reference>0x10000 && reference<0x20000) reference-=0x10000;
+        }
+        if(actual!=reference) return false;
+        if(!actual || actual>=0x10000) return true;
+        auto name=lib.types.value(int(actual)-1);
+        return !name.isEmpty() && name==port.types.value(int(actual)-1);
+    };
+    auto shownType=[](Str arg) {
+        if(arg.startsWith('[') && arg.endsWith(']')) arg=arg.mid(1,arg.size()-2);
+        auto words=arg.split(' ',Qt::SkipEmptyParts);
+        while(!words.isEmpty() && (words.last()=="参考" || words.last()=="数组")) words.removeLast();
+        return words.value(words.size()-1);
+    };
+    const auto &sdk=*a->abi,&native=*b->abi;
+    if(!sameType(sdk.result,native.result) || ((sdk.flags^native.flags)&64) ||
+       sdk.parameters.size()!=a->args.size() || native.parameters.size()!=b->args.size()) return false;
+    // Disregard native-only calling conventions (tagged values, presence)
+    // and SDK operating-system flags. Compare user-visible parameter kinds.
+    for(int i=0;i<sdk.parameters.size();++i) {
+        auto &x=sdk.parameters.at(i),&y=native.parameters.at(i);
+        if(!sameType(x.type,y.type) || shownType(a->args.at(i))!=shownType(b->args.at(i)) ||
+           bool(x.flags&3)!=bool(y.flags&3) || bool(x.flags&16)!=bool(y.flags&16) ||
+           bool(x.flags&12)!=bool(y.flags&12) || bool(x.flags&40)!=bool(y.flags&40)) return false;
+    }
+    return true;
+}
+
+Str libraryCommandHelp(const Library &lib,int id,const Str &owner,Str *current) {
+    if(current) current->clear();
+    const auto description=lib.help.value(id);
+    auto note=lib.unavailableCommands.value(id).trimmed();
+    if(note.isEmpty() && !lib.sourceProject.isEmpty()) note=lib.implementations.value(id).note.trimmed();
+    if(note.isEmpty()) {
+        const auto *port=compiledHelp(lib);
+        if(!port) return description;
+        note=port->unavailableCommands.value(id,port->help.value(id)).trimmed();
+        if(note.isEmpty() || !matchesNativeCommand(lib,*port,id,owner)) return description;
+    }
+    if(description.simplified().contains(note.simplified())) return description;
+    auto addition="当前实现    "+note;
+    if(current) *current=addition;
+    return (description.isEmpty()?Str{}:description+"\n")+addition;
 }
 Library legacyLibrary(const Project &p,const Json &ref,const Str &folder) {
     auto name=ref["名称"].toString(),id=ref["标识"].toString();
@@ -589,6 +711,16 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
             }
             d.library.applyReferences(ref["引用"].toObject());
             if(core(ref)) {
+                for(const auto &file:project.editableSources()) {
+                    if(!project.files.value(file).contains("易包")) continue;
+                    if(!use) use.emplace(project);
+                    for(auto cmd:{"载入易包文件","载入易包数据","卸载易包","易包是否被载入"})
+                        if(use->calls.contains(cmd)) {
+                            d.nativeIssue=Str(cmd)+" 依赖包含 x86 机器码的 .epk 易包，需要提供可重新编译的易语言源码";
+                            break;
+                        }
+                    break;
+                }
                 // A saved .elib often contains every command. A portability
                 // note belongs only to projects actually using app settings.
                 for(const auto &file:project.editableSources()) {
@@ -611,7 +743,10 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                     d.library.constantDefinitions=port.constantDefinitions;
                     d.library.recordDefinitions=port.recordDefinitions;
                     d.library.memberDefinitions=port.memberDefinitions;
+                    d.library.commandPlatforms=port.commandPlatforms;
+                    d.library.constantPlatforms=port.constantPlatforms;
                     d.library.unavailableCommands=port.unavailableCommands;
+                    d.library.unavailableTypes=port.unavailableTypes;
                     d.library.sourceProject=port.sourceProject;
                     d.library.sourceCommands=port.sourceCommands;
                     d.library.sourceOwners=port.sourceOwners;
@@ -622,13 +757,24 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                     for(int i=0;i<port.commands.size();++i) {
                         if(port.commands[i].isEmpty()) continue;
                         while(d.library.commands.size()<=i) d.library.commands<<Str{};
-                        if(!d.library.commands[i].isEmpty() && d.library.commands[i]!=port.commands[i]) continue;
+                        if(!d.library.commands[i].isEmpty() && d.library.commands[i]!=port.commands[i]) {
+                            // A matching library name does not make a different
+                            // command at the same ordinal a valid navigation target.
+                            d.library.implementations.remove(i);
+                            d.library.commandPlatforms.remove(i);
+                            d.library.unavailableCommands.remove(i);
+                            continue;
+                        }
                         d.library.commands[i]=port.commands[i];
                         if(d.library.group.size()<=i) d.library.group.resize(i+1);
                         d.library.group[i]=port.group[i];
                         while(d.library.help.size()<=i) d.library.help<<Str{};
                         if(d.library.help.at(i).isEmpty()) d.library.help[i]=port.help.value(i);
-                        d.library.signatures[i]=port.signatures.value(i);
+                        auto signature=port.signatures.value(i);
+                        const auto original=d.library.signatures.value(i);
+                        if(signature.notes.isEmpty() && original.args.size()==signature.args.size())
+                            signature.notes=original.notes;
+                        d.library.signatures[i]=std::move(signature);
                         d.library.nativeSymbols[i]=port.nativeSymbols.value(i);
                     }
                     for(auto it=port.constantValues.begin();it!=port.constantValues.end();++it)
@@ -708,12 +854,16 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                 d.platforms=details.platforms;
                 d.problem=details.problem;
                 d.nativeIssue=details.nativeIssue;
-                if(!d.library.unavailableCommands.isEmpty()) {
+                if(!d.library.unavailableCommands.isEmpty() || !d.library.unavailableTypes.isEmpty()) {
                     if(!use) use.emplace(project);
                     auto issue=use->unsupported(d.library,d.library);
                     if(!issue.isEmpty()) d.nativeIssue+=issue;
                 }
                 d.restrictions=details.restrictions;
+                if(!d.library.commandPlatforms.isEmpty() || !d.library.constantPlatforms.isEmpty()) {
+                    if(!use) use.emplace(project);
+                    use->restrictTargets(d,d.library);
+                }
                 intersect(deps.targets,d.platforms);
                 require(!seen.contains(d.name.toCaseFolded()),"支持库重复 "+d.name);
                 require(d.name.compare("krnln",Qt::CaseInsensitive) && d.name.compare("ePlatform",Qt::CaseInsensitive),
@@ -942,7 +1092,8 @@ QStringList Dependencies::nativeTargets() const {
 Str Dependency::implementation() const {
     if(missing()) return problem;
     if(!nativeIssue.isEmpty()) return nativeIssue;
-    if(!library.sourceProject.isEmpty()) return "易语言源码    "+QDir::toNativeSeparators(library.sourceProject);
+    if(!library.sourceProject.isEmpty()) return "易语言源码    "+QDir::toNativeSeparators(library.sourceProject)+
+        (restrictions.isEmpty()?Str{}:"    "+restrictions.join("，"));
     if(builtin) return restrictions.isEmpty()?Str("内置原生实现"):"内置原生实现    "+restrictions.join("，");
     return path.isEmpty()?description:QDir::toNativeSeparators(path);
 }

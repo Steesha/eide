@@ -1,4 +1,6 @@
 #include "libs/extensions.hpp"
+#include "libs/editbox.hpp"
+#include "libs/picture.hpp"
 #include "libs/window.hpp"
 #include "libs/menu_design.hpp"
 #include "rt.hpp"
@@ -25,6 +27,103 @@ i32 received(const QVariantList *values) {
 }
 void check(bool ok,const char *reason) {
     if(!ok) throw std::runtime_error(reason);
+}
+void editEvents() {
+    QWidget host;
+    host.resize(360,220);
+    auto label=qobject_cast<QLabel*>(makePicture("标签",QJsonObject{{"标题","内容(&T)"},{"边框",6},
+        {"渐变边框宽度",9},{"渐变边框颜色1",255},{"渐变边框颜色2",65280},{"渐变边框颜色3",16711680}},&host,true));
+    auto single=makeEditBox({},&host);
+    auto multi=makeEditBox({{"是否允许多行",true}},&host);
+    label->setGeometry(8,8,260,56);
+    single->setGeometry(8,72,300,30);
+    multi->setGeometry(8,108,300,94);
+    host.show();
+    QApplication::setActiveWindow(&host);
+    QApplication::processEvents();
+    check(label->buddy()==single,"标签访问键指向下一个可停留焦点组件");
+    QImage image(label->size(),QImage::Format_RGB32);
+    image.fill(Qt::white);
+    label->render(&image);
+    check(image.pixelColor(30,0).red()>200 && image.pixelColor(30,0).green()<100 &&
+          image.pixelColor(30,4).green()>200 && image.pixelColor(30,8).blue()>200,
+          "渐变镜框从外到内使用三种指定颜色");
+    auto ime=[](QWidget *w,const QString &preedit,const QString &commit) {
+        QInputMethodEvent event(preedit,{});
+        if(!commit.isEmpty()) event.setCommitString(commit);
+        QCoreApplication::sendEvent(w,&event);
+    };
+    auto type=[](QWidget *w,const QString &letters) {
+        for(auto letter:letters) {
+            QKeyEvent event(QEvent::KeyPress,letter.toUpper().unicode(),Qt::NoModifier,QString(letter));
+            QCoreApplication::sendEvent(w,&event);
+        }
+    };
+    int changes=0;
+    for(auto w:{single,multi}) {
+        w->setFocus();
+        bindEditBox(w,"内容被改变",[&](QVariantList *){++changes;return 0;});
+        writeEditBox(w,"最大允许长度","3");
+        changes=0;
+        ime(w,"han",{});
+        check(readEditBox(w,"内容")=="" && !changes,"输入法预编辑不改变内容");
+        ime(w,{},"汉");
+        ime(w,{},"字");
+        ime(w,{},"输入");
+        check(readEditBox(w,"内容")=="汉字输" && changes==3,"中文提交和最大输入长度");
+        writeEditBox(w,"内容","");
+        changes=0;
+        type(w,"abcde");
+        check(readEditBox(w,"内容")=="abc" && changes==3,"超限按键不能撤销此前输入或触发多余事件");
+        writeEditBox(w,"内容","abcde");
+        writeEditBox(w,"起始选择位置","-1");
+        QKeyEvent backspace(QEvent::KeyPress,Qt::Key_Backspace,Qt::NoModifier);
+        QCoreApplication::sendEvent(w,&backspace);
+        check(readEditBox(w,"内容")=="abcd","程序写入超长内容后仍能退格");
+        writeEditBox(w,"内容","abc");
+        changes=0;
+        writeEditBox(w,"起始选择位置","1");
+        writeEditBox(w,"被选择字符数","1");
+        auto other=w==single?multi:single;
+        other->setFocus();
+        check(readEditBox(w,"被选择文本")=="b","失焦隐藏高亮仍保留选区");
+        w->setFocus();
+        check(readEditBox(w,"被选择文本")=="b","恢复焦点后选区不变");
+        ime(w,{},"乙");
+        check(readEditBox(w,"内容")=="a乙c" && changes==1,"输入法提交文本替换已选区");
+        writeEditBox(w,"输入方式","1");
+        type(w,"x");
+        ime(w,{},"甲");
+        check(readEditBox(w,"内容")=="a乙c" && changes==1,"只读方式阻止键盘和输入法提交");
+        writeEditBox(w,"内容","");
+        writeEditBox(w,"输入方式","5");
+        type(w,"259a");
+        check(readEditBox(w,"内容")=="25","字节输入范围与连续键入");
+        Events filter(w);
+        filter.bind("字符输入",[](QVariantList *){return int('9');});
+        type(w,"0");
+        check(readEditBox(w,"内容")=="25","事件替换字符仍需检查输入范围");
+    }
+    auto replacement=changeEditMode(single,true);
+    check(label->buddy()==replacement && readEditBox(replacement,"内容")=="25",
+          "切换多行方式保留标签访问键和内容");
+    auto spin=makeEditBox({{"调节器方式",1},{"调节器上限值",2},{"内容","1"}},&host);
+    QVector<int> buttons;
+    bindEditBox(spin,"调节钮被按下",[&](QVariantList *args) {
+        buttons.append(args->value(0).toInt());
+        return 0;
+    });
+    auto press=[&](int key) {
+        QKeyEvent event(QEvent::KeyPress,key,Qt::NoModifier);
+        QCoreApplication::sendEvent(spin,&event);
+    };
+    press(Qt::Key_Up);
+    press(Qt::Key_Up);
+    check(readEditBox(spin,"内容")=="2" && buttons.isEmpty(),"自动调节器按范围改变数值且不触发手动事件");
+    writeEditBox(spin,"调节器方式","2");
+    press(Qt::Key_Up);
+    press(Qt::Key_Down);
+    check(readEditBox(spin,"内容")=="2" && buttons==QVector<int>{1,-1},"手动调节器事件保留方向值");
 }
 bool deliver(QWidget &widget,const QMimeData &mime,Qt::DropAction operation=Qt::CopyAction) {
     QDragEnterEvent enter(QPoint(10,10),operation,&mime,Qt::LeftButton,Qt::NoModifier);
@@ -141,6 +240,7 @@ int main(int argc,char **argv) {
     try {
         dropEvents();
         menuEvents();
+        editEvents();
         return 0;
     } catch(const std::exception &e) {
         std::fprintf(stderr,"%s\n",e.what());

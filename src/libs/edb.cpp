@@ -1,6 +1,9 @@
 #include "variant.hpp"
 #include "sql_session.hpp"
 #include <memory>
+#include <QtEndian>
+#include <cmath>
+#include "datasource_sqlite.hpp"
 
 using namespace e::rt;
 namespace ir=e::ir;
@@ -13,6 +16,10 @@ struct Connection: NativeObject {
     std::shared_ptr<Session> session;
     explicit Connection(std::shared_ptr<Session> data=std::make_shared<Session>()):session(std::move(data)) {}
     Connection *clone() const override {return new Connection(*this);}
+    bool same(const NativeObject *other) const override {
+        const auto *rhs=dynamic_cast<const Connection *>(other);
+        return rhs && rhs->session==session;
+    }
     QVariant property(const QString &name) const override {
         if(name=="最后错误") return session->error;
         if(name=="是否已连接") return session->connected();
@@ -44,19 +51,25 @@ int width(int type) {
     switch(type) {
     case 16:case 17:return 1;
     case 2:case 11:case 18:return 2;
-    case 3:case 4:case 19:return 4;
-    case 5:case 6:case 7:case 20:case 21:case 133:case 134:case 135:return 8;
+    case 3:case 4:case 10:case 19:return 4;
+    case 133:case 134:return 6;
+    case 5:case 6:case 7:case 20:case 21:return 8;
+    case 14:case 72:case 135:return 16;
+    case 131:return 19;
     default:return 0;
     }
 }
 
 struct Field {
     QString name;
-    int type=12,length=0,attrs=0;
+    int type=12,length=0,attrs=0,precision=0,scale=0;
     void declared(QString typeName) {
         typeName=typeName.toUpper().trimmed();
         auto base=typeName.section('(',0,0).trimmed();
-        if(base=="BOOLEAN" || base=="BOOL") type=11;
+        if(base=="BOOLEAN" || base=="BOOL" || base=="BIT") type=11;
+        else if(base=="GUID" || base=="UNIQUEIDENTIFIER") type=72;
+        else if(base=="MONEY" || base=="CURRENCY") type=6;
+        else if(base=="TINYINT") type=17;
         else if(base=="BIGINT" || base=="INT64") type=20;
         else if(base=="SMALLINT") type=2;
         else if(base.contains("INT")) type=3;
@@ -75,7 +88,14 @@ struct Field {
         else if(base=="NVARCHAR") type=202;
         else if(base=="NUMERIC") type=131;
         else if(base=="DECIMAL") type=14;
-        if(typeName.contains('(')) length=typeName.section('(',1).section(')',0,0).section(',',0,0).toInt();
+        if(typeName.contains('(')) {
+            auto dimensions=typeName.section('(',1).section(')',0,0);
+            length=dimensions.section(',',0,0).toInt();
+            if(type==14 || type==131) {
+                precision=length;
+                scale=dimensions.section(',',1,1).toInt();
+            }
+        }
     }
     int actual(const QVariant &value) const {
         if(value.isNull()) return 0;
@@ -117,6 +137,8 @@ struct Grid {
         return number>=0 && number<fields.size() && number==int(number)?int(number):-1;
     }
 };
+
+#include "edb_adtg.hpp"
 
 struct XmlType {int code;const char *name;};
 constexpr XmlType xmlTypes[]{
@@ -166,8 +188,10 @@ bool xmlValue(int type,const QString &s,QVariant &value) {
 }
 
 // ADO's XML rowset format consists of an XDR schema and z:row elements.
-// Export the current values only. No ADTG or provider-specific change log.
+// Export the current values only, without a provider-specific change log.
 bool writeXml(const Grid &grid,const QVector<int> &view,const QString &filename) {
+    if(grid.fields.size()>adtg::maxColumns ||
+       view.size()>adtg::maxRows || qint64(view.size())*grid.fields.size()>adtg::maxCells) return false;
     QSaveFile file(filename);
     if(!file.open(QIODevice::WriteOnly)) return false;
     QXmlStreamWriter writer(&file);
@@ -213,16 +237,19 @@ bool writeXml(const Grid &grid,const QVector<int> &view,const QString &filename)
         const auto &row=grid.rows.at(i);
         for(int j=0;j<names.size();++j) if(!row.at(j).isNull())
             writer.writeAttribute(names.at(j),xmlValue(grid.fields.at(j).type,row.at(j)));
+        if(writer.hasError() || file.pos()>adtg::maxFile) return false;
     }
     writer.writeEndElement();
     writer.writeEndElement();
     writer.writeEndDocument();
-    return !writer.hasError() && file.commit();
+    return !writer.hasError() && file.pos()<=adtg::maxFile && file.commit();
 }
 
-bool readXml(Grid &grid,const QString &filename) {
+bool readPersisted(Grid &grid,const QString &filename) {
+    if(!local_sql::filePath(filename)) return false;
     QFile file(filename);
-    if(!file.open(QIODevice::ReadOnly)) return false;
+    if(!file.open(QIODevice::ReadOnly) || file.size()<=0 || file.size()>adtg::maxFile) return false;
+    if(file.peek(1)==QByteArray(1,1)) return adtg::load(grid,file.read(adtg::maxFile+1));
     QXmlStreamReader reader(&file);
     reader.setNamespaceProcessing(false);
     reader.setEntityExpansionLimit(0);
@@ -238,7 +265,7 @@ bool readXml(Grid &grid,const QString &filename) {
         if(name=="s:Schema") schema=attrs.value("id")=="RowsetSchema";
         else if(name=="s:AttributeType" && schema && !data) {
             auto attr=attrs.value("name").toString();
-            if(attr.isEmpty() || names.contains(attr) || names.size()>=4096) return false;
+            if(attr.isEmpty() || names.contains(attr) || names.size()>=adtg::maxColumns) return false;
             names<<attr;
             Field field;
             field.name=attrs.hasAttribute("rs:name")?attrs.value("rs:name").toString():attr;
@@ -264,6 +291,7 @@ bool readXml(Grid &grid,const QString &filename) {
             for(int j=0;j<names.size();++j) if(attrs.hasAttribute(names.at(j))) {
                 if(!xmlValue(grid.fields.at(j).type,attrs.value(names.at(j)).toString(),row[j])) return false;
             }
+            if(grid.rows.size()>=adtg::maxRows || qint64(grid.rows.size()+1)*names.size()>adtg::maxCells) return false;
             grid.rows.append(std::move(row));
         }
     }
@@ -272,7 +300,7 @@ bool readXml(Grid &grid,const QString &filename) {
 
 // Evaluate ADO-style conditions over the already fetched rows. A private
 // read-only in-memory database keeps filters independent of the source
-// driver's SQL dialect and supports disconnected XML recordsets too.
+// driver's SQL dialect and supports disconnected recordsets too.
 bool matches(const Grid &grid,QString condition,QVector<int> &result,Session &owner) {
     if(condition.trimmed().isEmpty()) {
         for(int i=0;i<grid.rows.size();++i) result<<i;
@@ -285,20 +313,39 @@ bool matches(const Grid &grid,QString condition,QVector<int> &result,Session &ow
         auto value=match.captured(1).replace('*','%').replace('?','_');
         condition.replace(match.capturedStart(1),match.capturedLength(1),value);
     }
-    Session evaluator;
-    evaluator.mode=1;
-    if(!evaluator.open("QSQLITE",":memory:")) return owner.fail(evaluator.error);
+    // Filtering a file needs no Qt SQL plugin, connection string or access
+    // to the original data source. Only bind the fields the condition uses.
+    local_sql::Target target;
+    target.name=":memory:";
+    target.readOnly=true;
+    local_sql::Database evaluator;
+    if(!evaluator.open(target)) return owner.fail("无法创建内存筛选器");
     QStringList fields;
-    for(const auto &field:grid.fields) fields<<"? AS "+quoted(field.name);
-    QSqlQuery query(evaluator.db);
-    if(!query.prepare("SELECT CASE WHEN ("+condition+") THEN 1 ELSE 0 END FROM (SELECT "+fields.join(',')+")"))
-        return owner.fail(query.lastError().text());
+    QVector<int> indices;
+    for(int i=0;i<grid.fields.size();++i) {
+        auto &field=grid.fields.at(i);
+        if(!condition.contains(field.name,Qt::CaseInsensitive)) continue;
+        const bool decimal=field.type==6 || field.type==14 || field.type==131;
+        fields<<(decimal?"CAST(? AS NUMERIC) AS ":"? AS ")+quoted(field.name);
+        indices<<i;
+    }
+    QString sql="SELECT CASE WHEN ("+condition+") THEN 1 ELSE 0 END";
+    if(!fields.isEmpty()) sql+=" FROM (SELECT "+fields.join(',')+")";
+    auto query=evaluator.prepare(sql,true,indices.size());
+    if(!query || sqlite3_column_count(query.get())!=1) return owner.fail("无效的筛选条件或引用的字段过多");
     for(int i=0;i<grid.rows.size();++i) {
         const auto &row=grid.rows.at(i);
-        for(int j=0;j<row.size();++j) query.bindValue(j,row.at(j));
-        if(!query.exec() || !query.next()) return owner.fail(query.lastError().text());
-        if(query.value(0).toBool()) result<<i;
-        query.finish();
+        for(int j=0;j<indices.size();++j) {
+            auto value=row.at(indices.at(j));
+            if(value.isNull()) value=QVariant{};
+            else if(value.type()==QVariant::Date) value=value.toDate().toString(Qt::ISODate);
+            else if(value.type()==QVariant::Time) value=value.toTime().toString(Qt::ISODate);
+            if(sqlite_value::bind(query.get(),j+1,value)!=SQLITE_OK) return owner.fail("无法绑定筛选字段");
+        }
+        if(sqlite3_step(query.get())!=SQLITE_ROW) return owner.fail("无法计算筛选条件");
+        if(sqlite3_column_int(query.get(),0)) result<<i;
+        if(sqlite3_step(query.get())!=SQLITE_DONE || sqlite3_reset(query.get())!=SQLITE_OK)
+            return owner.fail("筛选条件必须返回单一逻辑结果");
     }
     return true;
 }
@@ -309,7 +356,7 @@ struct Records: NativeObject {
     Grid grid;
     QVector<int> view,primary;
     QVector<QVariant> rowids;
-    QString sql,table,rowid,filter;
+    QString sql,table,rowid,filter,persistentPath;
     QMap<int,QVariant> edits;
     QSet<int> hits;
     int pos=0,direction=0;
@@ -340,9 +387,16 @@ struct Records: NativeObject {
         generation=-1;
         grid={};
         view.clear();primary.clear();rowids.clear();edits.clear();hits.clear();
-        sql.clear();table.clear();rowid.clear();filter.clear();
+        sql.clear();table.clear();rowid.clear();filter.clear();persistentPath.clear();
         pos=direction=0;
         byName=adding=detached=false;
+    }
+    bool canSave(const QString &target) const {
+        if(!opened() || !local_sql::filePath(target)) return false;
+        const QFileInfo output(target);
+        if(session->readOnly() && detached && output==QFileInfo(persistentPath)) return false;
+        // Never replace an open database file with a serialized recordset.
+        return !session->sqlite() || output!=QFileInfo(session->db.databaseName());
     }
     bool applyFilter(const QString &condition) {
         if(!opened()) return false;
@@ -398,9 +452,10 @@ struct Records: NativeObject {
             if(declarations.contains(key)) field.declared(declarations.value(key));
             if(width(field.type)) {
                 field.attrs|=16;
-                if(!field.length) field.length=width(field.type);
+                field.length=width(field.type);
             }
-            if(field.type==128 || field.type==204 || field.type==205) field.attrs|=128;
+            if(field.type==128 || field.type==129 || field.type==130) field.attrs|=16;
+            if(field.type==201 || field.type==203 || field.type==205) field.attrs|=128;
             if(!required.contains(key) && source.requiredStatus()!=QSqlField::Required) field.attrs|=32|64;
             if(!table.isEmpty() && !session->readOnly() && !source.isReadOnly()) field.attrs|=4;
             grid.fields<<field;
@@ -447,15 +502,16 @@ struct Records: NativeObject {
         if((session->mode&3)==2) return session->fail("只写连接不能打开记录集");
         if(cursor<1 || cursor>3) return session->fail("无效游标类型");
         if(kind==256) {
-            if(!readXml(grid,path(command))) {
+            if(!readPersisted(grid,path(command))) {
                 grid={};
-                return session->fail("需要 ADO XML 行集，暂不支持 ADTG 持久文件");
+                return session->fail("无法读取本地 ADO XML 或 ADTG 行集，请检查文件格式和字段类型");
             }
+            persistentPath=QFileInfo(path(command)).absoluteFilePath();
             detached=true;
             generation=session->generation;
             return applyFilter({});
         }
-        if(!session->db.isOpen()) return session->fail("持久文件连接只能打开 XML 行集");
+        if(!session->db.isOpen()) return session->fail("持久文件连接只能打开 XML 或 ADTG 行集");
         if(kind==2) {
             byName=true;
             table=command;
@@ -566,7 +622,11 @@ struct Records: NativeObject {
         int previous=pos;
         QVariant newId;
         if(detached) {
-            if(adding) grid.rows.append(Row(grid.fields.size()));
+            if(adding) {
+                if(grid.rows.size()>=adtg::maxRows || qint64(grid.rows.size()+1)*grid.fields.size()>adtg::maxCells)
+                    return session->fail("持久记录集的行数超限");
+                grid.rows.append(Row(grid.fields.size()));
+            }
             auto &row=grid.rows[adding?grid.rows.size()-1:view.at(pos)];
             for(auto it=edits.cbegin();it!=edits.cend();++it) row[it.key()]=it.value();
         } else {
@@ -635,7 +695,7 @@ i32 e_edb_sqlserver(Connection *c,Object *server,Object *database,Object *user,O
 }
 i32 e_edb_persist(Connection *c) {
     c->session->close();
-    c->session->provider="XML";
+    c->session->provider="MSPersist";
     c->session->persistent=true;
     return true;
 }
@@ -737,7 +797,13 @@ i32 e_edb_read_binary(Records *r,const void *selector,i32 kind,Object **out) {
     return r->read(selector,kind,out,ir::Binary);
 }
 i32 e_edb_save_xml(Records *r,Object *name) {
-    if(!r->opened() || !writeXml(r->grid,r->view,path(str(name)))) return r->session->fail("无法保存 XML 行集");
+    auto filename=path(str(name));
+    if(!r->canSave(filename) || !writeXml(r->grid,r->view,filename)) return r->session->fail("无法保存 XML 行集");
+    return r->session->ok();
+}
+i32 e_edb_save_adtg(Records *r,Object *name) {
+    auto filename=path(str(name));
+    if(!r->canSave(filename) || !adtg::save(r->grid,r->view,filename)) return r->session->fail("无法保存 ADTG 行集，请检查字段类型和文件名");
     return r->session->ok();
 }
 i32 e_edb_first(Records *r) {return r->move(0);}

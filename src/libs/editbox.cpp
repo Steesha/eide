@@ -7,16 +7,19 @@ QString flag(bool value) {return value?"真":"假";}
 QString externalText(QString text) {
     return text.replace("\r\n","\n").replace('\r','\n').replace("\n","\r\n");
 }
-int boundary(const QString &s,int position,bool end=false) {
+int boundary(const QString &s,int position,bool end=false,bool allowCrLf=false) {
     position=qBound(0,position,s.size());
     if(position && position<s.size() &&
-       ((s[position-1]=='\r' && s[position]=='\n') ||
+       ((!allowCrLf && s[position-1]=='\r' && s[position]=='\n') ||
         (s[position-1].isHighSurrogate() && s[position].isLowSurrogate())))
         position+=end?1:-1;
     return position;
 }
 // Win32 edit controls count UTF-16 positions, including two positions per
 // CRLF. QTextDocument represents that newline as one paragraph separator.
+struct BreakSelection {
+    int first=-1,last=-1;
+};
 struct Selection {
     QLineEdit *line=nullptr;
     QPlainTextEdit *plain=nullptr;
@@ -38,22 +41,31 @@ struct Selection {
             auto cursor=plain?plain->textCursor():rich->textCursor();
             first=cursor.selectionStart()+text.leftRef(cursor.selectionStart()).count('\n');
             last=cursor.selectionEnd()+text.leftRef(cursor.selectionEnd()).count('\n');
+            if(auto requested=dynamic_cast<BreakSelection*>(plain);requested && requested->first>=0) {
+                first=requested->first;
+                last=requested->last;
+            }
         }
     }
     explicit operator bool() const {return line || plain || rich;}
     void select(int start,int length) const {
-        int a=start<0?value.size():boundary(value,start);
-        int b=length>0?boundary(value,a+qMin(value.size()-a,length),true):a;
+        int a=start<0?value.size():boundary(value,start,false,true);
+        int b=length>0?boundary(value,a+qMin(value.size()-a,length),true,true):a;
         if(length==-1) {a=0;b=value.size();}
         if(line) {
             if(a==b) line->setCursorPosition(a);
             else line->setSelection(a,b-a);
         } else {
             auto cursor=plain?plain->textCursor():rich->textCursor();
-            cursor.setPosition(a-value.leftRef(a).count('\r'));
-            cursor.setPosition(b-value.leftRef(b).count('\r'),QTextCursor::KeepAnchor);
+            int left=boundary(value,a),right=a==b?left:boundary(value,b,true);
+            cursor.setPosition(left-value.leftRef(left).count('\r'));
+            cursor.setPosition(right-value.leftRef(right).count('\r'),QTextCursor::KeepAnchor);
             if(plain) plain->setTextCursor(cursor);
             else rich->setTextCursor(cursor);
+            // The caret can be placed between CR and LF. Retain that exact
+            // external offset until the user moves the native cursor.
+            if(auto requested=dynamic_cast<BreakSelection*>(plain))
+                *requested=left==a && right==b?BreakSelection{}:BreakSelection{a,b};
         }
     }
     void replace(const QString &text) const {
@@ -70,8 +82,10 @@ struct Selection {
 struct Settings {
     QJsonObject config;
     EventHandler adjust,changed;
+    int limit=0;
+    std::optional<bool> readOnly;
     template<class Change>
-    void edit(QWidget *w,Change operation) {
+    void edit(QWidget *w,Change operation,bool notifyAlways=false) {
         // Call handlers only when text and caret are both final. If a handler
         // changes the selection itself, the caller must not move it back.
         if(!changed) {
@@ -79,12 +93,12 @@ struct Settings {
             operation();
             return;
         }
-        auto old=Selection(w).value;
+        auto old=notifyAlways?QString():Selection(w).value;
         {
             QScopedValueRollback<bool> guard(programmatic,true);
             operation();
         }
-        if(changed && old!=Selection(w).value) changed(nullptr);
+        if(changed && (notifyAlways || old!=Selection(w).value)) changed(nullptr);
     }
     bool programmatic=false;
     virtual ~Settings()=default;
@@ -93,9 +107,15 @@ struct Settings {
         auto mode=number("转换方式");
         return mode==1?value.toLower():mode==2?value.toUpper():value;
     }
+    // Direct assignment can exceed the input limit. A replacement first
+    // frees its selected range and can then insert only what still fits.
+    QString insertion(QString text,int kept) const {
+        text=convert(std::move(text));
+        if(limit>0 && text.size()>limit-kept) text.truncate(boundary(text,qMax(0,limit-kept)));
+        return text;
+    }
     bool permitted(const QString &value) const {
-        int count=number("最大允许长度");
-        if(count>0 && value.size()>count) return false;
+        if(limit>0 && value.size()>limit) return false;
         auto mode=number("输入方式");
         if(mode<3 || mode>11 || value.isEmpty()) return true;
         if(mode==11) {
@@ -105,7 +125,14 @@ struct Settings {
         if(value=="-" || value=="+") return mode!=5;
         static const QRegularExpression decimal("^[+-]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]*)(?:[eE][+-]?[0-9]*)?$");
         static const QRegularExpression integer("^[+-]?[0-9]+$");
-        if(mode==4 || mode==9 || mode==10) return decimal.match(value).hasMatch();
+        if(mode==4 || mode==9 || mode==10) {
+            if(!decimal.match(value).hasMatch()) return false;
+            if(mode==4 || value.endsWith('.') || value.endsWith('e',Qt::CaseInsensitive) ||
+               value.endsWith('+') || value.endsWith('-')) return true;
+            bool ok=false;
+            if(mode==9) value.toFloat(&ok);else value.toDouble(&ok);
+            return ok;
+        }
         if(!integer.match(value).hasMatch()) return false;
         if(mode==3) return true;
         bool ok=false;
@@ -146,17 +173,40 @@ class Line final:public QLineEdit,public Settings {
     }
     void step(int change) {
         if(number("调节器方式")==1) {
-            auto a=number("调节器底限值"),b=number("调节器上限值");
+            auto a=qBound(-32767,number("调节器底限值"),32767);
+            auto b=qBound(-32767,number("调节器上限值"),32767);
             int n=qBound(qMin(a,b),text().toInt(),qMax(a,b));
             auto next=qBound(qMin(a,b),n+(a>b?-change:change),qMax(a,b));
             setText(QString::number(next));
         }
-        if(adjust) {
+        if(number("调节器方式")==2 && adjust) {
             QVariantList args{change};
             adjust(&args);
         }
     }
 protected:
+    void inputMethodEvent(QInputMethodEvent *event) override {
+        if(limit>0 && !isReadOnly() && !event->commitString().isEmpty()) {
+            int kept=qMax(0,text().size()-selectedText().size()-qMax(0,event->replacementLength()));
+            auto accepted=insertion(event->commitString(),kept);
+            if(accepted.isEmpty()) {
+                QInputMethodEvent reset;
+                QLineEdit::inputMethodEvent(&reset);
+                event->accept();
+                return;
+            }
+            event->setCommitString(accepted,event->replacementStart(),event->replacementLength());
+        }
+        QLineEdit::inputMethodEvent(event);
+    }
+    void focusOutEvent(QFocusEvent *e) override {
+        auto first=selectionStart(),last=selectionEnd(),caret=cursorPosition();
+        QLineEdit::focusOutEvent(e);
+        // QLineEdit clears the range on focus loss. E only changes whether
+        // the highlight is painted, so a button may still edit the selection.
+        if(first>=0 && !hasSelectedText() && last<=text().size())
+            setSelection(caret==first?last:first,caret==first?first-last:last-first);
+    }
     void resizeEvent(QResizeEvent *e) override {
         QLineEdit::resizeEvent(e);
         if(up) layoutButtons();
@@ -164,6 +214,10 @@ protected:
     void keyPressEvent(QKeyEvent *e) override {
         if(number("调节器方式") && (e->key()==Qt::Key_Up || e->key()==Qt::Key_Down))
             return step(e->key()==Qt::Key_Up?1:-1);
+        // An overlong value assigned by the application must still be
+        // editable down to the limit, one deletion at a time.
+        if(e->key()==Qt::Key_Backspace || e->key()==Qt::Key_Delete)
+            return edit(this,[&]{QLineEdit::keyPressEvent(e);});
         QLineEdit::keyPressEvent(e);
     }
 public:
@@ -188,27 +242,72 @@ public:
 };
 // The length and input mode apply to keyboard, IME and paste operations.
 // A direct assignment of 内容 is allowed even in read-only mode.
-class Multi final:public QPlainTextEdit,public Settings {
+class Multi final:public QPlainTextEdit,public Settings,public BreakSelection {
+    bool filtered() const {return limit>0 || number("输入方式")>=3 || number("转换方式");}
+    // Validate the proposed edit before giving it to Qt. Rolling an invalid
+    // change back with undo() would also erase earlier, coalesced keystrokes.
+    std::optional<QString> input(QString text,int offset=0,int remove=0) const {
+        if(isReadOnly()) return {};
+        if(limit<=0 && number("输入方式")<3) return convert(std::move(text));
+        auto cursor=textCursor();
+        auto previous=toPlainText();
+        int start=cursor.selectionStart();
+        previous.remove(start,cursor.selectionEnd()-start);
+        start=int(qBound<qint64>(0,qint64(start)+offset,previous.size()));
+        previous.remove(start,qMax(0,remove));
+        auto inserted=insertion(externalText(text),previous.size()+previous.count('\n'));
+        if(inserted.isEmpty() && !text.isEmpty()) return {};
+        if(number("输入方式")>=3 && !permitted(externalText(previous.insert(start,inserted)))) return {};
+        return inserted.replace("\r\n","\n");
+    }
+protected:
+    void keyPressEvent(QKeyEvent *event) override {
+        const auto text=event->text();
+        const auto modifiers=event->modifiers()&(Qt::ControlModifier|Qt::MetaModifier|Qt::AltModifier);
+        const bool newline=event->key()==Qt::Key_Return || event->key()==Qt::Key_Enter;
+        if(!isReadOnly() && filtered() && (newline ||
+           (!text.isEmpty() && text.front().unicode()>=32 && text.front().unicode()!=127 &&
+            modifiers!=Qt::ControlModifier && modifiers!=Qt::MetaModifier))) {
+            auto replacement=input(newline?QString("\n"):text);
+            if(!replacement) {event->accept();return;}
+            if(!newline && text!=*replacement) {
+                QKeyEvent converted(event->type(),event->key(),event->modifiers(),*replacement,
+                                    event->isAutoRepeat(),event->count());
+                QPlainTextEdit::keyPressEvent(&converted);
+                event->setAccepted(converted.isAccepted());
+                return;
+            }
+        }
+        QPlainTextEdit::keyPressEvent(event);
+    }
+    void inputMethodEvent(QInputMethodEvent *event) override {
+        if(filtered() && !event->commitString().isEmpty()) {
+            auto replacement=input(event->commitString(),event->replacementStart(),event->replacementLength());
+            if(!replacement) {
+                QInputMethodEvent reset;
+                QScopedValueRollback<bool> guard(programmatic,true);
+                QPlainTextEdit::inputMethodEvent(&reset);
+                event->accept();
+                return;
+            }
+            event->setCommitString(*replacement,event->replacementStart(),event->replacementLength());
+        }
+        // The document can signal textChanged for transient composition
+        // text. Notify the application only when committed text changed.
+        edit(this,[&]{QPlainTextEdit::inputMethodEvent(event);});
+    }
+    void insertFromMimeData(const QMimeData *source) override {
+        if(!filtered()) return QPlainTextEdit::insertFromMimeData(source);
+        if(source && source->hasText())
+            if(auto replacement=input(source->text())) insertPlainText(*replacement);
+    }
 public:
     explicit Multi(QWidget *parent):QPlainTextEdit(parent) {
         setTabChangesFocus(true);
-        connect(this,&QPlainTextEdit::textChanged,this,[this]{
-            if(programmatic) return;
-            if(number("最大允许长度")<=0 && number("输入方式")<3 && !number("转换方式")) return;
-            auto before=toPlainText(),after=convert(before);
-            QSignalBlocker quiet(this);
-            QScopedValueRollback<bool> guard(programmatic,true);
-            if(!permitted(externalText(after))) {if(document()->isUndoAvailable()) undo();return;}
-            if(before==after) return;
-            int position=textCursor().position();
-            auto c=textCursor();
-            c.joinPreviousEditBlock();
-            c.select(QTextCursor::Document);
-            c.insertText(after);
-            c.endEditBlock();
-            c.setPosition(qMin(position,after.size()));
-            setTextCursor(c);
-        });
+        auto clearOffset=[this]{first=last=-1;};
+        connect(this,&QPlainTextEdit::textChanged,this,clearOffset);
+        connect(this,&QPlainTextEdit::cursorPositionChanged,this,clearOffset);
+        connect(this,&QPlainTextEdit::selectionChanged,this,clearOffset);
     }
 };
 const QJsonObject defaults{{"隐藏选择",true},{"边框",1},{"文本颜色",0},{"背景颜色",0xffffff},
@@ -225,14 +324,14 @@ void configure(QWidget *widget,Settings *s) {
     auto mask=s->config["密码遮盖字符"].toString();
     if(auto line=dynamic_cast<Line*>(widget)) {
         line->setAlignment(horizontal|Qt::AlignVCenter);
-        line->setReadOnly(mode==1);
+        line->setReadOnly(s->readOnly.value_or(mode==1));
         line->setEchoMode(mode==2?QLineEdit::Password:QLineEdit::Normal);
         line->buttons();
         style=QString("QLineEdit { %1 lineedit-password-character: %2; }").arg(style).arg(
             mask.isEmpty()?42:int(mask[0].unicode()));
     } else if(auto multi=dynamic_cast<Multi*>(widget)) {
         auto bars=s->number("滚动条");
-        multi->setReadOnly(mode==1);
+        multi->setReadOnly(s->readOnly.value_or(mode==1));
         multi->setHorizontalScrollBarPolicy(bars&1?Qt::ScrollBarAlwaysOn:Qt::ScrollBarAlwaysOff);
         multi->setVerticalScrollBarPolicy(bars&2?Qt::ScrollBarAlwaysOn:Qt::ScrollBarAlwaysOff);
         multi->setLineWrapMode(bars&1?QPlainTextEdit::NoWrap:QPlainTextEdit::WidgetWidth);
@@ -260,7 +359,95 @@ void content(QWidget *widget,Settings *s,const QString &value) {
             line->setText(s->convert(value));
             line->setCursorPosition(0);
         } else if(auto multi=dynamic_cast<Multi*>(widget)) multi->setPlainText(s->convert(value));
-    });
+    },true);
+}
+void replaceText(QWidget *widget,Settings *s,const QString &value,bool append) {
+    if(auto line=dynamic_cast<Line*>(widget)) {
+        Selection sel(line);
+        if(append) {
+            sel.first=sel.last=sel.value.size();
+            line->setCursorPosition(sel.last);
+        }
+        auto text=s->insertion(value,sel.value.size()-(sel.last-sel.first));
+        if(text.isEmpty() && !value.isEmpty() && sel.first==sel.last) return;
+        s->edit(line,[&] {
+            line->setText(sel.value.replace(sel.first,sel.last-sel.first,text));
+            line->setCursorPosition(sel.first+text.size());
+            line->setModified(true);
+        },true);
+        return;
+    }
+    auto multi=dynamic_cast<Multi*>(widget);
+    if(!multi) return;
+    auto apply=[&](const QString &text) {
+        s->edit(multi,[&] {
+            auto cursor=multi->textCursor();
+            if(text.isEmpty()) cursor.removeSelectedText();
+            else cursor.insertText(text);
+            multi->setTextCursor(cursor);
+            multi->document()->clearUndoRedoStacks();
+            multi->document()->setModified(true);
+        },true);
+    };
+    if(append) multi->moveCursor(QTextCursor::End);
+    if(multi->textCursor().hasSelection()) {
+        // The multiline control notifies once after deletion and once after
+        // insertion. A handler may change the selection or replace the widget.
+        QPointer<Multi> owner(multi);
+        apply({});
+        if(!owner || owner->signalsBlocked()) return;
+    }
+    if(value.isEmpty()) return;
+    QString text;
+    if(s->limit>0) {
+        Selection sel(multi);
+        text=s->insertion(externalText(value),sel.value.size()-(sel.last-sel.first));
+    } else text=s->convert(value);
+    if(!text.isEmpty()) apply(text);
+}
+// The Win32 line messages address displayed rows, including soft wraps.
+// Qt counts one position per paragraph break, E counts both CR and LF.
+int lineQuery(Multi *edit,int message,int index) {
+    auto document=edit->document();
+    if(edit->lineWrapMode()!=QPlainTextEdit::NoWrap) {
+        auto layout=static_cast<QPlainTextDocumentLayout*>(document->documentLayout());
+        for(auto b=document->begin();b.isValid();b=b.next()) layout->ensureBlockLayout(b);
+    }
+    if(message==186) return document->lineCount();
+    auto rowAt=[&](int position) {
+        auto block=document->findBlock(position);
+        if(!block.isValid()) return document->lineCount()-1;
+        int row=block.firstLineNumber();
+        if(block.lineCount()<=1) return row;
+        auto visual=block.layout()->lineForTextPosition(position-block.position());
+        return row+(visual.isValid()?visual.lineNumber():block.lineCount()-1);
+    };
+    struct Row {int first,length;};
+    auto row=[&](int number)->Row {
+        auto b=document->findBlockByLineNumber(number);
+        if(!b.isValid()) return {-1,0};
+        auto start=b.position()+b.blockNumber();
+        if(b.lineCount()<=1) return {start,b.length()-1};
+        auto visual=b.layout()->lineAt(number-b.firstLineNumber());
+        return {start+visual.textStart(),visual.textLength()};
+    };
+    auto cursor=edit->textCursor();
+    if(message==187) return row(index==-1?rowAt(cursor.position()):index).first;
+    if(message==193 && index==-1 && cursor.hasSelection()) {
+        auto first=row(rowAt(cursor.selectionStart()));
+        auto last=row(rowAt(cursor.selectionEnd()));
+        Selection selection(edit);
+        return qBound(0,selection.first-first.first,first.length)+
+               qBound(0,last.first+last.length-selection.last,last.length);
+    }
+    int pos=cursor.position();
+    if(index!=-1) {
+        auto text=externalText(edit->toPlainText());
+        auto at=boundary(text,index);
+        pos=at-text.leftRef(at).count('\r');
+    }
+    int number=rowAt(pos);
+    return message==201?number:row(number).length;
 }
 } // namespace
 
@@ -271,7 +458,7 @@ QWidget *makeEditBox(const QJsonObject &settings,QWidget *parent) {
     s->config=defaults;
     for(auto it=defaults.begin();it!=defaults.end();++it)
         if(settings.contains(it.key())) s->config[it.key()]=settings.value(it.key());
-    for(auto key:{"调节器底限值","调节器上限值"}) s->config[key]=qBound(-32767,s->number(key),32767);
+    s->limit=qMax(0,s->number("最大允许长度"));
     configure(w,s);
     content(w,s,settings["内容"].toString());
     Selection(w).select(settings["起始选择位置"].toInt(),settings["被选择字符数"].toInt());
@@ -289,10 +476,15 @@ QWidget *changeEditMode(QWidget *old,bool multiline) {
     auto w=makeEditBox(c,old->parentWidget());
     w->setGeometry(old->geometry());
     w->setObjectName(old->objectName());
-    w->setProperty("tag",old->property("tag"));
-    w->setProperty("_ecc_font",old->property("_ecc_font"));
+    for(auto key:{"tag","_ecc_font","_ecc_source","_ecc_column"})
+        w->setProperty(key,old->property(key));
     w->setFont(old->font());
     w->setEnabled(!old->testAttribute(Qt::WA_ForceDisabled));
+    QWidget::setTabOrder(old,w);
+    if(auto parent=old->parentWidget()) {
+        for(auto label:parent->findChildren<QLabel*>(QString(),Qt::FindDirectChildrenOnly))
+            if(label->buddy()==old) label->setBuddy(w);
+    }
     w->stackUnder(old);
     return w;
 }
@@ -326,9 +518,20 @@ bool writeEditBox(QObject *object,const QString &key,const QString &value) {
             else if(key=="隐藏选择") s->config[key]=value=="真" || value.toInt()!=0;
             else {
                 auto n=value.toInt();
-                if(key=="调节器底限值" || key=="调节器上限值") n=qBound(-32767,n,32767);
-                if(key=="最大允许长度") n=qMax(0,n);
+                if(key=="最大允许长度") s->limit=n=qMax(0,n);
+                if(key=="输入方式") s->readOnly.reset();
                 s->config[key]=n;
+            }
+            if(key=="转换方式") {
+                auto old=Selection(w);
+                auto text=s->convert(old.value);
+                if(old.value!=text) {
+                    QSignalBlocker quiet(w);
+                    QScopedValueRollback<bool> guard(s->programmatic,true);
+                    if(auto line=dynamic_cast<Line*>(w)) line->setText(text);
+                    else if(auto multi=dynamic_cast<Multi*>(w)) multi->setPlainText(text);
+                    Selection(w).select(old.first,old.last-old.first);
+                }
             }
             configure(w,s);
             return true;
@@ -343,7 +546,7 @@ bool writeEditBox(QObject *object,const QString &key,const QString &value) {
         if(!sel) return false;
         if(key=="起始选择位置") sel.select(value.toInt(),sel.last-sel.first);
         else if(key=="被选择字符数") sel.select(sel.first,value.toInt());
-        else if(s) s->edit(qobject_cast<QWidget*>(object),[&]{sel.replace(s->convert(value));});
+        else if(s) replaceText(qobject_cast<QWidget*>(object),s,value,false);
         else sel.replace(value);
         return true;
     }
@@ -353,9 +556,15 @@ std::optional<int> editMessage(QWidget *widget,int message,int first,int second)
     auto line=dynamic_cast<Line*>(widget);
     auto multi=dynamic_cast<Multi*>(widget);
     if(!line && !multi) return {};
+    auto settings=dynamic_cast<Settings*>(widget);
     bool locked=line?line->isReadOnly():multi->isReadOnly();
-    auto canUndo=[&]{return line?line->isUndoAvailable():multi->document()->isUndoAvailable();};
+    auto canRedo=[&]{return line?line->isRedoAvailable():multi->document()->isRedoAvailable();};
+    auto canUndo=[&]{return canRedo() || (line?line->isUndoAvailable():multi->document()->isUndoAvailable());};
     switch(message) {
+    case 176:{ // EM_GETSEL: the packed integer is independent of pointers.
+        Selection sel(widget);
+        return sel.last>65535?-1:int(quint32(sel.last)<<16|quint32(sel.first));
+    }
     case 177:{ // EM_SETSEL takes an end offset, not a character count.
         Selection sel(widget);
         if(first<0) {
@@ -379,17 +588,73 @@ std::optional<int> editMessage(QWidget *widget,int message,int first,int second)
         }
         return 1;
     }
-    case 183:if(multi) multi->ensureCursorVisible();return 1;
+    case 182:{ // EM_LINESCROLL
+        if(!multi) return 0;
+        auto scroll=[](QScrollBar *bar,qint64 amount) {
+            bar->setValue(int(qBound<qint64>(bar->minimum(),bar->value()+amount,bar->maximum())));
+        };
+        scroll(multi->verticalScrollBar(),second);
+        scroll(multi->horizontalScrollBar(),qint64(first)*multi->fontMetrics().averageCharWidth());
+        return 1;
+    }
+    case 183:
+        if(!multi) return 0;
+        multi->ensureCursorVisible();
+        return 1;
     case 184:return line?line->isModified():multi->document()->isModified();
     case 185:
         if(line) line->setModified(first!=0);
         else multi->document()->setModified(first!=0);
         return 1;
-    case 198:return canUndo();
-    case 199:case 772:
-        if(locked || !canUndo()) return 0;
-        if(line) line->undo();else multi->undo();
+    case 186:case 187:case 193:case 201: // GETLINECOUNT, LINEINDEX, LINELENGTH, LINEFROMCHAR
+        if(multi) return lineQuery(multi,message,first);
+        return message==186?1:message==193?line->text().size():0;
+    case 197: // EM_SETLIMITTEXT changes the native limit, not the SDK property.
+        settings->limit=qMax(0,first);
         return 1;
+    case 198:return canUndo();
+    case 199:case 772:{
+        if(locked || !canUndo()) return 0;
+        // The original edit toggles its most recent edit on repeated UNDO.
+        if(line) {
+            if(canRedo()) line->redo();else line->undo();
+            line->setModified(true);
+        } else {
+            int before=multi->document()->characterCount();
+            if(canRedo()) multi->redo();else multi->undo();
+            multi->document()->setModified(true);
+            int restored=multi->document()->characterCount()-before;
+            auto cursor=multi->textCursor();
+            if(restored>0 && !cursor.hasSelection() && cursor.position()>=restored) {
+                int end=cursor.position();
+                cursor.setPosition(end-restored);
+                cursor.setPosition(end,QTextCursor::KeepAnchor);
+                multi->setTextCursor(cursor);
+            }
+        }
+        return 1;
+    }
+    case 205:{ // EM_EMPTYUNDOBUFFER
+        if(multi) multi->document()->clearUndoRedoStacks();
+        else {
+            QSignalBlocker quiet(line);
+            QScopedValueRollback<bool> guard(settings->programmatic,true);
+            Selection selected(line);
+            bool modified=line->isModified();
+            line->setText(selected.value);
+            selected.select(selected.first,selected.last-selected.first);
+            line->setModified(modified);
+        }
+        return 1;
+    }
+    case 206: // EM_GETFIRSTVISIBLELINE
+        return multi?multi->verticalScrollBar()->value():qMax(0,line->cursorPositionAt({0,line->height()/2}));
+    case 207: // EM_SETREADONLY
+        settings->readOnly=first!=0;
+        if(multi) multi->setReadOnly(first!=0);else line->setReadOnly(first!=0);
+        return 1;
+    case 213: // EM_GETLIMITTEXT
+        return settings->limit?settings->limit:multi?-1:std::numeric_limits<int>::max()-1;
     case 768:
         if(!locked) {if(line) line->cut();else multi->cut();}
         return 0;
@@ -400,7 +665,7 @@ std::optional<int> editMessage(QWidget *widget,int message,int first,int second)
     case 771:
         if(!locked) {
             Selection selected(widget);
-            if(selected.first!=selected.last) selected.replace({});
+            if(selected.first!=selected.last) settings->edit(widget,[&]{selected.replace({});});
         }
         return 0;
     }
@@ -420,17 +685,7 @@ bool bindEditBox(QObject *object,const QString &event,EventHandler handler) {
 }
 bool appendEditBox(QObject *object,const QString &value) {
     if(auto s=dynamic_cast<Settings*>(object)) {
-        s->edit(qobject_cast<QWidget*>(object),[&]{
-            if(auto line=dynamic_cast<Line*>(object)) {
-                line->setCursorPosition(line->text().size());
-                line->insert(s->convert(value));
-            } else if(auto multi=dynamic_cast<Multi*>(object)) {
-                auto cursor=multi->textCursor();
-                cursor.movePosition(QTextCursor::End);
-                cursor.insertText(s->convert(value));
-                multi->setTextCursor(cursor);
-            }
-        });
+        replaceText(qobject_cast<QWidget*>(object),s,value,true);
         return true;
     }
     if(auto edit=qobject_cast<QTextEdit*>(object)) {

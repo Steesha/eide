@@ -1,10 +1,153 @@
 #include "port_test.hpp"
 #include "dependencies.hpp"
+#include "libs/catalog.hpp"
 #include "support.hpp"
 #include "preprocessor.hpp"
 
 namespace e::test {
+namespace {
+void commandHelpTests() {
+    auto sdk=nativeLibrary("eDB");
+    sdk.help[0]="SDK 原始说明";
+    sdk.signatures[0].notes=QStringList{"SDK 参数说明"};
+    const auto snapshot=sdk.references({"连接","数据库连接"});
+    Str extra;
+    auto description=libraryCommandHelp(sdk,0,"数据库连接",&extra);
+    require(description=="SDK 原始说明\n"+extra && extra.startsWith("当前实现") && extra.contains("QSQLITE") &&
+            extra.contains("QODBC") && sdk.help[0]=="SDK 原始说明" && sdk.signatures[0].notes.first()=="SDK 参数说明" &&
+            sdk.references({"连接","数据库连接"})==snapshot,"命令文档应保留 SDK 说明与原始接口");
+    auto port=nativeLibrary("eDB");
+    require(matchesNativeCommand(sdk,port,0) && matchesNativeCommand(sdk,port,0,"数据库连接") &&
+            !matchesNativeCommand(sdk,port,0,Str("")) && !matchesNativeCommand(sdk,port,0,"记录集") &&
+            !matchesNativeCommand(sdk,port,-1) && !matchesNativeCommand(sdk,port,port.commands.size()),
+            "成员命令需按所属类型及编号匹配");
+    auto merged=sdk;
+    merged.help[0]=description;
+    require(libraryCommandHelp(merged,0,"数据库连接",&extra)==description && extra.isEmpty(),"避免重复附加原生说明");
+    require(libraryCommandHelp(sdk,0,"记录集")==sdk.help[0],"同名成员所属类型必须匹配");
+    auto different=[&](auto change) {
+        auto copy=sdk;
+        change(copy);
+        require(!matchesNativeCommand(copy,port,0) &&
+                libraryCommandHelp(copy,0,"数据库连接",&extra)==sdk.help[0] && extra.isEmpty(),
+                "不匹配的接口不能借用原生说明");
+    };
+    auto dashed=sdk;
+    dashed.guid="{46e94341-933a-4623-83a4-de26b146322c}";
+    require(libraryCommandHelp(dashed,0,"数据库连接")==description,"SDK 标识允许大写或带连字符");
+    different([](Library &x){x.guid.clear();});
+    different([](Library &x){x.guid.insert(1,'-');});
+    different([](Library &x){x.guid="00000000000000000000000000000000";});
+    different([](Library &x){x.name="其它库";});
+    different([](Library &x){++x.major;});
+    different([](Library &x){x.signatures[0].variadic=true;});
+    different([](Library &x){x.commands[0]="其它命令";});
+    different([](Library &x){x.types[0]="其它连接";});
+    different([](Library &x){x.members[1].removeAll(0);});
+    different([](Library &x){x.signatures[0].abi->result=0;});
+    different([](Library &x){x.signatures[0].abi->parameters[0].type=0;});
+    different([](Library &x){x.signatures[0].abi->parameters[0].flags|=4;});
+    different([](Library &x){x.signatures[0].args[0]="连接文本 整数型";});
+    different([](Library &x){x.signatures[0].abi.reset();});
+    different([](Library &x){x.sourceProject="自己的支持库.eproj";});
+    auto controls=nativeLibrary("iext3");
+    auto menu=QFileInfo::exists("installed/e/lib/iext3.fne")?
+        Library::fromFile("installed/e/lib/iext3.fne"):controls;
+    require(controls.commands.value(1)=="加入菜单" && !controls.signatures.value(1).abi &&
+            matchesNativeCommand(menu,controls,1,"卷帘式菜单") &&
+            !matchesNativeCommand(menu,controls,1,"高级选择夹"),"控件文本原型和所属类型");
+    menu.signatures[1].args[0]="  菜单名称\t 文本型  ";
+    require(matchesNativeCommand(menu,controls,1),"控件文本原型可规范化空白");
+    for(auto wrong:{"[其它名称 整数型]","菜单索引 整数型","[菜单索引 文本型]","[菜单索引 整数型 参考]"}) {
+        menu.signatures[1].args[1]=wrong;
+        require(!matchesNativeCommand(menu,controls,1),"控件文本原型必须逐项匹配");
+    }
+    auto otherId=sdk;
+    otherId.commands[1]=sdk.commands[0];
+    otherId.signatures[1]=sdk.signatures[0];
+    otherId.help[1]="同名不同编号";
+    require(libraryCommandHelp(otherId,1,"数据库连接")==otherId.help[1],"不同编号不可按名称推断命令说明");
+    auto core=Library::load({},"krnln");
+    require(libraryCommandHelp(core,539,"外部数据库").contains("SQLite"),"内置核心声明缺少本地外部数据库说明");
+    const auto db=catalog::wedbLibrary();
+    auto corePrototypes=[&](const Library &lib) {
+        for(int id:{339,370,371,372,373,374,375,376,378,379,380,381,382,385,387,389,399,521,522})
+            require(matchesNativeCommand(lib,db,id),"核心类型与延迟求值声明不匹配 "+lib.commands.value(id));
+        require(libraryCommandHelp(lib,374).contains("计算表达式应返回日期时间型") &&
+                libraryCommandHelp(lib,379).contains("排序表达式应返回数值") &&
+                libraryCommandHelp(lib,387).contains("省略范围时只处理当前记录"),"语句表达式的求值类型及范围");
+    };
+    corePrototypes(core);
+    if(QFileInfo::exists("installed/e/lib/krnln.fne")) corePrototypes(Library::fromFile("installed/e/lib/krnln.fne"));
+    auto altered=db;
+    altered.signatures[339].abi->parameters[1].type=0x10028;
+    altered.signatures[374].abi->parameters[0].type=catalog::date;
+    require(!matchesNativeCommand(altered,db,339) && !matchesNativeCommand(altered,db,374),
+            "核心字段类型编号与语句类型不得混用");
+    auto original=[&](const Str &name,int id,const Str &owner,const Str &fragment) {
+        auto file="installed/e/lib/"+name+".fne";
+        if(!QFileInfo::exists(file)) return;
+        auto lib=Library::fromFile(file);
+        auto sdkHelp=lib.help.value(id);
+        auto text=libraryCommandHelp(lib,id,owner,&extra);
+        require(!sdkHelp.isEmpty() && lib.help.value(id)==sdkHelp && text==sdkHelp+"\n"+extra &&
+                extra.startsWith("当前实现") && extra.contains(fragment) && text.count(extra)==1,
+                name+" 原版 SDK 和原生说明应同时可见 "+Str::number(id));
+    };
+    original("eDB",0,"数据库连接","QODBC");
+    original("eDB",33,"记录集","平面");
+    original("sqlite3",187,"Sqlite记录集","从 1 开始");
+    original("SqliteDB",30,"Sqlite数据库","已有文件");
+    original("krnln",539,"外部数据库","SQLite");
+    original("shell",4,"","多个路径");
+    original("twain",16,"视频设备","帧事件");
+}
+void shellPathTests() {
+    const auto shell=nativeLibrary("shell");
+    for(int id:{3,4,5}) {
+        auto signature=shell.signatures.value(id);
+        require(signature.variadic && signature.abi && (signature.abi->flags&32) &&
+                signature.abi->parameters.size()==2 && signature.abi->parameters.last().flags==64 &&
+                matchesNativeCommand(shell,shell,id,Str("")) && !matchesNativeCommand(shell,shell,id,"记录集"),
+                "shell 可重复路径参数和全局命令类型");
+    }
+    // The recycle-bin API is checked at compile time only.
+    auto check=Project::create("仅检查回收站声明",false);
+    check.files[check.paths("源码").first()]=R"ecc(.版本 2
+.支持库 shell
+.程序集 主程序
+.子程序 _启动子程序, 整数型
+.局部变量 名单, 文本型, , "2"
+删除到回收站 (, “仅作类型检查甲.bin”, 名单, “仅作类型检查乙.bin”)
+返回 (0)
+)ecc";
+    compile(check,Output::Check);
+
+    // Each run has its own fresh, temporary working directory.
+    expectRun("shell",R"ecc(.局部变量 路径, 文本型, , "2"
+.局部变量 其余, 文本型, , "1"
+创建目录 (“复制”)
+创建目录 (“移动”)
+写到文件 (“甲.bin”, {0,1})
+写到文件 (“乙.bin”, {2,0})
+写到文件 (“丙.bin”, {3,0,255})
+写到文件 (“丁.bin”, {4})
+路径 [1] ＝ “乙.bin”
+路径 [2] ＝ “丙.bin”
+其余 [1] ＝ “丁.bin”
+调试输出 (进度复制文件 (“复制”, “甲.bin”, 路径, 其余), 路径 [1], 其余 [1])
+调试输出 (读入文件 (“复制/甲.bin”) ＝ {0,1}, 读入文件 (“复制/乙.bin”) ＝ {2,0}, 读入文件 (“复制/丙.bin”) ＝ {3,0,255}, 读入文件 (“复制/丁.bin”) ＝ {4})
+路径 [1] ＝ “复制/乙.bin”
+路径 [2] ＝ “复制/丙.bin”
+调试输出 (进度移动文件 (“移动”, 路径, “复制/甲.bin”, “复制/丁.bin”), 文件是否存在 (“复制/乙.bin”), 文件是否存在 (“甲.bin”))
+调试输出 (读入文件 (“移动/甲.bin”) ＝ {0,1}, 读入文件 (“移动/乙.bin”) ＝ {2,0}, 读入文件 (“移动/丙.bin”) ＝ {3,0,255}, 读入文件 (“移动/丁.bin”) ＝ {4})
+返回 (0)
+)ecc","真 乙.bin 丁.bin\n真 真 真 真\n真 假 真\n真 真 真 真\n");
+}
+} // namespace
 void supportTests() {
+    commandHelpTests();
+    shellPathTests();
     BuildDirectory dir;
     require(dir.isValid(),"创建源码支持库测试目录失败");
     auto lib=Project::createSupport("文本处理");
@@ -12,12 +155,17 @@ void supportTests() {
                         Json{{"编号",4},{"名称","按键类"},
                             {"成员",List{List{"键a",97},List{"",QJsonValue::Null},List{"键A",65}}}}};
     lib.index["类型编号"]=Json{{"定长参数",3}};
+    lib.index["不可用类型"]=Json{{"离线设备",Json{{"编号",6},{"说明","需要外部设备"},{"隐藏成员数",1}}}};
     lib.index["命令编号"]=Json{{"向量累加",19},{"更新首项",20}};
     lib.index["隐式参考"]=Json{{"累计参数",List{0}}};
     lib.index["不可用命令"]=List{Json{{"编号",2},{"名称","外部对象"},{"说明","当前目标没有相应的 COM 接口"},
                                            {"返回","整数型"},{"参数",List{"名字 文本型","[次数 整数型]"}},{"默认值",Json{{"1",10}}}}};
+    auto pending=lib.index["不可用命令"].toArray();
+    pending.append(Json{{"编号",21},{"所属类型",6},{"名称","打开"},{"说明","未连接设备"},{"共享类型",List{3}}});
+    pending.append(Json{{"编号",22},{"所属类型",3},{"名称","构造函数"},{"说明","由原生运行时自动构造"}});
+    lib.index["不可用命令"]=pending;
     lib.index["参数名"]=Json{{"向量累加",Json{{"0","3D数据"}}}};
-    lib.index["可变参数"]=List{"取参数项"};
+    lib.index["可变参数"]=List{"取参数项","计项"};
     lib.index["名称或索引"]=Json{{"按名称查找",List{0}}};
     lib.index["英文名"]=Json{{"向量累加","sum"}};
     lib.index["值或数组"]=Json{{"向量累加",List{0}},{"更新首项",List{0}}};
@@ -29,6 +177,8 @@ void supportTests() {
 .数据类型 组合参数, 公开
 .成员 资料, 定长参数
 .成员 按键, 按键类
+.成员 子项, 文本型, , "0"
+.成员 长度, 长整数型, , "0"
 .数据类型 定长参数, 公开
 .成员 名称, 文本型
 .成员 数量, 整数型
@@ -39,6 +189,13 @@ void supportTests() {
 .参数 值, 组合参数, 参考
 值.资料.数量 ＝ 值.资料.数量 ＋ 2
 返回 (值.按键)
+.子程序 组装, 组合参数, 公开
+.局部变量 项, 组合参数
+重定义数组 (项.子项, 假, 2)
+重定义数组 (项.长度, 假, 2)
+项.子项 [2] ＝ “数组”
+项.长度 [1] ＝ 4294967296
+返回 (项)
 .子程序 生成名单, 文本型[], 公开
 .参数 内容, 定长参数
 .参数 后缀, 文本型, 可空
@@ -73,6 +230,13 @@ void supportTests() {
 .参数 位置, 整数型
 .参数 参数, 通用型, 数组
 返回 (参数 [位置])
+.子程序 计项, 整数型, 公开
+.参数 初值, 整数型
+.参数 参数, 通用型, 可空 数组
+.如果真 (是否为空 (参数))
+    返回 (初值)
+.如果真结束
+返回 (初值 ＋ 取数组成员数 (参数))
 .子程序 回填参数, 通用型, 公开
 .参数 值, 通用型
 .参数 输出, 通用型, 参考 可空
@@ -99,6 +263,17 @@ void supportTests() {
     require(api.enumOrder.value(4)==QStringList{"键a","","键A"} && !api.enums.value(4).contains("") &&
             api.signatures.value(api.commands.indexOf("累计参数")).args==QStringList{"值 组合参数"},
             "保留 SDK 枚举槽位及隐式参考参数");
+    auto bundle=api.types.indexOf("组合参数")+1;
+    require(api.propTypes.value(bundle).mid(2)==QStringList{"文本型[]","长整数型[]"} &&
+            api.unavailableTypes.value(6)=="需要外部设备" && !api.nativeTypes.contains(6) &&
+            api.props.value(6)==QStringList{""} && api.members.value(6).contains(21) &&
+            api.members.value(3).contains(21) && api.members.value(3).contains(22) &&
+            api.signatures.value(api.commands.indexOf("计项")).args.last()=="[参数 通用型]","接口保留旧类型槽位和动态数组字段");
+    auto scalar=lib;
+    scalar.files[scalar.paths("源码").first()].replace(".成员 子项, 文本型, , \"0\"",".成员 子项, 文本型");
+    auto item=api.commands.indexOf("组装");
+    require(api.nativeSymbols.value(item)!=sourceInterface(scalar,file).nativeSymbols.value(item),
+            "支持库数组和值成员不得共用 ABI");
     auto app=Project::create("源码库调用",false);
     app.root=dir.path();
     auto &source=app.files[app.paths("源码").first()];
@@ -117,6 +292,9 @@ void supportTests() {
 .局部变量 内容, 文本型
 .局部变量 数据, 字节集
 .局部变量 任意, 通用型
+调试输出 (计项 (1), 计项 (2, ), 计项 (3, 4, “甲”, 假))
+测试参数 ＝ 组装 ()
+调试输出 (取数组成员数 (测试参数.子项), 测试参数.子项 [2], 测试参数.长度 [1])
 设置.名称 ＝ #库文本
 设置.数量 ＝ #计数基数
 调试输出 (#已就绪, #比例值, 键值 (#按键类.键A), 键值 (#按键类.键a))
@@ -138,6 +316,8 @@ void supportTests() {
 数据 ＝ 取参数项 (3, 真, 4.5, {65,0,66})
 调试输出 (内容, 数, 数据 ＝ {65,0,66}, 取参数项 (3, “文”, 1.5, 假))
 任意 ＝ 回填参数 (35, 数)
+数据 ＝ 回填参数 ({66,0,67,255}, )
+调试输出 (数据 ＝ {66,0,67,255})
 调试输出 (任意, 数, 回填参数 (“字符串”, 内容), 内容, 回填参数 (4.5, ), 按名称查找 (22))
 返回 (0)
 )ecc";
@@ -145,7 +325,7 @@ void supportTests() {
     addSupport(app,file);
     require(app.index["源码支持库"].toArray().size()==1 &&
             QDir::isRelativePath(app.index["源码支持库"].toArray().at(0).toString()),"支持库路径应该相对且去重");
-    expectNative(app,"真 1.5 65 97\n甲乙 10 20 后缀\n0 真\n65 12 10\n10 23 3 53 6\n甲 42 真 假\n35 35 字符串 字符串 4.5 22号\n");
+    expectNative(app,"1 2 6\n2 数组 4294967296\n真 1.5 65 97\n甲乙 10 20 后缀\n0 真\n65 12 10\n10 23 3 53 6\n甲 42 真 假\n真\n35 35 字符串 字符串 4.5 22号\n");
     auto invalid=[&](auto op,const Str &reason) {
         try {op();}
         catch(const Error &error) {
@@ -157,6 +337,17 @@ void supportTests() {
     auto blocked=app;
     blocked.files[blocked.paths("源码").first()].replace("返回 (0)","返回 (外部对象 (“测试”))");
     invalid([&]{compile(blocked,Output::Check);},"COM 接口");
+    auto partial=app;
+    partial.files[partial.paths("源码").first()].replace("计项 (1)", "计项 (1, , 2)");
+    invalid([&]{compile(partial,Output::Check);},"可变参数中不能包含空项");
+    auto unavailable=app;
+    unavailable.files[unavailable.paths("源码").first()].replace(".局部变量 设置, 定长参数",
+        ".局部变量 连接, 离线设备\n.局部变量 设置, 定长参数");
+    invalid([&]{compile(unavailable,Output::Check);},"需要外部设备");
+    auto fixed=lib;
+    fixed.files[fixed.paths("源码").first()].replace(".成员 子项, 文本型, , \"0\"",
+        ".成员 子项, 文本型, , \"5\"");
+    invalid([&]{sourceInterface(fixed,file);},"一维动态数组");
     auto duplicate=lib;
     duplicate.index["不可用命令"]=List{Json{{"编号",19},{"名称","冲突"},{"说明","重复"}}};
     invalid([&]{sourceInterface(duplicate,file);},"编号无效或重复");

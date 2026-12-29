@@ -10,8 +10,7 @@
 #include <cstring>
 #include <limits>
 #ifdef Q_OS_WIN
-#include <memory>
-#include <qt_windows.h>
+#include "localfile_win.hpp"
 #endif
 
 using namespace e::rt;
@@ -73,61 +72,32 @@ Record *plain(Object *object,int count,unsigned objects) {
 }
 
 QString localPath(const Object *source,bool write=false) {
+#ifdef Q_OS_WIN
+    auto path=winfile::localPath(str(source),write);
+#else
     QString value=QDir::fromNativeSeparators(str(source));
     if(value.isEmpty() || value.contains(QChar::Null) || value.contains("://") || value.startsWith(':') ||
        value.startsWith("//") || value.startsWith("\\\\")) return {};
     auto path=QDir::cleanPath(QDir::current().absoluteFilePath(value));
-    if(write && path.endsWith(".lnk",Qt::CaseInsensitive)) return {};
-#ifdef Q_OS_WIN
-    if(path.size()<4 || path.mid(1,2)!=":/" || path.mid(2).contains(':')) return {};
-    auto root=QDir::toNativeSeparators(path.left(3)).toStdWString();
-    auto kind=GetDriveTypeW(root.c_str());
-    if(kind!=DRIVE_FIXED && kind!=DRIVE_REMOVABLE && kind!=DRIVE_RAMDISK) return {};
-    // Qt 5 classifies a Shell shortcut as a symbolic link on Windows.
-    // Never ask Qt for its file information: doing so may resolve its target.
-    for(int start=3;;) {
-        int slash=path.indexOf('/',start);
-        auto segment=QDir::toNativeSeparators(path.left(slash)).toStdWString();
-        DWORD attributes=GetFileAttributesW(segment.c_str());
-        if(attributes==INVALID_FILE_ATTRIBUTES) {
-            if(slash<0 && write && GetLastError()==ERROR_FILE_NOT_FOUND) break;
-            return {};
-        }
-        if(attributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DEVICE)) return {};
-        if(bool(attributes&FILE_ATTRIBUTE_DIRECTORY)!=(slash>=0)) return {};
-        if(slash<0) break;
-        start=slash+1;
-    }
-#else
     QFileInfo info(path);
     if(info.isSymLink() || (!info.isFile() && (!write || info.exists()))) return {};
 #endif
+    if(write && path.endsWith(".lnk",Qt::CaseInsensitive)) return {};
     return path;
 }
 QByteArray readLocal(const QString &path,int limit) {
-    if(path.isEmpty()) return {};
 #ifdef Q_OS_WIN
-    auto native=QDir::toNativeSeparators(path).toStdWString();
-    HANDLE handle=CreateFileW(native.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
-                              FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
-    if(handle==INVALID_HANDLE_VALUE) return {};
-    std::unique_ptr<void,decltype(&CloseHandle)> close(handle,&CloseHandle);
-    BY_HANDLE_FILE_INFORMATION info{};
-    if(GetFileType(handle)!=FILE_TYPE_DISK || !GetFileInformationByHandle(handle,&info) ||
-       (info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)) ||
-       info.nFileSizeHigh || !info.nFileSizeLow || info.nFileSizeLow>DWORD(limit)) return {};
-    QByteArray data(int(info.nFileSizeLow),Qt::Uninitialized);
-    DWORD count=0;
-    if(!ReadFile(handle,data.data(),info.nFileSizeLow,&count,nullptr) || count!=info.nFileSizeLow) return {};
+    return winfile::readLocal(path,limit);
 #else
+    if(path.isEmpty()) return {};
     QFile file(path);
     if(!file.open(QIODevice::ReadOnly)) return {};
     auto size=file.size();
     if(size<=0 || size>limit) return {};
     auto data=file.read(size);
     if(data.size()!=size || size!=file.size()) return {};
-#endif
     return data;
+#endif
 }
 bool saveLocal(const QString &path,const QByteArray &data) {
     if(path.isEmpty() || data.isEmpty()) return false;

@@ -61,14 +61,14 @@ Library edbLibrary() {
     Parameter selector{"序号或字段名",0x80000000,tagged};
     constexpr auto fieldHelp="可用字段名或从 0 开始的数字序号指定字段。";
     method(0,"连接","Connect","e_edb_connect",boolean,{{"连接文本",string}},
-           "用 :memory: 或 QSQLITE:文件名 打开 SQLite 数据库。ODBC 可用 QODBC: 后接驱动连接字符串。");
+           "用 :memory: 或 QSQLITE:文件名 连接 SQLite，需 Qt QSQLITE 插件。QODBC: 连接需 Qt QODBC 插件和相应的数据库驱动。这些前缀是原生扩展。");
     method(1,"连接Access","ConnectAccess","e_edb_access",boolean,{{"文件名",string},{"密码",string,1}},
-           "使用本机安装的 Access ODBC 驱动打开数据库。");
+           "需 Qt QODBC 插件和与程序位数匹配的 Access ODBC 驱动。");
     c.signatures[1].defaults[1]="";
     method(2,"连接SQLServer","ConnectSQLServer","e_edb_sqlserver",boolean,
            {{"服务器名",string},{"数据库名",string},{"用户名",string},{"密码",string}},
-           "使用本机安装的 SQL Server ODBC 驱动连接服务器。");
-    method(53,"连接持久文件","ConnectPersist","e_edb_persist",boolean,{},"使关联的记录集可以打开 XML 持久文件。");
+           "需 Qt QODBC 插件和 ODBC Driver 18 for SQL Server。");
+    method(53,"连接持久文件","ConnectPersist","e_edb_persist",boolean,{},"离线打开本地 ADO XML 或 ADTG 行集，无需数据库驱动。单个文件最大 64 MiB，最多 4096 列、100 万行、200 万个单元格。");
     method(3,"关闭","Close","e_edb_close");
     method(4,"执行SQL","ExecuteSQL","e_edb_exec",boolean,{{"SQL语句",string},{"超时时间",integer,optional,-1}},
            "执行一条 SQL 命令。等待时间以秒表示，省略或填 -1 沿用原设置。");
@@ -85,7 +85,7 @@ Library edbLibrary() {
     method(12,"置连接","SetConnection","e_edb_attach",boolean,{{"连接",connection}});
     method(13,"取连接","GetConnection","e_edb_get_connection",connection);
     method(14,"打开","Open","e_edb_open",boolean,{{"命令文本",string},{"命令类型",integer},{"游标类型",integer,optional,3}},
-           "通过 #SQL语句、#数据表名、#存储过程 或 #持久文件名 指定数据来源。记录号从 0 开始。");
+           "通过 #SQL语句、#数据表名、#存储过程 或 #持久文件名 指定数据来源。记录号从 0 开始。SQLite 不支持存储过程，持久文件可用 ADO XML 或 ADTG。");
     method(15,"打开并排序","OpenAndSort","e_edb_sort",boolean,{table,{"排序条件",string}});
     method(48,"打开并过滤","OpenFilter","e_edb_open_filter",boolean,{table,filter});
     method(16,"关闭","Close","e_edb_records_close",0);
@@ -111,7 +111,7 @@ Library edbLibrary() {
     method(31,"读日期时间","ReadDateTime","e_edb_read_date",boolean,{selector,{"日期变量",date,ref}},fieldHelp);
     method(50,"读字节集","ReadBin","e_edb_read_binary",boolean,{selector,{"数据",binary,ref}},fieldHelp);
     method(32,"保存到XML","SaveToXML","e_edb_save_xml",boolean,{{"XML文件名",string}});
-    method(33,"保存到ADTG","SaveToADTG",nullptr,boolean,{{"ADTG文件名",string}},"原生运行库暂不支持 ADTG。");
+    method(33,"保存到ADTG","SaveToADTG","e_edb_save_adtg",boolean,{{"ADTG文件名",string}},"将已更新的当前视图保存为平面 ADO 二进制行集，不含变更历史。嵌套行集和 OLE 对象不能保存。");
     method(34,"到首记录","MoveFirst","e_edb_first");
     method(35,"到尾记录","MoveLast","e_edb_last");
     method(36,"到下一条","MoveNext","e_edb_next");

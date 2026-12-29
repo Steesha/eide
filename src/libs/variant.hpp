@@ -41,6 +41,17 @@ inline QVariant readValue(const void *slot,i32 type) {
     default: return {};
     }
 }
+// Preserve the declared numeric width in generic component arguments.
+// QVariant's converting constructors would promote small integers to int.
+inline QVariant typedValue(const void *slot,i32 type) {
+    if(!slot) return {};
+    switch(type) {
+    case ir::Byte: return QVariant::fromValue(loadValue<quint8>(slot));
+    case ir::Short: return QVariant::fromValue(loadValue<qint16>(slot));
+    case ir::Float: return QVariant::fromValue(loadValue<float>(slot));
+    default: return readValue(slot,type);
+    }
+}
 inline QString valueString(const QVariant &v) {
     switch(v.type()) {
     case QVariant::DateTime: return dateText(v.toDateTime());

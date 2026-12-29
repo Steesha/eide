@@ -3,6 +3,7 @@
 #include <optional>
 
 namespace e::rt {
+const QJsonObject &labelDefaults();
 QWidget *makePicture(const QString &kind,const QJsonObject &settings,QWidget *parent,bool preview);
 std::optional<QString> pictureProperty(QObject *object,const QString &name);
 bool setPictureProperty(QObject *object,const QString &name,const QString &text);

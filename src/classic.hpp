@@ -49,6 +49,7 @@ public:
     QWidget *currentWidget() const;
     int currentIndex() const;
     void complete();
+    void restoreFolds(const QMap<int,int> &ranges);
     void toggleFold();
     void unfoldAll();
     void toggleBreakpoint();

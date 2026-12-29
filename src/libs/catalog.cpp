@@ -322,9 +322,13 @@ Catalog desktop() {
     c.command(1,"查询快捷方式","e_shortcut_target",string,{link},"读取 Windows 快捷方式的目标路径。");
     c.command(2,"浏览文件夹","e_browse_folder",string,{{"标题",string},{"是否包含文件",boolean,optional}});
     c.command(3,"删除到回收站","e_recycle",boolean,{{"删除选项",integer,optional},{"欲删除文件",string,64}},
-              "移动到系统回收站。系统不支持回收时返回假。");
-    c.command(4,"进度复制文件","e_copy_progress",boolean,{destination,source},"源文件可以是单个路径或文本数组。");
-    c.command(5,"进度移动文件","e_move_progress",boolean,{destination,source},"源文件可以是单个路径或文本数组。");
+              "可重复提供文件路径或文本数组，移动到系统回收站。系统不支持回收时返回假。");
+    c.command(4,"进度复制文件","e_copy_progress",boolean,{destination,source},"可重复提供源文件，多个路径和文本数组可混合使用。");
+    c.command(5,"进度移动文件","e_move_progress",boolean,{destination,source},"可重复提供源文件，多个路径和文本数组可混合使用。");
+    for(int i:{3,4,5}) {
+        c.signatures[i].variadic=true;
+        c.signatures[i].abi->flags|=32;
+    }
     c.command(6,"执行","e_desktop_open",0,{{"命令类型",integer,optional},{"欲操作文件名",string},
         {"命令行",string,optional},{"默认当前目录",string,optional},{"窗口显示方式",integer,optional}},
         "通过系统默认程序打开文档或目录。命令行、窗口显示方式、寻找文件和打印文档需要 Windows。");
@@ -381,8 +385,12 @@ const QSet<Str> &nativeWidgets() {
     return supported;
 }
 
+static thread_local int localDepth=0;
+LocalCatalogScope::LocalCatalogScope() {++localDepth;}
+LocalCatalogScope::~LocalCatalogScope() {--localDepth;}
+
 static const QVector<Library> &ports() {
-    static const auto catalog=[] {
+    static const auto compiled=[] {
         QVector<Library> entries{calendar(),widgets(1),widgets(2),widgets(3),dataProcessing(),
                                           regularExpressions(false),regularExpressions(true),special(),calculation(),desktop(),
                                           catalog::sqliteLibrary(true),catalog::sqliteLibrary(false),
@@ -413,6 +421,11 @@ static const QVector<Library> &ports() {
                                           catalog::oaLibrary(),
                                           catalog::scriptLibrary(),
                                           catalog::xmlLibrary()};
+        return entries;
+    }();
+    if(localDepth) return compiled;
+    static const auto catalog=[] {
+        auto entries=compiled;
         addBundledSupport(entries);
         return entries;
     }();

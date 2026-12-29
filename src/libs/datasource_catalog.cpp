@@ -150,8 +150,8 @@ void addDataSource(Catalog &c) {
     method(46,574,"打开SQL数据库","OpenSqlServerDB",boolean,{{"服务器名称",string},{"用户名",string,optional},{"密码",string,optional},{"数据库名称",string,optional},{"是否只读",boolean,optional},{"不显示ODBC连接对话框",boolean,optional}});
     c.signatures[555].variadic=true;
     c.signatures[555].abi->flags|=32;
-    c.help[539]="用 :memory: 或 QSQLITE:路径 连接 SQLite，ODBC 要求安装 Qt QODBC 驱动。";
-    c.help[554]="字段名或从 1 开始的字段位置。";
-    c.help[555]="通过问号参数绑定文本或字节集，按 SQL 中出现的顺序传递。";
+    c.help[539]="本地 SQLite 可用 :memory:、QSQLITE:路径 或 Driver={SQLite3 ODBC Driver};Database=路径。前两种写法是原生扩展，原版 Windows 需要配置 ODBC。其它 ODBC 连接请显式指定 QODBC:、Driver 或 DSN，并安装对应驱动。";
+    c.help[554]="按字段名或从 1 开始的位置读取。按声明类型返回数据，BIGINT、NUMERIC、DECIMAL 返回文本，找不到字段时返回空文本。";
+    c.help[555]="执行一条无结果集的命令。每个问号对应一个文本或字节集参数，按顺序传入。";
 }
 } // namespace e::catalog

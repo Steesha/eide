@@ -12,6 +12,7 @@
 #include "libs/picture.hpp"
 #include "libs/datecontrols.hpp"
 #include "libs/datasource.hpp"
+#include "libs/range.hpp"
 
 namespace e::ide {
 namespace {
@@ -236,6 +237,14 @@ void Designer::add(const Str &type,QRect r) {
         }
         if(r.width()<5 || r.height()<5) r.setSize({192,128});
     }
+    else if(rt::range::supports(type)) {
+        auto fields=rt::range::designDefaults(type);
+        for(auto it=fields.constBegin();it!=fields.constEnd();++it) c[it.key()]=it.value();
+        if(r.width()<5 || r.height()<5) {
+            if(type=="纵向滚动条") r.setSize({18,144});
+            else r.setSize({144,type=="滑块条"?38:18});
+        } else if(type=="滑块条" || type=="进度条") c["方向"]=int(r.height()>r.width());
+    }
     else if(type=="工具条" || type=="状态条") {
         c[type=="工具条"?"工具条按钮":"栏目"]=List{};
         if(r.width()<5 || r.height()<5) r.setSize({256,type=="工具条"?32:22});
@@ -262,6 +271,11 @@ void Designer::add(const Str &type,QRect r) {
         c["调节器上限值"]=100;
         for(auto k:{"最大允许长度","滚动条","对齐方式","输入方式","转换方式","调节器方式",
                     "调节器底限值","起始选择位置","被选择字符数"}) c[k]=0;
+    }
+    else if(type=="标签") {
+        c["标题"]="标签";
+        const auto &defaults=rt::labelDefaults();
+        for(auto it=defaults.begin();it!=defaults.end();++it) c[it.key()]=it.value();
     }
     else if(type=="表格") {
         c["数据源"]="";c["表格线颜色"]=0;c["背景颜色"]=0xffffff;c["缩放比"]=100;
@@ -308,7 +322,7 @@ void Designer::add(const Str &type,QRect r) {
         if(type=="文件框") c["通配符"]="*.*";
         if(r.width()<5 || r.height()<5) r.setSize({168,type=="驱动器框"?25:112});
     }
-    else c["标题"]=QStringList{"按钮","选择框","单选框","标签","分组框"}.contains(type)?type:Str{};
+    else c["标题"]=QStringList{"按钮","选择框","单选框","分组框"}.contains(type)?type:Str{};
     if(r.width()<5 || r.height()<5) r.setSize(type=="时钟"?QSize(36,36):type=="画板"?QSize(176,120):QSize(88,32));
     attach(c,r);
     a.append(c);
@@ -517,9 +531,7 @@ QWidget *Designer::previewControl(Json c,QWidget *parent) const {
     else if(kind=="选择框") w=new QCheckBox(title,parent);
     else if(kind=="单选框") w=new QRadioButton(title,parent);
     else if(kind=="分组框") w=new QGroupBox(title,parent);
-    else if(kind=="进度条") w=new QProgressBar(parent);
-    else if(kind=="滑块条") w=new QSlider(Qt::Horizontal,parent);
-    else if(kind=="横向滚动条" || kind=="纵向滚动条") w=new QScrollBar(kind=="横向滚动条"?Qt::Horizontal:Qt::Vertical,parent);
+    else if(rt::range::supports(kind)) w=rt::range::make(kind,c,parent);
     else if(kind=="画板") w=new rt::Canvas(c,parent);
     else if(kind=="选择夹") {
         auto tabs=new QTabWidget(parent);
@@ -624,7 +636,8 @@ void Designer::drawControl(QPainter &p,const Json &c,const QRect &r) const {
     p.setPen(Qt::black);
     p.fillRect(r,QColor("#efefef"));
     static const auto native=Str("编辑框 标签 图片框 图形按钮 超级链接框 画板 动画物体 动画框 树型框 超级列表框 状态条 工具条 外形框 分隔条 超级编辑框 超级按钮 IP编辑框 透明标签 月历 日期框 农历月历 农历日期框").split(' ');
-    if((kind=="表格" || native.contains(kind) || previewExtensions().contains(kind)) && r.width()<=2048 && r.height()<=2048) {
+    if((kind=="表格" || rt::range::supports(kind) || native.contains(kind) || previewExtensions().contains(kind)) &&
+       r.width()<=2048 && r.height()<=2048) {
         p.drawPixmap(r.topLeft(),previewImage(c).picture);
     } else if(kind=="按钮" || kind=="图形按钮") {
         edge(p,r);p.setPen(Qt::black);p.drawText(r,Qt::AlignCenter|Qt::TextShowMnemonic,text);
@@ -676,9 +689,6 @@ void Designer::drawControl(QPainter &p,const Json &c,const QRect &r) const {
             p.setPen(Qt::black);
             p.drawText(tab,Qt::AlignCenter,titles.at(i).toString());
         }
-    } else if(kind=="进度条") {
-        edge(p,r,false);
-        for(int x=r.left()+2;x<r.center().x();x+=9) p.fillRect(x,r.top()+2,7,r.height()-4,QColor("#000080"));
     } else {
         edge(p,r);
         art().widget(kind).paint(&p,r.adjusted(3,3,-3,-3),Qt::AlignCenter);

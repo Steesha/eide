@@ -134,6 +134,13 @@ V Generator::get(const Expr &x) {
     }
     if(binaryProperty(c.widget,x.text)) return managedCall("e_get_bytes",{c.v,str(x.text)},Binary);
     auto s=managedCall("e_get",{c.v,str(x.text)});
+    if(c.widget=="横向滚动条" || c.widget=="纵向滚动条" || c.widget=="进度条" || c.widget=="滑块条") {
+        static const auto core=Library::load({},"krnln");
+        auto ordinal=core.types.indexOf(c.widget)+1;
+        auto property=core.propTypes.value(ordinal).value(core.props.value(ordinal).indexOf(x.text));
+        if(property=="逻辑型") return binary("＝",s,literal("真"));
+        if(property=="整数型") return convert({Real,runtime("e_to_number",type(Real),{s.v})},Int);
+    }
     if(c.widget=="打印机") {
         if(x.text=="打印作业名") return s;
         if(x.text=="打印被中止" || x.text=="多份打印方式") return binary("＝",s,literal("真"));
@@ -176,6 +183,7 @@ V Generator::get(const Expr &x) {
                  "初始过滤器","字体颜色","字体大小","帮助命令","帮助标志值",
                  "起始选择位置","被选择字符数","最大允许长度","最大文本长度","输入方式","转换方式",
                  "调节器方式","调节器底限值","调节器上限值","滚动条","对齐方式",
+                 "渐变边框宽度","渐变边框颜色1","渐变边框颜色2","渐变边框颜色3",
                  "边框","行高","检查框状态数","类型","图标对齐方式","排序方式","文本背景色","起始空白",
                  "左边","顶边","宽度","高度","现行选中项","现行子夹","位置","时钟周期","颜色","刷子颜色","画笔颜色",
                  "文本颜色","文本背景颜色","背景颜色","透明颜色","访问后的颜色","热点颜色","显示方式","效果","渐变背景方式","渐变背景颜色1","渐变背景颜色2","渐变背景颜色3","横向对齐方式","纵向对齐方式","画板背景色","底图方式","绘画单位","画笔类型","刷子类型","画出方式","画笔粗细","画板宽度","画板高度"}.contains(x.text))
@@ -241,7 +249,8 @@ V Generator::command(const Expr &call) {
         bool supported=false;
         if(code) switch(code->getSExtValue()) {
         case 0:case 7:case 10:case 14:case 15:case 16:case 24:case 245:supported=true;break;
-        case 177:case 183:case 184:case 185:case 198:case 199:
+        case 176:case 177:case 182:case 183:case 184:case 185:case 186:case 187:
+        case 193:case 197:case 198:case 199:case 201:case 205:case 206:case 207:case 213:
         case 768:case 769:case 770:case 771:case 772:
             supported=kind=="编辑框";break;
         case 161:supported=isa<ConstantInt>(first) && cast<ConstantInt>(first)->getSExtValue()==2;break;
@@ -374,6 +383,14 @@ V Generator::command(const Expr &call) {
             convert(expr(args[i]),Int).v:b.getInt32(cmd==2 && i==0));
         auto result=runtime("e_calendar_cmd",type(Int),values);
         return cmd>2?V{}:convert({Int,result},Bool);
+    }
+    if(kind=="编辑框" && name=="加入文本") {
+        // Evaluate the arguments first. The original control appends each
+        // string separately and invokes 内容被改变 before the next append.
+        SmallVector<Value*,4> parts;
+        for(auto &x:args) if(!x.empty()) parts.push_back(toText(expr(x)).v);
+        for(auto value:parts) runtime("e_command",type(Void),{object.v,str(name),value});
+        return {};
     }
     static const QStringList names{"滚动写行","写文本行","写出","滚动写出","加入文本","清空","清除","关闭"};
     require(names.contains(name),"尚未移植组件命令 "+name);

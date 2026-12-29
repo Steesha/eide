@@ -35,16 +35,17 @@ Project console(const Str &body) {
     p.files[p.paths("源码").first()]=(".版本 2\n.程序集 主程序\n.子程序 _启动子程序, 整数型\n"+body+"\n").toUtf8();
     return p;
 }
-Str run(const Project &p,QStringList arguments={},int code=0,Bytes input={}) {
+Str run(const Project &p,QStringList arguments={},int code=0,Bytes input={},bool debug=false) {
     BuildDirectory temp;
     test(temp.isValid(),"创建临时目录");
     auto file=temp.filePath("本机程序");
 #ifdef Q_OS_WIN
     file+=".exe";
 #endif
-    build(p,file);
+    build(p,file,debug);
     QProcess process;
     auto env=QProcessEnvironment::systemEnvironment();
+    env.remove("ECC_DEBUG_PIPE");
     env.insert("QT_QPA_PLATFORM","offscreen");process.setProcessEnvironment(env);
     process.start(file,arguments);
     test(process.waitForStarted(),"启动失败 "+process.errorString());
@@ -348,6 +349,45 @@ void testCode() {
     reject([]{compile(console("到循环尾 ()"),Output::Check);},"循环内");
     reject([]{compile(console(".如果 (真)\n.否则\n.否则\n.如果结束"),Output::Check);},"重复");
 }
+void testBuildTypes() {
+    auto app=console(R"ecc(.局部变量 类型值, 整数型
+调试输出 (是否为调试版 ())
+.计次循环首 (8, 类型值)
+    调试输出 (取数据类型尺寸 (类型值))
+.计次循环尾 ()
+调试输出 (取数据类型尺寸 (#子程序指针型), 取数据类型尺寸 (#文本型), 取数据类型尺寸 (0))
+返回 (0))ecc");
+    auto expected=Str("\n1\n2\n4\n8\n4\n8\n4\n8\n%1 0 0\n").arg(sizeof(void*));
+    test(run(app)=="假"+expected,"发布编译和原生指针尺寸");
+    auto restored=decodeLegacy(encodeLegacy(app,{}),{});
+    test(run(restored,{},0,{},true)=="真"+expected,"调试编译和原版类型尺寸");
+    reject([&]{compile(console("是否为调试版 (1)"),Output::Check);},"参数数量");
+    reject([&]{compile(console("取数据类型尺寸 ()"),Output::Check);},"参数数量");
+}
+void testPackageConstants() {
+    auto app=console(R"ecc(.局部变量 原数据, 字节集
+.局部变量 副本, 字节集
+.局部变量 原文, 文本型, , "0"
+.局部变量 文本表, 文本型, , "0"
+.局部变量 数值表, 整数型, , "0"
+原数据 ＝ 复制易包常量 ({0, 127, 255})
+副本 ＝ 复制易包常量 (原数据)
+原数据 [1] ＝ 88
+原文 ＝ {“甲”, “乙”}
+文本表 ＝ 复制易包常量 (原文)
+原文 [1] ＝ “丙”
+数值表 ＝ 复制易包常量 ({5, 7})
+调试输出 (复制易包常量 (“文本”), 原数据 [1], 副本 [1], 副本 [3], 文本表 [1], 文本表 [2], 数值表 [2], 复制易包常量 (40) ＋ 2)
+返回 (0))ecc");
+    auto original=encodeLegacy(app,{});
+    auto restored=decodeLegacy(original,{});
+    test(encodeLegacy(restored,{})==original,"复制易包常量的命令编号及参数往返");
+    test(run(app)=="文本 88 0 255 甲 乙 7 42\n" && run(restored)=="文本 88 0 255 甲 乙 7 42\n",
+         "复制易包常量保留数据类型、数组元素和独立内容");
+    for(auto call:{"载入易包文件 (“示例”)", "载入易包数据 (“示例”, {})", "卸载易包 (“示例”)", "易包是否被载入 (“示例”)"})
+        reject([&]{compile(console(Str(call)+"\n返回 (0)"),Output::Check);},".epk 易包");
+    reject([&]{compile(console("复制易包常量 ()\n返回 (0)"),Output::Check);},"参数数量");
+}
 void testTypes() {
     auto p=console(R"ecc(.局部变量 原件, 清单
 .局部变量 副本, 清单
@@ -477,8 +517,10 @@ void testEditBoxes() {
     auto decoded=decodeLegacy(raw,{});
     test(encodeLegacy(decoded,{})==raw,"编辑框非对齐属性无损往返");
     auto out=run(decoded,{"--ecc-test","--click=按钮1"});
+    // The original edit accepts overlong 内容 assignments. With a limit of
+    // three, deleting "bc" still leaves four characters, so "!" cannot fit.
     test(out=="@ 2 2 -42 121 BC\nAXYZD 4 0\n4\n汉B\nAD字 2 0\nAD字 0 3\nAD字追加123 8 0\nabcde英 0 3\n"
-              "真 3 2 1 8\n4 真\n1 4\na-DEFG 6\n甲二丙 2\n真 bc\n假 a!de英 a!de英\n2\n","编辑框选区、换行和事件\n"+out);
+              "真 3 2 1 8\n4 真\n1 4\na-DEFG 6\n甲二丙 2\n真 bc\n假 ade英 ade英\n2\n","编辑框选区、换行和事件\n"+out);
     auto failed=run(decoded,{"--ecc-test","--set=文字.不存在=1"},1);
     test(failed.contains("组件属性不可写"),"窗口程序出错时应正常报告");
     auto messages=p;
@@ -2455,7 +2497,7 @@ int main(int argc,char **argv) {
     try {
         testEnglishNames();testWizardSdk();testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();testModuleInterfaces();testNewModuleExports();logOut<<Str("工程读写与校验通过")<<Qt::endl;
-        testMacros();testArchitectureGuards();testInheritedNames();testLongIntegers();testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
+        testMacros();testArchitectureGuards();testInheritedNames();testLongIntegers();testCode();testTypes();testBuildTypes();testPackageConstants();logOut<<Str("原生编译与运行通过")<<Qt::endl;
         testEditBoxes();testPreferences();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testAdjacentLibrary();testDependencies();testLegacyLocations();testVariableExtensions();testResourceExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;

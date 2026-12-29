@@ -12,6 +12,15 @@ void addOfficePlatform(Catalog &c);
 void addScenePlatform(Catalog &c);
 void addSpeechPlatform(Catalog &c);
 void addMailPlatform(Catalog &c);
+void addDownloadPlatform(Catalog &c);
+void addTransportPlatform(Catalog &c);
+void addWizardPlatform(Catalog &c);
+void addWebformPlatform(Catalog &c);
+void addInternetPlatform(Catalog &c);
+void addTorrentPlatform(Catalog &c);
+void addJavaPlatform(Catalog &c);
+void addPhonePlatform(Catalog &c);
+void addWnetPlatform(Catalog &c);
 void addUiPlatform(Catalog &c);
 Library platformLibrary() {
     Catalog c("ePlatform","A2476A081CB741D89575F86A0FB77B7B","跨平台系统接口",1,0,1536);
@@ -37,6 +46,15 @@ Library platformLibrary() {
         c.objectFamilies.insert(name,"纹理");
     addSpeechPlatform(c);
     addMailPlatform(c);
+    addDownloadPlatform(c);
+    addTransportPlatform(c);
+    addWizardPlatform(c);
+    addWebformPlatform(c);
+    addInternetPlatform(c);
+    addTorrentPlatform(c);
+    addJavaPlatform(c);
+    addPhonePlatform(c);
+    addWnetPlatform(c);
     addUiPlatform(c);
     return c;
 }

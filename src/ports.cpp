@@ -80,10 +80,12 @@ void Generator::addLibrary(const Library &lib) {
         a.head=splitLine(".数据类型 "+name,1,lib.name);
         for(int i=0;i<fields.size();++i) {
             auto kind=kinds[i];
+            const bool array=kind.endsWith("[]");
+            if(array) kind.chop(2);
             int id=port.types.indexOf(kind)+1;
             if(port.nativeRecords.contains(id) || port.nativeTypes.contains(id) || port.enums.contains(id))
                 kind=lib.name+"."+kind;
-            a.members.append(splitLine(".成员 "+fields[i]+", "+kind,i+2,lib.name));
+            a.members.append(splitLine(".成员 "+fields[i]+", "+kind+(array?", , \"0\"":""),i+2,lib.name));
         }
         userTypes[qualified]=t;
         if(!userTypes.contains(key(name))) userTypes[key(name)]=t;
@@ -262,7 +264,10 @@ V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args,Val
     target.fn=cast<Function>(module.getOrInsertFunction(symbol,signature).getCallee());
     if(!(cmd.abi.flags&32)) return invoke(target,args,object);
     auto fixed=target.params.size()-1;
+    if(target.params.last().optional && (args.size()<=fixed || (args.size()==fixed+1 && args.last().empty())))
+        return invoke(target,args,object);
     require(args.size()>fixed && args.size()<=512,cmd.name+" 缺少可变参数或参数过多");
+    for(int i=fixed;i<args.size();++i) require(!args[i].empty(),cmd.name+" 可变参数中不能包含空项");
     auto packed=args.mid(0,fixed);
     packed.append(Expr{Expr::Array,{},args.mid(fixed)});
     return invoke(target,packed,object);
@@ -315,8 +320,10 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
     if(cmd.source) return invokeSource(cmd,args,object);
     const auto &params=cmd.abi.parameters;
     auto location=cmd.lib+"."+cmd.name;
-    bool variadic=(cmd.abi.flags&32) && !params.isEmpty() && (params.last().flags&catalog::tagged);
-    require(args.size()<=(variadic?512:params.size()),location+" 参数过多");
+    const bool repeated=(cmd.abi.flags&32) && !params.isEmpty();
+    const bool variadic=repeated && (params.last().flags&catalog::tagged);
+    const bool textList=repeated && params.last().flags==64 && params.last().type==catalog::string;
+    require(args.size()<=((variadic || textList)?512:params.size()),location+" 参数过多");
     if(cmd.symbol=="e_thread_start") {
         // Always cross the native boundary with void(i32). A literal source
         // procedure reference lets us check the signature before LLVM IR is
@@ -375,6 +382,23 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
         auto ref=p.flags&4;
         bool absent=i>=args.size() || args.at(i).empty();
         require(absent || !(p.flags&catalog::omittedOnly),message+" 的语句条件暂不支持");
+        if(textList && i==params.size()-1 && args.size()>params.size()) {
+            // The SDK accepts repeated text values or arrays. Keep the native
+            // ABI unchanged and present one flattened, owned argument.
+            auto list=managedCall("e_array",{b.getInt32(1),b.getInt32(1),
+                                  indices({b.getInt32(0)}),zero(Pointer)},Array,Text);
+            for(int j=i;j<args.size();++j) {
+                const auto &arg=args.at(j);
+                auto prefix=location+" 的第 "+Str::number(j+1)+" 个参数";
+                require(!arg.empty(),prefix+" 不可省略");
+                auto value=arg.kind==Expr::Array?arrayLiteral(arg,Text):expr(arg);
+                require(value.t==Text || (value.t==Array && value.elem==Text),prefix+" 需要文本或文本数组");
+                runtime("e_append_texts",type(Void),{list.v,value.v,b.getInt32(value.t==Array)});
+            }
+            values.push_back(list.v);
+            values.push_back(b.getInt32(1));
+            break;
+        }
         if(variadic && i==params.size()-1) {
             require(!absent || (p.flags&3),message+" 不可省略");
             auto count=qMax(0,args.size()-i);

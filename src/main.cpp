@@ -94,6 +94,17 @@ int verify(const Str &path,bool disk) {
        <<total.summary()<<Qt::endl;
     return ok==inputs.size()?0:1;
 }
+void describePlatforms(Json &info,const Library &library) {
+    auto store=[&](const Str &key,const QMap<int,QStringList> &rules) {
+        if(rules.isEmpty()) return;
+        Json entries;
+        for(auto it=rules.cbegin();it!=rules.cend();++it)
+            entries[Str::number(it.key())]=List::fromStringList(it.value());
+        info[key]=entries;
+    };
+    store("命令平台",library.commandPlatforms);
+    store("常量平台",library.constantPlatforms);
+}
 // Report entry points the compiler actually knows. A registered widget is
 // deliberately counted separately from callable symbols. Its dispatch table
 // may implement only part of the SDK, and core intrinsics have no ABI entry.
@@ -127,7 +138,7 @@ int portInventory(const Str &path,bool machine) {
         }
         for(int i=0;i<api.types.size();++i) {
             auto type=api.types.at(i);
-            if(type.isEmpty() || !known) continue;
+            if(type.isEmpty() || !known || widgets.contains(type)) continue;
             if((port.types.value(i)==type && (port.nativeComponents.contains(i+1) || port.widgetTypes.contains(i+1))) ||
                ((core || name.startsWith("iext",Qt::CaseInsensitive) || name=="CnCalendar") &&
                 nativeWidgets().contains(type))) widgets<<type;
@@ -139,7 +150,14 @@ int portInventory(const Str &path,bool machine) {
                   {"直接绑定命令",linked},{"源码命令",wrappers},{"组件",List::fromStringList(widgets)}};
         if(sdk) item["原版公开命令"]=visible;
         if(!reasons.isEmpty()) item["不可用命令"]=reasons;
+        if(!port.unavailableTypes.isEmpty()) {
+            Json types;
+            for(auto it=port.unavailableTypes.cbegin();it!=port.unavailableTypes.cend();++it)
+                types[port.types.value(it.key()-1)]=it.value();
+            item["不可用类型"]=types;
+        }
         if(!port.sourceProject.isEmpty()) item["工程"]=port.sourceProject;
+        describePlatforms(item,port);
         entries<<item;
         if(!machine) out<<name<<"\t"<<mode<<"\t"<<linked<<"\t"<<wrappers<<"\t"
                         <<widgets.join("、")<<"\n";
@@ -296,6 +314,7 @@ int run(const QStringList &args) {
             }
             spec["属性类型"]=properties;
             spec["事件原型"]=events;
+            describePlatforms(spec,lib);
             if(!lib.sourceProject.isEmpty()) {
                 Json definitions,unavailable;
                 for(auto i=lib.implementations.cbegin();i!=lib.implementations.cend();++i)

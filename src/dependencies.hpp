@@ -47,6 +47,11 @@ Str hostPlatform();
 QStringList allPlatforms();
 Str externalPlatform(const Line &line);
 QStringList libraryTargets(const Json &ref);
+// A null owner accepts the declared receiver(s). A non-null empty owner
+// explicitly requests a global command. The port is the compiled catalog.
+bool matchesNativeCommand(const Library &lib,const Library &port,int id,const Str &owner={});
+// Display only. Does not change the SDK or the interface saved in a project.
+Str libraryCommandHelp(const Library &lib,int id,const Str &owner={},Str *current=nullptr);
 Library legacyLibrary(const Project &p,const Json &ref,const Str &folder);
 void readModuleReferences(Project &p,const Json &layout,const Bytes &data,Stats *stats=nullptr);
 void migrateModuleInterfaces(Project &p);

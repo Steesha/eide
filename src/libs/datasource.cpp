@@ -1,4 +1,5 @@
 #include "datasource.hpp"
+#include "datasource_sqlite.hpp"
 #include "picture.hpp"
 #include "printer.hpp"
 #include "sql_session.hpp"
@@ -27,6 +28,7 @@ bool rowQuery(const QString &statement) {
 struct Result {
     QString sql;
     QStringList fields;
+    QVector<local_sql::Field> kinds;
     QVector<QVariantList> rows;
     int position=0;
     bool before() const {return rows.isEmpty() || position<0;}
@@ -34,15 +36,20 @@ struct Result {
     int column(QVariant key) const {
         if(key.type()==QVariant::String) {
             auto name=key.toString();
+            if(name.isEmpty()) return -1;
+            int exact=fields.indexOf(name);
+            if(exact>=0) return exact;
             for(int i=0;i<fields.size();++i) if(fields.at(i).compare(name,Qt::CaseInsensitive)==0) return i;
             return -1;
         }
+        if(key.type()==QVariant::Bool || key.type()==QVariant::ByteArray) return -1;
         auto n=key.toLongLong();
         return n>0 && n<=fields.size() && double(n)==key.toDouble()?int(n)-1:-1;
     }
     QVariant value(const QVariant &field) const {
         int col=column(field);
-        if(col<0 || before() || after()) return QString();
+        if(col<0) return QString();
+        if(before() || after()) return local_sql::empty(kinds.value(col));
         auto result=rows.at(position).value(col);
         if(result.isNull()) {
             switch(result.type()) {
@@ -61,6 +68,39 @@ struct Result {
             return result.toString();
         }
         return result;
+    }
+    bool load(local_sql::Database &db,const QString &statement) {
+        auto query=db.prepare(statement,true);
+        if(!query) return false;
+        auto *stmt=query.get();
+        // The first step may have recompiled the query after a schema change.
+        int rc=sqlite3_step(stmt);
+        const int count=sqlite3_column_count(stmt);
+        if((rc!=SQLITE_ROW && rc!=SQLITE_DONE) || count<=0 || !validSize(0,count)) return false;
+        QStringList names;
+        QVector<local_sql::Field> types;
+        for(int c=0;c<count;++c) {
+            names<<QString::fromUtf8(sqlite3_column_name(stmt,c));
+            types<<local_sql::fieldType(sqlite3_column_decltype(stmt,c));
+        }
+        QVector<QVariantList> data;
+        qint64 bytes=0;
+        while(rc==SQLITE_ROW) {
+            if(!validSize(data.size()+1,count)) return false;
+            QVariantList row;
+            row.reserve(count);
+            for(int c=0;c<count;++c) {
+                auto value=local_sql::read(stmt,c,types.at(c));
+                bytes+=value.type()==QVariant::ByteArray?value.toByteArray().size():2LL*value.toString().size();
+                if(bytes>maxBytes) return false;
+                row.append(value);
+            }
+            data.append(std::move(row));
+            rc=sqlite3_step(stmt);
+        }
+        if(rc!=SQLITE_DONE) return false;
+        fields.swap(names);kinds.swap(types);rows.swap(data);sql=statement;position=0;
+        return true;
     }
     bool load(sql::Session &session,const QString &statement) {
         if(!session.db.isOpen() || !rowQuery(statement)) return session.fail("请先连接数据库并提供查询语句");
@@ -95,16 +135,74 @@ struct ExternalConnection {
     sql::Session session;
     QMap<int,Result> records;
     QString description;
-    void close() {records.clear();session.close();description.clear();}
-    bool connect(QString source,bool readOnly) {
+    local_sql::Database local;
+    void close() {records.clear();local.close();session.close();description.clear();}
+    bool connect(QString source,bool readOnly,bool allowOdbc=true) {
         close();session.mode=readOnly?1:3;
         source=source.trimmed();
-        if(source.isEmpty()) return session.fail("需要显式连接文本，不启动 ODBC 选择器");
-        if(!session.connect(source)) return false;
-        // Keep secrets supplied to drivers out of UI properties and errors.
-        if(session.sqlite()) description=source.contains('=')?"QSQLITE:"+session.db.databaseName():source;
-        else description=source.contains('=')?"QODBC":source;
+        if(source.isEmpty() || source.size()>32768 || source.contains(QChar::Null))
+            return session.fail("需要显式连接文本，不启动 ODBC 选择器");
+        local_sql::Target target;
+        target.readOnly=readOnly;
+        auto odbc=[&](const QString &spec) {
+            // Never initiate a network connection from a form's saved properties.
+            if(!allowOdbc || !session.open("QODBC",spec)) return false;
+            description="QODBC";
+            return true;
+        };
+        auto starts=[&](const char *prefix) {return source.startsWith(prefix,Qt::CaseInsensitive);};
+        if(starts("QODBC:") || starts("QODBC;")) return odbc(source.mid(6));
+        if(starts("ODBC:")) return odbc(source.mid(5));
+        if(starts("QSQLITE:") || starts("SQLITE:")) {
+            auto name=source.mid(source.indexOf(':')+1);
+            if(name=="memory:") name=":memory:";
+            if(!target.sqlite(name,true)) return false;
+        } else if(!source.contains('=')) {
+            if(!target.sqlite(source,false)) return false;
+        } else {
+            QMap<QString,QString> options;
+            if(!local_sql::parseOptions(source,options)) return false;
+            auto driver=options.value("driver").toLower();
+            auto provider=options.value("provider").toLower();
+            if(!options.value("dsn").isEmpty() || (!driver.isEmpty() && !local_sql::sqliteDriver(driver))) {
+                if(!provider.isEmpty()) return false;
+                return odbc(source);
+            }
+            if(allowOdbc && (provider.startsWith("microsoft.jet.oledb.") || provider.startsWith("microsoft.ace.oledb."))) {
+                auto path=sql::path(options.value("data source"));
+                if(!local_sql::filePath(path) || !session.access(path,options.value("jet oledb:database password",options.value("password"))))
+                    return false;
+                description="QODBC";
+                return true;
+            }
+            if(allowOdbc && (provider=="sqloledb" || provider=="sqloledb.1" || provider=="msoledbsql")) {
+                if(!session.sqlServer(options.value("data source"),options.value("initial catalog"),
+                                     options.value("user id"),options.value("password"))) return false;
+                description="QODBC";
+                return true;
+            }
+            if(!target.configure(options)) return false;
+        }
+        if(!local.open(target)) return session.fail("无法打开本地 SQLite 数据源");
+        description=source.contains('=')?"QSQLITE:"+target.name:source;
         return true;
+    }
+    bool begin() {return local.connected()?local.begin():session.begin()>0;}
+    void finish(bool commit) {
+        if(local.connected()) local.finish(commit);
+        else session.finish(commit);
+    }
+    bool load(Result &result,const QString &statement) {
+        return local.connected()?result.load(local,statement):result.load(session,statement);
+    }
+    bool execute(const QString &statement,const QVariantList &params) {
+        if(local.connected()) return local.execute(statement,params);
+        if(!session.db.isOpen() || session.readOnly() || statement.trimmed().isEmpty() || rowQuery(statement)) return false;
+        QSqlQuery command(session.db);
+        if(params.isEmpty()) return command.exec(statement);
+        if(!command.prepare(statement)) return false;
+        for(const auto &param:params) command.addBindValue(param);
+        return command.exec();
     }
     Result *record(int id) {
         auto it=records.find(id);
@@ -112,7 +210,7 @@ struct ExternalConnection {
     }
     int query(const QString &statement) {
         Result result;
-        if(records.size()>=256 || !result.load(session,statement)) return 0;
+        if(records.size()>=256 || !load(result,statement)) return 0;
         static std::atomic<unsigned> next{0};
         int n;
         do {n=int((++next)&INT_MAX);} while(n<=0 || records.contains(n));
@@ -130,13 +228,13 @@ Object *e_odbc_new() {return new External;}
 i32 e_odbc_539(External *db,Object *source,i32 readOnly,i32) {return db->value->connect(str(source),readOnly!=0);}
 void e_odbc_540(External *db) {db->value->close();}
 Object *e_odbc_541(External *db) {return text(db->value->description);}
-i32 e_odbc_542(External *db) {return db->value->session.begin()>0;}
-void e_odbc_543(External *db) {db->value->session.finish(false);}
-void e_odbc_544(External *db) {db->value->session.finish(true);}
+i32 e_odbc_542(External *db) {return db->value->begin();}
+void e_odbc_543(External *db) {db->value->finish(false);}
+void e_odbc_544(External *db) {db->value->finish(true);}
 i32 e_odbc_545(External *db,Object *sql) {return db->value->query(str(sql));}
 i32 e_odbc_546(External *db,i32 id) {
     auto result=db->value->record(id);
-    return result && result->load(db->value->session,result->sql);
+    return result && db->value->load(*result,result->sql);
 }
 void e_odbc_547(External *db,i32 id) {
     if(id) db->value->records.remove(id);
@@ -153,31 +251,33 @@ Object *e_odbc_554(External *db,i32 id,const void *field,i32 type) {
     return new ComponentValue(record?record->value(readValue(field,type)):QVariant(QString()));
 }
 i32 e_odbc_555(External *db,Object *statement,i32 count,const void *const *slots,const i32 *tags) {
-    auto &session=db->value->session;
-    if(!session.db.isOpen() || session.readOnly() || count<0 || count>512) return false;
-    auto sql=str(statement);
-    if(sql.trimmed().isEmpty() || rowQuery(sql)) return false;
-    QSqlQuery command(session.db);
-    if(!count || (count==1 && tags[0]==0)) return command.exec(sql);
-    if(!command.prepare(sql)) return false;
+    if(count<0 || count>512 || (count && (!tags || !slots))) return false;
+    if(count==1 && tags[0]==0) count=0;
+    QVariantList params;
+    qint64 length=0;
     for(int i=0;i<count;++i) {
+        if(!slots[i]) return false;
+        QVariant value;
         if(tags[i]==256+ir::Byte) {
             auto data=loadValue<Array*>(slots[i]);
             if(!data || data->data.size()>maxBytes) return false;
             QByteArray raw(int(data->data.size()),0);
             for(int j=0;j<raw.size();++j) raw[j]=char(data->data[size_t(j)].value);
-            command.addBindValue(raw);
+            value=raw;
         } else {
-            auto value=readValue(slots[i],tags[i]);
-            if(!value.isValid() || tags[i]>=256) return false;
-            command.addBindValue(value);
+            if(tags[i]>=256) return false;
+            value=readValue(slots[i],tags[i]);
+            if(value.type()!=QVariant::String && value.type()!=QVariant::ByteArray) return false;
         }
+        length+=value.type()==QVariant::ByteArray?value.toByteArray().size():2LL*value.toString().size();
+        if(length>maxBytes) return false;
+        params.append(value);
     }
-    return command.exec();
+    return db->value->execute(str(statement),params);
 }
 i32 e_odbc_573(External *db,Object *file,Object *user,Object *password,i32 readOnly,i32) {
     auto name=sql::path(str(file));
-    if(!localDocumentPath(name) || !QFileInfo(name).isFile()) return false;
+    if(!local_sql::filePath(name) || !QFileInfo(name).isFile()) return false;
     auto source="QODBC:DRIVER={Microsoft Access Driver (*.mdb, *.accdb)};DBQ="+
                 sql::odbcValue(QDir::toNativeSeparators(QFileInfo(name).absoluteFilePath()));
     if(!str(user).isEmpty()) source+=";UID="+sql::odbcValue(str(user));
@@ -543,13 +643,10 @@ public:
             if(!readDataTable(sql::path(p->label("数据库文件名")),fields,rows,reason)) return error(reason);
             return next.import(fields,rows,p->intProp("字节集字段处理"));
         }
-        sql::Session session;
-        session.mode=1;
-        const auto statement=p->label("查询SQL");
-        if(!rowQuery(statement)) return error("需要静态查询语句");
-        if(!session.connect(p->label("连接文本"))) return error(session.error);
+        ExternalConnection source;
+        if(!source.connect(p->label("连接文本"),true,false)) return error("需要本地 SQLite 只读数据源");
         Result result;
-        if(!result.load(session,statement)) return error(session.error);
+        if(!source.load(result,p->label("查询SQL"))) return error("需要一条有效的只读查询语句");
         return next.import(result.fields,result.rows,0);
     }
     int column(const QString &key) const {

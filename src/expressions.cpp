@@ -58,6 +58,11 @@ V Generator::binary(const Str &op,V a,V c) {
     } else if(a.t==Dynamic) a=convert(a,c.t);
     else if(c.t==Dynamic) c=convert(c,a.t);
     require(a.t!=Void && c.t!=Void,"运算符两侧必须有值");
+    if((id==38 || id==39) && nativeObject(a.t)) {
+        require(a.t==c.t,"对象类型不兼容");
+        auto same=runtime("e_same_native",type(Int),{a.v,c.v});
+        return {Bool,id==38?b.CreateIsNotNull(same):b.CreateIsNull(same)};
+    }
     if((id==38 || id==39) && (a.t>=Named || a.t==Widget || a.t==Pointer)) {
         require(a.t==c.t || derives(a.t,c.t) || derives(c.t,a.t),"对象类型不兼容");
         if(a.t==Widget) {
@@ -223,6 +228,16 @@ int storedWidth(T t) {
 }
 }
 V Generator::binaryLiteral(const Expr &x) {
+    // A brace literal can mean a byte string or a typed array. Preserve the
+    // byte-string context through CloneConstData, unless a local procedure
+    // or an imported function shadows the core command.
+    if(x.kind==Expr::Call && x.args.size()==2 && x.args[1].kind==Expr::Array &&
+       (x.text=="复制易包常量" || x.text==commandPlaceholder(0,662))) {
+        const auto &receiver=x.args[0];
+        bool core=receiver.kind==Expr::Name && key(receiver.text)=="krnln" && !lookup(receiver.text).addr;
+        if(core || (receiver.empty() && !function(x.text) && !imports.contains(key(x.text))))
+            return managedCall("e_copy",{binaryLiteral(x.args[1]).v},Binary);
+    }
     if(x.kind!=Expr::Array) return convert(expr(x),Binary);
     Bytes content;
     for(const auto &v:x.args) {
@@ -315,6 +330,17 @@ V Generator::builtin(const Expr &call) {
     auto n=[&](int i,int def=0){return exists(i)?convert(arg(i),Int).v:integer(def).v;};
     auto s=[&](int i)->Value* {return exists(i)?toText(arg(i)).v:zero(Text);};
     auto real=[&](int i){return convert(arg(i),Real).v;};
+    if(name=="载入易包文件" || name=="载入易包数据" || name=="卸载易包" || name=="易包是否被载入")
+        fail(name+" 不支持原版 .epk 易包，文件含 x86 机器码，请提供可重新编译的易语言源码");
+    if(name=="复制易包常量") {
+        arity(1,1);
+        auto value=arg(0);
+        if(value.t==Text || value.t==Binary || value.t==Array)
+            return managedCall("e_copy",{value.v},value.t,value.elem);
+        require((value.t>=Byte && value.t<=Date) || value.t==Dynamic,
+                "复制易包常量需要基本类型或数组");
+        return value;
+    }
     if(name=="载入") {
         arity(1,3);
         auto target=arg(0);
@@ -473,6 +499,21 @@ V Generator::builtin(const Expr &call) {
     if(name=="运行") {
         arity(1,3);
         return convert({Int,runtime("e_run_command",type(Int),{s(0),n(1),n(2)})},Bool);
+    }
+    if(name=="是否为调试版") {
+        arity(0,0);
+        return {Bool,b.getInt1(debug)};
+    }
+    if(name=="取数据类型尺寸") {
+        arity(1,1);
+        auto id=convert(arg(0),Int).v;
+        // The public type constants 1..8 have the same order as Byte..Date.
+        // #子程序指针型 (9) is target-sized, unlike a serialized logic value.
+        Value *size=b.CreateSelect(b.CreateICmpEQ(id,b.getInt32(9)),
+                                   b.getInt32(module.getDataLayout().getPointerSize()),b.getInt32(0));
+        for(unsigned t=Byte;t<=Date;++t)
+            size=b.CreateSelect(b.CreateICmpEQ(id,b.getInt32(t)),b.getInt32(storedWidth(T(t))),size);
+        return {Int,size};
     }
     if(name=="取操作系统类别" || name=="取操作系统类别2") {
         arity(0,0);

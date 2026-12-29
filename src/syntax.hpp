@@ -36,6 +36,9 @@ struct Line {
     // locals and duplicate return instructions from the debugger.
     bool synthetic=false;
     Str name() const {return fields.value(0);}
+    bool commentOnly() const {
+        return !comment.isEmpty() && (text.isEmpty() || (directive=="禁用" && text.mid(3).trimmed().isEmpty()));
+    }
     Str location() const;
     Expr parse() const;
     [[noreturn]] void error(const Str &message) const;

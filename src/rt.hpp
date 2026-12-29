@@ -37,6 +37,8 @@ struct NativeObject: Object {
     virtual bool setProperty(const QString &,const QVariant &) {return false;}
     NativeObject()=default;
     NativeObject(const NativeObject &):Object(){}
+    // Some copies wrap the same underlying resource (e.g. an ADO session).
+    virtual bool same(const NativeObject *other) const {return this==other;}
     virtual NativeObject *clone() const=0;
 };
 struct Text: Object {

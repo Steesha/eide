@@ -301,6 +301,9 @@ class Editor::Sheet final:public QPlainTextEdit {
     Gutter *gutter;
     Highlight *highlight;
     QVector<Row> rows;
+    // Anchors follow insertions and deletions. A selection may cover just
+    // part of a structured block, so it has no corresponding closing tag.
+    QVector<QPair<QTextCursor,QTextCursor>> selections;
     SheetLayout *layout;
     QTextBlock activeBlock;
     int activeField=-1,dragField=-1;
@@ -592,6 +595,10 @@ class Editor::Sheet final:public QPlainTextEdit {
         }
         p.restore();
     }
+    static bool marginFold(const Row &r,int i) {
+        return r.finish>i && (r.tag.isEmpty() || !r.columns.isEmpty() ||
+                             conditionalStart(r.tag) || !lifecycleName(r.tag).isEmpty());
+    }
     void paintSide(QPainter &p) {
         p.fillRect(gutter->rect(),Qt::white);
         p.fillRect(0,0,19,gutter->height(),QColor("#ececec"));
@@ -624,7 +631,7 @@ class Editor::Sheet final:public QPlainTextEdit {
             int target=current && field()?activeField:-1;
             bool showTarget=target<0 || (target>=firstArgument(b) && target<pastArguments(b));
             auto mark=target<0?y+h/2:fieldRect(b,target).center().y();
-            bool fold=r.finish>i && (!r.columns.isEmpty() || conditionalStart(r.tag) || !lifecycleName(r.tag).isEmpty());
+            bool fold=marginFold(r,i);
             if(!raw && showTarget && ((fold && (current || r.folded)) || (current && canExpand(b,target)))) {
                 auto pt=QPoint(margin-16,mark);
                 auto data=BlockView::get(b);
@@ -692,7 +699,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         i=b.blockNumber();
         if(i<0 || i>=rows.size()) return;
         if(!raw && point.x()>=margin-25) {
-            if(rows[i].finish>i && (row(i) || conditionalStart(rows[i].tag) || !lifecycleName(rows[i].tag).isEmpty())) {
+            if(marginFold(rows[i],i)) {
                 toggleFold(i);return;
             }
             toggleArguments(b,part);return;
@@ -990,6 +997,13 @@ class Editor::Sheet final:public QPlainTextEdit {
             pos=characterAt(b.layout()->lineAt(0),pt.x()-contentOffset().x());
         }
         if(pos<0) return;
+        if(highlight->native && !mark) {
+            QTextCursor cursor(b);
+            cursor.setPosition(b.position()+pos);
+            setTextCursor(cursor);
+            definition();
+            return;
+        }
         for(const auto &token:Lexer(text).all()) {
             if(pos<token.offset || pos>=token.offset+token.length) continue;
             if(token.kind!=TokenKind::Identifier && token.kind!=TokenKind::Boolean &&
@@ -1830,6 +1844,20 @@ class Editor::Sheet final:public QPlainTextEdit {
         }
         for(auto ptr:{&activeMethod,&activeUnit,&skippedMethod,&skippedUnit})
             close(*ptr,rows.size()-1);
+        selectionRanges();
+    }
+    void selectionRanges() {
+        for(const auto &span:selections) {
+            int first=span.first.blockNumber(),last=span.second.blockNumber();
+            if(first<0 || first>=last || last>=rows.size() || !rows[first].tag.isEmpty()) continue;
+            auto text=span.first.block().text().mid(rows[first].leading);
+            if(!text.startsWith('\'') && !text.startsWith("’") && !text.startsWith("＇")) continue;
+            // A new declaration inside the former selection ends its scope.
+            for(int n=first+1;n<=last;++n) {
+                if(!rows[n].columns.isEmpty() || !lifecycleName(rows[n].tag).isEmpty()) {last=n-1;break;}
+            }
+            if(last>first) rows[first].finish=last;
+        }
     }
     void updateVisibility() {
         int last=-1,previous=-1,alternative=-1;
@@ -1903,7 +1931,7 @@ class Editor::Sheet final:public QPlainTextEdit {
             int first=leading(value);
             bool hash=first<value.size() && (value[first]=='#' || value[first]==QChar(0xff03));
             if(hash || (symbols && symbols->conditional(owner->file))) indexDirty=true;
-            if(!hash && previous.tag.isEmpty() && previous.columns.isEmpty() && !previous.disabled &&
+            if(!hash && previous.tag.isEmpty() && previous.finish<0 && previous.columns.isEmpty() && !previous.disabled &&
                (first==value.size() || (value.at(first)!='.' && value.at(first)!=QChar(0xff0e)))) {
                 previous.leading=first;
                 if(auto view=BlockView::get(b)) {
@@ -2254,6 +2282,25 @@ public:
         else setTextCursor(c);
         ensureCursorVisible();
     }
+    void restoreFolds(const QMap<int,int> &ranges) {
+        if(raw || ranges.isEmpty()) return;
+        for(auto it=ranges.cbegin();it!=ranges.cend();++it) {
+            const int start=it.key()-1,end=it.value()-1;
+            if(start<0 || start>=rows.size()) continue;
+            auto head=document()->findBlockByNumber(start);
+            if(end==-1) {
+                if(rows[start].tag!="子程序" || rows[start].finish<=start) continue;
+            } else {
+                if(end<=start || end>=rows.size() || !rows[start].tag.isEmpty()) continue;
+                selections.append(qMakePair(QTextCursor(head),QTextCursor(document()->findBlockByNumber(end))));
+            }
+            BlockView::ensure(head).folded=true;
+        }
+        selectionRanges();
+        updateVisibility();
+        refreshGutter();
+        viewport()->update();
+    }
     void toggleFold(int index=-1) {
         if(raw) return;
         auto line=index<0?textCursor().blockNumber():index;
@@ -2438,7 +2485,20 @@ public:
         go(line);
     }
     void definition() {
-        if(highlight->native) return;
+        if(highlight->native) {
+            auto cursor=textCursor();
+            if(cursor.block().previous().userState()==1) return;
+            auto target=nativeReference(owner->file,cursor.block().text(),cursor.positionInBlock());
+            if(target.file.isEmpty() || !owner->navigate ||
+               (target.file==owner->file && target.line==cursor.blockNumber()+1)) return;
+            Symbol s;
+            s.name=s.nativeName=target.symbol;
+            s.file=target.file;
+            s.line=target.line;
+            s.category="原生实现";
+            owner->navigate(s);
+            return;
+        }
         closePopup();index();
         if(!symbols) return;
         auto c=textCursor();
@@ -2558,6 +2618,7 @@ void Editor::transfer(int op) {
 void Editor::complete() {sheet->complete(true);}
 void Editor::pasteText(const Str &text) {if(!sheet->isReadOnly()) sheet->pasteValue(text);}
 void Editor::refreshColors() {sheet->refreshColors();}
+void Editor::restoreFolds(const QMap<int,int> &ranges) {sheet->restoreFolds(ranges);}
 void Editor::toggleFold() {sheet->toggleFold();}
 void Editor::toggleBreakpoint() {sheet->toggleBreakpoint(sheet->textCursor().blockNumber()+1);}
 void Editor::setBreakpoints(const QSet<int> &lines) {sheet->setBreakpoints(lines);}
