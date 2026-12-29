@@ -431,7 +431,20 @@ Dependencies Dependencies::inspect(const Project &p) {
                 } catch(const Error &error) {d.problem=error.message;d.library.name=d.name;}
             }
             d.library.applyReferences(ref["引用"].toObject());
-            if(d.builtin && !core(ref)) {
+            if(core(ref)) {
+                // A saved .elib often contains every command. A portability
+                // note belongs only to projects actually using app settings.
+                for(const auto &file:project.editableSources()) {
+                    if(!project.files.value(file).contains("注册表项")) continue;
+                    if(!use) use.emplace(project);
+                    for(auto cmd:{"取文本注册表项","取数值注册表项","取字节集注册表项","写注册表项","删除注册表项"})
+                        if(use->calls.contains(cmd)) {
+                            d.restrictions<<"程序设置在 Windows 使用当前用户注册表，在 macOS 和 Linux 使用用户配置目录下的 ecc";
+                            break;
+                        }
+                    break;
+                }
+            } else if(d.builtin) {
                 if(!use) use.emplace(project);
                 const auto port=nativeLibrary(d.name,d.library.guid);
                 d.nativeIssue=use->unsupported(d.library,port);

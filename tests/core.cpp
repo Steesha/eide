@@ -334,6 +334,24 @@ void testEditBoxes() {
     local.files[local.paths("源码").first()]+="结果.标题 ＝ “不确定”\n";
     reject([&]{compile(local,Output::Check);},"组件名称不唯一");
 }
+void testPreferences() {
+    auto p=console(R"ecc(调试输出 (取文本注册表项 (“ECC设置示例”, “A”, “名称”, “空”), 取数值注册表项 (“ECC设置示例”, “A”, “索引”, 123))
+调试输出 (写注册表项 (“ECC设置示例”, “A”, “名称”, “你好”), 写注册表项 (“ECC设置示例”, “a”, “索引”, -72), 写注册表项 (“ECC设置示例”, “A”, “字节”, {1, 0, 2, 255}))
+调试输出 (取文本注册表项 (“ecc设置示例”, “a”, “名称”, ), 取数值注册表项 (“ECC设置示例”, “A”, “索引”, ), 取字节集注册表项 (“ECC设置示例”, “A”, “字节”, ) ＝ {1, 0, 2, 255})
+调试输出 (取文本注册表项 (“ECC设置示例”, “A”, “索引”, “默认”), 取数值注册表项 (“ECC设置示例”, “A”, “名称”, -1), 取字节集长度 (取字节集注册表项 (“ECC设置示例”, “A”, “名称”, {0, 1})))
+调试输出 (删除注册表项 (“ECC设置示例”, , ), 删除注册表项 (“ECC设置示例”, “a”, “索引”), 删除注册表项 (“ECC设置示例”, “A”, “索引”))
+调试输出 (删除注册表项 (“ECC设置示例”, “a”, ), 删除注册表项 (“ECC设置示例”, , ), 删除注册表项 (“ECC设置示例”, , ))
+调试输出 (写注册表项 (“”, “空”, “空”, “值”), 写注册表项 (“../越界”, “A”, “B”, 1))
+返回 (0))ecc");
+    auto raw=encodeLegacy(p,{});
+    auto again=decodeLegacy(raw,{});
+    test(encodeLegacy(again,{})==raw && Dependencies::inspect(again).summary().contains("当前用户注册表"),
+         "程序设置命令往返并注明平台差异");
+    auto out=run(again,{"--ecc-test"});
+    test(out=="空 123\n真 真 真\n你好 -72 真\n默认 -1 2\n假 真 假\n真 真 假\n假 假\n","应用设置的类型、默认值、删除和作用域\n"+out);
+    test(!Dependencies::inspect(console("调试输出 (“写注册表项”)")).summary().contains("当前用户注册表"),
+         "字面量不触发设置兼容说明");
+}
 void testExamples() {
     auto p=Project::read("examples/窗口问候/窗口问候.eproj");
     auto raw=encodeLegacy(p,libraryPath());
@@ -1967,6 +1985,17 @@ void testLegacy() {
     testRetiredControls();
     auto folder=Str("installed/e/lib/krnln/samples/");
     if(!QFileInfo::exists(folder+"第一个程序.e")) return;
+    if(QFileInfo::exists(folder+"记事本.e")) {
+        QTemporaryDir temp;
+        test(temp.isValid(),"创建记事本打印目录");
+        auto pdf=temp.filePath("记事本.pdf");
+        auto sample=e::open(folder+"记事本.e");
+        auto output=run(sample,{"--ecc-test","--print-pdf="+pdf,"--set=编辑框.内容=易语言文字 123",
+            "--menu=全选","--read=编辑框.被选择文本","--menu=剪切","--read=编辑框.内容",
+            "--menu=撤消","--read=编辑框.内容","--menu=打印","--menu=查找","--exists=搜寻窗口"});
+        test(output=="易语言文字 123\n\n易语言文字 123\n真\n" && readFile(pdf).startsWith("%PDF-"),
+             "原版记事本菜单、选区、撤销、打印及查找窗口 "+output);
+    }
     Str conversion="installed/e/samples/易模块/进制转换_模块.e";
     if(QFileInfo::exists(conversion)) {
         auto raw=readFile(conversion);
@@ -2063,7 +2092,7 @@ int main(int argc,char **argv) {
         testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();testModuleInterfaces();testNewModuleExports();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
-        testEditBoxes();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testLegacyLocations();testVariableExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
+        testEditBoxes();testPreferences();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testLegacyLocations();testVariableExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;
     } catch(const std::exception &ex) {logOut<<Str::fromUtf8(ex.what())<<Qt::endl;return 1;}

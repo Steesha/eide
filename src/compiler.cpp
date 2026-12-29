@@ -494,7 +494,7 @@ void build(const Project &project,const Str &output,bool debug) {
 #endif
 #ifdef Q_OS_WIN
     args<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE)<<"user32.lib"
-        <<"shell32.lib"<<"ole32.lib"<<"uuid.lib"<<"/Fe:"+dest;
+        <<"shell32.lib"<<"ole32.lib"<<"uuid.lib"<<"advapi32.lib"<<"/Fe:"+dest;
 #else
     args<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE);
 #ifdef Q_OS_MACOS

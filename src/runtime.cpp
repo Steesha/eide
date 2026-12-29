@@ -328,8 +328,9 @@ static void ensureGui() {
     ui.app=std::make_unique<QApplication>(count,argv);
     std::atexit([]{ui.finish();});
 }
+i32 e_testing() {return arguments.contains("--ecc-test") || ui.options.contains("--ecc-test");}
 i32 e_desktop_ui() {
-    if(arguments.contains("--ecc-test") || ui.options.contains("--ecc-test")) return 0;
+    if(e_testing()) return 0;
     ensureGui();
     return 1;
 }

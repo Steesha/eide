@@ -470,6 +470,26 @@ V Generator::builtin(const Expr &call) {
         if(op==158 || op==159) return {};
         return op>=174?V{Int,value}:convert({Int,value},Bool);
     }
+    if(name=="取文本注册表项" || name=="取数值注册表项" || name=="取字节集注册表项" ||
+       name=="写注册表项" || name=="删除注册表项") {
+        bool remove=name=="删除注册表项",write=name=="写注册表项";
+        arity(remove?1:write?4:3,remove?3:4);
+        require(exists(0) && (remove || (exists(1) && exists(2))),name+" 缺少必需的名称");
+        auto app=s(0),group=s(1),entry=s(2);
+        if(remove) return convert({Int,runtime("e_pref_remove",type(Int),{app,group,entry})},Bool);
+        if(write) {
+            auto value=args[3].kind==Expr::Array?binaryLiteral(args[3]):arg(3);
+            if(!numeric(value.t) && value.t!=Text && value.t!=Binary) return {Bool,b.getFalse()};
+            int kind=value.t==Text?1:value.t==Binary?2:3;
+            auto result=runtime("e_pref_write",type(Int),{app,group,entry,b.getInt32(kind),
+                kind==3?zero(Pointer):value.v,kind==3?convert(value,Int).v:zero(Int)});
+            return convert({Int,result},Bool);
+        }
+        if(name=="取数值注册表项") return {Int,runtime("e_pref_number",type(Int),{app,group,entry,n(3)})};
+        if(name=="取字节集注册表项") return managedCall("e_pref_read",{app,group,entry,b.getInt32(2),
+            exists(3)?binaryLiteral(args[3]).v:zero(Binary)},Binary);
+        return managedCall("e_pref_read",{app,group,entry,b.getInt32(1),s(3)});
+    }
     if(name=="读配置项") {
         arity(3,4);return managedCall("e_ini_read",{s(0),s(1),s(2),s(3)});
     }
