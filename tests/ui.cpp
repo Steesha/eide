@@ -38,6 +38,30 @@ class UiTest {
         expect("jcxhs(5,)",".计次循环首 (5, )");
         expect("pd",".判断开始 ()");
         expect("bq1.bt=scwhy(bjk1.nr)","标签1.标题 ＝ 生成问候语 (编辑框1.内容)");
+        expect("for",".变量循环首 (1, , 1, )");
+        expect("while",".判断循环首 ()");
+        expect("counter",".计次循环首 (, )");
+        expect("DoWhile",".循环判断首 ()");
+        expect("if",".如果真 ()");
+        expect("ife",".如果 ()");
+        expect("switch",".判断开始 ()");
+        expect("continue","到循环尾 ()");
+        expect("break","跳出循环 ()");
+        expect("End","结束 ()");
+        expect("WHILE(true)",".判断循环首 (真)");
+        expect("for(,10,,i)",".变量循环首 (1, 10, 1, i)");
+        expect("return(len(\"hello\"))","返回 (取文本长度 (“hello”))");
+        expect("bq1.caption=str(abs(-2))","标签1.标题 ＝ 到文本 (取绝对值 (－2))");
+        expect("bq1.BackColor=#white","标签1.背景颜色 ＝ #白色");
+        expect("MsgBox(\"for while\") ' counter","信息框 (“for while”, 0, , )  ' counter");
+        expect("bjk1.SetFocus","编辑框1.获取焦点 ()");
+        check(query("whil").entries.value(0).name=="判断循环首" && query("bq1.cap").entries.value(0).name=="标题",
+              "首拼模式下也有英文前缀候选");
+        auto names=symbols;
+        names.update(file,".程序集 窗口程序集1\n.子程序 自定义\n.局部变量 counter, 整数型\n.局部变量 length, 整数型\n.子程序 MsgBox\n");
+        EditLanguage custom{&names,file,4};
+        check(custom.format("counter=length").text=="counter ＝ length" &&
+              custom.format("MsgBox()").text=="MsgBox ()","不覆盖同名局部变量和子程序");
         auto configured=symbols;
         configured.settings.mode=EditorSettings::English;
         EditLanguage english{&configured,file,4};
@@ -261,6 +285,18 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
                 return popup->isVisible() && popup->currentItem() && popup->currentItem()->text(0)==name;
             },1500);
         };
+        for(auto pair:{qMakePair(Str("for"),Str("变量循环")),qMakePair(Str("while"),Str("判断循环")),
+                       qMakePair(Str("counter"),Str("计次循环"))}) {
+            auto before=page.source();
+            type(pair.first);key(Qt::Key_Return);
+            check(line(4).text().startsWith("."+pair.second+"首 (") && line(5).text()=="    " &&
+                  line(6).text()=="."+pair.second+"尾 ()" && edit->textCursor().block()==line(5),
+                  "英文回车生成循环首尾，光标进入缩进后的循环体 "+page.source());
+            page.undo();flush();
+            check(line(4).text()==pair.first,"一次撤销还原英文命令");
+            key(Qt::Key_F10);key(Qt::Key_Insert);
+            check(page.source()==before,"恢复空行");
+        }
         type("bq");
         check(candidate("并且"),"输入 bq 弹出补全");
         check(popup->isVisible() && popup->topLevelItemCount()>1 && popup->columnCount()==1 &&

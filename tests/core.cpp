@@ -1961,6 +1961,34 @@ void testEditIds() {
         if(data["段"]==10) test(wire::bytes(data["内容"]).isEmpty(),"重命名后移除旧的事件绑定");
     }
 }
+void testEnglishNames() {
+    const auto native=Library::load({},"krnln");
+    auto check=[](const Library &lib) {
+        test(lib.commands.size()==688 && lib.signatures.value(9).english=="for" &&
+             lib.signatures.value(7).english=="counter" && lib.signatures.value(3).english=="while",
+             "核心库英文循环名");
+        int count=0;
+        for(auto &sig:lib.signatures) if(!sig.english.isEmpty()) ++count;
+        test(count==681 && lib.typeEnglish.value(10)=="Button" && lib.constantEnglish.value(6)=="black" &&
+             lib.memberEnglish.value(10).value("标题")=="caption","系统核心库英文接口");
+    };
+    check(native);
+    Library saved;
+    QSet<Str> used;
+    for(auto &s:native.commands) used.insert(s);
+    used<<"按钮"<<"标签"<<"标题"<<"黑色";
+    saved.applyReferences(native.references(used));
+    check(saved);
+    auto path=Str("installed/e/lib/krnln.fne");
+    if(!QFileInfo::exists(path)) return;
+    const auto sdk=Library::fromFile(path);
+    check(sdk);
+    for(int i=0;i<sdk.commands.size();++i)
+        test(native.signatures.value(i).english==sdk.signatures.value(i).english,
+             Str("系统核心库英文命令 %1").arg(i));
+    test(sdk.constantEnglish==native.constantEnglish && sdk.typeEnglish==native.typeEnglish &&
+         native.memberEnglish==sdk.memberEnglish,"无 FNE 时保持属性、类型和常量英文名");
+}
 void testCalcSdk() {
     auto port=nativeLibrary("eCalc");
     test(port.nativeTypes.size()==11 && port.nativeSymbols.size()==97,"数值计算支持库的公开方法数量");
@@ -2118,7 +2146,7 @@ void testLegacy() {
 int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);logOut.setCodec("UTF-8");
     try {
-        testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
+        testEnglishNames();testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();testModuleInterfaces();testNewModuleExports();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
         testEditBoxes();testPreferences();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testLegacyLocations();testVariableExtensions();testResourceExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;

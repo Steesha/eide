@@ -889,15 +889,192 @@ void coreSymbols(Library &lib) {
         lib.signatures[96].defaults[5]=true;
         lib.signatures[116].defaults[2]=false;
         lib.signatures[192].defaults[1]=0;
-        static const QMap<int,Str> aliases{
-            {0,"ife"},{1,"if"},{2,"switch"},{3,"while"},{5,"DoWhile"},{7,"counter"},{9,"for"},
-            {11,"continue"},{12,"break"},{13,"return"},{14,"end"},{19,"add"},{33,"log"},
-            {45,"and"},{52,"set"},{88,"ToTime"},{89,"val"},{90,"str"},{191,"InputBox"},
-            {192,"MsgBox"},{197,"OutputDebugText"},{200,"LoadWin"},{216,"destroy"},
-            {217,"SetFocus"},{230,"GetCount"},{332,"AddText"}
+        // LIB_INFO 5.7 English identifiers in the same ordinal order as
+        // the prototypes. The loaded SDK, when present, takes precedence.
+        static const char *const english[]={
+            /*   0 */ "ife","if","switch","while","wend","DoWhile","loop","counter",
+            /*   8 */ "CounterLoop","for","next","continue","break","return","end","mul",
+            /*  16 */ "div","IDiv","mod","add","sub","neg","sgn","abs",
+            /*  24 */ "int","fix","round","pow","sqr","sin","cos","tan",
+            /*  32 */ "atn","log","exp","IsCalcOK","randomize","rnd","","",
+            /*  40 */ "","","","","like","and","or","not",
+            /*  48 */ "bnot","band","bor","bxor","set","store","ref","ReDim",
+            /*  56 */ "GetAryElementCount","UBound","CopyAry","AddElement","InsElement","RemoveElement","RemoveAll","SortAry",
+            /*  64 */ "GetCmdLine","GetRunPath","GetRunFileName","GetEnv","PutEnv","GetAllPY","GetPYCount","GetPY",
+            /*  72 */ "GetSM","GetYM","CompPY","CompPYCode","len","left","right","mid",
+            /*  80 */ "chr","asc","InStr","InStrRev","UCase","LCase","QJCase","BJCase",
+            /*  88 */ "ToTime","val","str","LTrim","RTrim","trim","TrimAll","ReplaceText",
+            /*  96 */ "RpSubText","space","string","StrComp","split","BinLen","ToBin","GetBinElement",
+            /* 104 */ "BinLeft","BinRight","BinMid","InBin","InBinRev","RpBin","RpSubBin","SpaceBin",
+            /* 112 */ "bin","SplitBin","UNum","NumToRMB","NumToText","GetHexText","GetOctText","TimeChg",
+            /* 120 */ "TimeDiff","GetDaysOfSpecMonth","TimeToText","TimePart","year","month","day","WeekDay",
+            /* 128 */ "hour","minute","second","GetSpecTime","now","SetSysTime","GetDiskTotalSpace","GetDiskFreeSpace",
+            /* 136 */ "GetDiskLabel","SetDiskLabel","ChDrive","ChDir","CurDir","MkDir","RmDir","FileCopy",
+            /* 144 */ "FileMove","kill","name","IsFileExist","dir","FileDateTime","FileLen","GetAttr",
+            /* 152 */ "SetAttr","GetTempFileName","ReadFile","WriteFile","open","OpenMemFile","close","reset",
+            /* 160 */ "lock","Unlock","FSeek","SeekToBegin","SeekToEnd","ReadBin","WriteBin","ReadText",
+            /* 168 */ "WriteText","ReadLine","WriteLine","read","write","feof","loc","lof",
+            /* 176 */ "run","GetClipBoardText","SetClipBoardText","IsHaveTextInClip","ClearClipBoard","GetScreenWidth","GetScreenHeight","GetCursorHorzPos",
+            /* 184 */ "GetCursorVertPos","GetColorCount","GetTextSetting","GetNumSetting","GetBinSetting","SaveSetting","DeleteSetting","InputBox",
+            /* 192 */ "MsgBox","beep","GetTickCount","PlayMusic","PlayStop","OutputDebugText","stop","assert",
+            /* 200 */ "LoadWin","iif","choose","IsMissing","IsCreated","GetDataTypeSize","rgb","GetSubAdr",
+            /* 208 */ "CompressBMP","GetEventUnit","EventPost","CopyWinUnit","DoEvents","LoadPic","UnloadPic","GetHWnd",
+            /* 216 */ "destroy","SetFocus","IsFocus","GetClientWidth","GetClientHeight","LockWindowUpdate","UnlockWindowUpdate","invalidate",
+            /* 224 */ "InvalidateRect","validate","UpdateWindow","move","ZOrder","PopupMenu","GetCount","GetName",
+            /* 232 */ "SetName","open","GetTopIndex","SetTopIndex","GetCount","GetItemData","SetItemData","GetItemText",
+            /* 240 */ "SetItemtext","AddString","InsertString","DeleteString","clear","SelItem","GetTopIndex","SetTopIndex",
+            /* 248 */ "GetCount","GetItemData","SetItemData","GetItemText","SetItemtext","GetSelCount","GetSelItems","IsSelected",
+            /* 256 */ "select","GetCaretIndex","SetCaretIndex","AddString","InsertString","DeleteString","clear","SelItem",
+            /* 264 */ "GetTopIndex","SetTopIndex","GetCount","GetItemData","SetItemData","GetItemText","SetItemtext","AddString",
+            /* 272 */ "InsertString","DeleteString","clear","SelItem","IsChecked","SetCheck","IsEnabled","enable",
+            /* 280 */ "GetHDC","cls","GetPixel","SetPixel","LineTo","ellipse","ArcTo","chord",
+            /* 288 */ "pie","DrawRect","DrawJBRect","FillRect","RoundRect","InvertRect","polygon","SetWritePos",
+            /* 296 */ "print","sprint","write","say","GetWidth","GetHeight","DrawPic","GetPicWidth",
+            /* 304 */ "GetPicHeight","copy","GetHDC","StartDoc","EndDoc","AbortDoc","NewPage","NewCopy",
+            /* 312 */ "SetPixel","LineTo","ellipse","ArcTo","chord","pie","DrawRect","DrawJBRect",
+            /* 320 */ "FillRect","RoundRect","polygon","SetWritePos","print","write","say","GetWidth",
+            /* 328 */ "GetHeight","DrawPic","GetPicWidth","GetPicHeight","AddText","SendMessage","PostMessage","IsSubPtr",
+            /* 336 */ "MutiUser","GetErrCode","GetErrMsg","create","use","ruse","select","dbf",
+            /* 344 */ "CloseDBF","CloseAll","GetDBF","used","RecCount","DateCreated","FCount","GetFieldName",
+            /* 352 */ "ModiFieldName","GetFieldType","FSize","CreateIndex","SetIndexTo","ndx","reindex","GetIndexCount",
+            /* 360 */ "GetIndexName","GetIndexField","SetLockTimeout","LockDBF","UnlockDBF","LockCount","UnlockCount","LockRec",
+            /* 368 */ "UnlockRec","UnlockAll","avg","sum","max","min","MaxTime","MinTime",
+            /* 376 */ "count","CopyStructTo","CopyTo","csort","sort","total","AppendFrom","Append",
+            /* 384 */ "AppendBlank","replace","modify","delete","IsDeleted","recall","pack","zap",
+            /* 392 */ "r","w","ReadField","WriteField","AppendBin","AppendMemo","seek","locate",
+            /* 400 */ "GoTop","GoBottom","skip","RecNO","goto","GetBookmark","IsRecExist","GotoBookmark",
+            /* 408 */ "bof","eof","flush","FlushAll","edit","SetWaitCursor","RestroeCursor","sleep",
+            /* 416 */ "PlayMID","IsDebugVer","InsBin","InsText","InsLine","RemoveData","GetTextRegItem","GetNumRegItem",
+            /* 424 */ "GetBinRegItem","SaveRegItem","DeleteRegItem","IsRegItemExist","GetSpecTagUnit","goto","SetShapePic","PlayMP3",
+            /* 432 */ "Activate","GetHDiskCode","GetHostName","ping","send","recv","connect","CloseConnect",
+            /* 440 */ "send","recv","start","stop","send","IPToHostName","HostNameToIP","GetClient",
+            /* 448 */ "send","recv","SetTrayIcon","PopupTrayMenu","CloseClient","GetBackColor","GetPic","GetWinPic",
+            /* 456 */ "GoTop","GoBottom","skip","goto","RecNO","GetFixedRowCount","SetFixedRowCount","GetFixedColCount",
+            /* 464 */ "SetFixedColCount","GetRowHeight","SetRowHeight","GetColWidth","SetColWidth","GetType","SetType","GetTextColor",
+            /* 472 */ "SetTextColor","GetBackground","SetBackground","GetFontName","SetFontName","GetFontSize","SetFontSize","GetFontAttr",
+            /* 480 */ "SetFontAttr","GetExtra","SetExtra","GetInputType","SetInputType","GetAlignMode","SetAlignMode","GetPwdMode",
+            /* 488 */ "SetPwdMode","GetText","SetText","GetData","SetData","Cmb","Split","HasCmb",
+            /* 496 */ "AddLine","RemoveLine","HasLine","EmptyCell","SetInitData","InitSize","GetRowCount","GetColCount",
+            /* 504 */ "InsertRow","AppendRow","RemoveRow","InsertCol","RemoveCol","Append","SaveDS","LoadDS",
+            /* 512 */ "SaveDSFile","LoadDSFile","SaveDSCell","LoadDSCell","SaveDSCellFile","LoadDSCellFile","Refrush","SaveChange",
+            /* 520 */ "SetupPrinter","GetPrintInf","SetPrintInf","GetPageWidth","GetPageHeight","SetCaret","Select","SelectAll",
+            /* 528 */ "CaretRow","CaretCol","SelectRows","SelectCols","InWin","CopyAll","Copy","PasteToCaret",
+            /* 536 */ "Paste","Print","PrintPreview","open","close","GetConnect","BeginTrans","RollbackTrans",
+            /* 544 */ "CommitTrans","query","Requery","CloseRecordset","bof","eof","GoTop","GoBottom",
+            /* 552 */ "GoPrev","GoNext","r","ExecuteSql","ModiPrg","ClearRec","WritePrg","GetDatePart",
+            /* 560 */ "GetTimePart","ZeroAry","GetKeyText","SetKeyText","GetSectionNames","GetSysVer","CryptOpen","IsEncrypted",
+            /* 568 */ "SetPassword","InputDBPwd","CopyPassword","Signal","GetSysLang","OpenMDB","OpenSqlServerDB","GetReadOnly",
+            /* 576 */ "SetReadOnly","fputs","fgets","pstr","pbin","WriteMem","Copy","CreateObject",
+            /* 584 */ "GetObject","Clear","IsEmpty","IsEqual","GetTextProperty","GetNumProperty","GetBoolProperty","GetDateProperty",
+            /* 592 */ "GetObjectProperty","GetProperty","SetProperty","RunMethod","RunVariantMethod","RunTextMethod","RunNumMethod","RunBoolMethod",
+            /* 600 */ "RunDateMethod","RunObjectMethod","CreatePicDispObj","CreateFontDispObj","GetPic","GetFont","GetErrorText","ViewObjInf",
+            /* 608 */ "Copy","Clear","GetType","GetElementCount","GetText","GetNum","GetBool","GetDateTime",
+            /* 616 */ "GetObject","GetVariant","set","CreateArray","GetJPDate","QueryInterface","","SendLabelMsg",
+            /* 624 */ "UnitCnv","SetDllCmdInf","SetParentWnd","SetType","GetBin","ToByte","ToShort","ToInt",
+            /* 632 */ "ToLong","ToFloat","SetCustomPaperType","DeleteCustomPaperType","GetCustomPaperType","SetCustomPaperType","shl","shr",
+            /* 640 */ "MakeLong","MakeWord","SetErrorManger","SyncPlayMP3","PauseMP3Play","UnPauseMP3Play","GetMP3PlayState","OpenManyFileDialog",
+            /* 648 */ "SetDllCmdLoadPath","UnitCnv","GetUnitName","GetObjectType","FindUnit","GetFoundUnitCount","GetFoundUnit","ReleaseFounddHandle",
+            /* 656 */ "MachineCode","GetPrinterDeviceName","LoadEPKFile","LoadEPKData","UnloadEPK","IsEPKLoaded","CloneConstData","p2int",
+            /* 664 */ "p2float","p2double","hex","binary","GetAppName","XchgVar","ForceXchgVar","GetRuntimeDataType",
+            /* 672 */ "Macro","this","GetSysVer2","GetLastError","GetUTextBin","GetUTextLength","RunConsoleApp","GetKrnlLibVer",
+            /* 680 */ "StrToUTF8","UTF8ToStr","GetIntInsideBin","SetIntInsideBin","ReverseIntBytes","IsCondMacroDefined","StrToUTF16","UTF16ToStr",
         };
-        for(auto i=aliases.cbegin();i!=aliases.cend();++i)
-            if(lib.signatures[i.key()].english.isEmpty()) lib.signatures[i.key()].english=i.value();
+        static_assert(std::size(english)==std::size(prototypes));
+        for(int i=0;i<int(std::size(english));++i) {
+            auto &sig=lib.signatures[i];
+            if(sig.english.isEmpty()) sig.english=Str::fromLatin1(english[i]);
+        }
+        static const char *const types[]={
+            /*   0 */ "window","rpt","menu","font","EditBox","PicBox","ShapeBox","DrawPanel",
+            /*   8 */ "GroupBox","Label","Button","CheckBox","RadioBox","ComboBox","ListBox","ChkListBox",
+            /*  16 */ "HScrollBar","VScrollBar","ProcessBar","SliderBar","Tab","AnimateBox","DatePicker","MonthCalendar",
+            /*  24 */ "DriverBox","DirBox","FileBox","ColorPicker","HyperLinker","Spin","CommonDlg","Timer",
+            /*  32 */ "printer","FieldInf","UDP2","UDP","Client","Server","SerialPort","PrintInf",
+            /*  40 */ "Grid","DataSrc","NProvider","DBProvider","PicBtn","ODBCDB","ODBCProvider","ComObject",
+            /*  48 */ "Variant","VariantType","ErrorControl",
+        };
+        for(int i=0;i<int(std::size(types)) && i<lib.types.size();++i)
+            if(!lib.typeEnglish.contains(i)) lib.typeEnglish[i]=Str::fromLatin1(types[i]);
+        static const QMap<int,Str> englishConstants{
+            {6,"black"},{13,"gray"},{15,"blue"},{16,"green"},{18,"red"},
+            {20,"yellow"},{21,"white"},{39,"ShowHide"},{40,"ShowNormal"},{41,"ShowMin"},
+            {42,"ShowMax"},{43,"ShowNoActivate"},{44,"ShowMinNoActivate"},{45,"read"},{46,"write"},
+            {47,"ReadWrite"},{48,"over"},{49,"modi"},{50,"ModiRead"},{51,"DenyNone"},
+            {52,"DenyRead"},{53,"DenyWrite"},{54,"DenyReadWrite"},{55,"FileBegin"},{56,"FileEnd"},
+            {57,"FileCurrent"},{58,"ReadOnlyFile"},{59,"HiddenFile"},{60,"SystemFile"},{61,"SubDir"},
+            {62,"ArcFile"},{63,"NormalFile"},{64,"byte"},{65,"short"},{66,"int"},
+            {67,"int64"},{68,"float"},{69,"double"},{70,"bool"},{71,"DateTime"},
+            {72,"SubPtr"},{73,"text"},{74,"year"},{75,"quarter"},{76,"month"},
+            {77,"week"},{78,"WeekOfYear"},{79,"day"},{80,"hour"},{81,"minute"},
+            {82,"second"},{83,"DayOfWeek"},{84,"DayOfYear"},{85,"BtnOKOnly"},{86,"BtnOKCancel"},
+            {87,"BtnAbortRetryIgnore"},{88,"BtnYesNoCancel"},{89,"BtnYesNo"},{90,"BtnRetryCancel"},{91,"IcnCritical"},
+            {92,"IcnQuestion"},{93,"IcnExclamation"},{94,"IcnInformation"},{95,"BtnDefault1"},{96,"BtnDefault2"},
+            {97,"BtnDefault3"},{98,"BtnDefault4"},{99,"BoxAppModal"},{100,"BoxSysModal"},{101,"BoxForeground"},
+            {102,"BoxRightAlign"},{103,"btnCancel"},{104,"btnAbort"},{105,"btnRetry"},{106,"btnIgnore"},
+            {107,"btnYes"},{108,"btnNo"},{201,"top"},{202,"bottom"},{203,"TopMost"},
+            {204,"NoTopMost"},{224,"bin"},{225,"memo"},
+        };
+        for(auto i=englishConstants.cbegin();i!=englishConstants.cend();++i)
+            if(!lib.constantEnglish.contains(i.key())) lib.constantEnglish[i.key()]=i.value();
+        if(lib.types.value(49)=="变体类型" && !lib.enums.contains(50)) {
+            lib.enumOrder[50]=Str("未知 空 数值型 文本型 逻辑型 日期型 对象型 错误值型 数值型数组 文本型数组 逻辑型数组 日期型数组 对象型数组 错误值型数组 变体型数组").split(' ');
+            for(int i=0;i<lib.enumOrder[50].size();++i) lib.enums[50][lib.enumOrder[50][i]]=i-1;
+        }
+        // Each property list is relative to its owner. The SDK's eight
+        // fixed window properties are shared by most controls.
+        static const QMap<int,Str> properties{
+            {3,"caption Picked disable visible"},
+            {5,"* context border TextColor BackColor font HideSel MaxAllowLength AllowMultiLines ScrollBar AlignMode InputMode PasswordChar ConvertMode spin SpinMin SpinMax SelStart SelLength SelText DataSource DataCol"},
+            {6,"* border BackColor pic PicDrawMode PlayGif DataSource DataCol"},
+            {7,"* BackColor shape effect LineStyle LineWidth LineColor FillColor"},
+            {8,"* border BackColor pic BackPicMode AutoRedraw unit PenStyle DrawRop2 - - - - - - - - -"},
+            {9,"* caption AlignMode TextColor BackColor font"},
+            {10,"* caption effect border - - - - font TextColor BackColor BackPic BackPicMode - - - - HorzAlignMode - VertAlignMode DataSource DataCol"},
+            {11,"* pic style caption HorzAlign VertAlign font"},
+            {12,"* pic PushLike flat caption LeftCaption HorzAlign VertAlign TextColor BackColor font Checked DataSource DataCol"},
+            {13,"* pic PushLike flat caption LeftCaption HorzAlign VertAlign TextColor BackColor font Checked"},
+            {14,"* style context TextLimit SelStart SelLength SelText sort RowExtra TextColor BackColor font CurSel - - DataSource DataCol nodup"},
+            {15,"* border sort MultiCol RowExtra TextColor BackColor font AllowMutiSel CurSel - - DataSource DataCol nodup"},
+            {16,"* border sort MultiCol RowExtra OnlyPickOne font CurSel - -"},
+            {17,"* MinPos MaxPos PageChange LineChange pos AllowTrack"},
+            {18,"* MinPos MaxPos PageChange LineChange pos AllowTrack"},
+            {19,"* border orient DrawMode MinPos MaxPos pos"},
+            {20,"* border orient TickStyle TickFreq AllowSel SelStart SelLength PageChange LineChange MinPos MaxPos pos"},
+            {21,"* HeaderWay AllowMultiLines font - CurTab HideMe FillBack BackColor"},
+            {22,"* file center transparent play PlayCount"},
+            {23,"* AllowEdit SubType today MinDate MaxDate font border DataSource DataCol"},
+            {24,"* NoToday NoTodayCircel StartOfWeek ShowWeekNumbers ScrollRate today MinDate MaxDate AllowMultiSel MaxSelCount MinSelDay MaxSelDay font TextColor BackColor MonthBackColor TitleColor TitleBackColor TrailingColor border"},
+            {25,"* drive type TextColor BackColor font"},
+            {26,"* path border BackColor font"},
+            {27,"* path SelectedFile AllowSelMutil pattern normal arc ReadOnly sys hide MinDate MaxDate border TextColor BackColor font"},
+            {28,"* color AllowTransparent"},
+            {29,"* caption type email url TextColor VisitedColor HotColor BackColor border font"},
+            {30,"* orient HotTrack"},
+            {31,"* style caption FileName filter FilterIndex InitialDir DefExt CreatePrompt FileMustExist OverWritePrompt PathMustExist NoChangeDir FontColor FontBold FontItalic StrikeOut UnderLine FontName FontSize HelpFileName HelpCommand HelpContext"},
+            {32,"* elapse"},
+            {33,"* unit PenStyle DrawRop2 - - - - - - - - - - - - - - - - - - - - - - - -"},
+            {35,"* port"},
+            {36,"* port"},
+            {37,"*"},
+            {38,"* port"},
+            {39,"* port band databits stopbits parity EventChar WaitTimeout AutoStart ParityScheme FlowCtrl RtsFlowCtrl DtrFlowCtrl"},
+            {41,"* DataSource LineColor BackColor Scale EnableSelection ShowRuler ShowHide DisableResizeRow DisableResizeCol AutoExtend"},
+            {42,"* DataProvider ReadOnly AllowAppend AllowDelete"},
+            {43,"* Lines Cols"},
+            {44,"* dbfile BinMode Password"},
+            {45,"* type Checked npic apic ppic dpic tclr"},
+            {47,"* connect sql"},
+            {50,"Unknown Empty Number Text Bool Date Object Error NumberArray TextArray BoolArray DateArray ObjectArray ErrorArray VariantArray"},
+        };
+        for(auto it=properties.cbegin();it!=properties.cend();++it) {
+            auto labels=lib.enums.contains(it.key())?lib.enumOrder.value(it.key()):lib.props.value(it.key());
+            if(labels.isEmpty()) continue;
+            auto &aliases=lib.memberEnglish[it.key()];
+            auto words=Str(it.value()).replace("*","left top width height tag visible disable MousePointer").split(' ');
+            if(words.size()!=labels.size()) continue;
+            for(int j=0;j<labels.size();++j)
+                if(!aliases.contains(labels[j]) && words[j]!="-") aliases[labels[j]]=words[j];
+        }
     }
 }
 const QMap<Str,double> &coreNumbers() {

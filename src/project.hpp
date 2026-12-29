@@ -95,6 +95,10 @@ struct Library {
             :result(std::move(result)),args(std::move(args)),variadic(variadic){}
     };
     QMap<int, Signature> signatures;
+    // SDK aliases follow ordinals, not translated names. The same alias
+    // can belong to unrelated component types in the same library.
+    QMap<int,Str> typeEnglish,constantEnglish;
+    QMap<int,QMap<Str,Str>> memberEnglish;
     QMap<int,Str> nativeSymbols;
     // Native restrictions apply only when the corresponding SDK command
     // or constant is actually referenced by an active statement.

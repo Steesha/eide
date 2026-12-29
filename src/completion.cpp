@@ -29,15 +29,17 @@ int spellingRank(const Str &code,const Symbol &s,bool exact,const EditorSettings
     });
     bool pinyinMode=settings.mode==EditorSettings::Pinyin;
     bool doubleMode=settings.mode==EditorSettings::DoublePinyin;
+    // Complete English SDK spellings work in either pinyin mode too.
+    // Exact source identifiers above always take precedence.
+    if(latin && !s.english.isEmpty() && eq(code,s.english)) return 1;
     if(latin && pinyinMode && (s.initials==code || pinyin::spelling(code,name))) return 1;
     if(latin && doubleMode && pinyin::doubleInput(code,name,settings.southern,false)) return 1;
-    if(latin && settings.mode==EditorSettings::English && eq(code,s.english)) return 1;
     if(latin && pinyinMode && settings.southern && code.size()>1 && pinyin::spelling(code,name,true)) return 2;
     if(exact) return -1;
     if(name.startsWith(code,Qt::CaseInsensitive)) return 2;
     if(pinyinMode && (s.initials.startsWith(code) || (latin && pinyin::completion(code,name)))) return 3;
     if(latin && doubleMode && pinyin::doubleInput(code,name,settings.southern,true)) return 3;
-    if(latin && settings.mode==EditorSettings::English && s.english.startsWith(code,Qt::CaseInsensitive)) return 3;
+    if(latin && s.english.startsWith(code,Qt::CaseInsensitive)) return settings.mode==EditorSettings::English?3:4;
     if(latin && pinyinMode && settings.southern && pinyin::completion(code,name,true)) return 4;
     if(name.contains(code,Qt::CaseInsensitive)) return 4;
     if(pinyinMode && code.size()>1 && s.initials.contains(code)) return 5;
@@ -250,18 +252,27 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
         for(int i=0;i<lib.types.size();++i) {
             auto type=lib.types[i];
             if(type.isEmpty()) continue;
+            auto memberAliases=lib.memberEnglish.value(i+1);
             if(lib.enums.contains(i+1)) {
-                sdk<<make(type,"常量",type);
+                auto group=make(type,"常量",type);
+                group.english=lib.typeEnglish.value(i);
+                sdk<<group;
                 auto values=lib.enums.value(i+1);
                 for(auto e=values.cbegin();e!=values.cend();++e) {
                     auto item=make(e.key(),"枚举项","整数型",type);
+                    item.english=memberAliases.value(e.key());
                     item.help=type+"."+e.key()+" ＝ "+Str::number(e.value());
                     sdk<<item;
                 }
                 continue;
             }
-            sdk<<make(type,"数据类型");
-            if(!lib.name.isEmpty()) sdk<<make(type,"数据类型",{},"."+lib.name.toCaseFolded());
+            auto dataType=make(type,"数据类型");
+            dataType.english=lib.typeEnglish.value(i);
+            sdk<<dataType;
+            if(!lib.name.isEmpty()) {
+                dataType.owner="."+lib.name.toCaseFolded();
+                sdk<<dataType;
+            }
             auto props=lib.props.value(i+1);
             if(props.contains("左边") && props.contains("顶边")) windowTypes.insert(type);
             for(int j=0;j<props.size();++j) {
@@ -273,7 +284,9 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
                     if(QStringList{"标题","内容","标记","被选择文本"}.contains(name)) kind="文本型";
                     if(QStringList{"禁止","可视","选中"}.contains(name)) kind="逻辑型";
                 }
-                addSymbol(make(name,"属性",kind,type));
+                auto property=make(name,"属性",kind,type);
+                property.english=memberAliases.value(name);
+                addSymbol(property);
             }
             for(int id:lib.members.value(i+1)) {
                 members.insert(id);command(id,type);
@@ -281,7 +294,11 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
         }
         for(int i=0;i<lib.commands.size();++i)
             if(lib.group.value(i,1)>0 && !members.contains(i) && !controlFlow.contains(lib.commands[i])) command(i);
-        for(auto &c:lib.constants) if(!c.isEmpty()) sdk<<make(c,"常量");
+        for(int i=0;i<lib.constants.size();++i) if(!lib.constants[i].isEmpty()) {
+            auto item=make(lib.constants[i],"常量");
+            item.english=lib.constantEnglish.value(i);
+            sdk<<item;
+        }
     }
     byOwner.clear();
     for(int i=0;i<sdk.size();++i) {

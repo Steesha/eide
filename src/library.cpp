@@ -187,12 +187,23 @@ public:
         if(n==limit || a+n==b.size()) return {};
         return gb(b.mid(a,n));
     }
-    QStringList names(int field, int stride) const {
+    Str alias(int field) const {
+        auto value=name(field).trimmed();
+        static const QRegularExpression identifier("^[a-zA-Z_$][a-zA-Z_$0-9]*$");
+        return identifier.match(value).hasMatch()?value:Str{};
+    }
+    QStringList names(int field, int stride,QMap<int,Str> *aliases=nullptr) const {
         int base=address(field+4);
         auto count=u(field);
         QStringList list;
         if (base<0 || count>65535 || base+quint64(count)*stride>quint64(b.size())) return list;
-        for (Id i=0; i<count; ++i) list<<name(base+i*stride);
+        for(Id i=0;i<count;++i) {
+            list<<name(base+i*stride);
+            if(aliases) {
+                auto word=alias(base+i*stride+4);
+                if(!word.isEmpty()) aliases->insert(i,word);
+            }
+        }
         return list;
     }
     // Older MSVC support libraries fill LIB_DATA_TYPE_INFO at startup.
@@ -255,8 +266,8 @@ public:
                 x.major=u(p+8); x.minor=u(p+12);
                 typeInitializers(p+84);
                 x.commands=names(p+100,36);
-                x.constants=names(p+132,32);
-                x.types=names(p+84,56);
+                x.constants=names(p+132,32,&x.constantEnglish);
+                x.types=names(p+84,56,&x.typeEnglish);
                 int labels=address(p+96);
                 for(Id i=0;labels>=0 && i<u(p+92) && i<1024;++i) {
                     int end=b.indexOf('\0',labels);
@@ -279,7 +290,7 @@ public:
                     x.group<<((category>>16)&0xc?0:qint16(category));
                     x.help<<name(entry+8,4096);
                     Library::Signature sig;
-                    sig.english=name(entry+4);
+                    sig.english=alias(entry+4);
                     sig.result=typeName(u(entry+16));
                     auto state=category>>16;
                     sig.abi.emplace();
@@ -320,6 +331,8 @@ public:
                             for(Id j=0;j<ne;++j) {
                                 int entry=fields+28*j;
                                 auto item=name(entry+8);
+                                auto word=alias(entry+12);
+                                if(!word.isEmpty() && !item.isEmpty()) x.memberEnglish[i+1][item]=word;
                                 x.enumOrder[i+1]<<item;
                                 if(!item.isEmpty()) x.enums[i+1].insert(item,qint32(u(entry+24)));
                             }
@@ -327,8 +340,11 @@ public:
                     auto props=x.props[i+1]=names(t+36,20);
                     int fields=address(t+40);
                     static const QStringList propertyTypes{"整数型","整数型","双精度小数型","逻辑型","日期时间型","文本型","整数型","文本型","文本型","字节集","字节集","字节集","字节集","字体","整数型","整数型","文本型","整数型","","","","","","","字节集"};
-                    for(int j=0;j<props.size();++j)
+                    for(int j=0;j<props.size();++j) {
                         x.propTypes[i+1]<<propertyTypes.value(int(u(fields+20*j+12)&0xffff)-1000);
+                        auto word=alias(fields+20*j+4);
+                        if(!word.isEmpty() && !props[j].isEmpty()) x.memberEnglish[i+1][props[j]]=word;
+                    }
                     int event=address(t+32);
                     for(Id k=0;event>=0 && k<u(t+28) && k<4096 && event<=b.size()-20;++k) {
                         auto eventName=name(event);
@@ -431,6 +447,7 @@ Json Library::references(const QSet<Str> &used) const {
         if(!used.contains(commands.value(it.key()))) continue;
         Json sig;
         if(!s.result.isEmpty()) sig["返回"]=s.result;
+        if(!s.english.isEmpty()) sig["英文名"]=s.english;
         if(!s.args.isEmpty()) sig["参数"]=List::fromStringList(s.args);
         if(s.variadic) sig["可变参数"]=true;
         Json defaults;
@@ -441,6 +458,23 @@ Json Library::references(const QSet<Str> &used) const {
     record("签名",typespec);
     record("常量",select(constants));
     record("类型",select(types));
+    auto aliases=[&](const QStringList &names,const QMap<int,Str> &english) {
+        Json list;
+        for(auto it=english.cbegin();it!=english.cend();++it)
+            if(used.contains(names.value(it.key()))) list[Str::number(it.key())]=it.value();
+        return list;
+    };
+    record("类型英文名",aliases(types,typeEnglish));
+    record("常量英文名",aliases(constants,constantEnglish));
+    Json translated;
+    for(auto it=memberEnglish.cbegin();it!=memberEnglish.cend();++it) {
+        if(!used.contains(types.value(it.key()-1))) continue;
+        Json fields;
+        for(auto field=it->cbegin();field!=it->cend();++field)
+            if(used.contains(field.key()) || enums.contains(it.key())) fields[field.key()]=field.value();
+        if(!fields.isEmpty()) translated[Str::number(it.key())]=fields;
+    }
+    record("成员英文名",translated);
     Json enumeration,order;
     for(auto it=enums.cbegin();it!=enums.cend();++it) {
         if(!used.contains(types.value(it.key()-1))) continue;
@@ -489,10 +523,13 @@ void Library::applyReferences(const Json &reference) {
         bool ok;
         int id=it.key().toInt(&ok);
         require(ok && id>=0 && id<commands.size() && it.value().isObject(),"支持库命令签名无效");
-        if(signatures.value(id).abi) continue;
         auto sig=it.value().toObject();
+        auto &existing=signatures[id];
+        if(existing.english.isEmpty()) existing.english=sig["英文名"].toString();
+        if(existing.abi) continue;
         Signature s;
         s.result=sig["返回"].toString();
+        s.english=existing.english;
         for(auto arg:sig["参数"].toArray()) s.args<<arg.toString();
         s.variadic=sig["可变参数"].toBool();
         auto defaults=sig["默认值"].toObject();
@@ -507,6 +544,24 @@ void Library::applyReferences(const Json &reference) {
     }
     assign(reference["常量"].toObject(),constants);
     assign(reference["类型"].toObject(),types);
+    auto aliases=[](const Json &values,int count,QMap<int,Str> &english) {
+        for(auto it=values.begin();it!=values.end();++it) {
+            bool ok;
+            int i=it.key().toInt(&ok);
+            if(ok && i>=0 && i<count && !english.contains(i)) english[i]=it->toString();
+        }
+    };
+    aliases(reference["常量英文名"].toObject(),constants.size(),constantEnglish);
+    aliases(reference["类型英文名"].toObject(),types.size(),typeEnglish);
+    auto translated=reference["成员英文名"].toObject();
+    for(auto it=translated.begin();it!=translated.end();++it) {
+        int type=it.key().toInt();
+        if(type<1 || type>types.size()) continue;
+        auto fields=it->toObject();
+        auto &english=memberEnglish[type];
+        for(auto field=fields.begin();field!=fields.end();++field)
+            if(!english.contains(field.key())) english[field.key()]=field->toString();
+    }
     auto enumMap=reference["枚举"].toObject();
     for(auto it=enumMap.begin();it!=enumMap.end();++it) {
         auto id=it.key().toInt();
