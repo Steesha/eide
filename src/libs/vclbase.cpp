@@ -313,11 +313,13 @@ public:
             data.prepend(valid);
             return QVariant(data);
         }
-        if(op!=7) return std::nullopt;
-        if(!valid) return false;
-        for(int n=0;n<data.size();++n) if(args.value(n+1).isValid()) data[n]=args.at(n+1);
-        updateItem(i,data);
-        return true;
+        if(op==7) {
+            if(!valid) return false;
+            for(int n=0;n<data.size();++n) if(args.value(n+1).isValid()) data[n]=args.at(n+1);
+            updateItem(i,data);
+            return true;
+        }
+        return std::nullopt;
     }
 };
 
@@ -1267,8 +1269,11 @@ class Panel final:public Docked {
 public:
     Panel(int id,const QJsonObject &settings,QWidget *parent):Docked(id,settings,parent) {changed({});}
     std::optional<QVariant> command(int op,const QVariantList &args) override {
-        if(type!=3 || op!=0) return std::nullopt;
-        setToolTip(args.value(0).toString());return QVariant{};
+        if(type==3 && op==0) {
+            setToolTip(args.value(0).toString());
+            return QVariant{};
+        }
+        return std::nullopt;
     }
 };
 class Divider final:public Docked {

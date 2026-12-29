@@ -530,7 +530,12 @@ public:
         });
     }
     std::optional<QVariant> command(int op,const QVariantList &) override {
-        if(op!=(type==2?3:type==3?4:8)) return std::nullopt;
+        switch(op) {
+        case 3: if(type!=2) return std::nullopt;break;
+        case 4: if(type!=3) return std::nullopt;break;
+        case 8: if(type!=6) return std::nullopt;break;
+        default:return std::nullopt;
+        }
         if(button->isEnabled()) prompt();
         return QVariant{};
     }

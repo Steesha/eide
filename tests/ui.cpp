@@ -1245,10 +1245,12 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         check(helper.file==link.file && helper.symbol.endsWith("::shortcut") &&
               nativeDefinitionMatches(link.file,files.value(link.file),helper.symbol,helper.line),
               "多行参数的辅助函数定位首行");
-        for(auto name:{"iext","iext2","iext5","script","CnCalendar","EChartBar"}) {
+        for(auto name:{"iext","iext2","iext3","iext5","script","CnCalendar","EChartBar",
+                       "eGrid","jedi","vclbase","CodeStyleEdit"}) {
             auto lib=nativeLibrary(name);
             for(auto methods:lib.members) for(int op:methods)
-                if(!lib.commands.value(op).isEmpty() && !lib.unavailableCommands.contains(op))
+                if(!lib.commands.value(op).isEmpty() && lib.commands.value(op)!="???" &&
+                   !lib.unavailableCommands.contains(op))
                     verify(lib,op);
         }
         auto core=Library::load({},"krnln");
@@ -1261,6 +1263,59 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         auto canvas=verify(core,284),printer=verify(core,313);
         check(canvas.file.endsWith("/canvas.cpp") && printer.file.endsWith("/printer.cpp"),
               "画板和打印机中同名方法应分别定位到自己的实现");
+
+        // Three receivers share the spelling 按下. Check the editor's choice
+        // of branch, not just the presence of an anchor in the source index.
+        auto p=Project::create("控件命令导航",false);
+        auto file=p.paths("源码").first();
+        p.files[file]=R"ecc(.版本 2
+.支持库 jedi
+.支持库 vclbase
+.程序集 主程序
+.子程序 _启动子程序, 整数型
+.局部变量 文件框, 文件名编辑框
+.局部变量 目录框, 目录编辑框
+.局部变量 按钮框, 带按钮编辑框
+.局部变量 面板, VCL面板
+.局部变量 列表, VCL高级组合框
+文件框.按下 ()
+目录框.按下 ()
+按钮框.按下 ()
+面板.设置提示 (“提示”)
+列表.修改项目 (0, “甲”)
+返回 (0)
+)ecc";
+        auto load=[](const Str &name) {
+            auto sdk="installed/e/lib/"+name+".fne";
+            return QFileInfo::exists(sdk)?Library::fromFile(sdk):nativeLibrary(name);
+        };
+        auto jedi=load("jedi"),vcl=load("vclbase");
+        Workbench w;
+        w.setProject(p,{});
+        w.symbols.reset(w.project,{jedi,vcl});
+        w.show();flush();QApplication::setActiveWindow(&w);
+        auto caller=w.editor();
+        int line=10;
+        for(int op:{3,4,8,0,7}) {
+            const auto &lib=line<13?jedi:vcl;
+            auto target=verify(lib,op);
+            auto text=caller->textEdit();
+            auto block=text->document()->findBlockByNumber(line++);
+            auto word=lib.commands.value(op);
+            auto at=block.text().indexOf(word);
+            check(at>=0,"定位控件命令 "+word);
+            QTextCursor cursor(block);
+            cursor.setPosition(block.position()+at+1);
+            text->setTextCursor(cursor);text->setFocus();flush();
+            QTest::keyClick(text,Qt::Key_B,Qt::ControlModifier);flush();
+            check(w.currentFile()==target.file && w.editor()->textEdit()->isReadOnly() &&
+                  w.editor()->textEdit()->textCursor().blockNumber()+1==target.line,
+                  "跳转到控件自己的实现 "+block.text()+" "+w.hint->toPlainText());
+            QTest::keyClick(w.editor()->textEdit(),Qt::Key_J,Qt::ControlModifier);flush();
+            check(w.editor()==caller && caller->currentWord()==word && !w.modified,
+                  "从控件命令返回当前调用 "+word);
+        }
+        w.hide();
     }
     static void libraryNavigation() {
         QTemporaryDir temp;
