@@ -2,6 +2,7 @@
 #include "dependencies.hpp"
 #include "syntax.hpp"
 #include "wire.hpp"
+#include "bytecode.hpp"
 #include <QCoreApplication>
 #include <QProcess>
 #include <QTemporaryDir>
@@ -1893,7 +1894,38 @@ void testCalcSdk() {
             if(owner.value().contains(i)) test(port.members.value(owner.key()).contains(i),msg+" 所属类型");
     }
 }
+void testRetiredControls() {
+    Symbols symbols;
+    symbols.unit=0x19010001;
+    symbols.method=0x04010007;
+    symbols.formOfUnit[symbols.unit]=0x06010002;
+    Id retired=0x1601005c;
+    symbols.retiredNames[retired]="编辑框1";
+    auto resolves=[&]{return symbols.retired(retired,0x10005).name=="编辑框1";};
+    symbols.define(0x16010003,"编辑框1",0x19010009,0x10005);
+    test(!resolves(),"不借用其他窗口的同名组件");
+    symbols.define(0x16010004,"编辑框1",symbols.unit,0x10005);
+    test(resolves() && symbols.retired(retired,0x1000a).name.isEmpty(),"校验旧组件的窗口和类型");
+    symbols.define(0x25010005,"编辑框1",symbols.method,0x80000301);
+    test(!resolves(),"有同名局部变量时保留旧编号");
+    symbols.method=0x04010008;
+    symbols.define(0x16010006,"编辑框1",symbols.unit,0x10005);
+    test(!resolves(),"当前窗口有重名组件时拒绝猜测");
+    auto file=Str("installed/e/samples/易模块/模块_文本折行.e");
+    if(!QFileInfo::exists(file)) return;
+    auto raw=readFile(file);
+    auto p=decodeLegacy(raw,libraryPath());
+    Str path="源码/窗口程序集1.ecc";
+    auto &source=p.files[path];
+    test(!source.contains("_符号_16") && source.count("编辑框_已处理文本.内容 ＝ “” 且 编辑框_待处理文本.内容 ≠ “”")==2 &&
+         encodeLegacy(p,{})==raw,"旧组件编号指向当前窗口且原字节可恢复");
+    compile(p,Output::Check);
+    source.replace("编辑框_待处理文本.内容 ≠ “”","编辑框_待处理文本.内容 ≠ “测试”");
+    auto changed=decodeLegacy(encodeLegacy(p,{}),libraryPath());
+    test(changed.files[path]==source,"修改旧引用后按当前有效组件重新编码");
+}
 void testLegacy() {
+    testRetiredControls();
     auto folder=Str("installed/e/lib/krnln/samples/");
     if(!QFileInfo::exists(folder+"第一个程序.e")) return;
     Str conversion="installed/e/samples/易模块/进制转换_模块.e";

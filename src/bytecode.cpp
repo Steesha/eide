@@ -56,19 +56,25 @@ Symbols::Item Symbols::item(Id id) const {
         for(auto owner:{method,unit})
             if(auto it=scoped.constFind({owner,id});it!=scoped.cend()) return it.value();
     }
-    if(!items.contains(id) && method && retiredLocals.contains(id)) {
-        const auto old=retiredLocals.value(id);
-        Id candidate=0;
-        for(auto n:lookup.values(old.toCaseFolded())) {
-            if((n>>24)!=0x25 || !items.contains(n)) continue;
-            auto value=item(n);
-            if(value.owner!=method || !matches(value.name,old)) continue;
-            if(candidate && candidate!=n) return {};
-            candidate=n;
-        }
-        if(candidate) return item(candidate);
-    }
+    if((id>>24)==0x25 && !items.contains(id)) return retired(id);
     return items.value(id);
+}
+Symbols::Item Symbols::retired(Id id,Id tp) const {
+    auto kind=id>>24;
+    if(kind!=0x25 && (kind!=0x16 || !tp || !formOfUnit.contains(unit))) return {};
+    auto owner=kind==0x25?method:unit;
+    auto old=retiredNames.value(id);
+    if(!owner || old.isEmpty() || items.contains(id)) return {};
+    Id candidate=0;
+    for(auto n:lookup.values(old.toCaseFolded())) {
+        if((n>>24)!=kind || !items.contains(n)) continue;
+        auto value=item(n);
+        if(value.owner!=owner || !matches(value.name,old)) continue;
+        if((candidate && candidate!=n) || (tp && value.type!=tp)) return {};
+        candidate=n;
+    }
+    if(!candidate || (kind==0x16 && find(old)!=candidate)) return {};
+    return item(candidate);
 }
 Str Symbols::name(Id id) const {
     auto s=item(id).name;
@@ -300,7 +306,11 @@ struct Decoder {
             auto op=r.u8();
             if(op==0x39) {
                 auto member=r.u32(), tp=r.u32();
-                if(x.kind==Expr::Name && !symbols.items.contains(id)) symbols.missingTypes[id]=tp;
+                if(x.kind==Expr::Name && !symbols.items.contains(id)) {
+                    auto old=symbols.retired(id,tp);
+                    if(!old.name.isEmpty()) x.text=old.name;
+                    else symbols.missingTypes[id]=tp;
+                }
                 x={Expr::Member,symbols.property(tp,member),{x}};
             } else if(op==0x3a) {
                 Expr idx;

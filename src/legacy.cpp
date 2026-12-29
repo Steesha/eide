@@ -137,8 +137,8 @@ Str clean(const Str &v,Id n) {
 }
 // Section 5 starts with the last output path and an optional table of
 // IDs, hashes, name offsets and NUL-terminated GB strings. Saved programs
-// can still contain an older parameter ID in their instruction stream.
-void readRetiredLocals(State &st,const Bytes &data) {
+// can still use earlier parameter and control IDs in their instructions.
+void readRetiredNames(State &st,const Bytes &data) {
     Reader r(data);
     if(r.left()<12) return;
     auto path=r.u32();
@@ -149,7 +149,7 @@ void readRetiredLocals(State &st,const Bytes &data) {
     int base=r.pos+int(count*12),end=r.pos+int(size);
     for(Id j=0;j<count;++j) {
         auto n=r.u32();
-        if((n>>24)!=0x25 || st.names.items.contains(n)) continue;
+        if(((n>>24)!=0x25 && (n>>24)!=0x16) || st.names.items.contains(n)) continue;
         auto offset=qFromLittleEndian<Id>(data.constData()+base-4*(count-j));
         if(offset>=Id(end-base)) continue;
         int start=base+int(offset),limit=qMin(end-start,1024);
@@ -157,7 +157,11 @@ void readRetiredLocals(State &st,const Bytes &data) {
         auto stop=static_cast<const char*>(std::memchr(data.constData()+start,0,size_t(limit)));
         if(!stop) continue;
         auto name=gb(data.mid(start,int(stop-(data.constData()+start))));
-        if(clean(name,n)==name) st.names.retiredLocals[n]=name;
+        if(clean(name,n)==name) {
+            auto &old=st.names.retiredNames;
+            if(old.contains(n) && old[n]!=name) old[n].clear();
+            else old[n]=name;
+        }
     }
 }
 Str readName(State &st,Json &meta,const Bytes &b,Id owner=0,Id type=0) {
@@ -969,7 +973,7 @@ Project decodeLegacy(const Bytes &data,const Str &libDir,Stats *stats,const QMap
         readForms(st,p,forms);
         readResources(st,p,forms,decl);
     });
-    readRetiredLocals(st,parts.value(5));
+    readRetiredNames(st,parts.value(5));
     globalText(st,p,decl);
     sourceText(st,p,mods,subs);
     readModuleReferences(p,st.layout,parts.value(12),&st.stats);
