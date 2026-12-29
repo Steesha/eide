@@ -46,7 +46,7 @@ QVBoxLayout *dock(QWidget *pane,QAction *action,bool grip=true) {
     return layout;
 }
 const auto baseKeys=Str("名称 备注 左边 顶边 宽度 高度 标记 可视 禁止 鼠标指针").split(' ');
-const auto boolKeys=Str("多份打印方式 自动重画 播放动画 自动取透明色 旋转跟随 允许碰撞 是否自动折行 可视 禁止 选中 允许选择多项 自动排序 单选 多列 是否允许多行 隐藏选择 控制按钮 最大化按钮 最小化按钮 总在最前 可否移动 "
+const auto boolKeys=Str("接收文本 接收超文本 接收URL 接收文件 离线浏览 静默 多份打印方式 自动重画 播放动画 自动取透明色 旋转跟随 允许碰撞 是否自动折行 可视 禁止 选中 允许选择多项 自动排序 单选 多列 是否允许多行 隐藏选择 控制按钮 最大化按钮 最小化按钮 总在最前 可否移动 "
     "显示加减框 显示连线 显示根部线 允许编辑 始终显示选择项 是否有检查框 自动排列图标 标题自动换行 无表头 表头可单击 "
     "整行选择 显示表格线 表列可拖动 热点跟踪 手形指针 标注非热点 标注热点 平面滚动条 单一选择 平面 上边线 列表方式 允许多行 尺寸调节器 "
     "通常 存档 只读 系统 隐藏 创建时提示 文件必须存在 文件覆盖提示 目录必须存在 不改变目录 加粗 倾斜 删除线 下划线").split(' ');
@@ -246,6 +246,8 @@ void Workbench::setupProperties() {
                 bool ok=false;
                 v=text.toInt(&ok);
                 require(ok,"请输入整数");
+                if(key=="字体大小" && d->selected()["类型"]=="超文本浏览框")
+                    require(v.toInt()>=0 && v.toInt()<=4,"浏览框字体大小应为 0 到 4 之间的整数");
             } else if(boolKeys.contains(key)) {
                 require(QStringList{"真","假","1","0"}.contains(text),"请输入真或假");
                 v=(text=="真" || text=="1");
@@ -295,6 +297,7 @@ void Workbench::refreshProps() {
         props->setItem(i,0,caption);
         auto v=c[keys[i]];
         auto k=keys[i];
+        if(type=="超文本浏览框" && k=="字体大小" && !c.contains(k)) v=2;
         static const auto pictureTypes=Str("按钮 选择框 单选框 图形按钮 图片框 画板 标签 动画框 动画物体 树型框 工具条 超级列表框 状态条").split(' ');
         static const auto fontTypes=Str("打印机 按钮 选择框 单选框 分组框 标签 编辑框 画板 动画框 动画物体 树型框 工具条 超级列表框 状态条 列表框 组合框 选择列表框 超级链接框").split(' ');
         if(pictureTypes.contains(type) && (k=="底图" || k.endsWith("图片") || k.endsWith("图片组") || k.endsWith("声音"))) {
@@ -387,8 +390,9 @@ void Workbench::refreshProps() {
             value=v.toBool(defaults.contains(keys[i]))?"真":"假";
         }
         auto item=new QTableWidgetItem(value);
-        if(v.isArray() || v.isObject() || (!c.contains(keys[i]) && !baseKeys.contains(keys[i]) && !boolKeys.contains(keys[i]) &&
-            !numericKeys.contains(keys[i]) && !QStringList{"打印作业名","内容","密码遮盖字符","标题","文字","Internet地址","电子信箱地址","图片","过滤器","初始目录","文件名","默认文件后缀","字体名称","帮助文件名","通配符","驱动器"}.contains(keys[i]))) {
+        if((type=="超文本浏览框" && (k=="状态条文本" || k=="标题" || k=="允许设计时预览")) ||
+           v.isArray() || v.isObject() || (!c.contains(keys[i]) && !baseKeys.contains(keys[i]) && !boolKeys.contains(keys[i]) &&
+            !numericKeys.contains(keys[i]) && !QStringList{"地址","打印作业名","内容","密码遮盖字符","标题","文字","Internet地址","电子信箱地址","图片","过滤器","初始目录","文件名","默认文件后缀","字体名称","帮助文件名","通配符","驱动器"}.contains(keys[i]))) {
             item->setFlags(item->flags()&~Qt::ItemIsEditable);
             item->setToolTip("此属性暂未提供编辑");
             item->setBackground(QColor("#f1f1f1"));

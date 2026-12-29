@@ -91,7 +91,7 @@ Library sourceInterface(const Project &p,const Str &entry) {
         for(auto member:type["成员"].toArray()) {
             const auto pair=member.toArray();
             auto field=pair.at(0).toString();
-            require(pair.size()==2 && !field.isEmpty() && !lib.enums[id].contains(field) &&
+            require(pair.size()==2 && !field.isEmpty() && (!lib.enums[id].contains(field) || type["保留同名成员"].toBool()) &&
                     pair[1].isDouble() && pair[1].toDouble()==pair[1].toInt(),"枚举成员无效 "+name+"."+field);
             lib.enums[id][field]=pair[1].toInt();
             lib.enumOrder[id]<<field;

@@ -8,6 +8,7 @@ constexpr Id optional=2,ref=4;
 // Native-only calling conventions. These flags never come from a project.
 constexpr Id tagged=0x10000, textOrBinary=0x20000, presence=0x40000;
 constexpr Id integerCallback=0x80000, objectArgument=0x100000;
+constexpr Id writeback=0x200000, omittedOnly=0x400000;
 struct Parameter {const char *name; Id type; Id flags=0; int initial=0;};
 struct Catalog : Library {
     Catalog(Str name,Str guid,Str caption,int major,int minor,int count) {
@@ -77,4 +78,8 @@ Library iext6Library();
 Library iext5Library();
 Library figuresLibrary();
 Library codeeditLibrary();
+Library vectorframeLibrary();
+Library htmlviewLibrary();
+Library vclbaseLibrary();
+Library wedbLibrary();
 } // namespace e::catalog

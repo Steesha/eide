@@ -85,6 +85,7 @@ struct Aggregate {
 struct Control {
     Str path,kind,unit;
     Slot component{};
+    Json settings;
 };
 struct Flow {
     Str tag,location;

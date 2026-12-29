@@ -27,6 +27,11 @@ void Generator::initForms() {
             if(nativeObject(t) && nativeTypes[t].component) {
                 auto line=splitLine(".程序集变量 "+n+", "+type,1,path);
                 cinfo.component=slot(line,true,"@"+key(name)+".");
+                for(auto &property:nativeTypes[t].writable) {
+                    auto value=c.value(property);
+                    if(value.isUndefined() || property=="鼠标指针") continue;
+                    if(value.isString() || value.isDouble() || value.isBool()) cinfo.settings[property]=value;
+                }
                 continue;
             }
             require(widgetTypes.contains(type) && type!="窗口",path+" 尚未移植组件 "+type+" "+n);
@@ -378,6 +383,11 @@ V Generator::command(const Expr &call) {
 }
 void Generator::bind() {
     for(auto &c:controls) {
+        if(c.component.addr && !c.settings.isEmpty()) {
+            auto object=b.CreateLoad(type(c.component.t),c.component.addr);
+            auto settings=QJsonDocument(c.settings).toJson(QJsonDocument::Compact);
+            runtime("e_native_configure",type(Void),{object,b.CreateGlobalString(settings.toStdString())});
+        }
         auto prefix="_"+key(c.path.section('.',-1))+"_";
         for(auto &f:methods) {
             if(f.unit!=c.unit || !key(f.method->name()).startsWith(prefix)) continue;

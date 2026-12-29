@@ -1171,10 +1171,6 @@ static Object *rowIndices(const QVariantList &rows) {
 Object *e_list_selection(const char *name) {
     return rowIndices(listCommand(ui.get(QString::fromUtf8(name)),254,0,{},0).toList());
 }
-struct ComponentValue final: Object {
-    QVariant value;
-    explicit ComponentValue(QVariant v):value(std::move(v)){}
-};
 void e_unbox(const ComponentValue *value,void *slot,i32 type) {
     if(!value || !writeValue(slot,type,value->value)) error("组件返回的数据类型无法转换");
 }
@@ -1182,6 +1178,8 @@ static QVariant callItem(const char *target,i32 op,const char *tags,const i32 *n
     QVariantList args;
     for(int i=0;tags[i];++i) {
         switch(tags[i]) {
+        case '_':
+        case 'R':
         case '-':args<<QVariant{};break;
         case 'i':args<<numbers[i];break;
         case 't':args<<readValue(refs[i],numbers[i]);break;
@@ -1222,7 +1220,23 @@ static QVariant callItem(const char *target,i32 op,const char *tags,const i32 *n
         }
     }
     auto obj=ui.get(QString::fromUtf8(target));
-    if(auto api=extension(obj)) if(auto result=api->command(obj,op,args)) return *result;
+    if(auto api=extension(obj)) if(auto result=api->command(obj,op,args)) {
+        if(!std::strpbrk(tags,"R_")) return *result;
+        // Output slots follow the success flag in declaration order, including
+        // omitted optional variables. Failed calls leave all variables intact.
+        const auto values=result->toList();
+        if(values.isEmpty()) error("组件方法未返回参考参数");
+        if(!values.first().toBool()) return false;
+        int outputs=0;
+        for(int i=0;tags[i];++i) if(tags[i]=='R' || tags[i]=='_') ++outputs;
+        if(values.size()!=outputs+1) error("组件方法返回的参考参数数量不符");
+        for(int i=0,n=0;tags[i];++i) {
+            if(tags[i]=='R' || tags[i]=='_') ++n;
+            if(tags[i]=='R' && !writeValue(refs[i],numbers[i],values.at(n)))
+                error("组件方法返回的参考参数类型不符");
+        }
+        return true;
+    }
     if(auto printer=dynamic_cast<Printer*>(obj)) return printer->invoke(op,args);
     if(auto canvas=dynamic_cast<Canvas*>(obj)) return canvas->invoke(op,args);
     if(auto result=animationCommand(obj,op,args)) return *result;

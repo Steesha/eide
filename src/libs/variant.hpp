@@ -6,6 +6,10 @@
 #include <limits>
 
 namespace e::rt {
+struct ComponentValue final: Object {
+    QVariant value;
+    explicit ComponentValue(QVariant v):value(std::move(v)){}
+};
 // The frontend supplies either the address of a caller variable or a temporary
 // of exactly the LLVM type in the tag. Never store that borrowed address.
 template<class T> inline T loadValue(const void *slot) {
@@ -20,6 +24,10 @@ template<class T> inline bool storeValue(void *slot,T value) {
 inline QVariant readValue(const void *slot,i32 type) {
     if(!slot) return {};
     switch(type) {
+    case ir::Dynamic: {
+        auto value=loadValue<ComponentValue*>(slot);
+        return value?value->value:QVariant{};
+    }
     case ir::Byte: return loadValue<quint8>(slot);
     case ir::Short: return loadValue<qint16>(slot);
     case ir::Int: return loadValue<i32>(slot);

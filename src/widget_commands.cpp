@@ -51,13 +51,24 @@ V Generator::itemCommand(V object,const Expr &call) {
     auto table=ArrayType::get(b.getPtrTy(),qMax(1,count));
     auto refs=alloc(table,"references");
     for(int i=0;i<count;++i) {
-        auto spec=signature.args.at(qMin(i,signature.args.size()-1));
+        int at=qMin(i,signature.args.size()-1);
+        auto spec=signature.args.at(at);
+        bool output=extension && signature.abi && (signature.abi->flags&catalog::writeback)
+            && (signature.abi->parameters.value(at).flags&catalog::ref);
         Value *number=b.getInt32(0);
         if(i>=args.size() || args.at(i).empty()) {
             require(spec.startsWith('['),name+" 缺少参数 "+spec);
+            if(output) tags[i]='_';
+        } else if(output) {
+            auto actual=address(args.at(i));
+            auto type=signature.abi->parameters.at(at).type;
+            require(actual.addr && ((type==catalog::string && actual.t==Text) ||
+                     (type==catalog::integer && actual.t==Int)),name+" 需要同类型的变量 "+spec);
+            b.CreateStore(actual.addr,b.CreateInBoundsGEP(table,refs,{b.getInt32(0),b.getInt32(i)}));
+            tags[i]='R';
+            number=b.getInt32(actual.t);
         } else {
             bool generic=extension && spec.contains("通用型");
-            int at=qMin(i,signature.args.size()-1);
             bool scalarOrArray=signature.abi && (signature.abi->parameters.value(at).flags&64);
             bool fractional=extension && (spec.contains(" 双精度小数型") || spec.contains(" 小数型"));
             if(extension && spec.contains(" 整数型 参考") && !spec.contains(" 数组")) {

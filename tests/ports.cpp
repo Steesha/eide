@@ -109,10 +109,14 @@ int main(int argc,char **argv) {
             {"support",supportTests},
             {"xmlrpc",xmlrpcTests},
             {"opengl",openglTests},
+            {"drop",dropTests},
+            {"directx",directxTests},
             {"xp",xpTests},
             {"shellex",shellexTests},
             {"figures",figuresTests},
             {"codeedit",codeeditTests},
+            {"vectorframe",vectorframeTests},
+            {"htmlview",htmlviewTests},
             {"xml",xmlTests},
         };
         auto names=app.arguments().mid(1);

@@ -4,6 +4,8 @@ namespace e::catalog {
 void addDesktopPlatform(Catalog &c);
 void addXmlrpcPlatform(Catalog &c);
 void addGraphicsPlatform(Catalog &c);
+void addSurfacesPlatform(Catalog &c);
+void addDropPlatform(Catalog &c);
 void addUiPlatform(Catalog &c);
 Library platformLibrary() {
     Catalog c("ePlatform","A2476A081CB741D89575F86A0FB77B7B","跨平台系统接口",1,0,640);
@@ -16,6 +18,8 @@ Library platformLibrary() {
     addDesktopPlatform(c);
     addXmlrpcPlatform(c);
     addGraphicsPlatform(c);
+    addSurfacesPlatform(c);
+    addDropPlatform(c);
     addUiPlatform(c);
     return c;
 }

@@ -1,4 +1,6 @@
 #include "extensions.hpp"
+#include "htmlview.hpp"
+#include "vectorframe.hpp"
 #include "grid.hpp"
 #include "figures.hpp"
 #include "codeedit.hpp"
@@ -12,6 +14,8 @@
 namespace e::rt {
 namespace {
 const Extension implementations[]{
+    {makeHtmlView,readHtmlView,writeHtmlView,bindHtmlView,htmlviewCommand},
+    {makeVectorFrame,readVectorFrame,writeVectorFrame,bindVectorFrame,vectorframeCommand},
     {makeCodeEdit,readCodeEdit,writeCodeEdit,bindCodeEdit,codeeditCommand},
     {makeFigures,readFigures,writeFigures,bindFigures,figuresCommand,readFiguresBytes,writeFiguresBytes},
     {makeIext5,readIext5,writeIext5,bindIext5,iext5Command,readIext5Bytes,writeIext5Bytes},

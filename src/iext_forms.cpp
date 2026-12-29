@@ -22,6 +22,12 @@ struct Format {
     }
 };
 const Format *format(const Str &type) {
+    static const Format drop{
+        Str("+接收文本 +接收超文本 +接收URL +接收文件").split(' '),{0,0,0,0},{}};
+    static const Format html{
+        Str("字体大小 +离线浏览 +静默").split(' '),{2,0,0},{"地址"}};
+    if(type=="拖放对象") return &drop;
+    if(type=="超文本浏览框") return &html;
     static const Format tree{
         Str("边框 文本颜色 背景颜色 +显示加减框 +显示连线 +显示根部线 +允许编辑 +始终显示选择项 现行选中项 行高").split(' '),
         {1,0,0xffffff,1,1,0,0,0,0,0xffffffff},
@@ -76,7 +82,7 @@ const Format *format(const Str &type) {
     return nullptr;
 }
 bool plain(const Str &key) {
-    return key=="打印作业名" || key=="文字" || key=="标题" || key=="电子信箱地址" || key=="Internet地址" || key=="数据源" || key=="数据列";
+    return key=="地址" || key=="打印作业名" || key=="文字" || key=="标题" || key=="电子信箱地址" || key=="Internet地址" || key=="数据源" || key=="数据列";
 }
 bool collection(const Str &key) {
     return key=="项目" || key=="表项" || key=="报表列" || key=="工具条按钮";

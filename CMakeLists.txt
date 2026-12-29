@@ -61,9 +61,9 @@ add_library(eproject STATIC src/project.cpp src/gb.cpp src/libs/iext_rows.cpp sr
     src/legacy.cpp src/module_io.cpp src/module_interface.cpp src/forms.cpp src/iext_forms.cpp src/bytecode.cpp)
 target_link_libraries(eproject PUBLIC Qt5::Core)
 target_include_directories(eproject PUBLIC src)
-target_sources(eproject PRIVATE src/class_extensions.cpp src/support.cpp src/platform/catalog.cpp src/platform/desktop_catalog.cpp src/platform/xmlrpc_catalog.cpp src/platform/graphics_catalog.cpp src/platform/ui_catalog.cpp)
+target_sources(eproject PRIVATE src/class_extensions.cpp src/support.cpp src/platform/catalog.cpp src/platform/desktop_catalog.cpp src/platform/xmlrpc_catalog.cpp src/platform/graphics_catalog.cpp src/platform/surfaces_catalog.cpp src/platform/drop_catalog.cpp src/platform/ui_catalog.cpp)
 add_library(ert STATIC src/runtime.cpp src/gb.cpp src/libs/iext_rows.cpp src/libs/items.cpp src/libs/images.cpp src/libs/window.cpp src/libs/filecontrols.cpp src/libs/files.cpp src/libs/regex.cpp src/libs/pinyin.cpp src/libs/bytes.cpp src/libs/data.cpp src/libs/calendar.cpp src/libs/dates.cpp src/libs/datecontrols.cpp src/libs/events.cpp src/libs/editbox.cpp src/libs/extra.cpp src/libs/lists.cpp)
-target_sources(ert PRIVATE src/platform/desktop.cpp src/platform/xmlrpc.cpp src/platform/graphics.cpp src/platform/text.cpp src/platform/ui.cpp src/libs/extensions.cpp src/debug_runtime.cpp src/libs/media.cpp src/libs/picture.cpp src/libs/canvas.cpp src/libs/printer.cpp src/libs/drawing.cpp src/libs/fonts.cpp src/libs/profile.cpp src/libs/preferences.cpp src/libs/special.cpp src/libs/sprite.cpp src/libs/animation_layout.cpp src/libs/animation.cpp)
+target_sources(ert PRIVATE src/platform/desktop.cpp src/platform/xmlrpc.cpp src/platform/graphics.cpp src/platform/drop.cpp src/platform/surfaces.cpp src/platform/text.cpp src/platform/ui.cpp src/libs/extensions.cpp src/debug_runtime.cpp src/libs/media.cpp src/libs/picture.cpp src/libs/canvas.cpp src/libs/printer.cpp src/libs/drawing.cpp src/libs/fonts.cpp src/libs/profile.cpp src/libs/preferences.cpp src/libs/special.cpp src/libs/sprite.cpp src/libs/animation_layout.cpp src/libs/animation.cpp)
 target_sources(ert PRIVATE src/libs/calc.cpp src/libs/matrix.cpp src/libs/fourier.cpp src/libs/fitting.cpp
                            src/libs/calculus.cpp src/libs/special_math.cpp src/libs/desktop.cpp)
 if(WIN32)
@@ -72,6 +72,8 @@ endif()
 # Keep the SDK metadata, runtime implementation and integration test for
 # each port together. The runtime alone links to toolkit-specific backends.
 set(ecc_native_ports
+    htmlview
+    vectorframe
     codeedit
     figures
     bitmap chart commobj console edb grid iext5 iext6 imageconvert ipc
@@ -143,7 +145,7 @@ target_compile_definitions(efront PRIVATE
     ECC_QT_CORE="$<TARGET_LINKER_FILE:Qt5::Core>")
 # Build support libraries from their public Easy Language sources. This
 # compiler emits an object without needing a runtime archive to link it.
-set(ecc_source_ports OPenGL Exmlrpc eAPI cncnv xplib shellEx)
+set(ecc_source_ports EdirectX edroptarget OPenGL Exmlrpc eAPI cncnv xplib shellEx)
 list(JOIN ecc_source_ports "," ecc_support_names)
 target_compile_definitions(eproject PRIVATE ECC_SUPPORT_NAMES="${ecc_support_names}"
     ECC_SUPPORT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/support")
@@ -219,7 +221,7 @@ if(BUILD_TESTING)
   target_link_libraries(e_tests PRIVATE efront)
   add_dependencies(e_tests ecc)
   add_test(NAME core COMMAND e_tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-  add_executable(e_port_tests tests/ports.cpp tests/port_opengl.cpp tests/port_xmlrpc.cpp tests/port_support.cpp tests/port_eapi.cpp tests/port_cncnv.cpp tests/port_shellex.cpp tests/port_xp.cpp)
+  add_executable(e_port_tests tests/ports.cpp tests/port_directx.cpp tests/port_drop.cpp tests/port_opengl.cpp tests/port_xmlrpc.cpp tests/port_support.cpp tests/port_eapi.cpp tests/port_cncnv.cpp tests/port_shellex.cpp tests/port_xp.cpp)
   foreach(port IN LISTS ecc_native_ports)
     target_sources(e_port_tests PRIVATE tests/port_${port}.cpp)
   endforeach()
@@ -250,6 +252,11 @@ if(BUILD_TESTING)
   add_test(NAME cmake_project COMMAND e_cmake_tests "${CMAKE_COMMAND}" "${CMAKE_GENERATOR}"
            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
   set_tests_properties(cmake_project PROPERTIES TIMEOUT 240)
+  add_executable(e_control_tests tests/controls.cpp)
+  target_link_libraries(e_control_tests PRIVATE ert Qt5::Widgets)
+  target_include_directories(e_control_tests PRIVATE src)
+  add_test(NAME native_controls COMMAND e_control_tests)
+  set_tests_properties(native_controls PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
   add_executable(e_ui_tests tests/ui.cpp)
   target_link_libraries(e_ui_tests PRIVATE eclassic Qt5::Test)
   add_dependencies(e_ui_tests ecc)

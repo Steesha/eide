@@ -384,8 +384,10 @@ const QSet<Str> &nativeWidgets() {
         QSet<Str> kinds{"菜单","按钮","图形按钮","标签","编辑框","选择框","单选框","分组框","组合框","列表框","选择列表框",
         "通用对话框","打印机","驱动器框","目录框","文件框","进度条","滑块条","纵向滚动条","横向滚动条","画板","图片框","超级链接框","时钟","动画框","动画物体","颜色选择器","选择夹","高级选择夹",
         "农历日期框","农历月历","日期框","月历","树型框","工具条","超级列表框","状态条","超级按钮","分隔条","透明标签","超级编辑框","IP编辑框","外形框"};
-        for(const auto &lib:ports()) for(auto i:lib.widgetTypes)
-            if(!lib.types.value(i-1).isEmpty()) kinds.insert(lib.types.at(i-1));
+        for(const auto &lib:ports()) {
+            for(auto i:lib.widgetTypes) if(!lib.types.value(i-1).isEmpty()) kinds.insert(lib.types.at(i-1));
+            for(auto i:lib.nativeComponents) if(!lib.types.value(i-1).isEmpty()) kinds.insert(lib.types.at(i-1));
+        }
         return kinds;
     }();
     return supported;
@@ -414,6 +416,8 @@ static const QVector<Library> &ports() {
                                           catalog::iext5Library(),
                                           catalog::figuresLibrary(),
                                           catalog::codeeditLibrary(),
+                                          catalog::vectorframeLibrary(),
+                                          catalog::htmlviewLibrary(),
                                           catalog::xmlLibrary()};
         addBundledSupport(entries);
         return entries;

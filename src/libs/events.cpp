@@ -112,6 +112,12 @@ bool Events::eventFilter(QObject *obj,QEvent *event) {
 
 using namespace e::rt;
 extern "C" {
+void e_native_configure(NativeObject *object,const char *settings) {
+    if(!object || !settings) return;
+    auto values=QJsonDocument::fromJson(settings).object();
+    for(auto it=values.constBegin();it!=values.constEnd();++it)
+        if(!object->setProperty(it.key(),it.value().toVariant())) error("无法初始化支持库属性 "+it.key());
+}
 void e_native_get(NativeObject *object,const char *name,void *slot,i32 type) {
     auto key=QString::fromUtf8(name);
     if(!object || !writeValue(slot,type,object->property(key))) error("无法读取支持库属性 "+key);

@@ -283,6 +283,7 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
     if(object) values.push_back(object);
     auto nativeType=[&](Id id) {
         if(!id) return Void;
+        if(id==0x80000000) return Dynamic;
         if(id==0x10004) return resolve("字体");
         if(cmd.types.contains(id)) return cmd.types.value(id);
         require(!basicType(id).isEmpty(),"支持库原型中存在未知类型 "+location);
@@ -295,6 +296,7 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
         auto message=location+" 的第 "+Str::number(i+1)+" 个参数";
         auto ref=p.flags&4;
         bool absent=i>=args.size() || args.at(i).empty();
+        require(absent || !(p.flags&catalog::omittedOnly),message+" 的语句条件暂不支持");
         if(variadic && i==params.size()-1) {
             require(!absent || (p.flags&3),message+" 不可省略");
             auto count=qMax(0,args.size()-i);
@@ -319,7 +321,7 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
                 });
                 auto v=octets?arrayLiteral(arg,Byte):expr(arg);
                 auto kind=v.t==Array?v.elem:v.t;
-                require(kind>=Byte && kind<=Binary && (v.t!=Array || (p.flags&64)),
+                require(((kind>=Byte && kind<=Binary) || (selector && !ref && v.t==Dynamic)) && (v.t!=Array || (p.flags&64)),
                         location+" 的可变参数需要基本类型或其数组");
                 auto slot=alloc(type(v.t),"native.argument");
                 b.CreateStore(v.v,slot);
@@ -351,11 +353,11 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
                 auto &arg=args.at(i);
                 auto v=arg.kind==Expr::Array?binaryLiteral(arg):expr(arg);
                 t=v.t;
-                require(t>=Byte && t<=Binary,message+" 需要基本类型");
+                require((t>=Byte && t<=Binary) || (selector && t==Dynamic),message+" 需要基本类型");
                 slot=alloc(type(t),"native.value");
                 b.CreateStore(v.v,slot);
             }
-            require(t>=Byte && t<=Binary,message+" 需要基本类型变量");
+            require((t>=Byte && t<=Binary) || (selector && !ref && t==Dynamic),message+" 需要基本类型变量");
             values.push_back(slot);
             values.push_back(b.getInt32(t));
         } else if(p.flags&catalog::textOrBinary) {
