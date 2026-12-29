@@ -72,7 +72,7 @@ Library sqliteLibrary(bool modern);
 Library structuresLibrary();
 Library commobjLibrary();
 Library bitmapLibrary();
-Library zipLibrary();
+void addZipPlatform(Catalog &c);
 Library consoleLibrary();
 Library imageconvertLibrary();
 Library platformLibrary();

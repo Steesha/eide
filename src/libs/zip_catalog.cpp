@@ -1,31 +1,20 @@
 #include "catalog.hpp"
 
 namespace e::catalog {
-Library zipLibrary() {
-    Catalog c("eCompress","7B68736E818E41c5A28B0AE4D43C128C","压缩解压支持库",2,1,5);
-    c.types<<"ZIP压缩";
-    c.typeEnglish[0]="ZIP";
-    c.nativeTypes[1]="e_zip_new";
-    c.events[1]<<"压缩进度"<<"解压缩进度";
-    for(const auto &name:c.events[1])
-        c.eventSignatures[1][name]={"逻辑型",{"已完成百分比, 整数型"}};
-
-    Parameter file{"ZIP文件名",string};
-    c.method(1,0,"压缩","e_zip_compress",integer,{{"源文件夹或文件名",string},file},false,
-             "将指定文件或文件夹压缩为 ZIP。成功返回 1，失败返回 0，参数错误返回 -1。");
-    c.method(1,1,"字节集压缩","e_zip_binary",integer,{{"字节集",binary},file,{"压缩包内文件名",string}},false,
-             "按压缩包内相对路径写入字节集。成功返回 1，失败返回 0，参数错误返回 -1。");
-    c.method(1,2,"解压","e_zip_extract",integer,{file,{"文件夹名",string}},false,
-             "解压单卷、未加密的 ZIP 文件。成功返回 1，失败返回 0，参数错误返回 -1。");
-    c.method(1,3,"取进度提示","e_zip_message",string,{},false,
-             "在压缩进度或解压缩进度事件中读取当前提示。事件返回假可取消操作。");
-    c.command(4,"置压缩解压UTF8字符集","e_zip_encoding",0,{{"是否采用UTF8格式",boolean}},
-              "指定后续 ZIP 文件名的字符集。默认使用 GB18030，带 UTF-8 标志的文件名始终按 UTF-8 读取。");
-    c.signatures[0].english="FolderToZip";
-    c.signatures[1].english="BinToZip";
-    c.signatures[2].english="ZipToFolder";
-    c.signatures[3].english="GetZipText";
-    c.signatures[4].english="SetUTF8Zip";
-    return c;
+void addZipPlatform(Catalog &c) {
+    c.types<<"平台ZIP归档";
+    c.nativeTypes[c.types.size()]="e_zip_new";
+    Parameter instance{"实例",Id(c.types.size())},file{"ZIP文件名",string};
+    c.command(1450,"平台ZIP准备操作","e_zip_prepare",boolean,{instance},
+              "空闲时清除上次进度提示，正在处理进度回调则返回假。");
+    c.command(1451,"平台ZIP规范路径","e_zip_path",string,{{"名称",string},{"包内记录",boolean}},
+              "按字符统一分隔符。仅接受本地路径和有效的包内相对路径。");
+    c.command(1452,"平台ZIP输入类别","e_zip_kind",integer,{{"路径",string}},
+              "不存在返回 0，普通文件返回 1，目录返回 2，其他文件系统对象返回 3。");
+    c.command(1453,"平台ZIP写入文件","e_zip_compress",integer,{instance,{"源",string},file});
+    c.command(1454,"平台ZIP写入字节集","e_zip_binary",integer,{instance,{"数据",binary},file,{"记录名",string}});
+    c.command(1455,"平台ZIP解包文件","e_zip_extract",integer,{instance,file,{"目录",string}});
+    c.command(1456,"平台ZIP进度提示","e_zip_message",string,{instance});
+    c.command(1457,"平台ZIP设置文件名编码","e_zip_encoding",0,{{"使用UTF8",boolean}});
 }
 } // namespace e::catalog

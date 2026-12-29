@@ -397,7 +397,6 @@ static const QVector<Library> &ports() {
                                           catalog::structuresLibrary(),
                                           catalog::commobjLibrary(),
                                           catalog::bitmapLibrary(),
-                                          catalog::zipLibrary(),
                                           catalog::consoleLibrary(),
                                           catalog::imageconvertLibrary(),
                                           catalog::platformLibrary(),

@@ -33,6 +33,29 @@ Bytes zipFixture(const Bytes &name,quint32 attrs=0,quint32 size=3,quint32 crc=0x
 }
 
 void zipTests() {
+    const auto api=nativeLibrary("eCompress");
+    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==5 &&
+            api.nativeTypes.value(1)=="e_zip_new" && api.nativeComponents.contains(1) &&
+            api.sourceOwners.value(4)==0 && api.events.value(1)==QStringList{"压缩进度","解压缩进度"},
+            "ZIP 源码库的组件、全局命令与进度事件");
+    const Str sdkPath="installed/e/lib/eCompress.fne";
+    if(QFileInfo::exists(sdkPath)) {
+        const auto sdk=Library::fromFile(sdkPath);
+        require(api.guid==sdk.guid && api.major==sdk.major && api.minor==sdk.minor &&
+                api.types==sdk.types && api.typeEnglish==sdk.typeEnglish &&
+                api.members.value(1)==sdk.members.value(1) && api.events.value(1)==sdk.events.value(1),
+                "ZIP 原版类型、版本、成员顺序");
+        for(int i=0;i<5;++i) {
+            auto a=api.signatures.value(i),b=sdk.signatures.value(i);
+            require(api.commands.value(i)==sdk.commands.value(i) && a.result==b.result &&
+                    a.args==b.args && a.english==b.english && a.defaults==b.defaults &&
+                    api.implementations.value(i).line>0,"ZIP 原版命令 "+sdk.commands.value(i));
+        }
+        for(const auto &name:sdk.events.value(1)) {
+            auto a=api.eventSignature(1,name),b=sdk.eventSignature(1,name);
+            require(a.result==b.result && a.args==b.args,"ZIP 原版事件 "+name);
+        }
+    }
     expectRun("eCompress",R"ecc(.局部变量 包, ZIP压缩
 .局部变量 内容, 字节集
 .局部变量 数据, 字节集
@@ -54,6 +77,63 @@ void zipTests() {
 调试输出 (写到文件 (“还原/一.bin”, {9}), 包.解压 (“单独.zip”, “还原”), 读入文件 (“还原/一.bin”) ＝ 内容)
 返回 (0))ecc",
         "-1 -1 0\n0 -1\n1 0\n真 真 真\n1 真 真\n真 真\n1 1\n真\n1 真 真 0 真\n1 真\n真 1 真\n");
+
+    // 乗 is 81 5C in GB18030. Its second byte must not become a separator.
+    // Switch the global encoding during a callback, then use another object.
+    auto component=Project::create("ZIP 进度与取消");
+    const auto window=component.paths("窗口").first();
+    auto form=json(component.files[window]);
+    form["组件"]=List{Json{{"名称","压缩包1"},{"类型","ZIP压缩"},{"宽度",32},{"高度",32}}};
+    component.files[window]=dump(form);
+    component.files[component.paths("源码").first()]=R"ecc(.版本 2
+.支持库 eCompress
+.程序集 窗口程序集1
+.程序集变量 允许完成, 逻辑型
+.程序集变量 内层结果, 整数型
+.程序集变量 提示未变, 逻辑型
+.程序集变量 进度, 整数型
+.子程序 __启动窗口_创建完毕
+.局部变量 副本, ZIP压缩
+.局部变量 内容, 字节集
+内容 ＝ 取重复字节集 (80000, {1, 2, 255})
+写到文件 (“目标.zip”, {1,0,3})
+调试输出 (压缩包1.字节集压缩 (内容, “目标.zip”, “子\乗.bin”), 读入文件 (“目标.zip”) ＝ {1,0,3}, 内层结果, 提示未变, 进度 ＞ 0 且 进度 ＜ 100)
+允许完成 ＝ 真
+置压缩解压UTF8字符集 (假)
+调试输出 (压缩包1.字节集压缩 (内容, “目标.zip”, “子\乗.bin”), 进度, 压缩包1.取进度提示 () ＝ “”)
+调试输出 (副本.字节集压缩 ({4}, “另一份.zip”, “中文.txt”), 取字节集中间 (读入文件 (“目标.zip”), 7, 2) ＝ {0,0}, 取字节集中间 (读入文件 (“另一份.zip”), 7, 2) ＝ {0,8})
+置压缩解压UTF8字符集 (假)
+创建目录 (“还原”)
+创建目录 (“还原/子”)
+写到文件 (“还原/子/乗.bin”, {8,0,7})
+允许完成 ＝ 假
+调试输出 (压缩包1.解压 (“目标.zip”, “还原”), 读入文件 (“还原/子/乗.bin”) ＝ {8,0,7}, 内层结果, 提示未变, 进度 ＞ 0 且 进度 ＜ 100)
+允许完成 ＝ 真
+调试输出 (本窗口.压缩包1.解压 (“目标.zip”, “还原”), 进度, 读入文件 (“还原/子/乗.bin”) ＝ 内容)
+调试输出 (压缩包1.取进度提示 () ≠ “”, 压缩包1.解压 (“还原”, “无效”), 压缩包1.取进度提示 () ＝ “”)
+调试输出 (压缩包1.字节集压缩 ({}, “无效.zip”, “../不可写”), 压缩包1.字节集压缩 ({1}, “无效.zip”, “NUL.txt”), 文件是否存在 (“无效.zip”))
+结束 ()
+
+.子程序 _压缩包1_压缩进度, 逻辑型
+.参数 已完成百分比, 整数型
+进度 ＝ 已完成百分比
+.如果真 (进度 ＝ 0)
+    内层结果 ＝ 压缩包1.解压 (“”, “”)
+    提示未变 ＝ 压缩包1.取进度提示 () ＝ “子/乗.bin”
+    置压缩解压UTF8字符集 (真)
+.如果真结束
+返回 (允许完成 或 进度 ＝ 0)
+
+.子程序 _压缩包1_解压缩进度, 逻辑型
+.参数 已完成百分比, 整数型
+进度 ＝ 已完成百分比
+.如果真 (进度 ＝ 0)
+    内层结果 ＝ 压缩包1.压缩 (“”, “”)
+    提示未变 ＝ 寻找文本 (压缩包1.取进度提示 (), “乗.bin”, , ) ＞ 0
+.如果真结束
+返回 (允许完成 或 进度 ＝ 0)
+)ecc";
+    expectProject(component,"0 真 0 真 真\n1 100 真\n1 真 真\n0 真 0 真 真\n1 100 真\n真 -1 真\n-1 -1 假\n");
 
     QTemporaryDir temp;
     require(temp.isValid(),"无法创建 ZIP 测试目录");

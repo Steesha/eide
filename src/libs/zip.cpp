@@ -406,7 +406,18 @@ bool extract(Zip &zip,QFile &file,const QString &destination) {
     return true;
 }
 
-QString path(Object *name) {return str(name).replace('\\','/');}
+QString path(Object *name) {
+    // Replace separators as Unicode characters. A raw 0x5c replacement
+    // would also alter the second byte of some GB18030 characters.
+    auto value=str(name).replace('\\','/');
+    if(value.contains(QChar::Null) || value.startsWith("//") ||
+       value.startsWith(':') || value.contains("://")) return {};
+#ifdef Q_OS_WIN
+    if(value.contains(':') && (value.size()<3 || value.at(1)!=':' || value.at(2)!='/' ||
+                               value.mid(2).contains(':'))) return {};
+#endif
+    return value;
+}
 } // namespace
 
 namespace e::rt {
@@ -464,11 +475,25 @@ extern "C" {
 Object *e_zip_new() {return new Zip;}
 void e_zip_encoding(i32 enabled) {utf8Names.store(enabled!=0);}
 Object *e_zip_message(Zip *zip) {return text(zip->message);}
+i32 e_zip_prepare(Zip *zip) {
+    if(!zip || zip->active) return 0;
+    zip->message.clear();
+    return 1;
+}
+Object *e_zip_path(Object *name,i32 member) {
+    auto value=path(name);
+    return text(member && !safeName(value)?QString{}:value);
+}
+i32 e_zip_kind(Object *source) {
+    auto input=path(source);
+    if(input.isEmpty()) return 0;
+    QFileInfo info(input);
+    return !info.exists()?0:info.isFile()?1:info.isDir()?2:3;
+}
 
 i32 e_zip_compress(Zip *zip,Object *source,Object *destination) {
-    if(zip->active) return 0;
+    if(!e_zip_prepare(zip)) return 0;
     QScopedValueRollback<bool> active(zip->active,true);
-    zip->message.clear();
     auto input=path(source),output=path(destination);
     QFileInfo info(input);
     if(input.isEmpty() || output.isEmpty() || !info.exists()) return -1;
@@ -478,9 +503,8 @@ i32 e_zip_compress(Zip *zip,Object *source,Object *destination) {
 }
 
 i32 e_zip_binary(Zip *zip,Object *data,Object *destination,Object *name) {
-    if(zip->active) return 0;
+    if(!e_zip_prepare(zip)) return 0;
     QScopedValueRollback<bool> active(zip->active,true);
-    zip->message.clear();
     auto output=path(destination),entry=path(name);
     if(output.isEmpty() || !safeName(entry)) return -1;
     auto raw=bytes(data);
@@ -494,9 +518,8 @@ i32 e_zip_binary(Zip *zip,Object *data,Object *destination,Object *name) {
 }
 
 i32 e_zip_extract(Zip *zip,Object *source,Object *destination) {
-    if(zip->active) return 0;
+    if(!e_zip_prepare(zip)) return 0;
     QScopedValueRollback<bool> active(zip->active,true);
-    zip->message.clear();
     auto input=path(source),output=path(destination);
     QFileInfo info(input);
     if(input.isEmpty() || output.isEmpty() || !info.isFile()) return -1;
