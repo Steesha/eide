@@ -14,9 +14,11 @@ struct Symbols {
     // Old projects sometimes still reference deleted components. The member
     // instruction carries the missing control's type even in stripped modules.
     mutable QMap<Id,Id> missingTypes;
-    // Historical names never become live declarations. A stale parameter
-    // needs its method, a stale control needs both its form and wire type.
+    // Historical names are evidence for individual instructions only.
+    // Keep them out of the lookup used for encoding edited source.
     QMap<Id,Str> retiredNames;
+    QMap<Id,QVector<bool>> optionalParameters;
+    Id retiredTarget(Id id,Id type=0,Id explicitWindow=0) const;
     Item retired(Id id,Id type=0) const;
     QVector<Library> libs;
     mutable QSet<Str> used;

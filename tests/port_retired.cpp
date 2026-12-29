@@ -1,0 +1,111 @@
+#include "port_test.hpp"
+#include "bytecode.hpp"
+#include <QFileInfo>
+
+namespace e::test {
+namespace {
+using namespace wire;
+Str decoded(const Code &code,const Symbols &symbols) {
+    Stats stats;
+    List attrs;
+    QSet<int> guards;
+    auto lines=code.decode(symbols,stats,attrs,guards);
+    require(!stats.undecoded && lines.size()==1,"旧编号指令解码失败");
+    return lines.first();
+}
+void scopedReferences() {
+    Symbols s;
+    s.libs.append(Library::load({},"krnln"));
+    s.unit=0x09010001;
+    s.method=0x04010002;
+    auto encode=[&](const Str &line) {return Code::encode({splitLine(line,1,"测试.ecc")},s);};
+    constexpr Id unitVar=0x15010003,global=0x05010004,oldVar=0x15010203,oldGlobal=0x05010204;
+    s.define(unitVar,"设备句柄",s.unit,0x80000301);
+    s.define(global,"增量",0,0x80000301);
+    s.retiredNames[oldVar]="设备句柄";
+    s.retiredNames[oldGlobal]="增量";
+    auto assign=encode("设备句柄 ＝ 增量");
+    assign.data.replace(dword(unitVar),dword(oldVar)).replace(dword(global),dword(oldGlobal));
+    require(decoded(assign,s)=="设备句柄 ＝ 增量","恢复当前程序集变量和全局变量");
+    auto shadow=s;
+    shadow.define(0x25010005,"增量",s.method,0x80000301);
+    require(decoded(assign,shadow).contains("_符号_05010204"),"局部同名变量不得捕获旧全局变量");
+    auto different=s;
+    different.unit++;
+    require(decoded(assign,different).contains("_符号_15010203"),"不能跨程序集借用变量");
+    different=s;
+    different.retiredNames[oldVar]="增量";
+    require(decoded(assign,different).contains("_符号_15010203"),"不能把程序集变量猜成全局变量");
+
+    constexpr Id method=0x04010006,oldMethod=0x04010206;
+    s.define(method,"框架初始化",s.unit);
+    s.optionalParameters[method]={};
+    s.retiredNames[oldMethod]="框架初始化";
+    auto invoke=encode("框架初始化 ()");
+    invoke.data.replace(dword(method),dword(oldMethod));
+    require(decoded(invoke,s)=="框架初始化 ()","恢复同一程序集的无参子程序");
+    auto arity=s;
+    arity.optionalParameters[method]={false};
+    require(decoded(invoke,arity).contains("_符号_04010206"),"缺少必需参数时不得重定向旧调用");
+    arity.optionalParameters[method]={true};
+    require(decoded(invoke,arity)=="框架初始化 ()","省略可空参数仍可指向唯一声明");
+    arity.define(0x04010007,"框架初始化",s.unit);
+    require(decoded(invoke,arity).contains("_符号_04010206"),"同一程序集有重名方法时保留旧编号");
+
+    constexpr Id owner=0x19010008,window=0x52010009,child=0x1601000a;
+    constexpr Id oldWindow=0x52010209,oldChild=0x1601020a;
+    s.define(window,"_启动窗口",owner,0x10001);
+    s.define(child,"画板1",owner,0x10008);
+    s.define(0x1601000b,"画板1",0x1901000c,0x10008);
+    s.retiredNames[oldWindow]="_启动窗口";
+    s.retiredNames[oldChild]="画板1";
+    auto read=encode("设备句柄 ＝ _启动窗口.画板1.宽度");
+    read.data.replace(dword(window),dword(oldWindow)).replace(dword(child),dword(oldChild));
+    require(decoded(read,s)=="设备句柄 ＝ _启动窗口.画板1.宽度","按明确指定的窗口恢复其控件");
+    auto mismatch=s;
+    mismatch.items[child].type=0x10005;
+    require(decoded(read,mismatch).contains("_属性_"),"组件类型与指令不符时保留原编号");
+    s.define(0x5201000d,"_启动窗口",0x1901000c,0x10001);
+    require(decoded(read,s).contains("_符号_52010209"),"同名窗口的归属不明确");
+}
+}
+
+void retiredTests() {
+    scopedReferences();
+    // Inspect the original bytecode in memory. Neither an OpenGL context nor
+    // execution of the sample programs is required for the round trip.
+    const Str dir="installed/e/lib/OPenGL/samples/";
+    for(auto sample:{"单缓存模式.e","深度缓存测试.e","模板缓存.e"}) {
+        auto file=dir+sample;
+        if(!QFileInfo::exists(file)) continue;
+        auto raw=readFile(file);
+        auto app=decodeLegacy(raw,"installed/e/lib");
+        auto path=Str("源码/框架程序集.ecc");
+        auto &code=app.files[path];
+        require(encodeLegacy(app,{})==raw,file+" 未编辑时必须保留旧指令字节");
+        if(file.endsWith("模板缓存.e")) {
+            require(code.contains("_符号_1501012a ＝ 0.5"),"历史程序集变量不可替换为同名全局变量");
+            continue;
+        }
+        if(file.endsWith("单缓存模式.e")) {
+            require(code.contains("_启动窗口.画板1.写出") && !code.contains("_符号_52010506"),
+                    "跨程序集的窗口和控件编号未恢复");
+            code.replace("可以写字和画画啦！","可以画画");
+        } else {
+            require(code.contains("框架初始化 ()") && code.contains("交换缓存 (设备句柄)") &&
+                    !code.contains("_符号_04010009") && !code.contains("_符号_15010524"),
+                    "同一程序集内的旧子程序或变量编号未恢复");
+            code.replace("框架初始化 ()","框架初始化 ()  ' 编辑后");
+            code.replace("交换缓存 (设备句柄)","交换缓存 (设备句柄 ＋ 0)");
+        }
+        // Modified methods must use the live IDs without section 5's help.
+        auto layout=app.index["原格式"].toObject();
+        auto order=layout["段序"].toArray();
+        for(int i=0;i<order.size();++i) if(order.at(i).toObject()["段"]==5) order.removeAt(i--);
+        layout["段序"]=order;
+        app.index["原格式"]=layout;
+        auto changed=decodeLegacy(encodeLegacy(app,{}),"installed/e/lib");
+        require(changed.files.value(path)==code,file+" 改动后引用应使用现存声明编号");
+    }
+}
+} // namespace e::test

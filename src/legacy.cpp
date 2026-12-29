@@ -138,7 +138,8 @@ Str clean(const Str &v,Id n) {
 }
 // Section 5 starts with the last output path and an optional table of
 // IDs, hashes, name offsets and NUL-terminated GB strings. Saved programs
-// can still use earlier parameter and control IDs in their instructions.
+// can still use earlier declaration IDs in their instructions. This is
+// not a scope table, so declaration matching must wait for each use site.
 void readRetiredNames(State &st,const Bytes &data) {
     Reader r(data);
     if(r.left()<12) return;
@@ -150,15 +151,20 @@ void readRetiredNames(State &st,const Bytes &data) {
     int base=r.pos+int(count*12),end=r.pos+int(size);
     for(Id j=0;j<count;++j) {
         auto n=r.u32();
-        if(((n>>24)!=0x25 && (n>>24)!=0x16) || st.names.items.contains(n)) continue;
+        switch(n>>24) {
+        case 0x04:case 0x05:case 0x15:case 0x16:case 0x25:case 0x52:break;
+        default:continue;
+        }
+        if(st.names.items.contains(n)) continue;
         auto offset=qFromLittleEndian<Id>(data.constData()+base-4*(count-j));
         if(offset>=Id(end-base)) continue;
         int start=base+int(offset),limit=qMin(end-start,1024);
         if(start>base && data[start-1]) continue;
         auto stop=static_cast<const char*>(std::memchr(data.constData()+start,0,size_t(limit)));
         if(!stop) continue;
-        auto name=gb(data.mid(start,int(stop-(data.constData()+start))));
-        if(clean(name,n)==name) {
+        auto raw=data.mid(start,int(stop-(data.constData()+start)));
+        auto name=gb(raw);
+        if(clean(name,n)==name && !name.startsWith("_符号_") && !name.contains(QChar::ReplacementCharacter) && toGb(name)==raw) {
             auto &old=st.names.retiredNames;
             if(old.contains(n) && old[n]!=name) old[n].clear();
             else old[n]=name;
@@ -376,6 +382,8 @@ void readCode(State &st,Reader &r,QVector<Module> &mods,QVector<Procedure> &subs
         if((owner>>24)==0x49 && !(flags&8)) st.names.privateMethods.insert(n);
         auto doc=note(v,r.blob());
         auto locals=readVars(st,r,n,"局部变量"),params=readVars(st,r,n,"参数");
+        auto &optional=st.names.optionalParameters[n];
+        for(auto param:params) optional.append(bool(param.toObject()["标志"].toInt()&4));
         subs.append({v,name,doc,ret,locals,params,Code::read(r)});
     }
     decl.globals=readVars(st,r,0,"全局变量");

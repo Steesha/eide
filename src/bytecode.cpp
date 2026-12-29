@@ -66,22 +66,51 @@ Symbols::Item Symbols::item(Id id) const {
     if((id>>24)==0x25 && !items.contains(id)) return retired(id);
     return items.value(id);
 }
-Symbols::Item Symbols::retired(Id id,Id tp) const {
+Id Symbols::retiredTarget(Id id,Id tp,Id explicitWindow) const {
     auto kind=id>>24;
-    if(kind!=0x25 && (kind!=0x16 || !tp || !formOfUnit.contains(unit))) return {};
-    auto owner=kind==0x25?method:unit;
+    if(items.contains(id)) return 0;
     auto old=retiredNames.value(id);
-    if(!owner || old.isEmpty() || items.contains(id)) return {};
+    if(old.isEmpty()) return 0;
+    Id owner=0;
+    switch(kind) {
+    case 0x04:case 0x15:owner=unit;break;
+    case 0x25:owner=method;break;
+    case 0x05:break; // global
+    case 0x52:
+        // In the member instruction the window's own ID is its wire type.
+        if(tp && tp!=id) return 0;
+        tp=0x10001;
+        break;
+    case 0x16:
+        if(explicitWindow) {
+            if(explicitWindow>>24!=0x52 || !items.contains(explicitWindow)) return 0;
+            owner=item(explicitWindow).owner;
+            if(!owner) owner=explicitWindow;
+        } else {
+            if(!tp || !formOfUnit.contains(unit)) return 0;
+            owner=unit;
+        }
+        break;
+    default:return 0;
+    }
+    if(!owner && kind!=0x05 && kind!=0x52) return 0;
     Id candidate=0;
     for(auto n:lookup.values(old.toCaseFolded())) {
         if((n>>24)!=kind || !items.contains(n)) continue;
         auto value=item(n);
-        if(value.owner!=owner || !matches(value.name,old)) continue;
-        if((candidate && candidate!=n) || (tp && value.type!=tp)) return {};
+        if((kind!=0x52 && value.owner!=owner) || !matches(value.name,old)) continue;
+        if(candidate || (tp && value.type!=tp)) return 0;
         candidate=n;
     }
-    if(!candidate || (kind==0x16 && find(old)!=candidate)) return {};
-    return item(candidate);
+    // The same spelling must rebind to this exact declaration in the
+    // current lexical context, including shadowing by a local variable.
+    if(!candidate) return 0;
+    auto rebound=explicitWindow?find(old,owner,0x16):find(old,0,kind==4?4:0);
+    return rebound==candidate?candidate:0;
+}
+Symbols::Item Symbols::retired(Id id,Id tp) const {
+    auto target=retiredTarget(id,tp);
+    return target?item(target):Item{};
 }
 Str Symbols::name(Id id) const {
     auto s=item(id).name;
@@ -381,19 +410,41 @@ struct Decoder {
         require(tag==0x38,"无效的对象引用");
         require(++depth<=96,"对象引用过深");
         auto id=r.u32();
-        Expr x{Expr::Name,symbols.formOfUnit.value(symbols.unit)==id && id?Str("本窗口"):symbols.name(id)};
+        bool missing=!symbols.items.contains(id);
+        Expr x{Expr::Name,missing?placeholder(id):symbols.name(id)};
+        if(id && symbols.formOfUnit.value(symbols.unit)==id) x.text="本窗口";
+        if(missing && r.peek()!=0x39 && (id>>24)!=4) {
+            if(auto current=symbols.retiredTarget(id)) x.text=symbols.name(current);
+        }
         int count=0;
         while(r.peek()!=0x37) {
             require(++count<=256,"成员链过长");
             auto op=r.u8();
             if(op==0x39) {
                 auto member=r.u32(), tp=r.u32();
-                if(x.kind==Expr::Name && !symbols.items.contains(id)) {
-                    auto old=symbols.retired(id,tp);
-                    if(!old.name.isEmpty()) x.text=old.name;
+                auto property=symbols.property(tp,member);
+                if(x.kind==Expr::Name && (id>>24)==0x52 && tp==id) {
+                    auto window=missing?symbols.retiredTarget(id,tp):id;
+                    if(window && (member>>24)==0x16) {
+                        // A qualified reference supplies the window explicitly.
+                        // If followed by a property it also supplies the
+                        // component type, which must match the new control.
+                        auto type=r.left()>=9 && r.peek()==0x39?
+                            qFromLittleEndian<Id>(r.data.constData()+r.pos+5):0;
+                        auto child=symbols.items.contains(member)?member:symbols.retiredTarget(member,type,window);
+                        auto owner=symbols.item(window).owner;
+                        auto value=symbols.item(child);
+                        if(!child || value.owner!=(owner?owner:window) || (type && value.type!=type)) window=0;
+                        else property=value.name;
+                    } else if(member>>24) window=0; // Other named members need their own scope proof.
+                    if(window && !property.startsWith("_属性_")) x.text=symbols.name(window);
+                    else if(missing) symbols.missingTypes[id]=tp;
+                } else if(x.kind==Expr::Name && missing) {
+                    auto target=(id>>24)==4?0:symbols.retiredTarget(id,tp);
+                    if(target) x.text=symbols.name(target);
                     else symbols.missingTypes[id]=tp;
                 }
-                x={Expr::Member,symbols.property(tp,member),{x}};
+                x={Expr::Member,property,{x}};
             } else if(op==0x3a) {
                 Expr idx;
                 if(r.peek()==0x38) idx=receiver();
@@ -481,6 +532,16 @@ struct Decoder {
                 return {Expr::Operator,op,args};
         }
         auto name=symbols.command(lib,cmd);
+        if(lib==-2 && object.empty() && (cmd>>24)==4 && !symbols.items.contains(cmd)) {
+            auto target=symbols.retiredTarget(cmd);
+            auto signature=symbols.optionalParameters.constFind(target);
+            if(target && signature!=symbols.optionalParameters.cend() && args.size()<=signature->size()) {
+                bool valid=true;
+                for(int i=0;i<signature->size();++i)
+                    if(!signature->at(i) && (i>=args.size() || args[i].empty())) {valid=false;break;}
+                if(valid) name=symbols.name(target);
+            }
+        }
         // A source declaration may shadow a core command. Preserve the
         // original library identity when emitting a bare call would rebind.
         if(lib==0 && object.empty() && cmd>=15 && !name.startsWith("_命令_") &&

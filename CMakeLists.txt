@@ -379,7 +379,7 @@ if(BUILD_TESTING)
   add_executable(e_port_tests tests/ports.cpp)
   set(ecc_integration_ports
       accordion advancedtabs btdownload cncnv directx downlib drop eapi editcontrol ewizard film iconv
-      iext iext2extras imagegroups internet isapi java mmedia mixer office ogrelib opengl phone pop3 range richedit
+      iext iext2extras imagegroups internet isapi java mmedia mixer office ogrelib opengl phone pop3 range retired richedit
       shellex sock speech support twain wnet xmlrpc xp
   )
   foreach(port IN LISTS ecc_integration_ports ecc_native_ports)
