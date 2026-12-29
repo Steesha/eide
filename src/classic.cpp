@@ -205,7 +205,11 @@ void classicStyle(QApplication &app) {
     QFont font;
     const auto installed=QFontDatabase().families();
     QStringList families;
-    for(auto name:{"SimSun","宋体","Songti SC","Noto Serif CJK SC","WenQuanYi Micro Hei","Arial"})
+    // SimSun and macOS SimSong both have half-em Latin glyphs and proper
+    // left/right bearings for full-width Chinese quotation marks.
+    for(auto name:{"SimSun","宋体","NSimSun","新宋体","SimSong","简宋","Songti SC","STSong",
+                   "Noto Serif CJK SC","Source Han Serif SC","AR PL UMing CN",
+                   "WenQuanYi Zen Hei Mono","WenQuanYi Micro Hei","Arial"})
         if(installed.contains(name)) families<<name;
     if(!families.isEmpty()) font.setFamilies(families);
     font.setPixelSize(12);

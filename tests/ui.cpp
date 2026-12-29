@@ -64,6 +64,110 @@ class UiTest {
         widget->grab().save(&buffer,"PNG");
         std::puts(png.toBase64().constData());std::fflush(stdout);
     }
+    static void signatureTable() {
+        const Str source=R"ecc(.版本 2
+.程序集 启动程序集
+.子程序 _启动子程序, 整数型
+返回 (0)
+
+.子程序 ReadVersion_Get, 文本型, 公开
+.参数 NeedServer, 文本型, 可空, 测试说明
+.参数 版本号, 文本型, 参考
+.参数 条目, 整数型, 数组
+.局部变量 sr, 文本型
+.局部变量 t, 文本型
+
+t ＝ “1.5.24”
+.如果真 (版本号 ＝ “10”)
+    t ＝ “1.5.25”
+.如果真结束
+sr ＝ “中文 ABC.xyz 说” ＋ “12345”
+返回 (t)
+
+.子程序 取项, 整数型, , 第二个子程序的说明比参数长
+.参数 a, 整数型
+.参数 b, 整数型, 可空
+返回 (a)
+)ecc";
+        Editor page("样式.ecc",source);
+        page.resize(588,636);
+        page.show();flush();page.go(3);flush();
+        auto edit=page.textEdit();
+        snapshot("style",&page);
+        auto line=[&](int n){return edit->document()->findBlockByNumber(n-1);};
+        auto y=[&](int n){return edit->cursorRect(QTextCursor(line(n))).center().y();};
+        auto key=[&](Qt::Key k){QTest::keyClick(edit,k);flush();};
+        auto click=[&](int x,int n){QTest::mouseClick(edit->viewport(),Qt::LeftButton,Qt::NoModifier,{x,y(n)});flush();};
+        // The native text cursor can vary by a pixel with a fallback glyph.
+        // Measure the actual block geometry for exact row and gap sizes.
+        auto height=[&](int n){return qRound(edit->document()->documentLayout()->blockBoundingRect(line(n)).height());};
+        auto row=height(8);
+        check(row>=21 && height(7)==2*row && height(9)==row && height(10)==2*row+4,
+              "参数表头紧接子程序，局部变量另起一表");
+        auto grid=[&](int n) {
+            auto shot=edit->viewport()->grab().toImage();
+            auto scale=shot.devicePixelRatio();
+            auto center=y(n);
+            QVector<int> xs;
+            bool last=false;
+            for(int x=0;x<shot.width();++x) {
+                auto bar=[&](int dy){return shot.pixelColor(x,qRound((center+dy)*scale))==QColor("#888888");};
+                bool column=bar(0) && bar(7) && bar(-7);
+                if(column && !last) xs.append(qRound(x/scale));
+                last=column;
+            }
+            return xs;
+        };
+        auto joined=[&](int n) {
+            auto proc=grid(n),args=grid(n+1);
+            check(proc.size()==6 && args.size()==7 && args.mid(0,5)==proc.mid(0,5) && args.last()==proc.last(),
+                  "子程序和参数前四列对齐，共用左右边界");
+            return args;
+        };
+        auto initial=joined(6),other=joined(20);
+        check(grid(9)==initial && grid(22)==other && initial[1]>other[1] && grid(10).value(1,INT_MAX)<initial[1],
+              "每个子程序的列宽独立，长备注跨两列");
+        auto shot=edit->viewport()->grab().toImage();
+        auto background=[&](int n){return shot.pixelColor(qRound(3*shot.devicePixelRatio()),qRound((y(n)-row)*shot.devicePixelRatio()));};
+        check(background(6)==QColor("#e6eee4") && background(7)==background(6) && background(10)==QColor("#dbe5ef"),
+              "参数表和子程序底色相同，局部变量浅蓝色");
+        auto checkSpacing=[&] {
+            auto b=line(13);
+            edit->cursorRect(QTextCursor(b));
+            auto run=b.layout()->lineAt(0);
+            auto begin=b.text().indexOf("“");
+            auto end=b.text().indexOf("”");
+            QFontMetricsF metrics(edit->font());
+            check(begin>=0 && end>begin,"源文保留引号");
+            for(int i=begin;i<=end;++i)
+                check(qAbs(run.cursorToX(i+1)-run.cursorToX(i)-metrics.horizontalAdvance(b.text().at(i)))<0.6,
+                      "引号、版本号和小数点保留字体原始字距");
+        };
+        checkSpacing();
+        page.showSource(true);flush();checkSpacing();
+        page.showSource(false);flush();
+        check(page.source()==source && joined(6)==initial,"切换源码视图不改变字体间距和声明");
+        click((initial[3]+initial[4])/2,7);
+        check(line(7).text()==".参数 NeedServer, 文本型, , 测试说明","点击参数表的可空列");
+        key(Qt::Key_Space);
+        check(page.source()==source,"空格切换可空不影响备注");
+        click(7,9);key(Qt::Key_End);
+        QInputMethodEvent ime;
+        ime.setCommitString("这是一个很长的测试参数名称");
+        QApplication::sendEvent(edit,&ime);flush();
+        check(joined(6)[1]>initial[1] && grid(7)==grid(9) && joined(20)==other,"输入长参数名时整组联动");
+        page.undo();flush();
+        check(joined(6)==initial && page.source()==source,"撤销长参数名后重新收窄列宽");
+        page.go(3);key(Qt::Key_Return);
+        check(line(4).text().trimmed()==".参数" && height(4)==2*row && joined(3).size()==7,
+              "回车插入的首个参数并入子程序表");
+        key(Qt::Key_F10);
+        check(page.source()==source && joined(6)==initial,"删除最后一个参数后保留独立的子程序");
+        page.go(6);page.toggleFold();flush();
+        check(!line(7).isVisible() && !line(10).isVisible() && line(20).isVisible(),"折叠子程序时一并隐藏参数和局部变量");
+        page.toggleFold();flush();
+        check(joined(6)==initial && page.source()==source,"展开后表格位置恢复");
+    }
     static void flowDrawing(CompletionIndex symbols,const Str &file) {
         const Str source=R"ecc(.版本 2
 .程序集 图例
@@ -714,6 +818,7 @@ public:
         check(w.path==path && !w.modified && w.editor(),"切换回工程文件");
         auto editor=w.editor();
         inputLanguage(w.symbols,w.currentFile());
+        signatureTable();
         flowDrawing(w.symbols,w.currentFile());
         classicInput(w.symbols,w.currentFile());
         QApplication::setActiveWindow(&w);editor->textEdit()->setFocus();flush();
