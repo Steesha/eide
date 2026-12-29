@@ -77,6 +77,8 @@ class Workbench:public QMainWindow {
     void refreshIndex();
     void refreshProps();
     void activePage();
+    void updateNavigation(bool rebuild=true);
+    std::optional<Symbol> sourceUnit(const Str &name,bool opening=false) const;
     void goToEvent(const Str &event);
     void updateTitle();
     void dirty();

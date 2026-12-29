@@ -517,32 +517,27 @@ void Workbench::refreshIndex() {
         root->insertChild(position++,item);
     };
     for(auto &f:project.editableSources()) {
-        auto text=editors.contains(f)?editors[f]->source():utf8(project.files[f]);
-        files->addItem(art().strip(146,1),display(f),f);
+        if(!editors.contains(f) && symbols.fileSymbols(f).isEmpty()) symbols.update(f,utf8(project.files.value(f)));
         QTreeWidgetItem *unit=nullptr,*group=nullptr;
-        int n=0;bool found=false;
-        for(auto &line:text.split('\n')) {
-            ++n;
-            auto first=line.trimmed();
-            if(!first.startsWith('.') && !first.startsWith("．")) continue;
-            try {
-                auto l=splitLine(line,n,f);
-                auto &tag=l.directive;
-                if(tag=="子程序" && unit) {
-                    auto proc=node(unit,l.name(),3,f,n);
-                    proc->setData(0,Qt::UserRole+5,true);
-                } else if(tag=="类" || tag=="程序集") {
-                    unit=node(root,l.name(),2,f,n);
-                    beforeWindows(unit);found=true;
-                } else if(tag=="常量" || tag=="外部文件" || tag=="长文本" || tag=="声音" || tag=="图片") {
-                    auto parent=tag=="常量"?constants:tag=="外部文件"?external:assets;
-                    node(parent,l.name(),tag=="常量"?8:7,f,n);found=true;
-                } else if(tag=="DLL命令" || tag=="外部命令" || tag=="全局变量" || tag=="数据类型") {
-                    if(!group) group=node(root,display(f),6,f,n);
-                    node(group,l.name(),tag.endsWith("命令")?3:5,f,n);found=true;
-                }
-            } catch(const Error &) {}
+        bool found=false;
+        for(const auto &s:symbols.fileSymbols(f)) {
+            const auto &tag=s.category;
+            if(tag=="子程序" && unit) {
+                node(unit,s.name,3,f,s.line);
+            } else if(tag=="类" || tag=="程序集") {
+                unit=node(root,s.name,2,f,s.line);
+                files->addItem(art().strip(146,1),s.name,f);
+                files->setItemData(files->count()-1,s.line,Qt::UserRole+1);
+                beforeWindows(unit);found=true;
+            } else if(tag=="常量" || tag=="外部文件" || tag=="长文本" || tag=="声音" || tag=="图片") {
+                auto parent=tag=="常量"?constants:tag=="外部文件"?external:assets;
+                node(parent,s.name,tag=="常量"?8:7,f,s.line);found=true;
+            } else if(tag=="DLL命令" || tag=="外部命令" || tag=="全局变量" || tag=="数据类型") {
+                if(!group) group=node(root,display(f),6,f,s.line);
+                node(group,s.name,tag.endsWith("命令")?3:5,f,s.line);found=true;
+            }
         }
+        if(!unit) files->addItem(art().strip(146,1),display(f),f);
         if(!found) node(root,display(f),6,f);
     }
     for(auto &f:project.paths("窗口")) {
@@ -571,7 +566,6 @@ void Workbench::refreshIndex() {
             node(libs,lib["说明"].toString(display(f)),0,f);
         }
     }
-    files->setCurrentIndex(files->findData(currentFile()));
     for(QTreeWidgetItemIterator it(program);*it;++it) {
         if(expanded.contains((*it)->text(0)) || (*it)==root) (*it)->setExpanded(true);
         if((!previous.isEmpty() && (*it)->text(0)==previous) ||
@@ -579,22 +573,6 @@ void Workbench::refreshIndex() {
             program->setCurrentItem(*it);
     }
     program->verticalScrollBar()->setValue(scroll);
-    if(auto d=designer()) {
-        procedures->clear();
-        procedures->addItem(d->data()["名称"].toString(),-1);
-        for(auto item:d->data()["组件"].toArray()) procedures->addItem(item.toObject()["名称"].toString(),procedures->count()-1);
-        procedures->setCurrentIndex(d->selectedIndex()+1);
-    } else if(editor()) {
-        int line=editor()->textEdit()->textCursor().blockNumber()+1;
-        procedures->clear();
-        for(QTreeWidgetItemIterator it(program);*it;++it) {
-            auto item=*it;
-            if(item->data(0,Qt::UserRole)==currentFile() && item->data(0,Qt::UserRole+5).toBool()) {
-                int pos=item->data(0,Qt::UserRole+1).toInt();
-                procedures->addItem(item->text(0),pos);
-                if(pos<=line) procedures->setCurrentIndex(procedures->count()-1);
-            }
-        }
-    }
+    updateNavigation();
 }
 } // namespace e::ide

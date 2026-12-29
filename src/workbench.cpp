@@ -334,7 +334,10 @@ void Workbench::createActions() {
         c->setFixedSize(c==files?205:305,21);
         nav->addWidget(c);
     }
-    connect(files,qOverload<int>(&QComboBox::activated),this,[this](int i){activate(files->itemData(i).toString());});
+    connect(files,qOverload<int>(&QComboBox::activated),this,[this](int i){
+        activate(files->itemData(i).toString(),files->itemData(i,Qt::UserRole+1).toInt());
+        updateNavigation();
+    });
     connect(procedures,qOverload<int>(&QComboBox::activated),this,[this](int i){
         if(editor()) editor()->go(procedures->itemData(i).toInt());
         else if(designer()) designer()->select(procedures->itemData(i).toInt());
@@ -376,12 +379,26 @@ void Workbench::activate(const Str &file,int line) {
             e->setBreakpoints(breakpoints.value(file));
             e->breakpointsChanged=[this]{updateBreakpoints();};
             e->describe=[this](const Str &s){hint->setPlainText(s);};
-            e->navigate=[this](const Str &file,int n){activate(file,n);};
+            e->navigate=[this](const Symbol &s) {
+                activate(s.file,s.line);
+                if(auto d=designer()) {
+                    int index=-1;
+                    if(s.category=="组件") {
+                        auto controls=d->data()["组件"].toArray();
+                        for(int i=0;i<controls.size();++i)
+                            if(controls.at(i).toObject()["名称"]==s.name) {index=i;break;}
+                    }
+                    d->select(index);
+                }
+            };
             e->beforeNavigate=[this]{rememberPosition();};
             e->goBack=[this]{returnToPosition();};
             e->showForm=[this]{formView();};
             e->copied=[this](const Str &value){rememberCopy(value);};
             editors.insert(file,e);
+            connect(e->textEdit(),&QPlainTextEdit::cursorPositionChanged,this,[this,e] {
+                if(editor()==e) updateNavigation(false);
+            });
             connect(e->textEdit()->document(),&QTextDocument::contentsChange,this,[this](int,int removed,int added){
                 if(removed || added) dirty();
             });
@@ -419,7 +436,10 @@ void Workbench::removePage(int i) {
     sync();
     auto page=docs->widget(i);
     auto key=page->property("path").toString();
-    if(auto e=editors.value(key)) breakpoints[key]=e->breakpoints();
+    if(auto e=editors.value(key)) {
+        breakpoints[key]=e->breakpoints();
+        symbols.update(key,e->source());
+    }
     editors.remove(key);designers.remove(key);
     docs->removeTab(i);page->deleteLater();
 }
@@ -433,34 +453,78 @@ void Workbench::activePage() {
         left->setCurrentIndex(2);refreshProps();
     } else if(left->currentIndex()==2) left->setCurrentIndex(1);
     sourceView->setChecked(editor() && editor()->currentIndex()==1);
-    files->setCurrentIndex(files->findData(currentFile()));
-    procedures->clear();
-    if(d) {
-        procedures->addItem(d->data()["名称"].toString(),-1);
-        for(auto item:d->data()["组件"].toArray())
-            procedures->addItem(item.toObject()["名称"].toString(),procedures->count()-1);
-        procedures->setCurrentIndex(d->selectedIndex()+1);
-    } else if(auto e=editor()) {
-        auto lines=e->source().split('\n');
-        for(int i=0;i<lines.size();++i) {
-            try {
-                auto l=splitLine(lines[i],i+1,currentFile());
-                if(l.directive=="子程序") procedures->addItem(l.fields.value(0),i+1);
-            } catch(const Error &) {}
-        }
-    }
+    updateNavigation();
     updateTitle();
 }
-void Workbench::codeView(bool plain) {
-    auto name=designer()?designer()->data()["程序集"].toString():Str();
-    if(!editor()) {
-        Str file=project.editableSources().value(0);
-        if(!name.isEmpty()) {
-            for(auto &src:project.editableSources()) {
-                if(display(src)==name || utf8(project.files[src]).contains(".程序集 "+name+"\n")) {file=src;break;}
+void Workbench::updateNavigation(bool rebuild) {
+    auto file=currentFile();
+    int index=files->findData(file);
+    auto e=editor();
+    if(!e) {
+        files->setCurrentIndex(index);
+        procedures->clear();
+        if(auto d=designer()) {
+            procedures->addItem(d->data()["名称"].toString(),-1);
+            for(auto item:d->data()["组件"].toArray())
+                procedures->addItem(item.toObject()["名称"].toString(),procedures->count()-1);
+            procedures->setCurrentIndex(d->selectedIndex()+1);
+        }
+        return;
+    }
+    int line=e->textEdit()->textCursor().blockNumber()+1;
+    while(index>=0 && index+1<files->count() && files->itemData(index+1)==file &&
+          files->itemData(index+1,Qt::UserRole+1).toInt()<=line) ++index;
+    if(rebuild || files->currentIndex()!=index) {
+        files->setCurrentIndex(index);
+        procedures->clear();
+        auto unit=files->itemData(index,Qt::UserRole+1).toInt()?files->itemText(index):Str{};
+        for(const auto &s:symbols.fileSymbols(file))
+            if(s.category=="子程序" && (unit.isEmpty() || s.unit==unit))
+                procedures->addItem(s.name,s.line);
+    }
+    int method=procedures->count()-1;
+    while(method>0 && procedures->itemData(method).toInt()>line) --method;
+    procedures->setCurrentIndex(method);
+}
+std::optional<Symbol> Workbench::sourceUnit(const Str &name,bool opening) const {
+    // One .ecc may contain multiple declarations. The form names its unit,
+    // independently of the file name, additional fields or whitespace.
+    std::optional<Symbol> requested,first,code;
+    bool hasWindowCode=false;
+    auto entry=project.index.value("初始化子程序").toString("_启动子程序");
+    for(auto &file:project.editableSources()) {
+        std::optional<Symbol> unit;
+        for(auto &s:symbols.fileSymbols(file)) {
+            if(s.category=="程序集" || s.category=="类") {
+                unit=s;
+                if(!first) first=s;
+                if(!name.isEmpty() && !name.compare(s.name,Qt::CaseInsensitive)) {
+                    if(!opening) return s;
+                    requested=s;
+                }
+            } else if(s.category=="子程序" && unit) {
+                if(requested && requested->file==unit->file && requested->line==unit->line) hasWindowCode=true;
+                if(!code) code=unit;
+                if(opening && s.owner.isEmpty() && !s.name.compare(entry,Qt::CaseInsensitive)) return unit;
             }
         }
-        activate(file);
+    }
+    if(!opening && !name.isEmpty()) return {};
+    if(hasWindowCode) return requested;
+    if(code) return code;
+    return requested?requested:first;
+}
+void Workbench::codeView(bool plain) {
+    if(!editor()) {
+        auto name=designer()?designer()->data()["程序集"].toString():Str();
+        if(reindex.isActive()) refreshIndex();
+        auto unit=sourceUnit(name);
+        require(name.isEmpty() || unit.has_value(),"没有找到窗口对应的程序集 "+name);
+        if(unit) {
+            auto page=editors.value(unit->file);
+            bool here=page && !page->currentUnit().compare(unit->name,Qt::CaseInsensitive);
+            activate(unit->file,here?0:unit->line);
+        } else activate(project.editableSources().value(0));
     }
     if(auto e=editor()) {e->showSource(plain);sourceView->setChecked(plain);}
 }
@@ -468,14 +532,10 @@ void Workbench::formView() {
     auto forms=project.paths("窗口");
     if(forms.isEmpty() || designer()) return;
     auto target=forms.first();
-    auto unit=display(currentFile());
-    if(auto e=editor()) {
-        for(auto b=e->textEdit()->textCursor().block();b.isValid();b=b.previous()) {
-            auto name=b.text().trimmed();
-            if(name.startsWith(".程序集 ")) {unit=splitLine(name,1,currentFile()).name();break;}
-        }
+    auto unit=editor()?editor()->currentUnit():display(currentFile());
+    for(auto &f:forms) if(!json(project.files[f])["程序集"].toString().compare(unit,Qt::CaseInsensitive)) {
+        target=f;break;
     }
-    for(auto &f:forms) if(json(project.files[f])["程序集"]==unit) {target=f;break;}
     activate(target);
 }
 void Workbench::goToEvent(const Str &event) {
@@ -491,8 +551,7 @@ void Workbench::goToEvent(const Str &event) {
     auto unit=d->data()["程序集"].toString();
     codeView();
     if(auto e=editor()) {
-        require(e->source().contains(".程序集 "+unit),"没有找到窗口对应的程序集 "+unit);
-        e->selectMethod(name,prototype);
+        e->selectMethod(name,prototype,unit);
     }
 }
 void Workbench::updateTitle() {
@@ -538,12 +597,9 @@ void Workbench::setProject(Project p,const Str &file) {
     fillLibrary();refreshIndex();
     auto forms=project.paths("窗口");
     if(!forms.isEmpty()) activate(forms.first());
-    auto src=project.editableSources().value(0);
-    if(!forms.isEmpty()) {
-        auto unit=json(project.files[forms.first()])["程序集"].toString();
-        for(auto &s:project.editableSources()) if(display(s)==unit) {src=s;break;}
-    }
-    if(!src.isEmpty()) activate(src);
+    auto unit=forms.isEmpty()?Str{}:json(project.files[forms.first()])["程序集"].toString();
+    if(auto start=sourceUnit(unit,true)) activate(start->file,start->line);
+    else if(!project.editableSources().isEmpty()) activate(project.editableSources().first());
     else activePage();
     left->setCurrentIndex(0);
     updateTitle();

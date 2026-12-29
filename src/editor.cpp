@@ -2169,7 +2169,7 @@ public:
         if(owner->describe) owner->describe(first.description());
         if(!first.file.isEmpty() && owner->beforeNavigate) owner->beforeNavigate();
         if(first.file==owner->file) go(first.line);
-        else if(!first.file.isEmpty() && owner->navigate) owner->navigate(first.file,first.line);
+        else if(!first.file.isEmpty() && owner->navigate) owner->navigate(first);
     }
 };
 Editor::Editor(const Str &path,const Str &text,CompletionIndex *index):file(path) {
@@ -2201,16 +2201,42 @@ void Editor::insertText(const Str &s) {
     sheet->ensureCursorVisible();
 }
 void Editor::appendText(const Str &s) {sheet->moveCursor(QTextCursor::End);insertText(s);}
-void Editor::selectMethod(const Str &name,const Library::Signature &prototype) {
+Str Editor::currentUnit() const {
+    for(auto b=sheet->textCursor().block();b.isValid();b=b.previous()) {
+        Line l;
+        if(declarationRow(b.text(),l) && (l.directive=="程序集" || l.directive=="类")) return l.name();
+    }
+    return {};
+}
+void Editor::selectMethod(const Str &name,const Library::Signature &prototype,const Str &unit) {
     commit();
+    auto target=unit.isEmpty()?currentUnit():unit;
+    bool inside=false;
+    QTextBlock next;
     for(auto b=sheet->document()->firstBlock();b.isValid();b=b.next()) {
         Line l;
-        if(declarationRow(b.text(),l) && l.directive=="子程序" && l.name()==name) {go(b.blockNumber()+1);return;}
+        if(!declarationRow(b.text(),l)) continue;
+        if(l.directive=="程序集" || l.directive=="类") {
+            if(inside) {next=b;break;}
+            inside=target.isEmpty() || l.name().compare(target,Qt::CaseInsensitive)==0;
+        }
+        if(inside && l.directive=="子程序" && l.name().compare(name,Qt::CaseInsensitive)==0) {
+            go(b.blockNumber()+1);return;
+        }
     }
+    require(inside,target.isEmpty()?"请先选择程序集或类":"找不到程序集或类 "+target);
     auto declaration=".子程序 "+name;
     if(!prototype.result.isEmpty()) declaration+=", "+prototype.result;
     for(const auto &arg:prototype.args) declaration+="\n.参数 "+arg;
-    appendText(declaration+"\n");
+    auto last=next.isValid()?next.previous():sheet->document()->lastBlock();
+    QTextCursor c(last);
+    c.beginEditBlock();
+    c.movePosition(QTextCursor::EndOfBlock);
+    if(!last.text().trimmed().isEmpty()) c.insertBlock();
+    c.insertText(declaration);
+    c.insertBlock();
+    c.endEditBlock();
+    sheet->go(c.blockNumber()+1);
 }
 void Editor::undo() {sheet->historyStep(false);}
 void Editor::redo() {sheet->historyStep(true);}

@@ -40,6 +40,7 @@ public:
     EditorSettings settings;
     void reset(const Project &p,const QVector<Library> &libs);
     void update(const Str &file,const Str &text);
+    QVector<Symbol> fileSymbols(const Str &file) const {return sources.value(file);}
     void updateForms(const Project &p);
     QVector<Symbol> addModule(const Project &p,const Str &module,bool savedInterface=false);
     Suggestions lookup(const Str &file,int line,const Str &text,int column,bool force=false,

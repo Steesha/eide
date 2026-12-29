@@ -340,6 +340,82 @@ class UiTest {
               "展开区向上翻页 "+edit->textCursor().selectedText());
         list.close();
     }
+    static void unitNavigation() {
+        auto p=Project::create("窗口与源码");
+        auto first=p.paths("窗口").first(),file=p.paths("源码").first();
+        auto form=json(p.files.value(first));
+        form["名称"]="第二窗口";
+        form["程序集"]="窗口程序集2";
+        auto second=Str("窗口/第二窗口.efrm");
+        p.add("窗口",second,dump(form));
+        const Str source=R"ecc(.版本 2
+.程序集 工具
+.子程序 准备
+返回 ()
+.程序集   窗口程序集1, , , 第一窗口
+.子程序 _按钮1_被单击
+标签1.标题 ＝ “甲”
+.程序集 窗口程序集2, , , 第二窗口
+.子程序 _按钮1_被单击
+标签1.标题 ＝ “乙”
+.子程序 更新标签
+返回 ()
+.类 尾部
+.子程序 方法
+返回 ()
+)ecc";
+        const Str path="源码/合并后的源码.ecc";
+        p.files.remove(file);p.index["源码"]=List{};
+        p.add("源码","源码/声明.ecc",".版本 2\n.全局变量 计数, 整数型\n");
+        p.add("源码",path,source.toUtf8());
+        Workbench w;
+        w.setProject(p,{});w.show();flush();
+        auto code=w.editor();
+        auto line=[&]{return code->textEdit()->textCursor().blockNumber()+1;};
+        check(w.currentFile()==path && code && line()==5 && w.files->currentText()=="窗口程序集1" &&
+              w.procedures->count()==1,"按窗口程序集名定位，跳过全局声明和同文件内其他程序集");
+        w.activate(second);
+        w.designer()->select(0);w.goToEvent("被单击");flush();
+        check(w.editor()==code && line()==9 && w.files->currentText()=="窗口程序集2" &&
+              w.procedures->count()==2 && code->source()==source,"双击同名控件时定位本窗口的已有事件");
+        code->go(12);
+        check(w.procedures->currentText()=="更新标签","光标跨方法时更新子程序列表");
+        code->go(10);
+        QTest::keyClick(code->textEdit(),Qt::Key_Right);
+        auto pos=code->textEdit()->textCursor().position();
+        code->definition();flush();
+        check(w.currentFile()==second && w.designer() && w.designer()->selectedIndex()==1,
+              "跳到定义时选中本窗口的标签组件");
+        w.returnToPosition();
+        check(w.editor()==code && code->textEdit()->textCursor().position()==pos,"从设计器回到原始代码位置");
+        w.formView();
+        check(w.currentFile()==second,"程序集包含备注时切换到对应的窗口");
+        w.designer()->select(1);w.goToEvent("被单击");flush();
+        auto edited=code->source();
+        check(edited.contains(".子程序 _标签1_被单击\n\n.类 尾部") && code->currentUnit()=="窗口程序集2",
+              "新事件在指定程序集末尾插入 "+edited);
+        code->undo();flush();
+        check(code->source()==source,"一次撤销新增事件");
+        w.refreshIndex();
+        auto i=w.files->findText("工具");
+        check(i>=0,"下拉框可选择同一文件的其他程序集");
+        w.files->setCurrentIndex(i);w.files->activated(i);
+        check(line()==2 && w.procedures->count()==1 && w.procedures->currentText()=="准备","从下拉框切换程序集");
+        code->selectMethod("新命令");
+        check(code->source().contains(".子程序 新命令\n\n.程序集   窗口程序集1"),"在当前程序集插入子程序");
+        code->undo();flush();
+        w.hide();
+        auto empty=Project::create("空窗口");
+        empty.files[empty.paths("源码").first()]=".版本 2\n.程序集 窗口程序集1\n";
+        empty.add("源码","源码/执行.ecc",".版本 2\n.程序集 执行\n.子程序 _启动子程序, 整数型\n返回 (0)\n");
+        w.setProject(empty,{});
+        check(w.editor() && w.editor()->currentUnit()=="执行","存在空窗口程序集时优先打开有代码的启动程序集");
+        w.activate(empty.paths("窗口").first());w.codeView();
+        check(w.editor()->currentUnit()=="窗口程序集1","用户主动切换时仍能编辑空窗口程序集");
+        empty.files[empty.paths("源码").first()]+=".子程序 _按钮1_被单击\n返回 ()\n";
+        w.setProject(empty,{});
+        check(w.editor()->currentUnit()=="执行","同时存在启动子程序和窗口事件时默认进入启动程序集");
+    }
     static void searches(const Str &path) {
         Workbench w;
         w.symbols.settings=EditorSettings{};
@@ -521,8 +597,20 @@ public:
         check(!w.modified,"打开原程序不应产生修改");
         if(path.endsWith(".e",Qt::CaseInsensitive) || path.endsWith(".ec",Qt::CaseInsensitive))
             check(encodeLegacy(w.project,{})==readFile(path),"编辑器同步后原文件数据应一致");
-        std::printf("IDE 打开成功，%d 个源码文件，%d 个窗口，%d 项未解析依赖，文档未修改\n",
-                    files.size(),w.project.paths("窗口").size(),w.dependencies.problems().size());
+        auto methods=[&](const Str &file) {
+            int count=0;
+            for(auto &s:w.symbols.fileSymbols(file)) if(s.category=="子程序") ++count;
+            return count;
+        };
+        int local=0,cached=0;
+        for(auto &file:files) local+=methods(file);
+        for(auto &d:w.dependencies.items)
+            if(d.kind==DependencyKind::Module && d.missing() && d.owner.isEmpty())
+                cached+=methods("#"+QFileInfo(d.requested).fileName());
+        std::printf("IDE 打开成功，%d 个源码文件，%d 个窗口，%d 项未解析依赖，文档未修改\n"
+                    "本地子程序 %d，当前页子程序 %d，保存的模块子程序签名 %d\n",
+                    files.size(),w.project.paths("窗口").size(),w.dependencies.problems().size(),
+                    local,methods(w.currentFile()),cached);
     }
     static void run() {
         QTemporaryDir temp;
@@ -567,6 +655,7 @@ public:
               tree.nodes[2].page==1 && tree.nodes[1].active && !tree.nodes[2].active &&
               encodeLegacy(decoded,libraryPath())==nested,"页号、父子关系和旧格式往返");
         pages.close();
+        unitNavigation();
         searches(path);
         Workbench w;
         w.symbols.settings=EditorSettings{};

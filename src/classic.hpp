@@ -51,7 +51,7 @@ public:
     std::function<void()> breakpointsChanged;
     void refreshColors();
     void definition();
-    std::function<void(const Str &,int)> navigate;
+    std::function<void(const Symbol &)> navigate;
     std::function<void()> beforeNavigate,goBack,showForm;
     std::function<void(const Str &)> copied;
     void pasteText(const Str &text);
@@ -62,7 +62,8 @@ public:
     void insertText(const Str &s);
     void appendText(const Str &s);
     void go(int line);
-    void selectMethod(const Str &name,const Library::Signature &prototype={});
+    Str currentUnit() const;
+    void selectMethod(const Str &name,const Library::Signature &prototype={},const Str &unit={});
     void undo();
     void redo();
     void transfer(int operation);
