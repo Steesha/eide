@@ -508,11 +508,19 @@ struct Playback {
     QPointer<QWidget> target;
     QPointer<Picture> display;
     QString alias;
-    Playback() {player.setFrameHandler([this](const QImage &image){
-        if(!target || image.isNull()) return;
-        if(!display) display=new Picture(target);
-        display->showImage(image);
-    });}
+    void bind(QWidget *window) {
+        if(target==window) return;
+        delete display.data();
+        target=window;
+        if(!window) return player.setFrameHandler({});
+        // Republish the current decoded image. Seeking to its frame index
+        // would rewind the clock when changing targets while paused.
+        player.setFrameHandler([this](const QImage &image){
+            if(!target || image.isNull()) return;
+            if(!display) display=new Picture(target);
+            display->showImage(image);
+        });
+    }
     ~Playback() {delete display.data();}
 };
 struct Controller final:NativeObject {
@@ -613,14 +621,11 @@ i32 e_media_info(Object *o,i32 field) {
 i32 e_media_display(Object *o,i32 handle) {
     auto m=playbackOf(o);
     auto app=qobject_cast<QApplication *>(QCoreApplication::instance());
-    if(!m || !app || app->thread()!=QThread::currentThread() || handle<=0) return 0;
+    if(!m || !app || app->thread()!=QThread::currentThread() || handle<0) return 0;
+    if(!handle) {m->bind(nullptr);return 1;}
     auto w=qobject_cast<QWidget *>(controlFromHandle(handle));
     if(!w || projectControlHandle(w)!=handle) return 0;
-    if(m->target!=w) {
-        delete m->display.data();
-        m->target=w;
-        if(m->player.frames()>0) m->player.seekFrame(m->player.currentFrame());
-    }
+    m->bind(w);
     return 1;
 }
 i32 e_media_play(Object *o,i32 location) {

@@ -80,11 +80,48 @@ void midiTests() {
     expectProject(p,"0 真 假 假 真\n127 1 1 0\n真 真 Acoustic Guitar (steel)Electric Guitar (jazz) Gunshot\n"
                     "127 Acoustic Grand Piano Violin Melodic Tom\n假 假 假 假 假\n");
 }
+void playbackComponents() {
+    auto p=Project::create("非可视媒体组件");
+    const auto path=p.paths("窗口").first();
+    auto form=json(p.files[path]);
+    form["组件"]=List{
+        Json{{"名称","媒体播放1"},{"类型","媒体播放"},{"宽度",32},{"高度",32}},
+        Json{{"名称","媒体播放2"},{"类型","媒体播放"},{"宽度",32},{"高度",32}},
+        Json{{"名称","转换1"},{"类型","音频转换"},{"宽度",32},{"高度",32}},
+        Json{{"名称","转换2"},{"类型","音频转换"},{"宽度",32},{"高度",32}},
+        Json{{"名称","画面"},{"类型","分组框"},{"宽度",120},{"高度",80}}
+    };
+    p.files[path]=dump(form);
+    // The generated AVI has no audio stream. The tiny silent PCM fixture
+    // is only converted, never played or sent to an output device.
+    p.files[p.paths("源码").first()]=Str(R"ecc(.版本 2
+.支持库 eMMedia
+.程序集 窗口程序集1
+.子程序 __启动窗口_创建完毕
+.局部变量 窗, 整数型
+.局部变量 时间点, 整数型
+.局部变量 另一媒体, 媒体播放
+.局部变量 另一编码器, 音频转换
+窗 ＝ 画面.取窗口句柄 ()
+调试输出 (媒体播放1.取状态 (), 媒体播放1.置句柄 (窗), 媒体播放1.取句柄 () ＝ 窗)
+调试输出 (写到文件 (“画面.avi”, %1), 媒体播放1.打开 (“画面.avi”), 媒体播放1.是否视频 ())
+调试输出 (媒体播放1.播放 (650), 媒体播放1.暂停 (), 媒体播放2.取状态 (), 另一媒体.取状态 ())
+时间点 ＝ 媒体播放1.取位置 ()
+调试输出 (媒体播放1.置句柄 (0), 媒体播放1.取句柄 (), 媒体播放1.取状态 (), 媒体播放1.取位置 () ＝ 时间点)
+调试输出 (媒体播放1.置句柄 (窗), 媒体播放1.取位置 () ＝ 时间点, 媒体播放1.置句柄 (-1), 媒体播放1.取句柄 () ＝ 窗)
+调试输出 (媒体播放1.停止 (), 媒体播放1.关闭 (), 媒体播放2.取句柄 (), 媒体播放1.取状态 ())
+调试输出 (转换1.初始化 (), 转换1.取当前编码器 (), 转换1.取编码数 (), 转换2.取编码数 (), 另一编码器.取编码数 ())
+写到文件 (“静音.wav”, {82,73,70,70,40,0,0,0,87,65,86,69,102,109,116,32,16,0,0,0,1,0,1,0,64,31,0,0,128,62,0,0,2,0,16,0,100,97,116,97,4,0,0,0,0,0,0,0})
+调试输出 (转换2.转换 (“静音.wav”, “结果.wav”, 7), 转换1.转换 (“静音.wav”, “结果.wav”, 7), 取字节集长度 (读入文件 (“结果.wav”)))
+结束 ()
+)ecc").arg(solidFrames()).toUtf8();
+    expectProject(p,"0 真 真\n真 真 真\n真 真 0 0\n真 0 3 真\n真 真 假 真\n真 真 0 0\n真 PCM 24 0 0\n假 真 60\n");
+}
 } // namespace
 void mmediaTests() {
     const auto api=nativeLibrary("eMMedia");
     require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==46 &&
-            api.nativeTypes.size()==4 && api.nativeComponents.contains(1) && api.nativeComponents.contains(3),"多媒体支持库原生接口数量");
+            api.nativeTypes.size()==4 && api.nativeComponents==QSet<int>{1,3,6,8},"多媒体支持库原生接口数量");
     const Str file="installed/e/lib/eMMedia.fne";
     if(QFileInfo::exists(file)) {
         auto sdk=Library::fromFile(file);
@@ -92,6 +129,9 @@ void mmediaTests() {
                 api.enumOrder==sdk.enumOrder && api.enums==sdk.enums,"多媒体支持库枚举与版本");
         for(int n:{1,3,6,7,8}) require(api.types.value(n-1)==sdk.types.value(n-1) &&
                 api.typeEnglish.value(n-1)==sdk.typeEnglish.value(n-1),"多媒体原版对象 "+sdk.types.value(n-1));
+        for(int n:api.nativeComponents)
+            require(api.props.value(n)==sdk.props.value(n) && api.events.value(n)==sdk.events.value(n),
+                    "多媒体非可视组件属性和事件 "+sdk.types.value(n-1));
         for(int i:api.nativeSymbols.keys()) {
             auto a=api.signatures.value(i),b=sdk.signatures.value(i);
             require(sdk.members.value(api.sourceOwners.value(i)).contains(i) &&
@@ -101,6 +141,7 @@ void mmediaTests() {
         }
     }
     midiTests();
+    playbackComponents();
     auto p=Project::create("eMMedia");
     p.files[p.paths("源码").first()]=Str(R"ecc(.版本 2
 .支持库 eMMedia
