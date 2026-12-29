@@ -136,8 +136,9 @@ struct Row {
     QVector<Column> columns;
     int number=0,depth=0,finish=-1,leading=0;
     bool head=false,hidden=false,branch=false,ending=false,folded=false,plainEnd=false,marker=false,disabled=false;
-    QVector<int> arrows;
-    int alternative=-1;
+    // Branches share their opener's rail. A conditional with alternatives
+    // has a second rail joining the arms, while a loop closes on its own row.
+    int parent=-1,firstJoin=-1,join=-1,otherwise=-1,lastBody=-1;
 };
 bool declarationRow(const Str &text,Line &l) {
     if(!text.trimmed().startsWith('.') && !text.trimmed().startsWith("．")) return false;
@@ -674,36 +675,71 @@ class Editor::Sheet final:public QPlainTextEdit {
             p.drawText(bounds.left()+textLeft(block)-12,center+fontMetrics().ascent()/2,"'");
         }
         if(!settings().flowLines) {p.restore();return;}
-        p.setPen(QPen(QColor("#888888"),1,Qt::DashLine));
-        int step=branchStep;
-        int x=bounds.left()+4;
-        for(int k=0;k<r.depth;++k) {
-            p.drawLine(x,bounds.top(),x,bounds.bottom()-(r.arrows.contains(k)?4:0));
-            if(r.alternative==k) {
-                p.drawLine(x+6,center,x+15,center);
-                p.drawLine(x+6,center,x+6,bounds.bottom());
+        const QColor ink("#808080");
+        QPen dash(ink,1,Qt::CustomDashLine,Qt::FlatCap);
+        dash.setDashPattern({3,3});
+        const int index=block.blockNumber(),left=bounds.left()+4;
+        const int top=bounds.top(),end=bounds.bottom()+1;
+        auto vertical=[&](int x,int from,int to) {
+            if(to<=from) return;
+            dash.setDashOffset((from%6+6)%6);
+            p.setPen(dash);p.drawLine(x,from,x,to);
+        };
+        auto horizontal=[&](int x,int y,bool arrow,int length=15) {
+            dash.setDashOffset(0);
+            p.setPen(dash);p.drawLine(x,y,x+length,y);
+            if(arrow) {
+                int tip=x+length+1;
+                p.setPen(Qt::NoPen);p.setBrush(ink);
+                p.drawPolygon(QPolygon({{tip-4,y-4},{tip-4,y+4},{tip,y}}));
             }
-            x+=step;
+        };
+        auto down=[&](int x) {
+            p.setPen(Qt::NoPen);p.setBrush(ink);
+            p.drawPolygon(QPolygon({{x-4,end-4},{x+4,end-4},{x,end}}));
+        };
+        // The visible tail of a loop is an elbow, never a downward
+        // arrow. Only a hidden conditional end supplies a downward exit.
+        if(r.ending || (r.finish>index && EditLanguage::flow(r.tag))) {
+            int x=left+branchStep*r.depth;
+            if(r.ending) vertical(x,top,center);
+            else if(!r.folded) vertical(x,center,end);
+            horizontal(x,center,r.tag.endsWith("首"));
+            if(r.lastBody==index && !r.folded) down(x);
         }
-        if(!r.arrows.isEmpty()) {
-            p.save();p.setBrush(QColor("#888888"));p.setPen(Qt::NoPen);
-            for(int depth:r.arrows) {
-                int x=bounds.left()+4+step*depth, y=bounds.bottom();
-                p.drawPolygon(QPolygon({{x-4,y-4},{x+4,y-4},{x,y}}));
+        int parent=r.ending?rows[r.parent].parent:r.parent;
+        for(int i=parent;i>=0;i=rows[i].parent) {
+            const auto &head=rows[i];
+            const int x=left+branchStep*head.depth;
+            const bool exit=head.lastBody==index;
+            const bool joined=head.firstJoin>=0 && index>=head.firstJoin;
+            const bool fallback=head.otherwise>=0 && index>=head.otherwise;
+            const bool nextCase=r.branch && i==r.parent && r.tag=="判断";
+            if(nextCase || head.otherwise==index) {
+                // Separate entry to the next arm from the condition below.
+                int y=center-((nextCase || r.finish>index)?4:0);
+                vertical(x,top,y);
+                horizontal(x,y,true);
+                if(nextCase) {
+                    horizontal(x,center+5,false);
+                    vertical(x,center+5,end);
+                }
+            } else if(!fallback) {
+                vertical(x,top,end-(exit && !joined?4:0));
             }
-            p.restore();
-        }
-        if((r.finish>block.blockNumber() || r.branch || r.ending) && EditLanguage::flow(r.tag)) {
-            if(r.branch || r.ending) p.drawLine(x,bounds.top(),x,center);
-            if(!r.ending && !r.folded) p.drawLine(x,center,x,bounds.bottom());
-            p.drawLine(x,center,x+14,center);
-            auto triangle=[&](QPoint a,QPoint b,QPoint c) {
-                p.save();p.setBrush(QColor("#888888"));p.setPen(Qt::NoPen);
-                p.drawPolygon(QPolygon({a,b,c}));
-                p.restore();
-            };
-            if(r.ending) triangle({x-4,center+3},{x+4,center+3},{x,center+8});
-            if(r.branch || r.tag.endsWith("首")) triangle({x+12,center-4},{x+12,center+4},{x+17,center});
+            if(joined) {
+                const int merge=x+6;
+                int y=center;
+                if(r.join==i) {
+                    // Keep the end of an arm clear of nested loop tails,
+                    // expanded parameter rows and other flow connectors.
+                    if(r.ending || r.finish>index || r.branch || fieldCount(block))
+                        y=end-3;
+                    horizontal(merge,y,false,9);
+                }
+                vertical(merge,head.firstJoin==index?y:top,end-(exit?4:0));
+            }
+            if(exit) down(x+(joined?6:0));
         }
         if(r.folded) {
             p.setPen(QColor("#505050"));
@@ -1601,14 +1637,14 @@ class Editor::Sheet final:public QPlainTextEdit {
 
     void foldRanges() {
         QVector<int> stack;
-        int method=-1,unit=-1,prev=-1,alternative=-1;
+        int method=-1,unit=-1;
         auto close=[&](int &index,int end) {
             if(index>=0) rows[index].finish=end;
             index=-1;
         };
         for(int i=0;i<rows.size();++i) {
             auto &r=rows[i];
-            r.finish=-1;r.ending=false;r.branch=false;r.arrows.clear();r.alternative=-1;
+            r.finish=r.parent=-1;r.ending=r.branch=false;
             auto &tag=r.tag;
             bool startUnit=tag=="程序集" || tag=="类";
             if(startUnit || tag=="子程序" || tag=="数据类型" || tag=="DLL命令" || tag=="外部命令") {
@@ -1616,23 +1652,16 @@ class Editor::Sheet final:public QPlainTextEdit {
                 if(startUnit) {close(unit,i-1);unit=i;}
                 if(tag=="子程序" || tag=="数据类型" || tag=="DLL命令" || tag=="外部命令") method=i;
                 stack.clear();
-                alternative=-1;
             }
             if(r.hidden) continue;
             bool tail=tag.endsWith("结束") || tag.endsWith("循环尾") || tag=="循环判断尾";
+            if(!stack.isEmpty()) r.parent=stack.last();
             r.branch=tag=="否则" || tag=="判断" || tag=="默认";
             if(tail && !stack.isEmpty() && EditLanguage::closing(rows[stack.last()].tag)==tag) {
                 r.ending=true;
                 rows[stack.takeLast()].finish=i;
             }
             r.depth=qMax(0,stack.size()-int(r.branch));
-            if(r.marker) {
-                if(r.plainEnd && prev>=0) rows[prev].arrows.append(r.depth);
-                alternative=r.branch?r.depth:-1;
-            } else {
-                r.alternative=alternative;
-                prev=i;alternative=-1;
-            }
             if(tag=="如果" || tag=="如果真" || tag=="判断开始" || tag.endsWith("循环首") || tag=="循环判断首")
                 stack.append(i);
         }
@@ -1640,7 +1669,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         close(unit,rows.size()-1);
     }
     void updateVisibility() {
-        int last=-1;
+        int last=-1,previous=-1,alternative=-1;
         bool changed=false;
         for(auto b=document()->firstBlock();b.isValid();b=b.next()) {
             int index=b.blockNumber();
@@ -1650,6 +1679,28 @@ class Editor::Sheet final:public QPlainTextEdit {
             r.folded=view && view->folded && r.finish>index;
             if(view && !r.folded) view->folded=false;
             bool show=raw || (!r.hidden && !r.marker && index>last);
+            r.firstJoin=r.join=r.otherwise=r.lastBody=-1;
+            // Attach connectors to visible blocks, including a collapsed
+            // inner statement that is the last line of an outer arm.
+            if(!raw && !r.hidden && index>last) {
+                if(r.parent>=0 && r.branch) {
+                    auto &head=rows[r.parent];
+                    if(previous>=r.parent) {
+                        if(head.firstJoin<0) head.firstJoin=previous;
+                        rows[previous].join=r.parent;
+                    }
+                    if(r.tag!="判断") alternative=r.parent;
+                }
+                if(r.marker && r.ending && previous>=r.parent) {
+                    rows[r.parent].lastBody=previous;
+                    if(alternative==r.parent) alternative=-1;
+                }
+                if(show) {
+                    if(alternative>=0) rows[alternative].otherwise=index;
+                    alternative=-1;
+                    previous=index;
+                }
+            }
             if(show && r.folded) last=r.finish;
             if(show==b.isVisible()) continue;
             b.setVisible(show);b.setLineCount(show?1:0);

@@ -58,6 +58,82 @@ class UiTest {
               nested.mid(b[0].begin,b[0].end-b[0].begin)=="到文本 (1 ＋ 2)" &&
               b[3].begin==nested.size()-1,"嵌套调用和空参数范围");
     }
+    static void snapshot(const Str &name,QWidget *widget) {
+        if(qEnvironmentVariable("ECC_SHOW_INPUT")!=name) return;
+        QByteArray png;QBuffer buffer(&png);buffer.open(QIODevice::WriteOnly);
+        widget->grab().save(&buffer,"PNG");
+        std::puts(png.toBase64().constData());std::fflush(stdout);
+    }
+    static void flowDrawing(CompletionIndex symbols,const Str &file) {
+        const Str source=R"ecc(.版本 2
+.程序集 图例
+.子程序 测试
+.判断循环首 (真)
+    .如果真 (真)
+        .计次循环首 (5, )
+            .如果真 (真)
+                返回 ()
+            .如果真结束
+        .计次循环尾 ()
+        .如果真 (假)
+            返回 ()
+        .如果真结束
+    .如果真结束
+    跳出循环 ()
+.判断循环尾 ()
+
+.如果 (真)
+    调试输出 (1)
+.否则
+    调试输出 (2)
+.如果结束
+
+.判断开始 (真)
+    调试输出 (3)
+.判断 (假)
+    调试输出 (4)
+.默认
+    调试输出 (5)
+.判断结束
+
+返回 ()
+)ecc";
+        Editor page(file,source,&symbols);
+        page.resize(525,825);page.show();flush();
+        auto edit=page.textEdit();
+        page.go(4);flush();
+        auto block=[&](int n){return edit->document()->findBlockByNumber(n-1);};
+        auto y=[&](int n){return edit->cursorRect(QTextCursor(block(n))).center().y();};
+        auto screen=edit->viewport()->grab().toImage();
+        auto ink=[&](int left,int top,int w,int h) {
+            auto scale=screen.devicePixelRatio();
+            int count=0;
+            for(int px=qRound(left*scale);px<qRound((left+w)*scale);++px)
+                for(int py=qRound(top*scale);py<qRound((top+h)*scale);++py)
+                    if(screen.valid(px,py) && screen.pixelColor(px,py)==QColor("#808080")) ++count;
+            return int(qRound(count/(scale*scale)));
+        };
+        snapshot("branches",&page);
+        for(auto pair:{qMakePair(10,48),qMakePair(16,4)}) {
+            int x=pair.second,cy=y(pair.first);
+            check(ink(x+2,cy-2,14,5)>=4 && ink(x-4,cy+2,9,7)==0,
+                  Str("循环尾 %1 只画直角，不应悬挂向下箭头").arg(pair.first));
+        }
+        check(ink(15,y(4)-5,6,11)>=10 && ink(59,y(6)-5,6,11)>=10,"内外层循环首向右进入");
+        check(ink(66,y(8)+3,10,12)>=9,"如果真的结束箭头保留在最后一条语句下方");
+        check(ink(14,y(21)-5,7,11)>=10 && ink(6,y(21)+4,9,12)>=9,
+              "否则入口向右，条件汇合后的出口位于第二条竖线");
+        check(ink(14,y(26)-9,7,11)>=10 && ink(14,y(29)-5,7,11)>=10,
+              "判断的后继条件和默认分支分别有入口");
+        page.go(11);page.toggleFold();flush();
+        screen=edit->viewport()->grab().toImage();
+        check(!block(12).isVisible() && ink(22,y(11)+4,9,12)>=9 && page.source()==source,
+              "折叠后外层出口跟随最后一条可见语句");
+        page.toggleFold();flush();
+        symbols.settings.flowLines=false;
+        screen=edit->viewport()->grab().toImage();
+        check(ink(0,y(4)-4,20,12)==0 && page.source()==source,"关闭流程线不改变代码");
+    }
     static void classicInput(CompletionIndex symbols,const Str &file) {
         Str header=".版本 2\n.程序集 窗口程序集1\n.子程序 试验\n";
         Editor page(file,header+"\n返回 ()\n",&symbols);
@@ -73,10 +149,7 @@ class UiTest {
         auto y=[&](int n){return edit->cursorRect(QTextCursor(line(n))).center().y();};
         auto expand=[&](int y) {QTest::mouseClick(gutter,Qt::LeftButton,Qt::NoModifier,{gutter->width()-16,y});flush();};
         auto snap=[&](const Str &name,QWidget *widget=nullptr){
-            if(qEnvironmentVariable("ECC_SHOW_INPUT")!=name) return;
-            QByteArray png;QBuffer buffer(&png);buffer.open(QIODevice::WriteOnly);
-            (widget?widget:&page)->grab().save(&buffer,"PNG");
-            std::puts(png.toBase64().constData());std::fflush(stdout);
+            snapshot(name,widget?widget:&page);
         };
         page.go(4);edit->setFocus();
         auto candidate=[&](const Str &name) {
@@ -529,6 +602,7 @@ public:
         check(w.path==path && !w.modified && w.editor(),"切换回工程文件");
         auto editor=w.editor();
         inputLanguage(w.symbols,w.currentFile());
+        flowDrawing(w.symbols,w.currentFile());
         classicInput(w.symbols,w.currentFile());
         QApplication::setActiveWindow(&w);editor->textEdit()->setFocus();flush();
         auto edit=editor->textEdit();
