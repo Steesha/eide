@@ -17,7 +17,7 @@ bool localClient(const snd_seq_client_info_t *client) {
     return snd_seq_client_info_get_type(client)==SND_SEQ_KERNEL_CLIENT &&
            snd_seq_client_info_get_card(client)>=0;
 }
-Device localDestination(const snd_seq_client_info_t *client,const snd_seq_port_info_t *port) {
+Device localDestination(snd_seq_client_info_t *client,const snd_seq_port_info_t *port) {
     auto type=snd_seq_port_info_get_type(port);
     auto caps=snd_seq_port_info_get_capability(port);
     if(!localClient(client) || !(type&SND_SEQ_PORT_TYPE_HARDWARE) ||
