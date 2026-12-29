@@ -203,6 +203,9 @@ void Generator::store(const Expr &dest,V x) {
             if(target.fontOwner) runtime("e_control_set_font",type(Void),{target.fontOwner,target.v});
             return;
         }
+        if(target.widget=="打印机")
+            require(!QStringList{"当前页号","已打印份数","打印区宽度","打印区高度","打印被中止"}.contains(dest.text),
+                    "打印机."+dest.text+" 是只读属性");
         if(dest.text=="字体") {
             require(x.t==resolve("字体"),"字体属性需要字体数据");
             runtime("e_control_set_font",type(Void),{target.v,x.v});
@@ -484,7 +487,7 @@ void build(const Project &project,const Str &output,bool debug) {
     require(QFileInfo::exists(rt),"找不到运行库 "+rt);
     auto dest=QFileInfo(output).absoluteFilePath();
     QProcess linker;
-    QStringList args{obj,rt};
+    QStringList args{obj,rt,Str(ECC_QT_PRINT)};
     if(debug) args<<Str(ECC_QT_NETWORK);
 #ifdef ECC_QT_MEDIA
     args<<Str(ECC_QT_MEDIA);

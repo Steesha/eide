@@ -17,14 +17,16 @@ V Generator::itemCommand(V object,const Expr &call) {
     static const auto controls=nativeLibrary("iext"),animation=nativeLibrary("iext2");
     static const auto core=Library::load({},"krnln");
     bool canvas=object.widget=="画板";
+    bool printer=object.widget=="打印机";
     bool animated=object.widget=="动画框" || object.widget=="动画物体";
-    const auto &api=canvas?core:animated?animation:controls;
+    const auto &api=(canvas || printer)?core:animated?animation:controls;
     auto index=api.types.indexOf(object.widget)+1;
     int op=-1;
     for(auto i:api.members.value(index)) if(api.commands[i]==call.text) {op=i;break;}
     auto name=object.widget+"."+call.text;
     require(op>=0,"未知组件方法 "+name);
-    if(canvas && op==280) fail("取设备句柄需要 Windows 设备上下文，64 位目标不可用");
+    if(printer && op>=634 && op<=637) fail(name+" 依赖 Windows 打印机驱动的纸张管理接口");
+    if((canvas && op==280) || (printer && op==306)) fail("取设备句柄需要 Windows 设备上下文，64 位目标不可用");
     auto signature=api.signatures.value(op);
     auto args=call.args.mid(1);
     int count=signature.args.size();
@@ -59,7 +61,7 @@ V Generator::itemCommand(V object,const Expr &call) {
                 require(value.t==Binary,name+" 需要字节集");
                 tag='b';
             } else if(value.t==Array || spec.contains("数组")) {
-                require(value.t==Array && ((!animated && op==16 && i>=1) || ((animated || canvas) && spec.contains("数组"))) &&
+                require(value.t==Array && ((!animated && op==16 && i>=1) || ((animated || canvas || printer) && spec.contains("数组"))) &&
                         (string?value.elem==Text:value.elem==Int || value.elem==Bool),name+" 数组类型不符合 "+spec);
                 tag='a';
             } else if(string || spec.contains("通用型")) {

@@ -4,7 +4,7 @@
 
 ## 构建与运行
 
-使用 C++17、CMake 3.20 以上、Qt 5.15（Widgets、Network 和 Test）、Boost 头文件（Multiprecision 和 Math）以及带开发头文件和 CMake 配置的 LLVM。已用 macOS arm64 上的 LLVM 23、Debian arm64 和 Windows x64 上的 LLVM 19 构建。Boost 安装在其他位置时可传入 `-DECC_BOOST_INCLUDE_DIR=包含boost目录的路径`。Homebrew 安装的 `qt@5` 和 `llvm` 会自动被查找，其他路径可以用 `CMAKE_PREFIX_PATH`、`LLVM_DIR` 指定。
+使用 C++17、CMake 3.20 以上、Qt 5.15（Widgets、Network、PrintSupport 和 Test）、Boost 头文件（Multiprecision 和 Math）以及带开发头文件和 CMake 配置的 LLVM。已用 macOS arm64 上的 LLVM 23、Debian arm64 和 Windows x64 上的 LLVM 19 构建。Boost 安装在其他位置时可传入 `-DECC_BOOST_INCLUDE_DIR=包含boost目录的路径`。Homebrew 安装的 `qt@5` 和 `llvm` 会自动被查找，其他路径可以用 `CMAKE_PREFIX_PATH`、`LLVM_DIR` 指定。
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -106,5 +106,7 @@ build/ecc build examples/窗口问候/窗口问候.eproj 问候
 `Lexer` 产生含空白、换行、注释和文件尾的 token 流。JSON Lines 输出中 `raw` 是原文，`spelling` 是归一化拼写。字节范围从零开始，按 UTF-8 计算。编辑器偏移和长度按 UTF-16 计数，行列从一开始。语法解析和高亮共用这个词法层。
 
 编译器把语法树降为 LLVM IR，校验后用宿主目标机生成对象文件，再与运行库链接。支持常用标量、文本、部分字节集和日期操作、数组、条件和循环、递归、参考参数、常量、资源以及一部分控件和事件。命令行可用 `--ecc-test`、`--click=按钮1`、`--read=标签1.标题` 等运行参数自动测试自己编译的窗口程序。
+
+打印机组件可在系统对话框中选择打印机和页码。绘画单位、页边距、文本换页、图形、图片和多份打印由原生运行库处理。测试模式不访问打印驱动。使用 `--ecc-test --print-pdf=输出.pdf` 可让程序把打印内容写入 PDF。只有调用“结束打印”才替换目标文件。未指定路径时，“开始打印”返回假。依赖 Windows 设备句柄及修改系统纸张的命令暂未移植。
 
 格式往返、LLVM 检查和实际运行分别测试。尚不能把全部原版样例编译为本机程序。自定义类型、类、部分事件、扩展组件、DLL 命令和第三方支持库的原生实现仍需完善。遇到未实现的语义时编译器会报错。

@@ -7,7 +7,7 @@ if(APPLE)
   list(APPEND CMAKE_PREFIX_PATH /opt/homebrew/opt/qt@5 /usr/local/opt/qt@5
        /opt/homebrew/opt/llvm /usr/local/opt/llvm)
 endif()
-find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Network)
+find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Network PrintSupport)
 find_package(Qt5Multimedia 5.15 QUIET HINTS "${Qt5_DIR}/../Qt5Multimedia")
 find_package(LLVM REQUIRED CONFIG)
 find_path(ECC_BOOST_INCLUDE_DIR boost/multiprecision/cpp_int.hpp REQUIRED HINTS /opt/homebrew/include /usr/local/include)
@@ -61,14 +61,14 @@ add_library(eproject STATIC src/project.cpp src/gb.cpp src/libs/iext_rows.cpp sr
 target_link_libraries(eproject PUBLIC Qt5::Core)
 target_include_directories(eproject PUBLIC src)
 add_library(ert STATIC src/runtime.cpp src/gb.cpp src/libs/iext_rows.cpp src/libs/items.cpp src/libs/images.cpp src/libs/window.cpp src/libs/filecontrols.cpp src/libs/files.cpp src/libs/regex.cpp src/libs/pinyin.cpp src/libs/bytes.cpp src/libs/data.cpp src/libs/calendar.cpp src/libs/dates.cpp src/libs/datecontrols.cpp src/libs/events.cpp src/libs/editbox.cpp src/libs/extra.cpp src/libs/lists.cpp)
-target_sources(ert PRIVATE src/debug_runtime.cpp src/libs/media.cpp src/libs/picture.cpp src/libs/canvas.cpp src/libs/drawing.cpp src/libs/fonts.cpp src/libs/profile.cpp src/libs/special.cpp src/libs/sprite.cpp src/libs/animation_layout.cpp src/libs/animation.cpp)
+target_sources(ert PRIVATE src/debug_runtime.cpp src/libs/media.cpp src/libs/picture.cpp src/libs/canvas.cpp src/libs/printer.cpp src/libs/drawing.cpp src/libs/fonts.cpp src/libs/profile.cpp src/libs/special.cpp src/libs/sprite.cpp src/libs/animation_layout.cpp src/libs/animation.cpp)
 target_sources(ert PRIVATE src/libs/calc.cpp src/libs/matrix.cpp src/libs/fourier.cpp src/libs/fitting.cpp
                            src/libs/calculus.cpp src/libs/special_math.cpp src/libs/desktop.cpp)
 if(WIN32)
     target_link_libraries(ert PRIVATE shell32 ole32 uuid)
 endif()
 target_include_directories(ert SYSTEM PRIVATE "${ECC_BOOST_INCLUDE_DIR}")
-target_link_libraries(ert PRIVATE Qt5::Widgets Qt5::Network)
+target_link_libraries(ert PRIVATE Qt5::Widgets Qt5::Network Qt5::PrintSupport)
 add_library(efront STATIC src/compiler.cpp src/expressions.cpp src/flow.cpp src/gui.cpp src/widget_commands.cpp src/records.cpp src/foreign.cpp src/ports.cpp)
 target_include_directories(efront SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
 target_sources(efront PRIVATE src/debug_ir.cpp)
@@ -87,6 +87,7 @@ endif()
 target_compile_definitions(efront PRIVATE
     ECC_CXX="${CMAKE_CXX_COMPILER}"
     ECC_RT="$<TARGET_FILE_NAME:ert>"
+    ECC_QT_PRINT="$<TARGET_LINKER_FILE:Qt5::PrintSupport>"
     ECC_QT_WIDGETS="$<TARGET_LINKER_FILE:Qt5::Widgets>"
     ECC_QT_GUI="$<TARGET_LINKER_FILE:Qt5::Gui>"
     ECC_QT_NETWORK="$<TARGET_LINKER_FILE:Qt5::Network>"

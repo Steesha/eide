@@ -50,6 +50,12 @@ const Format *format(const Str &type) {
     static const Format link{
         Str("类型值 文本颜色 访问后的颜色 热点颜色 背景颜色 边框").split(' '),
         {1,0xff0000,128,0xff9933,0xff000000,0},{"字体","标题","电子信箱地址","Internet地址"}};
+    static const Format printer{
+        Str("绘画单位 画笔类型 画出方式 画笔粗细 画笔颜色 刷子类型 刷子颜色 文本颜色 文本背景颜色 "
+            "左边空 顶边空 右边空 底边空 打印份数 +多份打印方式 最小页号 最大页号 首页页号 末页页号 打印选择区").split(' '),
+        {1,1,12,0,0,1,0xffffff,0,0xff000000,0,0,0,0,1,0,0xffffffff,0xffffffff,1,0xffffffff,0xffffffff},
+        {"打印作业名","字体"}};
+    if(type=="打印机") return &printer;
     if(type=="画板") return &board;
     if(type=="图片框") return &picture;
     if(type=="超级链接框") return &link;
@@ -70,7 +76,7 @@ const Format *format(const Str &type) {
     return nullptr;
 }
 bool plain(const Str &key) {
-    return key=="文字" || key=="标题" || key=="电子信箱地址" || key=="Internet地址" || key=="数据源" || key=="数据列";
+    return key=="打印作业名" || key=="文字" || key=="标题" || key=="电子信箱地址" || key=="Internet地址" || key=="数据源" || key=="数据列";
 }
 bool collection(const Str &key) {
     return key=="项目" || key=="表项" || key=="报表列" || key=="工具条按钮";

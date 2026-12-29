@@ -32,6 +32,7 @@
 #include "libs/fonts.hpp"
 #include "libs/drawing.hpp"
 #include "libs/canvas.hpp"
+#include "libs/printer.hpp"
 #include "libs/picture.hpp"
 #include "libs/dispatch.hpp"
 #include "libs/media.hpp"
@@ -177,6 +178,7 @@ QString Interface::read(const QString &name,const QString &key) {
     if(auto value=pictureProperty(obj,key)) return *value;
     if(auto list=readList(obj,key)) return *list;
     if(auto c=dynamic_cast<ColorButton*>(obj);c && key=="颜色") return QString::number(c->value);
+    if(auto c=dynamic_cast<Printer*>(obj)) if(auto value=c->read(key)) return *value;
     if(auto c=dynamic_cast<Canvas*>(obj)) if(auto value=c->read(key)) return *value;
     if(auto tabs=qobject_cast<QTabWidget*>(obj);tabs && key=="现行子夹") return QString::number(tabs->currentIndex());
     if(auto t=qobject_cast<QTimer*>(obj)) {
@@ -231,6 +233,7 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
     if(setPictureProperty(obj,key,s)) return;
     if(writeList(obj,key,s)) return;
     if(auto c=dynamic_cast<ColorButton*>(obj);c && key=="颜色") return c->set(s.toInt());
+    if(auto c=dynamic_cast<Printer*>(obj);c && c->write(key,s)) return;
     if(auto c=dynamic_cast<Canvas*>(obj);c && c->write(key,s)) return;
     if(auto tabs=qobject_cast<QTabWidget*>(obj);tabs && key=="现行子夹") return tabs->setCurrentIndex(s.toInt());
     if(auto t=qobject_cast<QTimer*>(obj)) {
@@ -787,6 +790,7 @@ static void constructControl(const QString &name) {
     else if(kind=="横向滚动条" || kind=="纵向滚动条")
         control=new QScrollBar(kind=="横向滚动条"?Qt::Horizontal:Qt::Vertical,w);
     else if(kind=="画板") control=new Canvas(c,w);
+    else if(kind=="打印机") control=new Printer(c,w,ui.options);
     else if(kind=="颜色选择器") {
         auto button=new ColorButton(w);
         button->set(c["颜色"].toInt());
@@ -820,7 +824,7 @@ static void constructControl(const QString &name) {
     }
     if((kind=="按钮" || kind=="选择框" || kind=="单选框") && c.contains("图片"))
         setPictureData(control,"图片",QByteArray::fromBase64(c["图片"].toString().toLatin1()));
-    control->setHidden(design.temporary || kind=="通用对话框" || kind=="动画物体" || !c["可视"].toBool(true));
+    control->setHidden(design.temporary || kind=="打印机" || kind=="通用对话框" || kind=="动画物体" || !c["可视"].toBool(true));
     control->setDisabled(c["禁止"].toBool(false));
     if(auto b=qobject_cast<QAbstractButton*>(control)) b->setChecked(c["选中"].toBool(false));
     ui.items[name]=control;
@@ -1173,6 +1177,7 @@ static QVariant callItem(const char *target,i32 op,const char *tags,const i32 *n
         }
     }
     auto obj=ui.get(QString::fromUtf8(target));
+    if(auto printer=dynamic_cast<Printer*>(obj)) return printer->invoke(op,args);
     if(auto canvas=dynamic_cast<Canvas*>(obj)) return canvas->invoke(op,args);
     if(auto result=animationCommand(obj,op,args)) return *result;
     return itemCommand(obj,op,args);

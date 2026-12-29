@@ -6,6 +6,15 @@ namespace e::rt {
 QColor rgbOf(int value) {return QColor(value&255,(value>>8)&255,(value>>16)&255);}
 int colorOf(QColor c) {return c.red() | (c.green()<<8) | (c.blue()<<16);}
 
+int drawingUnits(int value,int direction,int unit,const QPaintDevice &device) {
+    static constexpr double perInch[]={0,254,2540,100,1000,1440};
+    if(unit<1 || unit>5 || direction<1 || direction>4) return value;
+    auto dpi=direction&1?device.logicalDpiX():device.logicalDpiY();
+    double ratio=qMax(1,dpi)/perInch[unit];
+    auto v=direction<=2?value*ratio:value/ratio;
+    return int(std::round(qBound(double(INT_MIN),v,double(INT_MAX))));
+}
+
 // The old designer stores an ANSI LOGFONT even on a Unicode host.
 QFont logFont(const QByteArray &data,QFont font) {
     if(data.size()!=60) return font;
@@ -143,7 +152,7 @@ QPainter::CompositionMode copyOperation(int n) {
 QVariant Drawing::draw(int op,const QVariantList &args) {
     auto n=[&](int i,int d=0){return args.value(i).isValid()?args[i].toInt():d;};
     auto coord=[&](int i,int d=0){return qBound(-1000000,n(i,d),1000000);};
-    QPoint at(coord(0),coord(1)),end(coord(2),coord(3));
+    QPoint at(coord(0),coord(1));
     if(pixels.isNull()) return {};
     if(op==97) {
         cursor=at;
@@ -160,11 +169,17 @@ QVariant Drawing::draw(int op,const QVariantList &args) {
         p.drawImage(QPoint(coord(4),coord(5))+from.topLeft()-at,source);
         return {};
     }
+    QPainter p(&pixels);
+    return paint(p,op,args);
+}
+QVariant Drawing::paint(QPainter &p,int op,const QVariantList &args) {
+    auto n=[&](int i,int d=0){return args.value(i).isValid()?args[i].toInt():d;};
+    auto coord=[&](int i,int d=0){return qBound(-1000000,n(i,d),1000000);};
+    QPoint at(coord(0),coord(1)),end(coord(2),coord(3));
     if(op==109) {
         cursor=QPoint(coord(0,cursor.x()),coord(1,cursor.y()));
         return {};
     }
-    QPainter p(&pixels);
     if(textBg!=defaultColor && textBg!=-1) {
         p.setBackgroundMode(Qt::OpaqueMode);
         p.setBackground(rgbOf(textBg));
@@ -187,8 +202,11 @@ QVariant Drawing::draw(int op,const QVariantList &args) {
         }
         if(op==113) return width;
         if(op==114) return fm.height()*lines.size();
-        transcript+=line;
-        if(op==110) {cursor={0,penAt.y()+fm.height()};transcript+='\n';}
+        if(!pixels.isNull()) {
+            transcript+=line;
+            if(op==110) transcript+='\n';
+        }
+        if(op==110) cursor={0,penAt.y()+fm.height()};
         if(op==111) cursor=penAt;
         return {};
     }
@@ -197,7 +215,7 @@ QVariant Drawing::draw(int op,const QVariantList &args) {
         p.drawPoint(at);
         return {};
     }
-    p.setCompositionMode(operation(raster));
+    if(raster!=12) p.setCompositionMode(operation(raster));
     p.setPen(QPen(rgbOf(pen),style>=2 && style<=5?1:qBound(1,penWidth,1024),
                   style>=0 && style<=5?Qt::PenStyle(style):Qt::SolidLine,Qt::FlatCap,Qt::MiterJoin));
     p.setBrush(QBrush(rgbOf(brush),pattern(brushStyle)));

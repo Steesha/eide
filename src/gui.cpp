@@ -98,6 +98,13 @@ V Generator::get(const Expr &x) {
     }
     if(binaryProperty(c.widget,x.text)) return managedCall("e_get_bytes",{c.v,str(x.text)},Binary);
     auto s=managedCall("e_get",{c.v,str(x.text)});
+    if(c.widget=="打印机") {
+        if(x.text=="打印作业名") return s;
+        if(x.text=="打印被中止" || x.text=="多份打印方式") return binary("＝",s,literal("真"));
+        if(QStringList{"打印份数","最小页号","最大页号","首页页号","末页页号","打印选择区","左边空","顶边空",
+                       "右边空","底边空","当前页号","已打印份数","打印区宽度","打印区高度"}.contains(x.text))
+            return convert({Real,runtime("e_to_number",type(Real),{s.v})},Int);
+    }
     if(c.widget=="动画框" || c.widget=="动画物体") {
         static const auto api=nativeLibrary("iext2");
         auto index=api.types.indexOf(c.widget)+1;
@@ -237,7 +244,7 @@ V Generator::command(const Expr &call) {
         if(op==3 || op==4 || op==14) return {Int,result};
         return {};
     }
-    if(kind=="画板" || kind=="树型框" || kind=="工具条" || kind=="超级列表框" || kind=="动画框" || kind=="动画物体")
+    if(kind=="打印机" || kind=="画板" || kind=="树型框" || kind=="工具条" || kind=="超级列表框" || kind=="动画框" || kind=="动画物体")
         return itemCommand(object,call);
     if(kind=="列表框" || kind=="组合框" || kind=="选择列表框" || (kind.isEmpty() && name!="清空")) {
         auto op=lists.value(name);

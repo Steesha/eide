@@ -15,6 +15,12 @@ int dimension(int value,int base) {
 int bound(int n) {return qBound(-1000000,n,1000000);}
 void blit(QImage &dest,QRect area,QImage input,int mode) {
     if(dest.isNull() || area.isEmpty() || input.isNull()) return;
+    QPainter p(&dest);
+    blitImage(p,area,std::move(input),mode);
+}
+}
+QImage loadedImage(int handle) {return images.value(handle);}
+void blitImage(QPainter &p,QRect area,QImage input,int mode) {
     if(mode<0) {
         auto key=rgbOf(int(-qint64(mode))).rgb()&0xffffff;
         input=input.convertToFormat(QImage::Format_ARGB32);
@@ -23,10 +29,8 @@ void blit(QImage &dest,QRect area,QImage input,int mode) {
             for(int x=0;x<input.width();++x) if((row[x]&0xffffff)==key) row[x]=0;
         }
     }
-    QPainter p(&dest);
     if(mode>0) p.setCompositionMode(copyOperation(mode));
     p.drawImage(area,input);
-}
 }
 extern "C" i32 e_load_image(Object *data,i32 file) {
     QByteArray source;
@@ -61,12 +65,7 @@ void Canvas::frame(int value) {
     setLineWidth(value==0?0:(value==1 || value==2)?2:1);
 }
 int Canvas::convert(int value,int direction) const {
-    const double perInch[]={0,254,2540,100,1000,1440};
-    if(unit<1 || unit>5 || direction<1 || direction>4) return value;
-    auto dpi=direction&1?logicalDpiX():logicalDpiY();
-    double ratio=qMax(1,dpi)/perInch[unit];
-    auto v=direction<=2?value*ratio:value/ratio;
-    return int(std::round(qBound(double(INT_MIN),v,double(INT_MAX))));
+    return drawingUnits(value,direction,unit,*this);
 }
 void Canvas::prepare() {
     auto size=contentsRect().size();
