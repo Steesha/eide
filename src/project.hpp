@@ -67,7 +67,7 @@ struct Project {
 struct Stats {
     int units = 0, methods = 0, windows = 0, controls = 0, resources = 0;
     int statements = 0, undecoded = 0, preserved = 0;
-    int interfaceUnits = 0, interfaceMethods = 0;
+    int interfaceUnits = 0, interfaceMethods = 0, x86Statements = 0;
     Str summary() const;
 };
 
@@ -134,7 +134,7 @@ void coreSymbols(Library &lib);
 const QMap<Str,double> &coreNumbers();
 Str libraryPath(const Str &input = {});
 Project decodeLegacy(const Bytes &, const Str &libDir, Stats *stats = nullptr,
-                     const QMap<Str,Library> &libraries = {});
+                     const QMap<Str,Library> &libraries = {}, const Str &root = {});
 Bytes encodeLegacy(const Project &, const Str &libDir);
 Project open(const Str &path, Stats *stats = nullptr);
 } // namespace e

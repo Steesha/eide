@@ -119,6 +119,14 @@ void Generator::layout(T t,QSet<T> &active) {
             a.vtable.append(&f);
         }
     }
+    a.table=zero(Pointer);
+    if(!a.vtable.isEmpty()) {
+        SmallVector<Constant*,16> functions;
+        for(auto f:a.vtable) functions.push_back(f->fn);
+        auto type=ArrayType::get(b.getPtrTy(),functions.size());
+        a.table=new GlobalVariable(module,type,true,GlobalValue::InternalLinkage,
+              ConstantArray::get(type,functions),"vtable."+a.name.toStdString());
+    }
     auto make=FunctionType::get(b.getPtrTy(),{},false);
     a.create=Function::Create(make,Function::InternalLinkage,"new."+a.name.toStdString(),module);
     if(a.isClass) {
@@ -131,38 +139,51 @@ void Generator::constructor(T t) {
     auto &a=aggregates[t];
     fn=a.create;
     at(block("entry"));
-    Value *table=zero(Pointer);
-    if(!a.vtable.isEmpty()) {
-        SmallVector<Constant*,16> functions;
-        for(auto f:a.vtable) functions.push_back(f->fn);
-        auto type=ArrayType::get(b.getPtrTy(),functions.size());
-        table=new GlobalVariable(module,type,true,GlobalValue::InternalLinkage,
-              ConstantArray::get(type,functions),"vtable."+a.name.toStdString());
-    }
     auto drop=a.destroy?static_cast<Value*>(a.destroy):zero(Pointer);
     std::string kinds;
     for(const auto &s:a.fields)
         kinds.push_back(managed(s.t)?(s.refField?2:1):0);
     auto object=runtime("e_record",b.getPtrTy(),{b.getInt32(a.fields.size()),b.CreateGlobalString(kinds),
-                         table,b.getInt32(a.vtable.size()),drop});
-    for(int i=0;i<a.fields.size();++i) {
-        auto s=a.fields[i];
-        if(s.t!=Array && s.t<Native) continue;
-        s.addr=runtime("e_field",b.getPtrTy(),{object,b.getInt32(i)});
-        initialize(s);
-    }
+                         a.table,b.getInt32(a.vtable.size()),drop});
     QVector<T> chain;
     for(auto n=t;n;n=aggregates[n].base) chain.prepend(n);
     auto special=[&](T n,const Str &name,Value *instance) {
         auto f=methods.find(key(aggregates[n].name+"."+name));
         if(f!=methods.end()) b.CreateCall(f->fn,{instance});
     };
-    if(a.isClass) for(auto n:chain) special(n,"_初始化",object);
+    // A base constructor (or destructor) may call a helper that calls a
+    // virtual method. Dispatch must never reach an uninitialized or already
+    // destroyed derived subobject, including through such indirect calls.
+    auto select=[&](const Aggregate &part,Value *instance) {
+        if(a.base) runtime("e_set_vtable",type(Void),{instance,part.table,b.getInt32(part.vtable.size())});
+    };
+    for(auto n:chain) {
+        auto &part=aggregates[n];
+        select(part,object);
+        for(int i=part.fields.size()-part.members.size();i<part.fields.size();++i) {
+            auto s=part.fields[i];
+            if(s.t!=Array && s.t<Native) continue;
+            s.addr=runtime("e_field",b.getPtrTy(),{object,b.getInt32(i)});
+            initialize(s);
+        }
+        if(a.isClass) special(n,"_初始化",object);
+    }
     b.CreateRet(object);
     if(a.destroy) {
         fn=a.destroy;
         at(block("entry"));
-        for(auto it=chain.crbegin();it!=chain.crend();++it) special(*it,"_销毁",fn->getArg(0));
+        auto instance=fn->getArg(0);
+        for(auto it=chain.crbegin();it!=chain.crend();++it) {
+            auto &part=aggregates[*it];
+            select(part,instance);
+            special(*it,"_销毁",instance);
+            // The runtime releases the root class's fields after this
+            // callback. Derived fields must go before their base destructor.
+            if(!part.base) continue;
+            int first=part.fields.size()-part.members.size();
+            for(int i=part.fields.size()-1;i>=first;--i)
+                if(managed(part.fields[i].t)) releaseSlot(runtime("e_field",b.getPtrTy(),{instance,b.getInt32(i)}));
+        }
         b.CreateRetVoid();
     }
     fn=nullptr;

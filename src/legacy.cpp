@@ -1,5 +1,6 @@
 #include "legacy.hpp"
 #include "dependencies.hpp"
+#include "preprocessor.hpp"
 #include <QCryptographicHash>
 #include <QRegularExpression>
 #include <QDebug>
@@ -292,9 +293,11 @@ void readLibraries(State &st,Project &p,Reader &r,const Str &folder,const QMap<S
         auto raw=r.blob();
         auto parts=gb(raw).split('\r');
         auto n=parts.value(0);
-        auto lib=resolved.contains(n)?resolved[n]:Library::load(folder,n,parts.value(1));
-        st.names.libs.append(lib);
         Json ref{{"名称",n},{"标识",parts.value(1)},{"版本",parts.value(2)+"."+parts.value(3)},{"说明",parts.value(4)}};
+        auto lib=resolved.contains(n)?resolved[n]:legacyLibrary(p,ref,folder);
+        // Keep the wire identity even if the SDK is missing or was renamed.
+        if(!parts.value(1).isEmpty()) lib.guid=parts.value(1);
+        st.names.libs.append(lib);
         if(parts.size()>5) ref["附加信息"]=parts.mid(5).join("\r");
         if(parts.size()<5 || toGb(gb(raw))!=raw) ref["原值"]=bin(raw);
         p.add("支持库",p.uniquePath("支持库",n,".elib"),dump(ref));
@@ -309,7 +312,7 @@ Bytes writeLibraries(State &st,const Project &p,const Str &folder) {
         auto j=json(p.files[path]);
         auto n=j["名称"].toString(),g=j["标识"].toString();
         auto versions=j["版本"].toString().split('.');
-        auto lib=Library::load(folder,n,g);
+        auto lib=legacyLibrary(p,j,folder);
         lib.applyReferences(j["引用"].toObject());
         st.names.libs.append(lib);
         Str ref=QStringList{n,g,versions.value(0),versions.value(1),j["说明"].toString()}.join("\r");
@@ -524,6 +527,23 @@ void rememberCode(State &st,Json &m,const Procedure &sub,const QVector<Str> &bod
         ++st.stats.preserved;
     }
 }
+QStringList guardLegacyCode(const QVector<Str> &body,const QSet<int> &x86) {
+    if(x86.isEmpty()) return body.toList();
+    QStringList result;
+    Str indent;
+    for(int i=0;i<body.size();++i) {
+        if(x86.contains(i) && !x86.contains(i-1)) {
+            int pos=0;
+            while(pos<body[i].size() && body[i][pos].isSpace()) ++pos;
+            indent=body[i].left(pos);
+            result<<indent+legacyX86Guard;
+        }
+        result<<body[i];
+        if(x86.contains(i) && !x86.contains(i+1))
+            result<<indent+"#如果结束";
+    }
+    return result;
+}
 void sourceText(State &st,Project &p,const QVector<Module> &mods,const QVector<Procedure> &subs) {
     List units;
     QMap<Id,const Procedure*> byId;
@@ -576,7 +596,8 @@ void sourceText(State &st,Project &p,const QVector<Module> &mods,const QVector<P
             m["参数"]=identifiers(sub.params);
             m["变量"]=identifiers(sub.locals);
             List attributes;
-            auto body=sub.body.decode(st.names,st.stats,attributes);
+            QSet<int> x86;
+            auto body=sub.body.decode(st.names,st.stats,attributes,x86);
             if(!attributes.isEmpty()) m["行属性"]=attributes;
             // Keep malformed legacy source and comment bytes representable as
             // a single valid line; the original encoding remains reversible.
@@ -589,8 +610,10 @@ void sourceText(State &st,Project &p,const QVector<Module> &mods,const QVector<P
                     ++st.stats.undecoded;
                 }
             }
-            lines+=body.toList();
+            // Keep the original line numbers and patch tables relative to
+            // the body that will be re-created after Win32 preprocessing.
             rememberCode(st,m,sub,body,file);
+            lines+=guardLegacyCode(body,x86);
             methods.append(m);
         }
         st.names.method=0;
@@ -664,7 +687,12 @@ Bytes writeVars(const QVector<Line> &lines,const List &layout,const State &st) {
 void registerDecls(State &st,const Source &src,const Globals &g,const Project &p,const ModuleImports &imports) {
     List units,types,dlls,res;
     QSet<Str> windowUnits;
-    for(auto &file:p.paths("窗口")) windowUnits.insert(json(p.files[file])["程序集"].toString().toCaseFolded());
+    QSet<Id> windowIds;
+    for(auto &file:p.paths("窗口")) {
+        auto form=json(p.files[file]);
+        windowUnits.insert(form["程序集"].toString().toCaseFolded());
+        if(form.contains("程序集编号")) windowIds.insert(id(form["程序集编号"]));
+    }
     auto old=alignLayout(st.layout["程序集"].toArray(),src.units,imports.positions.value("程序集"));
     auto oldTypes=alignLayout(st.layout["数据类型"].toArray(),g.types,imports.positions.value("数据类型"));
     auto oldRes=alignLayout(st.layout["常量资源"].toArray(),g.res,imports.positions.value("常量资源"));
@@ -672,8 +700,16 @@ void registerDecls(State &st,const Source &src,const Globals &g,const Project &p
     for(int i=0;i<src.units.size();++i) {
         auto &u=src.units[i];
         auto m=old[i];
-        int kind=u.head.directive=="类"?0x49:0x09;
-        if(m.isEmpty() && windowUnits.contains(u.name().toCaseFolded())) kind=0x19;
+        auto previous=m.contains("编号")?get(m):Id{};
+        bool wasClass=(previous>>24)==0x49;
+        bool isClass=u.head.directive=="类";
+        bool window=windowUnits.contains(u.name().toCaseFolded()) ||
+                    (previous && (windowIds.contains(previous) || (previous>>24)==0x19));
+        if(isClass && window && !wasClass) u.head.error("窗口程序集不能转换为类 "+u.name());
+        // The high byte of the ID encodes the declaration kind. Positional
+        // matching after a rename or #if must never silently change it back.
+        if(isClass!=wasClass) m={};
+        int kind=isClass?0x49:window?0x19:0x09;
         m=ensure(st,m,kind);
         st.names.define(get(m),u.name());
         units.append(m);
@@ -796,7 +832,7 @@ Bytes emitResources(const State &st,const Project &p,const Globals &g) {
 }
 Bytes emitMethod(const State &st,const Method &m,const Json &j,bool module) {
     auto f=m.head.fields;
-    auto flags=(j["标志"].toInt()&~8)|(f.value(2)=="公开"?8:0);
+    auto flags=(j["标志"].toInt()&~8)|(f.value(2).contains("公开")?8:0);
     auto data=dword(st.names.unit)+dword(flags)+dword(st.names.findType(f.value(1)))+
         blob(encodedName(j,f.value(0)))+blob(writeNote(j,f.value(3)))+
         writeVars(m.locals,j["变量"].toArray(),st)+writeVars(m.params,j["参数"].toArray(),st);
@@ -956,9 +992,10 @@ List defaults(const Project &p,bool module,const State &st) {
 
 namespace e {
 using namespace legacy;
-Project decodeLegacy(const Bytes &data,const Str &libDir,Stats *stats,const QMap<Str,Library> &resolved) {
+Project decodeLegacy(const Bytes &data,const Str &libDir,Stats *stats,const QMap<Str,Library> &resolved,const Str &root) {
     State st;
     Project p;
+    p.root=root;
     QMap<int,int> starts;
     auto parts=sections(data,st.layout,starts);
     auto readPart=[&](int tag,auto parse) {
@@ -1018,17 +1055,20 @@ Project decodeLegacy(const Bytes &data,const Str &libDir,Stats *stats,const QMap
 }
 Bytes encodeLegacy(const Project &input,const Str &libDir) {
     input.validate();
-    Project p=input;
+    // The original IDE can only consume the Windows x86 expansion.
+    QMap<Str,QVector<int>> originalLines;
+    Project p=preprocess(input,MacroTarget::legacy(),true,&originalLines);
     State st;
     st.layout=p.index.value("原格式").toObject();
     bool module=p.index["类型"]=="易模块";
     if(st.layout.contains("最后编号")) st.next=id(st.layout["最后编号"]);
-    auto src=Source::parse(p);
+    auto src=Source::parse(p,originalLines);
     Dependencies::materializeLibraries(p);
     checkLegacyTarget(p,src);
     ModuleImports imports;
     imports.restore(p,src);
     imports.declare(p,src);
+    src.checkClassContracts();
     Globals globals(src);
     auto header=writeLibraries(st,p,libDir);
     registerDecls(st,src,globals,p,imports);
@@ -1048,7 +1088,7 @@ Bytes encodeLegacy(const Project &input,const Str &libDir) {
     resources+=st.layout.contains("资源保留")?bytes(st.layout["资源保留"]):dword(0);
     auto order=st.layout["段序"].toArray();
     if(order.isEmpty()) order=defaults(p,module,st);
-    imports.sections(order,src,st);
+    imports.sections(order,src,st,p.index["原格式"].toObject()["程序集"].toArray());
     if(!module && !p.paths("窗口").isEmpty()) {
         int pos=-1;
         for(int j=0;j<order.size();++j) if(order.at(j).toObject()["段"]==10) pos=j;

@@ -16,6 +16,11 @@ struct Expr {
     int argumentPrecedence(int index) const;
     bool empty() const { return kind==Empty; }
 };
+// The wire format names an SDK command by its library and ordinal. This
+// spelling also disambiguates a call if both public names are shadowed.
+inline Str commandPlaceholder(int library,Id index) {
+    return "_命令_"+Str::number(quint16(library))+"_"+hex(index);
+}
 Str operatorName(int cmd);
 int operatorId(const Str &op);
 Expr expression(const Str &source);
@@ -26,28 +31,37 @@ struct Line {
     Str text, comment;
     Str directive;
     QStringList fields;
+    // Keep the source location for diagnostics, but hide compiler-generated
+    // locals and duplicate return instructions from the debugger.
+    bool synthetic=false;
     Str name() const {return fields.value(0);}
     Str location() const;
     Expr parse() const;
     [[noreturn]] void error(const Str &message) const;
 };
 Line splitLine(const Str &source, int n, const Str &file);
-QVector<Line> sourceLines(const Str &source, const Str &file);
+QVector<Line> sourceLines(const Str &source, const Str &file,const QVector<int> &originalLines={});
 Str declaration(const Str &tag, QStringList fields);
+Str lifecycleName(const Str &directive);
 struct Method {
     Line head;
     QVector<Line> params, locals, body;
+    bool explicitOverride=false, sealed=false;
     Str name() const {return head.fields.value(0);}
 };
 struct Unit {
     Line head;
     QVector<Line> fields;
     QVector<Method> methods;
+    bool sealed=false;
     Str name() const {return head.fields.value(0);}
 };
 struct Source {
     QVector<Unit> units;
     QVector<Line> declarations;
-    static Source parse(const Project &p);
+    static Source parse(const Project &p,const QMap<Str,QVector<int>> &originalLines={});
+    void checkClassContracts(bool allowMissingBase=false) const;
+private:
+    void lowerClassExtensions();
 };
 } // namespace e

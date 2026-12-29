@@ -10,7 +10,7 @@ Str tag(const Str &text) {
     return t.kind==TokenKind::Directive?t.spelling.mid(1):Str{};
 }
 bool isMethod(const Str &name) {
-    return name=="子程序" || name=="DLL命令" || name=="外部命令";
+    return !lifecycleName(name).isEmpty() || name=="子程序" || name=="DLL命令" || name=="外部命令";
 }
 bool isUnit(const Str &name) {return name=="程序集" || name=="类";}
 bool isHead(const Str &kind) {return isMethod(kind) || isUnit(kind) || kind=="数据类型";}
@@ -244,8 +244,10 @@ void Editor::editRows(Action action,const Str &wrap,bool convert) {
         insert(i,kind(head)=="类"?".类变量 ":".程序集变量 ");
         return;
     }
-    if(!isMethod(kind(head)) || (action==InsertLocal && kind(head)!="子程序"))
+    auto lifecycle=!lifecycleName(kind(head)).isEmpty();
+    if(!isMethod(kind(head)) || (action==InsertLocal && kind(head)!="子程序" && !lifecycle))
         return reject("请先选择子程序。");
+    if(lifecycle && action==InsertParameter) return reject("构造和析构方法不能声明参数。");
     int i=head+1;
     while(i<doc->blockCount() && (kind(i)=="参数" || (action==InsertLocal && kind(i)=="局部变量"))) ++i;
     insert(i,action==InsertLocal?".局部变量 ":".参数 ");

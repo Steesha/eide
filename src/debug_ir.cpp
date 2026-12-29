@@ -38,7 +38,7 @@ void Generator::debugVariables() {
     };
     for(auto &l:proc->method->params)
         bind(l.name(),l.fields.value(2).contains("参考")?"参考参数":"参数",locals.value(key(l.name())));
-    for(auto &l:proc->method->locals)
+    for(auto &l:proc->method->locals) if(!l.synthetic)
         bind(l.name(),l.fields.value(2).contains("静态")?"静态局部变量":"局部变量",locals.value(key(l.name())));
     if(self) {
         auto &record=aggregates[proc->owner];
@@ -49,6 +49,6 @@ void Generator::debugVariables() {
     }
 }
 void Generator::trace(const Line &line) {
-    if(debug) runtime("e_trace_line",type(Void),{b.getInt32(line.number)});
+    if(debug && !line.synthetic) runtime("e_trace_line",type(Void),{b.getInt32(line.number)});
 }
 } // namespace e::ir

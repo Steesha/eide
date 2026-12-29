@@ -31,6 +31,7 @@ struct Symbols {
     Id propertyType(Id owner,Id member) const;
     Id findProperty(Id type, const Str &prop) const;
     Str command(int lib,Id index) const;
+    bool legacyX86Command(int lib,Id index) const;
     QPair<int,Id> findCommand(const Str &name,Id receiver) const;
     Str constant(int lib,int index) const;
     QPair<int,int> findConstant(const Str &name) const;
@@ -39,7 +40,7 @@ struct Code {
     Bytes lines,blocks,methods,vars,constants,data;
     static Code read(wire::Reader &r);
     Bytes pack() const;
-    QVector<Str> decode(const Symbols &, Stats &, List &attributes) const;
+    QVector<Str> decode(const Symbols &, Stats &, List &attributes,QSet<int> &x86Lines) const;
     static Code encode(const QVector<Line> &lines, const Symbols &,const List &attributes={});
 };
 Str literal(wire::Reader &r, int tag);

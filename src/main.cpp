@@ -2,6 +2,7 @@
 #include "compiler.hpp"
 #include "dependencies.hpp"
 #include "lexer.hpp"
+#include "preprocessor.hpp"
 #include <QProcess>
 #include <QCoreApplication>
 #include <QDirIterator>
@@ -33,7 +34,7 @@ int verify(const Str &path,bool disk) {
             auto raw=readFile(f);
             Stats n;
             auto libs=libraryPath(f);
-            auto project=decodeLegacy(raw,libs,&n);
+            auto project=decodeLegacy(raw,libs,&n,{},QFileInfo(f).absolutePath());
             Bytes b;
             if(disk) {
                 QTemporaryDir temp;
@@ -41,6 +42,9 @@ int verify(const Str &path,bool disk) {
                 auto file=temp.filePath("工程.eproj");
                 project.write(file);
                 auto independent=Project::read(file);
+                // Exercise the persisted interface without falling back to
+                // either the original SDK or automatic project discovery.
+                independent.root.clear();
                 b=encodeLegacy(independent,{});
             } else {
                 project.index=json(dump(project.index));
@@ -61,6 +65,7 @@ int verify(const Str &path,bool disk) {
             }
             if(project.index["类型"]=="易模块") ++ec; else ++e;
             ++ok;
+            total.x86Statements+=n.x86Statements;
             total.interfaceUnits+=n.interfaceUnits;
             total.interfaceMethods+=n.interfaceMethods;
             total.units+=n.units;
@@ -82,10 +87,13 @@ void usage() {
     out<<Str("易语言工具链 · ECC\n")
        <<Str("  ecc new     <工程.eproj> [--console|--module]\n")
        <<Str("  ecc import  <程序.e|模块.ec> <工程.eproj>\n")
-       <<Str("  ecc export  <工程.eproj|源码.ecc> <程序.e|模块.ec>\n")
+       <<Str("  ecc export  <工程.eproj|源码.ecc> <程序.e|模块.ec> [--replace-output]（仅限 .ec）\n")
        <<Str("  ecc inspect <工程或源码>\n")
        <<Str("  ecc targets <工程或源码>\n")
-       <<Str("  ecc inputs  <工程或源码> [--json]\n")
+       <<Str("  ecc macros [--target win32|win64|linux-arm64|macos-x64...]\n")
+       <<Str("  ecc preprocess <工程或源码> [--target 平台-架构] [-D名称[=值]]\n")
+       <<Str("  inputs、targets、check、ir、object、build、run、export 也支持 -D名称[=值]，导出固定使用 win32。\n")
+       <<Str("  ecc inputs  <工程或源码> [--target 平台-架构] [--json] [--scan]\n")
        <<Str("  ecc cmake   <工程.eproj>\n")
        <<Str("  ecc toolchain --json\n")
        <<Str("  ecc add     <工程.eproj> <内置库名|支持库.fne|包装库.npk|模块.ec>\n")
@@ -93,15 +101,71 @@ void usage() {
        <<Str("  ecc tokens  <工程或源码> [--json]\n")
        <<Str("  ecc verify  <文件或目录> [--disk]\n")
        <<Str("  ecc library <支持库.fne|包装库.npk> [--types|--json]\n")
-       <<Str("  ecc check   <工程或源码>\n")
-       <<Str("  ecc ir      <工程或源码> [输出.ll]\n")
+       <<Str("  ecc check   <工程或源码> [--module 模块.ec]\n")
+       <<Str("  ecc ir      <工程或源码> [输出.ll] [--debug]\n")
        <<Str("  ecc object  <工程或源码> <程序.o> [--debug] [--module 模块.ec] [--replace-output]\n")
        <<Str("  ecc build   <工程或源码> <可执行文件> [--debug]\n")
-       <<Str("  ecc run     <工程或源码> [运行参数...]\n");
+       <<Str("  ecc run     <工程或源码> [-D名称[=值]] [-- 运行参数...]\n");
 }
-int run(QStringList args) {
-    if(args.size()<2 || args[1]=="--help") {usage();return 0;}
-    Str cmd=args[1],path=args.value(2),dest=args.value(3);
+struct Options {
+    Str path,dest;
+    MacroTarget target=MacroTarget::host();
+    QStringList definitions,modules,arguments;
+    bool console=false,module=false,json=false,types=false,scan=false,disk=false;
+    bool debug=false,replaceOutput=false;
+};
+Options parseOptions(const Str &cmd,const QStringList &args) {
+    Options opt;
+    int i=2;
+    auto value=[&](const Str &message) {
+        require(i<args.size() && !args[i].isEmpty() && !args[i].startsWith('-'),message);
+        return args.at(i++);
+    };
+    if(cmd!="macros" && cmd!="toolchain") opt.path=value("请指定输入文件或工程目录");
+    const bool emitFile=cmd=="ir" || cmd=="object" || cmd=="build";
+    const bool acceptsDest=emitFile || cmd=="import" || cmd=="export" || cmd=="add";
+    const bool acceptsDefines=emitFile || cmd=="run" || cmd=="check" || cmd=="export" ||
+                              cmd=="preprocess" || cmd=="inputs" || cmd=="targets" || cmd=="deps";
+    bool targetSet=false;
+    while(i<args.size()) {
+        const auto &arg=args.at(i++);
+        if(arg=="--target" || arg.startsWith("--target=")) {
+            require(cmd!="run","run 使用本机目标。如需将 --target 传给程序，请在它前面加上 --。");
+            require(cmd=="macros" || cmd=="preprocess" || cmd=="inputs",
+                    "仅宏预览和构建输入查询支持指定目标。编译使用本机目标，导出固定为 Windows x86。");
+            require(!targetSet,"请勿重复指定 --target");
+            opt.target=MacroTarget::parse(arg=="--target"?value("--target 需要平台和架构"):arg.mid(9));
+            targetSet=true;
+        } else if(acceptsDefines && arg.startsWith("-D")) {
+            opt.definitions<<(arg=="-D"?value("-D 需要宏名"):arg.mid(2));
+        } else if(cmd=="run") {
+            // After -- or the first program argument, never consume another compiler option.
+            opt.arguments=args.mid(arg=="--"?i:i-1);
+            break;
+        } else if(arg=="--module" && (cmd=="object" || cmd=="check")) {
+            opt.modules<<value("--module 需要 .ec 文件");
+        } else if(arg=="--module" && cmd=="new") opt.module=true;
+        else if(arg=="--console" && cmd=="new") opt.console=true;
+        else if(arg=="--types" && cmd=="library") opt.types=true;
+        else if(arg=="--json" && (cmd=="library" || cmd=="inputs" || cmd=="tokens" || cmd=="toolchain")) opt.json=true;
+        else if(arg=="--scan" && cmd=="inputs") opt.scan=true;
+        else if(arg=="--disk" && cmd=="verify") opt.disk=true;
+        else if(arg=="--debug" && emitFile) opt.debug=true;
+        else if(arg=="--replace-output" && (cmd=="object" || cmd=="export")) opt.replaceOutput=true;
+        else if(arg=="-o" && emitFile && opt.dest.isEmpty()) opt.dest=value("-o 需要输出路径");
+        else if(acceptsDest && opt.dest.isEmpty() && !arg.isEmpty() && !arg.startsWith('-')) opt.dest=arg;
+        else fail("ecc "+cmd+" 不支持此选项或多余参数 "+arg);
+    }
+    require(!opt.console || !opt.module,"新建工程只能选择 --console 或 --module 之一");
+    require(!opt.json || !opt.types,"请仅使用 --types 或 --json 之一");
+    if(acceptsDest && cmd!="ir") require(!opt.dest.isEmpty(),cmd=="add"?"请指定支持库或模块":"请指定输出路径");
+    return opt;
+}
+int run(const QStringList &args) {
+    if(args.size()<2 || args[1]=="--help" || args[1]=="-h") {usage();return 0;}
+    const auto &cmd=args[1];
+    const auto opt=parseOptions(cmd,args);
+    const auto &path=opt.path,&dest=opt.dest;
     if(cmd=="toolchain") {
         auto kit=toolchain(true);
         out<<Str::fromUtf8(dump({{"runtime",kit.runtime},{"libraries",List::fromStringList(kit.libraries)},
@@ -109,11 +173,15 @@ int run(QStringList args) {
                                   {"architecture",QSysInfo::buildCpuArchitecture()},{"bits",int(sizeof(void*)*8)}}));
         return 0;
     }
-    require(!path.isEmpty(),"请指定输入文件或工程目录");
-    if(cmd=="verify") return verify(path,args.contains("--disk"));
+    if(cmd=="macros") {
+        auto names=opt.target.builtins();
+        for(auto it=names.cbegin();it!=names.cend();++it) out<<it.key()<<"="<<it.value()<<"\n";
+        return 0;
+    }
+    if(cmd=="verify") return verify(path,opt.disk);
     if(cmd=="library") {
         auto lib=Library::fromFile(path);
-        if(args.contains("--json")) {
+        if(opt.json) {
             QSet<Str> names;
             for(auto &list:{lib.commands,lib.constants,lib.types}) for(auto &name:list) names.insert(name);
             for(auto &list:lib.props) for(auto &name:list) names.insert(name);
@@ -139,7 +207,7 @@ int run(QStringList args) {
         }
         out<<lib.caption<<" "<<lib.major<<"."<<lib.minor<<"  "<<lib.guid<<Qt::endl;
         out<<lib.types.size()<<Str(" 个类型  ")<<lib.commands.size()<<Str(" 个命令  ")<<lib.constants.size()<<Str(" 个常量\n");
-        if(args.contains("--types")) {
+        if(opt.types) {
             for(int i=0;i<lib.types.size();++i) {
                 out<<(i+1)<<"\t"<<lib.types[i]<<"\t"<<lib.members.value(i+1).size()<<"\t"
                    <<lib.props.value(i+1).join(" ")<<"\t"<<lib.events.value(i+1).join(" ")<<"\n";
@@ -148,33 +216,69 @@ int run(QStringList args) {
         return 0;
     }
     if(cmd=="new") {
-        require(args.size()<=4 && (dest.isEmpty() || dest=="--console" || dest=="--module"),
-                "新建工程可选择 --console 或 --module");
         auto name=QFileInfo(path).completeBaseName();
-        auto p=dest=="--module"?Project::createModule(name):Project::create(name,dest!="--console");
+        auto p=opt.module?Project::createModule(name):Project::create(name,!opt.console);
         p.write(path);
         out<<Str("已创建 ")<<path<<Qt::endl;
         return 0;
     }
     Stats stats;
     auto p=e::open(path,&stats);
+    if(!opt.definitions.isEmpty()) {
+        const auto existing=p.index.value("宏定义");
+        require(existing.isUndefined() || existing.isObject(),"工程的宏定义必须是 JSON 对象");
+        auto definitions=existing.toObject();
+        for(const auto &argument:opt.definitions) defineMacro(definitions,argument);
+        p.index["宏定义"]=definitions;
+    }
+    // CMake module targets can live outside the source tree. Bind
+    // their freshly built files for this invocation only.
+    for(const auto &file:opt.modules) {
+        auto deps=Dependencies::inspect(p);
+        auto name=QFileInfo(file).fileName();
+        bool bound=false;
+        for(int j=0;j<deps.items.size();++j) {
+            auto &d=deps.items[j];
+            if(d.kind!=DependencyKind::Module || !d.owner.isEmpty()) continue;
+            auto filename=Str(d.requested).replace('\\','/').section('/',-1);
+            if(filename.startsWith('$')) filename.remove(0,1);
+            if(filename.compare(name,Qt::CaseInsensitive)!=0) continue;
+            deps.locate(p,j,file);bound=true;break;
+        }
+        if(!bound) Dependencies::addModule(p,file);
+    }
+    if(QStringList{"build","run","object","check","ir"}.contains(cmd) &&
+       (legacyX86Blocks(p) || !p.index.value("模块").toArray().isEmpty())) {
+        auto deps=Dependencies::inspect(p);
+        if(deps.x86Blocks) err<<Str("提醒  ")<<deps.architectureNotice()<<Qt::endl;
+    }
+    if(cmd=="preprocess") {
+        auto selected=preprocess(p,opt.target,true);
+        for(auto &file:selected.editableSources()) {
+            auto text=utf8(selected.files[file]);
+            out<<text;
+            if(!text.endsWith('\n')) out<<"\n";
+        }
+        return 0;
+    }
     if(cmd=="cmake") {
-        require(args.size()==3,"用法  ecc cmake 工程.eproj");
         out<<Str("已创建 ")<<p.writeCMake(path)<<Qt::endl;
         return 0;
     }
     if(cmd=="inputs") {
-        auto inputs=Dependencies::inspect(p).inputs(p,path);
-        if(args.contains("--json"))
+        auto inputs=Dependencies::buildInputs(p,path,opt.target,opt.scan);
+        if(opt.json)
             out<<Str::fromUtf8(dump({{"inputs",List::fromStringList(inputs)},
                                      {"kind",p.index["类型"]=="易模块"?"module":"program"}}));
         else out<<inputs.join("\n")<<Qt::endl;
         return 0;
     }
     auto checkOutput=[&](bool managed) {
+        require(managed || !opt.replaceOutput,"--replace-output 仅可用于 .ec 模块或 .o、.obj 目标文件");
         if(!QFileInfo::exists(dest)) return;
-        require(managed && args.mid(4).contains("--replace-output"),"输出文件已存在 "+dest);
-        for(auto &input:Dependencies::inspect(p).inputs(p,path))
+        require(opt.replaceOutput,"输出文件已存在 "+dest);
+        auto active=preprocess(p,cmd=="export"?MacroTarget::legacy():MacroTarget::host());
+        for(auto &input:Dependencies::inspect(active).inputs(active,path))
             require(QFileInfo(dest)!=QFileInfo(input),"输出文件与工程输入冲突 "+dest);
     };
     if(cmd=="targets" || cmd=="deps") {
@@ -198,11 +302,11 @@ int run(QStringList args) {
             auto source=utf8(bytes);
             if(bytes.startsWith("\xef\xbb\xbf")) source.prepend(QChar(0xfeff));
             Lexer lexer(source);
-            if(!args.contains("--json")) out<<file<<"\n";
+            if(!opt.json) out<<file<<"\n";
             for(;;) {
                 auto t=lexer.next();
                 auto kind=Token::kindName(t.kind);
-                if(args.contains("--json")) {
+                if(opt.json) {
                     Json obj{{"file",file},{"kind",kind},{"raw",t.raw},{"spelling",t.spelling},
                              {"line",t.line},{"column",t.column},{"offset",t.offset},{"length",t.length},
                              {"byteOffset",t.byteOffset},{"byteLength",t.byteLength}};
@@ -222,35 +326,12 @@ int run(QStringList args) {
         compile(p,Output::Check);
         out<<Str("LLVM 校验通过")<<Qt::endl;
     } else if(cmd=="ir" || cmd=="object" || cmd=="build") {
-        // CMake module targets can live outside the source tree. Bind
-        // their freshly built files for this invocation only.
-        if(cmd=="object") for(int i=4;i<args.size();++i) {
-            if(args[i]!="--module") continue;
-            auto file=args.value(++i);
-            require(!file.isEmpty(),"--module 需要 .ec 文件");
-            auto deps=Dependencies::inspect(p);
-            auto name=QFileInfo(file).fileName();
-            bool bound=false;
-            for(int j=0;j<deps.items.size();++j) {
-                auto &d=deps.items[j];
-                if(d.kind!=DependencyKind::Module || !d.owner.isEmpty()) continue;
-                auto filename=Str(d.requested).replace('\\','/').section('/',-1);
-                if(filename.startsWith('$')) filename.remove(0,1);
-                if(filename.compare(name,Qt::CaseInsensitive)!=0) continue;
-                deps.locate(p,j,file);bound=true;break;
-            }
-            if(!bound) Dependencies::addModule(p,file);
-        }
-        bool debug=args.mid(3).contains("--debug");
-        if(dest=="--debug") dest=args.value(4);
-        if(cmd=="ir" && dest.isEmpty()) out<<Str::fromUtf8(compile(p,Output::IR,debug));
+        if(cmd=="ir" && dest.isEmpty()) out<<Str::fromUtf8(compile(p,Output::IR,opt.debug));
         else {
-            if(dest=="-o") dest=args.value(4);
-            require(!dest.isEmpty(),"请指定输出路径");
             auto ext=QFileInfo(dest).suffix().toLower();
             checkOutput(cmd=="object" && (ext=="o" || ext=="obj"));
-            if(cmd=="build") build(p,dest,debug);
-            else saveFile(dest,compile(p,cmd=="ir"?Output::IR:Output::Object,debug));
+            if(cmd=="build") build(p,dest,opt.debug);
+            else saveFile(dest,compile(p,cmd=="ir"?Output::IR:Output::Object,opt.debug));
             out<<Str("已生成 ")<<dest<<Qt::endl;
         }
     } else if(cmd=="run") {
@@ -268,7 +349,7 @@ int run(QStringList args) {
         auto env=QProcessEnvironment::systemEnvironment();
         env.insert("ECC_RUN_DIRECTORY",QFileInfo(path).absolutePath());
         process.setProcessEnvironment(env);
-        process.start(exe,args.mid(3));
+        process.start(exe,opt.arguments);
         if(!process.waitForStarted() || !process.waitForFinished(-1) || process.exitStatus()!=QProcess::NormalExit)
             fail("程序运行失败 "+process.errorString());
         return process.exitCode();
@@ -289,6 +370,7 @@ int run(QStringList args) {
         }
     } else if(cmd=="import") {
         require(path.endsWith(".e",Qt::CaseInsensitive)||path.endsWith(".ec",Qt::CaseInsensitive),"只能导入 .e 或 .ec 文件");
+        Dependencies::rebase(p,QFileInfo(dest).absolutePath());
         p.write(dest);
         out<<stats.summary()<<Str("\n已生成 ")<<dest<<Qt::endl;
     } else if(cmd=="export") {

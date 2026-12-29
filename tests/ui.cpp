@@ -40,6 +40,9 @@ class UiTest {
         expect("bq1.bt=scwhy(bjk1.nr)","标签1.标题 ＝ 生成问候语 (编辑框1.内容)");
         expect("for",".变量循环首 (1, , 1, )");
         expect("while",".判断循环首 ()");
+        expect("scope",".作用域");
+        expect("RAII(End())",".自动释放 (结束 ())");
+        expect("#if defined(WIN32)","#if defined(WIN32)");
         expect("counter",".计次循环首 (, )");
         expect("DoWhile",".循环判断首 ()");
         expect("if",".如果真 ()");
@@ -87,6 +90,388 @@ class UiTest {
         QByteArray png;QBuffer buffer(&png);buffer.open(QIODevice::WriteOnly);
         widget->grab().save(&buffer,"PNG");
         std::puts(png.toBase64().constData());std::fflush(stdout);
+    }
+    static void inheritedCompletion() {
+        Project p,module;
+        const Str file="本地.ecc";
+        p.add("源码",file,R"ecc(.程序集 入口
+.子程序 Read, 整数型
+.子程序 加入成员
+.子程序 外部
+.局部变量 x, cHiLd
+
+.类 Child, mID
+.子程序 内部
+.局部变量 x, CHILD
+
+)ecc");
+        p.add("源码","基类.ecc",R"ecc(.类 Base, moduleBASE
+.子程序 Read, 整数型, 公开
+.参数 来源, 文本型
+.子程序 Show, , 公开
+.类 Mid, bAse
+.子程序 SHOW, , 重写
+.类 后代, child
+.类 封闭, , 公开　FINAL
+.数据类型 记录
+)ecc");
+        module.add("源码","接口.ecc",".类 ModuleBase, , 公开\n.子程序 模块方法, , 公开\n");
+        Library core;coreSymbols(core);core.name="krnln";
+        CompletionIndex index;
+        index.reset(p,{core});
+        index.addModule(module,"外部.ec");
+        auto query=[&](const Str &s,int line=6,bool definition=false) {
+            return index.lookup(file,line,s,s.size(),true,definition);
+        };
+        auto external=query("x.READ",6,true).entries.value(0);
+        auto internal=query("read",10,true).entries.value(0);
+        check(external.file=="基类.ecc" && external.line==2 && internal.owner=="Base" &&
+              query("READ (",10).signature.contains("来源"),"大小写混用的跨文件继承、跳转和签名优先于同名全局函数");
+        auto fromModule=query("x.模块方法").entries.value(0);
+        check(fromModule.imported && fromModule.owner=="ModuleBase" && fromModule.unit=="外部.ec",
+              "从模块公开类继承方法");
+        check(query("x.show",6,true).entries.isEmpty() && query("x.show").entries.isEmpty() &&
+              query("x.show",10,true).entries.value(0).owner=="Mid","非公开重写遮蔽祖先的同名公开方法");
+        QSet<Str> bases;
+        for(const auto &entry:query(".类 CHILD, ",7).entries) bases<<entry.name;
+        check(bases==QSet<Str>{"Base","Mid","ModuleBase"},"基类栏排除自身、后代、终结类和非类类型");
+        check(query("加入成员").entries.value(0).category=="子程序" &&
+              query("KRNLN.jrcy").entries.value(0).name=="加入成员" &&
+              EditLanguage{&index,file,6}.format("krnln.jrcy").text=="krnln.加入成员 (, )" &&
+              query("krnln.加入成员 (").signature.contains("欲加入成员的数组变量"),
+              "系统核心支持库限定名、首拼和签名");
+        index.update(file,".程序集 入口\n.子程序 外部\n.局部变量 KrNlN, base\n");
+        check(query("krnln.read").entries.value(0).owner=="Base" && query("krnln.加入成员").entries.isEmpty(),
+              "同名变量优先于核心库限定名");
+    }
+    static void conditionalLibraryDialog() {
+        QTemporaryDir temp;
+        check(temp.isValid(),"条件支持库临时目录");
+        const auto file=temp.filePath("独立.ecc"),name=Str("分支接口");
+        const auto sdk=Str("installed/e/lib/BmpOperate.fne");
+        const auto location=temp.filePath("文件/分支接口.fne");
+        const bool localSdk=QFileInfo::exists(sdk);
+        if(localSdk) check(QDir().mkpath(temp.filePath("文件")) && QFile::copy(sdk,location),"准备待定位的接口");
+        saveFile(file,".版本 2\n#ifdef WIN32\n.支持库 分支接口\n#endif\n.程序集 检查\n.子程序 演示\n返回 ()\n");
+        Workbench w;
+        w.open(file,false);w.show();flush();
+        const auto start=w.project;
+        auto exercise=[&](bool locate) {
+            bool switched=false;
+            QTimer watchdog;
+            watchdog.setInterval(5000);
+            QObject::connect(&watchdog,&QTimer::timeout,&w,[]{
+                if(auto modal=qobject_cast<QDialog*>(QApplication::activeModalWidget())) modal->reject();
+            });
+            watchdog.start();
+            QTimer::singleShot(0,&w,[&] {
+                auto d=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!d) return;
+                auto selector=d->findChild<QComboBox*>("dependencyTarget");
+                auto table=d->findChild<QTreeWidget*>("references");
+                auto browse=d->findChild<QPushButton*>("locate");
+                if(!selector || !table || !browse) {d->reject();return;}
+                auto rows=[&]{return table->findItems(name,Qt::MatchExactly);};
+                auto host=selector->currentData().toString()==MacroTarget::host().name() && rows().isEmpty();
+                selector->setCurrentIndex(selector->findData(MacroTarget::legacy().name()));
+                switched=host && rows().size()==1 && table->currentItem()==rows().first() &&
+                         browse->isEnabled() && table->currentItem()->text(3).contains(name+".fne");
+                if(!switched || !locate) {d->reject();return;}
+                QTimer::singleShot(30,d,[&]{
+                    auto modal=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                    if(auto picker=qobject_cast<QFileDialog*>(modal)) {
+                        picker->setDirectory(QFileInfo(location).absolutePath());
+                        picker->selectFile(location);
+                        if(auto edit=picker->findChild<QLineEdit*>("fileNameEdit")) edit->setText(location);
+                        modal->accept();
+                    } else if(modal) modal->reject();
+                });
+                browse->click();
+                selector->setCurrentIndex(0);
+                switched&=rows().isEmpty();
+                d->accept();
+            });
+            w.manageDependencies();flush();
+            check(switched,"依赖管理可选择 Windows x86 并定位该分支的支持库，切回本机后仍隐藏");
+        };
+        exercise(false);
+        check(!w.modified && w.project.index==start.index && w.project.files==start.files,"取消跨目标定位不修改工程");
+        if(!localSdk) return;
+        exercise(true);
+        const auto libraries=w.project.paths("支持库");
+        check(w.modified && !w.canSaveSingleSource() && libraries.size()==1 &&
+              json(w.project.files.value(libraries.first()))["按源码引用"].toBool() &&
+              w.dependencies.nativeTargets()==allPlatforms() && w.dependencies.legacyErrors.isEmpty() &&
+              w.program->findItems(" （本机未启用）",Qt::MatchEndsWith|Qt::MatchRecursive).size()==1,
+              "单文件工程保存非本机库的位置，程序树标注未启用，原格式可以解析");
+        bool folderPrompt=false;
+        QTimer::singleShot(0,&w,[&]{
+            if(auto d=qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                folderPrompt=qobject_cast<QFileDialog*>(d)!=nullptr;
+                d->reject();
+            }
+        });
+        check(!w.save(false) && folderPrompt && w.modified && w.path==file &&
+              readFile(file)==start.files.first(),"取消另存工程时保留源码、依赖和编辑状态");
+    }
+    static void languageExtensions() {
+        QTemporaryDir temp;
+        check(temp.isValid(),"宏与类的临时工程");
+        auto entry=temp.filePath("编程.eproj");
+        auto p=Project::create("编程",false);
+        const auto file=p.editableSources().first();
+        const Str original=R"ecc(.版本 2
+.程序集 运行
+#define 数值 3
+.子程序 _启动子程序, 整数型
+#ifdef WIN32
+返回 (32)
+#elif WIN64
+返回 (64)
+#else
+返回 (数值)
+#endif
+#if 0
+.类 不可见类
+.支持库 无此库
+#endif
+.类 初代
+.子程序 过滤, 整数型, 公开
+.参数 a, 整数型
+返回 (a)
+.类 父类, 初代, 公开
+.构造
+
+.析构
+
+.子程序 获取, 文本型, 公开
+.参数 名字, 文本型, 参考 可空, 示例  ' 备注
+.参数 项目, 整数型, 数组
+返回 (名字)
+.子程序 过滤, 整数型, 公开 override final
+.参数 a, 整数型
+返回 (a)
+.类 不可继承类, , 公开 终结
+)ecc";
+        p.files[file]=original.toUtf8();
+        p.index["宏定义"]=Json{{"启用",true},{"未启用",false},{"系数",2}};
+        p.write(entry);
+        Workbench w;
+        w.setProject(Project::read(entry),entry);
+        w.resize(985,690);w.show();flush();
+        auto page=w.editor();
+        check(page && page->source()==original && w.symbols.excluded(file,13) &&
+              w.dependencies.problems().isEmpty(),"条件分支之外保持源码，跳过禁用的库");
+        auto uiFont=w.hint->font();
+        check(uiFont.families().contains("ECC Screen 12") && uiFont.pixelSize()==12 &&
+              !page->textEdit()->font().families().contains("ECC Screen 12"),"菜单提示的点阵字体与代码宋体分开");
+        auto command=Symbol::command(w.dependencies.items.first().library,52);
+        check(command.description().contains("通用型 (all)") && command.parameterHelp(0).contains("变量"),
+              "命令说明及参数提示包含 SDK 类型信息");
+        auto query=[&](const Str &s,int line=10) {return w.symbols.lookup(file,line,s,s.size(),true);};
+        auto contains=[&](const Str &s,const Str &name,int line=10) {
+            for(const auto &item:query(s,line).entries) if(item.name==name) return true;
+            return false;
+        };
+        check(contains("#ifdef WIN","WIN64") && contains("#ifdef WIN","WIN32") && contains("#如果定","如果定义") &&
+              contains("#if 数","数值") && !contains("#if 数","数值",3) && !contains(".局部变量 a, 不可","不可见类"),
+              "双语指令、内置宏、文件宏作用域和禁用分支补全");
+        check(contains(".子程序 测试, , 重","重写",26) && !contains(".子程序 测试, , 重","重写",4),
+              "仅在类方法声明中补全重写标记");
+        auto invoke=[&](const Str &action,std::function<void(QDialog*)> interact) {
+            auto a=w.findChild<QAction*>(action);
+            check(a && a->isEnabled(),"没有可用的菜单项 "+action);
+            bool opened=false;
+            QTimer::singleShot(0,&w,[&] {
+                if(auto d=qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                    opened=true;
+                    interact(d);
+                }
+            });
+            a->trigger();flush();
+            check(opened,"对话框未显示 "+action+"  "+w.log->toPlainText());
+        };
+        bool previewed=false;
+        invoke("macroSettings",[&](QDialog *d) {
+            auto platform=d->findChild<QComboBox*>("macroPlatform");
+            auto edit=d->findChild<QPlainTextEdit*>("macroDefinitions");
+            auto preview=d->findChild<QPlainTextEdit*>("macroPreview");
+            if(!platform || !edit || !preview) {d->reject();return;}
+            platform->setCurrentIndex(platform->findData("win32"));
+            previewed=preview->toPlainText().contains("返回 (32)") && !preview->toPlainText().contains("#ifdef");
+            platform->setCurrentIndex(platform->findData("Windows-x64"));
+            previewed&=preview->toPlainText().contains("返回 (64)") && !preview->toPlainText().contains("返回 (32)");
+            platform->setCurrentIndex(platform->findData("Linux-arm64"));
+            previewed&=preview->toPlainText().contains("返回 (3)") && !preview->toPlainText().contains("不可见类");
+            previewed&=edit->toPlainText().contains("启用=1") && edit->toPlainText().contains("未启用=0");
+            edit->appendPlainText("选项=7");
+            d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        check(previewed && w.modified && w.project.index["宏定义"].toObject()["选项"].toString()=="7" &&
+              contains("#ifdef 选","选项") && page->source()==original,"预览切换、工程宏应用及原稿保护");
+        check(query("#if 启用").entries.value(0).help=="1" && query("#if 未启用").entries.value(0).help=="0",
+              "逻辑型工程宏提示与宏预览一致");
+        bool validBases=false;
+        invoke("insertClass",[&](QDialog *d) {
+            auto name=d->findChild<QLineEdit*>("className");
+            auto base=d->findChild<QComboBox*>("baseClass");
+            auto lifetime=d->findChild<QCheckBox*>("classLifetime");
+            if(!name || !base || !lifetime) {d->reject();return;}
+            auto ok=d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            name->setText("初代");
+            validBases=!ok->isEnabled() && base->findText("不可继承类")==-1 && base->findText("不可见类")==-1 &&
+                       base->findText("父类")>=0;
+            for(auto value:{"整数型","字节集型","字体"}) {
+                name->setText(value);
+                validBases&=!ok->isEnabled();
+            }
+            name->setText("按钮");
+            validBases&=ok->isEnabled();
+            base->setCurrentText("父类");
+            name->setText("子类");
+            lifetime->setChecked(true);
+            if(ok->isEnabled()) ok->click();else d->reject();
+        });
+        auto derived=w.editor();
+        check(validBases && derived && derived!=page && derived->source().contains(".类 子类, 父类") &&
+              derived->source().contains(".构造") && derived->source().contains(".析构"),"类向导、过滤和构造析构");
+        auto initial=derived->source();
+        for(int n:{6,4}) {
+            derived->go(n);
+            derived->execute(Editor::InsertParameter);
+            check(derived->source()==initial,"构造和析构方法不允许插入参数");
+        }
+        derived->execute(Editor::InsertLocal);
+        check(derived->source().contains(".构造\n.局部变量"),"构造方法可声明局部变量");
+        derived->undo();
+        check(derived->source()==initial,"撤销构造方法中的局部变量");
+        derived->go(2);
+        bool picked=false;
+        invoke("overrideMethod",[&](QDialog *d) {
+            auto list=d->findChild<QListWidget*>("inheritedMethods");
+            picked=list && list->count()==1 && list->item(0)->text().contains("父类.获取");
+            d->accept();
+        });
+        auto result=derived->source();
+        check(picked && result.contains(".子程序 获取, 文本型, 公开 重写\n.参数 名字, 文本型, 参考 可空, 示例  ' 备注\n.参数 项目, 整数型, 数组\n"),
+              "继承向导跳过终结与生命周期方法，保留完整签名  "+result);
+        snapshot("class",derived);
+        derived->undo();flush();
+        check(derived->source()==initial,"重写方法作为一次编辑撤销");
+        derived->redo();flush();
+        check(derived->source()==result,"重做方法");
+        auto method=derived->textEdit()->document()->find(".子程序 获取").blockNumber()+1;
+        derived->go(method);
+        for(int i=0;i<5;++i) QTest::keyClick(derived->textEdit(),Qt::Key_Tab);
+        QTest::keyClick(derived->textEdit(),Qt::Key_Space);flush();
+        check(derived->source().contains("公开 重写 终结") && derived->source().contains("参考 可空, 示例"),
+              "类方法表格切换终结不破坏重写和参数标志  "+derived->source());
+        check(w.save(false),"保存带宏和新类的工程");
+        auto saved=Project::read(entry);
+        check(saved.index.value("宏定义").toObject()==Json{{"启用",true},{"未启用",false},{"系数",2},{"选项","7"}} &&
+              saved.files[file]==original.toUtf8() &&
+              Source::parse(preprocess(saved)).units.last().methods.last().sealed,"宏和类保存回工程后语法分析");
+        Str guarded="#if 1\n.类 可选类, 父类\n#else\n.类 其他类\n#endif\n";
+        auto guardedFile=Str("条件.ecc");
+        w.symbols.update(guardedFile,guarded);
+        Editor branch(guardedFile,guarded,&w.symbols);
+        branch.go(2);
+        branch.selectMethod("获取",{"文本型",{}},{},"公开 重写");
+        auto active=expandSource(branch.source(),guardedFile,{},MacroTarget::host(),true).text;
+        check(active.trimmed()==".类 可选类, 父类\n.子程序 获取, 文本型, 公开 重写" &&
+              branch.source().endsWith("#else\n.类 其他类\n#endif\n") &&
+              branch.textEdit()->textCursor().block().text().isEmpty(),
+              "插入的方法和待编辑的空行留在当前类所在的条件分支内  "+branch.source());
+    }
+    static void conditionalInput() {
+        const Str file="分支.ecc";
+        CompletionIndex symbols;
+        symbols.reset(Project{}, {});
+        auto checkPair=[&](const Str &opening,const Str &ending) {
+            const Str prefix=".版本 2\n.程序集 编程\n.子程序 演示\n";
+            auto original=prefix+opening;
+            Editor page(file,original,&symbols);
+            page.resize(560,350);
+            page.show();flush();
+            auto edit=page.textEdit();
+            edit->moveCursor(QTextCursor::End);
+            QTest::keyClick(edit,Qt::Key_Return);flush();
+            auto paired=page.source();
+            check(paired==original+"\n    \n"+ending+"\n" && edit->textCursor().blockNumber()==4,
+                  "条件编译与作用域回车配对、自动缩进  "+paired);
+            page.undo();flush();
+            check(page.source()==original,"一次撤销还原配对前文本");
+            page.redo();flush();page.go(4);
+            page.toggleFold();flush();
+            check(!edit->document()->findBlockByNumber(4).isVisible(),"可折叠条件编译与作用域");
+            page.toggleFold();flush();
+            edit->moveCursor(QTextCursor::EndOfBlock);
+            QTest::keyClick(edit,Qt::Key_Return);flush();
+            check(page.source().count(ending)==1,"有结束指令的情况下不重复补齐  "+page.source());
+        };
+        checkPair("#ifdef WIN64","#endif");
+        checkPair("＃如果定义 WIN32","＃如果结束");
+        checkPair(".作用域",".作用域结束");
+        auto typeCondition=[&](const Str &condition) {
+            const Str prefix=".程序集 入口\n.子程序 演示\n";
+            Editor input(file,prefix,&symbols);
+            input.resize(600,340);input.show();flush();
+            auto edit=input.textEdit();
+            edit->moveCursor(QTextCursor::End);
+            QTest::keyClicks(edit,condition);flush();
+            check(input.source()==prefix+condition,"键入宏指令时保留条件中的空格和注释  "+input.source());
+            QTest::keyClick(edit,Qt::Key_Return);flush();
+            check(input.source()==prefix+condition+"\n    \n#endif\n","逐字输入指令后自动配对和缩进  "+input.source());
+            input.undo();flush();
+            check(input.source()==prefix+condition,"逐字输入后仅撤销配对");
+        };
+        typeCondition("#ifdef WIN64");
+        typeCondition("#if defined(WIN32) && defined(X86)");
+        typeCondition("#if WIN32 || WIN64 ' WIN note");
+        const Str declarations="#if 标志\n.类 甲, 乙\n#else\n.程序集 丙\n#endif\n.子程序 取值, 整数型, 公开, 说明\n返回 (1)";
+        auto p=Project::create("条件",false);
+        auto switchBranch=[&](bool enabled) {
+            p.index["宏定义"]=Json{{"标志",enabled}};
+            p.files[p.editableSources().first()]=declarations.toUtf8();
+            symbols.reset(p,{});
+        };
+        switchBranch(true);
+        Editor owner(p.editableSources().first(),declarations,&symbols);
+        owner.resize(600,380);owner.show();flush();
+        auto hasClassColumns=[&] {
+            owner.go(6);
+            for(int i=0;i<5;++i) QTest::keyClick(owner.textEdit(),Qt::Key_Tab);
+            return owner.textEdit()->textCursor().blockNumber()==5;
+        };
+        check(hasClassColumns() && owner.currentUnit()=="甲","未启用的程序集不能去掉类的重写和终结列");
+        switchBranch(false);owner.refreshColors();flush();
+        check(!hasClassColumns() && owner.currentUnit()=="丙","改动工程宏时同步切换类和程序集表格");
+        switchBranch(true);owner.refreshColors();flush();
+        check(hasClassColumns() && owner.source()==declarations,"切回类声明表保留原始属性和备注");
+        const Str hiddenUnit=".类 容器\n#if 0\n.程序集 临时\n#endif\n.子程序 运行\n返回 ()";
+        symbols.update(file,hiddenUnit);
+        Editor folded(file,hiddenUnit,&symbols);
+        folded.go(1);folded.toggleFold();
+        check(!folded.textEdit()->document()->lastBlock().isVisible(),"未启用的程序集不会截断活动类的折叠范围");
+        Editor stops(file,".程序集 示例\n.子程序 测试\n#if 0\n返回 (1)\n#else\n返回 (0)\n#endif",&symbols);
+        for(int n:{3,4,5,7}) {stops.go(n);stops.toggleBreakpoint();}
+        check(stops.breakpoints().isEmpty(),"条件指令和不活动分支没有断点");
+        auto cursor=QTextCursor(stops.textEdit()->document()->findBlockByNumber(2));
+        cursor.movePosition(QTextCursor::EndOfBlock);
+        cursor.movePosition(QTextCursor::PreviousCharacter,QTextCursor::KeepAnchor);
+        cursor.insertText("1");
+        for(int n:{4,6}) {stops.go(n);stops.toggleBreakpoint();}
+        check(stops.breakpoints()==QSet<int>{4},"修改宏条件后立即切换可执行行");
+        stops.undo();stops.go(4);
+        check(!stops.executableLine() && stops.breakpoints()==QSet<int>{4},"暂时停用分支仍保留断点位置");
+        stops.redo();stops.go(4);
+        check(stops.executableLine()==4 && stops.breakpoints()==QSet<int>{4},"重启分支恢复断点");
+        const Str start=".程序集 编程\n.子程序 演示\n#if 0\n    .如果真 (真)\n    #else";
+        Editor page(file,start+"\n#endif\n",&symbols);
+        page.go(5);
+        page.textEdit()->moveCursor(QTextCursor::EndOfBlock);
+        QTest::keyClick(page.textEdit(),Qt::Key_Return);flush();
+        check(page.source().contains("\n#else\n    \n#endif"),"未启用分支的未闭合流程不影响后续分支缩进  "+page.source());
     }
     static void signatureTable() {
         const Str source=R"ecc(.版本 2
@@ -540,6 +925,13 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         close->trigger();flush();
         check(empty() && w.history.isEmpty() && w.breakpoints.isEmpty() && w.isVisible(),"关闭项目，保留 IDE 主窗口");
         check(drag(&w,{standalone}) && w.path==standalone && w.editor(),"关闭后可拖入单个源码文件");
+        w.setProject(w.project,w.path);
+        check(w.path==standalone && w.canSaveSingleSource(),"重载工程时保留传入的当前路径");
+        for(auto key:{"模块","宏定义","依赖位置"}) {
+            w.project.index[key]=Str(key)=="模块"?QJsonValue(List{"示例.ec"}):QJsonValue(Json{{"A","1"}});
+            check(!w.canSaveSingleSource(),Str("单文件另存为工程以保留")+key);
+            w.project.index.remove(key);
+        }
         w.editor()->textEdit()->appendPlainText("' 确认保存");
         respond(QDialogButtonBox::Save);
         close->trigger();flush();
@@ -736,7 +1128,134 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         check(initial==w.editor()->source(),"非调试状态 F10 删除行");
         w.hide();
     }
+    static void shortcutProfiles(const Str &path) {
+        Workbench w;
+        w.symbols.settings=EditorSettings{};
+        w.applyShortcuts();
+        w.open(path);w.show();flush();
+        auto key=[&](Qt::Key code,Qt::KeyboardModifiers modifiers=Qt::NoModifier) {
+            QApplication::setActiveWindow(&w);
+            auto target=w.editor()?static_cast<QWidget*>(w.editor()->textEdit()):static_cast<QWidget*>(w.designer());
+            check(target,"快捷键缺少活动页面");
+            target->setFocus();
+            QTest::keyClick(target,code,modifiers);
+            flush();
+        };
+        auto bindings=[&] {
+            QMap<Str,Str> names;
+            for(auto action:w.menuBar()->findChildren<QAction*>()) {
+                if(!action->isEnabled() || action->shortcutContext()!=Qt::WindowShortcut) continue;
+                for(auto shortcut:action->shortcuts()) {
+                    auto s=shortcut.toString(QKeySequence::PortableText);
+                    if(s.isEmpty()) continue;
+                    check(!names.contains(s),"重复快捷键 "+s+" "+names.value(s)+" "+action->text());
+                    names[s]=action->text();
+                }
+            }
+            return names;
+        };
+        auto classic=bindings();
+        check(w.symbols.settings.classicShortcuts && w.buildAction->shortcut()==QKeySequence("F7") &&
+              w.buildAction->shortcuts().contains(QKeySequence("Shift+F7")) &&
+              w.stepOverAction->shortcut()==QKeySequence("F8") && w.stopAction->shortcut()==QKeySequence("Ctrl+F5") &&
+              classic["Ctrl+F7"].contains("书签") && classic["Alt+4"].contains("组件箱") &&
+              classic["Ctrl+Shift+F"].contains("支持库"),"默认原版键位");
+#ifdef Q_OS_MACOS
+        if(!QCoreApplication::testAttribute(Qt::AA_MacDontSwapCtrlAndMeta))
+            check(classic["Meta+F7"]==classic["Ctrl+F7"] && classic["Meta+F6"]==classic["Ctrl+F6"],
+                  "macOS 原版同时接受物理 Control 和 Command");
+#endif
+        auto page=w.editor();
+        auto file=w.currentFile();
+        auto pos=page->source().indexOf("生成问候语");
+        check(pos>0,"测试用调用");
+        page->selectRange(pos+2,0);
+        key(Qt::Key_F1);
+        check(w.hint->toPlainText().contains("生成问候语"),"F1 显示当前命令的即时帮助");
+        key(Qt::Key_Q,Qt::ControlModifier);
+        check(!page->textEdit()->extraSelections().isEmpty(),"Ctrl+Q 高亮待查找单词");
+        key(Qt::Key_F6,Qt::ControlModifier);
+        check(page->bookmarkLines()==QList<int>{4},"Ctrl+F6 设置书签");
+        w.removePage(w.docs->currentIndex());w.activate("源码/问候语.ecc");flush();
+        bool jumped=false;
+        QTimer::singleShot(0,&w,[&] {
+            if(auto d=qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                jumped=d->objectName()=="bookmarks";
+                d->accept();
+            }
+        });
+        key(Qt::Key_F7,Qt::ControlModifier);
+        check(jumped && w.currentFile()==file && w.editor()->executableLine()==4 &&
+              w.editor()->bookmarkLines()==QList<int>{4},"Ctrl+F7 也能跳到已关闭页的书签");
+        bool searched=false;
+        QTimer::singleShot(0,&w,[&] {
+            if(auto d=qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                auto filter=d->findChild<QLineEdit*>();
+                searched=d->objectName()=="librarySearch" && filter;
+                if(filter) filter->setText("信息框");
+                d->accept();
+            }
+        });
+        key(Qt::Key_F,Qt::ControlModifier|Qt::ShiftModifier);
+        check(searched && w.libraries->currentItem() && w.libraries->currentItem()->text(0).contains("信息框"),
+              "Ctrl+Shift+F 在支持库中定位命令");
+        key(Qt::Key_3,Qt::AltModifier);
+        check(!w.leftPane->isVisible() && !w.outputPane->isVisible(),"Alt+3 同时隐藏工作夹与输出夹");
+        key(Qt::Key_3,Qt::AltModifier);
+        check(w.leftPane->isVisible() && w.outputPane->isVisible(),"Alt+3 同时显示工作夹与输出夹");
+        key(Qt::Key_U,Qt::ControlModifier);
+        auto d=w.designer();
+        check(d && w.previewAction->isEnabled(),"Ctrl+U 源码返回窗口");
+        auto before=d->data();
+        bool preview=false;
+        QTimer::singleShot(0,&w,[&] {
+            if(auto box=qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                preview=box->objectName()=="windowPreview" && box->findChild<QPushButton*>("按钮1");
+                box->reject();
+            }
+        });
+        key(Qt::Key_Return,Qt::ControlModifier);
+        check(preview && d->data()==before && !w.modified,"Ctrl+回车预览窗口不写回工程");
+        d->select(1);
+        int width=d->selected()["宽度"].toInt();
+        key(Qt::Key_Right,Qt::ShiftModifier);
+        check(d->selected()["宽度"]==width+1,"Shift+方向键调整大小");
+        key(Qt::Key_T,Qt::ControlModifier);
+        check(d->selectedIndex()==0 && d->selected()["名称"]=="标签1","Ctrl+T 置顶后仍选中原组件");
+        d->undo();d->undo();
+        check(d->data()==before,"置顶和调整尺寸能分别撤销");
+        key(Qt::Key_U,Qt::ControlModifier);
+        check(w.editor() && w.currentFile()==file && !w.previewAction->isEnabled(),"Ctrl+U 窗口返回源码");
+
+        w.symbols.settings.classicShortcuts=false;
+        w.applyShortcuts();
+        auto previous=bindings();
+        check(previous["F7"].contains("代码") && previous["Shift+F7"].contains("设计") &&
+              w.buildAction->shortcut()==QKeySequence("F8") && w.checkAction->shortcut()==QKeySequence("Ctrl+F7") &&
+              previous["Alt+3"].contains("组件箱") && previous["Ctrl+Shift+F"].contains("整体搜寻") &&
+              w.stepOverAction->shortcut()==QKeySequence("Ctrl+F10"),"切回原有 IDE 键位");
+        check(!previous.contains("Meta+F7"),"切换方案后没有残留的书签跳转");
+        key(Qt::Key_F7,Qt::ShiftModifier);
+        check(w.designer()==d,"原有 Shift+F7 查看设计");
+        key(Qt::Key_F7);
+        check(w.editor(),"原有 F7 查看代码");
+        bool options=false;
+        QTimer::singleShot(0,&w,[&] {
+            if(auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                auto choice=dialog->findChild<QComboBox*>("shortcutProfile");
+                options=choice && choice->count()==2 && choice->currentIndex()==1;
+                if(choice) choice->setCurrentIndex(0);
+                dialog->reject();
+            }
+        });
+        w.editorSettings();
+        check(options && !w.symbols.settings.classicShortcuts && w.buildAction->shortcut()==QKeySequence("F8"),
+              "取消系统配置保留键位");
+        w.hide();
+    }
     static void debugger(Workbench &w) {
+        w.symbols.settings.classicShortcuts=true;
+        w.applyShortcuts();
         auto paused=[&](int row,int depth) {
             QElapsedTimer timer;timer.start();
             while(!w.paused && w.stopAction->isEnabled() && timer.elapsed()<15000) QTest::qWait(10);
@@ -770,21 +1289,74 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         w.runAction->trigger();paused(6,1);
         check(w.currentFile()==main && w.watches->topLevelItem(0)->text(1)=="5" &&
               w.variables->topLevelItem(0)->childCount()==5,"暂停时可查看整数数组及监视项");
-        QTest::keyClick(w.editor()->textEdit(),Qt::Key_F11);paused(7,2);
-        check(w.currentFile()==other && w.calls->topLevelItem(0)->text(0)=="求和","F11 跨文件进入子程序");
+        QTest::keyClick(w.editor()->textEdit(),Qt::Key_F8,Qt::ShiftModifier);paused(7,2);
+        check(w.currentFile()==other && w.calls->topLevelItem(0)->text(0)=="求和","Shift+F8 跨文件进入子程序");
         w.calls->setCurrentItem(w.calls->topLevelItem(1));flush();
         check(w.currentFile()==main && w.variables->topLevelItemCount()==1,"切换到调用方的变量和位置");
-        w.calls->setCurrentItem(w.calls->topLevelItem(0));flush();
-        check(w.currentFile()==other && w.variables->topLevelItemCount()==3,"返回当前执行位置");
+        QTest::keyClick(w.editor()->textEdit(),Qt::Key_Period,Qt::ControlModifier);flush();
+        check(w.currentFile()==other && w.variables->topLevelItemCount()==3,"Ctrl+. 返回当前执行位置");
         QTest::keyClick(w.editor()->textEdit(),Qt::Key_F10);paused(8,2);
         check(w.watches->topLevelItem(1)->text(1)=="0","单步前的监视值");
-        w.stepOverAction->trigger();paused(9,2);
+        QTest::keyClick(w.editor()->textEdit(),Qt::Key_F8);paused(9,2);
         check(w.watches->topLevelItem(1)->text(1)=="2","单步后刷新监视值");
         check(w.calls->topLevelItem(0)->text(3)=="8" && w.statusBar()->currentMessage().contains("第 8 行"),
               "表格视图中的调试行号不包含已隐藏的版本声明");
-        w.stepOutAction->trigger();paused(7,1);
+        w.editor()->go(8);
+        QTimer::singleShot(0,&w,[&] {
+            if(auto dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                dialog->setTextValue("下标 ＝ 3 且 数列[下标] ＝ 5");dialog->accept();
+            }
+        });
+        QTest::keyClick(w.editor()->textEdit(),Qt::Key_F9,Qt::ControlModifier);flush();
+        check(w.editor()->breakpointConditions().contains(8),"Ctrl+F9 设置条件断点");
+        w.runAction->trigger();paused(8,2);
+        check(w.watches->topLevelItem(1)->text(1)=="5","跳过不符合条件的断点");
+        QApplication::setActiveWindow(&w);
+        QTest::keyClick(w.editor()->textEdit(),Qt::Key_F9);
+        w.editor()->go(9);
+        QTest::keyClick(w.editor()->textEdit(),Qt::Key_F8,Qt::ControlModifier);paused(9,2);
+        check(w.watches->topLevelItem(1)->text(1)=="10" && w.editor()->breakpoints().isEmpty() &&
+              !w.runToLine && w.statusBar()->currentMessage().contains("执行到光标处"),"Ctrl+F8 临时运行到光标");
+        QTest::keyClick(w.editor()->textEdit(),Qt::Key_F8,Qt::ControlModifier|Qt::ShiftModifier);paused(7,1);
         w.runAction->trigger();finish();
         check(w.log->toPlainText().contains("合计为 28") && !w.modified,"运行到返回后继续执行");
+        auto resources=Project::create("自动清理",false);
+        const auto entry=resources.editableSources().first();
+        resources.files[entry]=R"ecc(.版本 2
+.全局变量 全局资源, 记录
+.程序集 主程序
+.子程序 _启动子程序, 整数型
+.局部变量 局部资源, 记录
+.作用域
+.自动释放 (调试输出 (“完成清理”))
+#if 0
+调试输出 (“跳过”)
+#endif
+返回 (0)
+.作用域结束
+)ecc";
+        auto cleanup=Str("源码/记录.ecc");
+        resources.add("源码",cleanup,".版本 2\n.类 记录\n.析构\n调试输出 (“析构”)\n");
+        w.setProject(resources,{});flush();
+        w.activate(entry,6);
+        auto start=w.editor();
+        for(int row:{6,8,9,10,12}) {start->go(row);start->toggleBreakpoint();}
+        check(start->breakpoints().isEmpty(),"作用域标记、宏指令和未启用分支不可设置断点");
+        for(int row:{7,11}) {start->go(row);start->toggleBreakpoint();}
+        w.activate(cleanup,4);w.editor()->toggleBreakpoint();
+        w.runAction->trigger();paused(11,1);
+        check(w.currentFile()==entry,"跨文件类清理的返回值先求值");
+        for(QTreeWidgetItemIterator it(w.variables);*it;++it)
+            check(!(*it)->text(0).startsWith("__ecc_返回值"),"隐藏自动清理使用的临时变量");
+        w.runAction->trigger();paused(7,1);
+        w.runAction->trigger();paused(4,2);
+        check(w.currentFile()==cleanup && w.calls->topLevelItem(1)->text(0)=="_启动子程序",
+              "局部析构断点保留调用方，返回行不重复触发");
+        w.runAction->trigger();paused(4,1);
+        check(w.currentFile()==cleanup,"全局析构前调试会话仍可用");
+        w.runAction->trigger();finish();
+        check(w.log->toPlainText().contains("完成清理") && !w.log->toPlainText().contains("跳过"),
+              "自动清理和预处理后的实际运行结果");
         auto p=Project::create("断点测试",false);
         p.files[p.paths("源码").first()]=R"ecc(.版本 2
 .全局变量 次数, 整数型
@@ -894,13 +1466,87 @@ public:
         click("cmakeRun");log=finish();
         check(log.contains("和是 28") && !w.modified,"自动保存后重新构建\n"+log);
         c=w.editor()->textEdit()->document()->find("返回 (0)");
+        c.insertText("返回 (CMAKE_STATUS)");
+        saveFile(file,text+"\ntarget_compile_definitions(app PRIVATE CMAKE_STATUS=0)\n");
+        w.checkAction->trigger();log=finish();
+        check(log.contains("app_ecc_check") && log.contains("退出码 0") && !log.contains("正在运行") && !w.modified,
+              "勾选 CMake 后检查程序应使用目标宏且不启动程序\n"+log);
+
+        saveFile(file,text+R"cmake(
+easy_add_executable(other PROJECT "循环求和.eproj")
+target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
+)cmake");
+        QTimer choose;
+        bool offered=false;
+        QObject::connect(&choose,&QTimer::timeout,&w,[&] {
+            auto dialog=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            if(!dialog || dialog->objectName()!="cmakeSelectTarget") return;
+            auto names=dialog->comboBoxItems();
+            offered=names.contains("app") && names.contains("other");
+            dialog->setTextValue("other");dialog->accept();
+        });
+        choose.start(10);
+        click("cmakeCheck");log=finish();
+        choose.stop();
+        check(offered && w.cmake.target=="other" && w.cmake.explicitTarget &&
+              log.contains("other_ecc_check") && log.contains("退出码 0"),"同一工程的多个目标应由用户选择\n"+log);
+
+        auto elsewhere=QFileInfo(path).absolutePath()+"/其他/其他.eproj";
+        p.write(elsewhere);
+        saveFile(file,text+"\neasy_add_executable(other PROJECT \"其他/其他.eproj\")\n");
+        click("cmakeRun");log=finish();
+        check(!log.contains("正在运行") && !w.debugSocket && log.contains("属于其他工程"),
+              "同名目标改指其他工程后不得沿用旧选择运行\n"+log);
+        auto settings=[&](const Str &source,const Str &name) {
+            bool changed=false;
+            QTimer::singleShot(0,&w,[&] {
+                auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!dialog) return;
+                auto root=dialog->findChild<QLineEdit*>("cmakeSource");
+                auto target=dialog->findChild<QComboBox*>("cmakeTarget");
+                if(root && target) {
+                    if(!source.isEmpty()) root->setText(source);
+                    if(!name.isEmpty()) target->setCurrentText(name);
+                    changed=true;
+                }
+                dialog->accept();
+            });
+            click("cmakeSettings");
+            check(changed,"修改 CMake 源码目录或目标");
+        };
+        auto foreign=p.writeCMake(elsewhere);
+        saveFile(foreign,readFile(foreign)+"\nadd_custom_target(prepare COMMAND \"${CMAKE_COMMAND}\" -E echo CUSTOM_READY)\n");
+        settings(QFileInfo(elsewhere).absolutePath(),{});
+        click("cmakeBuild");log=finish();
+        check(w.cmake.target.isEmpty() && !log.contains("正在构建") && !w.cmake.explicitTarget,
+              "更换源码目录后无匹配项不得默认构建所有目标\n"+log);
+        settings({},"prepare");
+        click("cmakeBuild");log=finish();
+        check(log.contains("CUSTOM_READY") && log.contains("退出码 0"),"显式指定自定义目标可构建\n"+log);
+        click("cmakeCheck");log=finish();
+        check(!log.contains("CUSTOM_READY") && !log.contains("正在检查"),"检查不能执行任意自定义目标");
+        settings(QFileInfo(path).absolutePath(),{});
+        saveFile(file,text);
+        c=w.editor()->textEdit()->document()->find("返回 (CMAKE_STATUS)");
         c.insertText("返回 (错误的变量)");
         click("cmakeRun");log=finish();
         check(log.contains("失败") && !log.contains("正在运行") && !w.debugSocket,"构建失败不得运行旧产物\n"+log);
         w.closeProject();
         check(!w.cmakeMenu->isEnabled() && w.cmake.targets.isEmpty() && !w.useCMake->isChecked(),"关闭工程重置 CMake 会话");
         w.open(path);
-        check(w.process.state()==QProcess::NotRunning && w.cmake.targets.isEmpty(),"重开工程不执行 CMake 脚本");
+        check(w.process.state()==QProcess::NotRunning && w.cmake.targets.isEmpty() &&
+              w.cmake.entries.isEmpty() && w.cmake.target.isEmpty() && !w.cmake.explicitTarget,
+              "重开工程不执行 CMake 脚本，也不继承目标");
+        auto mod=Project::createModule("校验");
+        mod.files[mod.paths("源码").first()]=".版本 2\n.程序集 工具\n.子程序 数据, 整数型, 公开\n返回 (MODULE_STATUS)\n";
+        auto module=folder.filePath("模块/校验.eproj");
+        mod.write(module);
+        auto script=mod.writeCMake(module);
+        saveFile(script,readFile(script)+"\nset_property(TARGET module APPEND PROPERTY COMPILE_DEFINITIONS MODULE_STATUS=5)\n");
+        w.open(module);w.cmake.generator=generator;
+        click("cmakeCheck");log=finish();
+        check(log.contains("退出码 0") && QFileInfo::exists(w.cmake.build+"/modules/Debug/校验.ec") &&
+              !log.contains("正在运行"),"易模块检查应使用对应配置的导出目标\n"+log);
         w.close();
     }
     static void openOnly(const Str &path,bool prompt) {
@@ -997,6 +1643,7 @@ public:
               tree.nodes[2].page==1 && tree.nodes[1].active && !tree.nodes[2].active &&
               encodeLegacy(decoded,libraryPath())==nested,"页号、父子关系和旧格式往返");
         pages.close();
+        shortcutProfiles(path);
         projectLifecycle(path,temp.path());
         unitNavigation();
         mouseNavigation(path);
@@ -1046,6 +1693,10 @@ public:
         check(w.path==path && !w.modified && w.editor(),"切换回工程文件");
         auto editor=w.editor();
         inputLanguage(w.symbols,w.currentFile());
+        inheritedCompletion();
+        languageExtensions();
+        conditionalLibraryDialog();
+        conditionalInput();
         signatureTable();
         flowDrawing(w.symbols,w.currentFile());
         classicInput(w.symbols,w.currentFile());

@@ -241,7 +241,7 @@ Line splitLine(const Str &source,int n,const Str &file) {
     }
     return fromTokens(std::move(list),n,file);
 }
-QVector<Line> sourceLines(const Str &source,const Str &file) {
+QVector<Line> sourceLines(const Str &source,const Str &file,const QVector<int> &originalLines) {
     Lexer lexer(source);
     QVector<Line> lines;
     QVector<Token> tokens;
@@ -249,7 +249,7 @@ QVector<Line> sourceLines(const Str &source,const Str &file) {
         auto t=lexer.next();
         if(t.kind==K::Newline || t.kind==K::End) {
             if(t.kind==K::Newline || !tokens.isEmpty())
-                lines.append(fromTokens(std::move(tokens),t.line,file));
+                lines.append(fromTokens(std::move(tokens),originalLines.value(t.line-1,t.line),file));
             if(t.kind==K::End) return lines;
             tokens.clear();
         } else tokens.append(std::move(t));
@@ -259,15 +259,18 @@ Str declaration(const Str &tag, QStringList fields) {
     while(!fields.isEmpty() && fields.last().isEmpty()) fields.removeLast();
     return "."+tag+(fields.isEmpty()?Str{}:" "+fields.join(", "));
 }
-Source Source::parse(const Project &p) {
+Source Source::parse(const Project &p,const QMap<Str,QVector<int>> &originalLines) {
     Source out;
     const QStringList global{"全局变量","数据类型","成员","DLL命令","外部命令","常量","图片","声音","长文本","外部文件"};
     for(auto &file:p.paths("源码")) {
         Unit *unit=nullptr;
         Method *method=nullptr;
         bool dll=false;
-        for(auto &line:sourceLines(utf8(p.files.value(file)),file)) {
+        for(auto &line:sourceLines(utf8(p.files.value(file)),file,originalLines.value(file))) {
             auto tag=line.directive;
+            // The editable line retains its exact spelling. Contracts, native
+            // calls and old-format parameter records share normalized flags.
+            if(tag=="参数" && line.fields.size()>2) line.fields[2].replace("传址","参考");
             if(tag=="版本" || tag=="支持库") {
                 if(tag=="版本" && line.fields.first()!="2") line.error("当前仅支持 .版本 2");
                 continue;
@@ -280,7 +283,7 @@ Source Source::parse(const Project &p) {
             } else if(tag=="程序集变量" || tag=="类变量") {
                 if(!unit || method) line.error("程序集变量须声明在子程序之前");
                 unit->fields.append(line);
-            } else if(tag=="子程序") {
+            } else if(tag=="子程序" || !lifecycleName(tag).isEmpty()) {
                 if(!unit) line.error("请先声明程序集");
                 unit->methods.append(Method{line,{},{},{}});
                 method=&unit->methods.last();
@@ -298,6 +301,8 @@ Source Source::parse(const Project &p) {
             else if(!line.text.isEmpty()) line.error("无法识别的声明 "+line.text);
         }
     }
+    out.lowerClassExtensions();
+    out.checkClassContracts(!p.index["模块"].toArray().isEmpty());
     return out;
 }
 } // namespace e

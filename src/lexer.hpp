@@ -8,7 +8,7 @@ enum class TokenKind {
     End, Invalid, Space, Newline, Comment, Directive,
     Identifier, Number, Text, Boolean, Date, Operator,
     LeftParen, RightParen, LeftBracket, RightBracket, LeftBrace, RightBrace,
-    Comma, Dot, Hash, Ampersand, Other
+    Comma, Dot, Hash, Ampersand, Other, Preprocessor
 };
 
 struct Token {
@@ -23,6 +23,7 @@ struct Token {
     static Str kindName(TokenKind kind);
 };
 
+const QMap<Str,Str> &preprocessorKeywords();
 class Lexer {
     Str source;
     int pos=0, row=1, begin=0, byte=0;

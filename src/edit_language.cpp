@@ -5,11 +5,11 @@ namespace {
 using K=TokenKind;
 const QMap<Str,Str> pairs{
     {"如果","如果结束"},{"如果真","如果真结束"},{"判断开始","判断结束"},
-    {"计次循环首","计次循环尾"},{"变量循环首","变量循环尾"},
+    {"计次循环首","计次循环尾"},{"变量循环首","变量循环尾"},{"作用域","作用域结束"},
     {"判断循环首","判断循环尾"},{"循环判断首","循环判断尾"}
 };
 bool isSimple(const Str &name) {
-    return name=="否则" || name=="默认" || name=="判断结束" || name=="如果结束" || name=="如果真结束";
+    return name=="作用域" || name=="作用域结束" || name=="否则" || name=="默认" || name=="判断结束" || name=="如果结束" || name=="如果真结束";
 }
 void fill(Expr &x,const EditLanguage &language,const Str &source,int depth=0) {
     require(depth<128,"命令嵌套过深");
@@ -27,7 +27,7 @@ void fill(Expr &x,const EditLanguage &language,const Str &source,int depth=0) {
 }
 Str EditLanguage::closing(const Str &tag) {return pairs.value(tag);}
 bool EditLanguage::flow(const Str &tag) {
-    return pairs.contains(tag) || pairs.values().contains(tag) || tag=="判断" || tag=="否则" || tag=="默认";
+    return tag=="自动释放" || tag.compare("RAII",Qt::CaseInsensitive)==0 || pairs.contains(tag) || pairs.values().contains(tag) || tag=="判断" || tag=="否则" || tag=="默认";
 }
 
 FormattedLine EditLanguage::format(const Str &input,bool fragment,int precedence) const {
@@ -42,6 +42,7 @@ FormattedLine EditLanguage::format(const Str &input,bool fragment,int precedence
         for(int i=0;i<tokens.size();++i) {
             const auto &t=tokens[i];
             if(t.kind==K::End) break;
+            if(t.kind==K::Preprocessor) return result;
             if(t.kind==K::Newline || t.kind==K::Invalid) {
                 result.error="语句未完成，请检查括号或引号。";
                 return result;
@@ -129,8 +130,7 @@ QVector<Argument> EditLanguage::arguments(const Str &text,bool statement) const 
             arg.name=parameter.section(' ',0,0).remove('[').remove(']');
             if(arg.name.isEmpty()) arg.name=(root.kind==Expr::Array?"成员":"参数")+Str::number(i+1);
             arg.hint=command.name+"    第 "+Str::number(i+1)+" 个参数    "+parameter;
-            auto note=command.notes.value(command.variadic?qMin(i,command.args.size()-1):i);
-            if(note.isEmpty()) note=command.help;
+            auto note=command.parameterHelp(i);
             if(!note.isEmpty()) arg.hint+="\n"+note;
             if(command.variadic && i>=command.args.size()-1) {
                 arg.minimum=qMax(1,command.args.size());

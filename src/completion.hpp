@@ -1,10 +1,12 @@
 #pragma once
 #include "syntax.hpp"
+#include "preprocessor.hpp"
 
 namespace e::ide {
 struct EditorSettings {
     enum Input {Pinyin,DoublePinyin,English};
     Input mode=Pinyin;
+    bool classicShortcuts=true;
     bool southern=true,automatic=true,syntax=true;
     bool lineNumbers=true,flowLines=true,argumentLines=true,argumentNames=true;
     int lineGap=4,clipboardLimit=6;
@@ -18,8 +20,14 @@ struct Symbol {
     int line=0;
     bool callable=false,visible=true,variadic=false,imported=false;
     QStringList args,notes;
+    Str modifiers;
+    QStringList paramDeclarations;
     QMap<int,Str> defaults;
+    std::optional<Library::Signature::Abi> abi;
+    static Symbol command(const Library &library,int id,const Str &owner={});
+    bool isFinal() const;
     Str parameter(int index) const;
+    Str parameterHelp(int index) const;
     Str description() const;
 };
 struct Suggestions {
@@ -32,6 +40,10 @@ class CompletionIndex {
     QVector<Symbol> sdk,forms,available;
     QHash<Str,QVector<int>> byOwner;
     QMap<Str,QVector<Symbol>> sources;
+    Json definitions;
+    QMap<Str,QSet<int>> inactive;
+    QMap<Str,QVector<MacroChange>> macroChanges;
+    QMap<Str,Symbol> macros(const Str &file,int line) const;
     QMap<Str,Str> windowUnits;
     QSet<Str> windowTypes,libraryCommands;
     QMap<int,Symbol> operators;
@@ -39,8 +51,14 @@ class CompletionIndex {
 public:
     EditorSettings settings;
     void reset(const Project &p,const QVector<Library> &libs);
-    void update(const Str &file,const Str &text);
+    bool update(const Str &file,const Str &text);
+    bool excluded(const Str &file,int line) const {
+        auto it=inactive.constFind(file);
+        return it!=inactive.cend() && it->contains(line);
+    }
+    bool conditional(const Str &file) const {return inactive.contains(file);}
     QVector<Symbol> fileSymbols(const Str &file) const {return sources.value(file);}
+    QVector<Symbol> classDeclarations() const;
     void updateForms(const Project &p);
     QVector<Symbol> addModule(const Project &p,const Str &module,bool savedInterface=false);
     Suggestions lookup(const Str &file,int line,const Str &text,int column,bool force=false,

@@ -1,13 +1,14 @@
 #include "completion.hpp"
 #include "dependencies.hpp"
 #include "libs/pinyin.hpp"
+#include <QRegularExpression>
 #include <algorithm>
 
 namespace e::ide {
 namespace {
 using K=TokenKind;
-const QStringList declarations=Str("版本 支持库 程序集 类 程序集变量 类变量 子程序 参数 局部变量 全局变量 数据类型 成员 DLL命令 外部命令 常量 图片 声音 长文本 外部文件").split(' ');
-const QStringList controlFlow=Str("如果 如果真 如果结束 如果真结束 否则 判断开始 判断 默认 判断结束 计次循环首 计次循环尾 变量循环首 变量循环尾 判断循环首 判断循环尾 循环判断首 循环判断尾").split(' ');
+const QStringList declarations=Str("版本 支持库 程序集 类 程序集变量 类变量 子程序 构造 析构 参数 局部变量 全局变量 数据类型 成员 DLL命令 外部命令 常量 图片 声音 长文本 外部文件").split(' ');
+const QStringList controlFlow=Str("如果 如果真 如果结束 如果真结束 否则 判断开始 判断 默认 判断结束 计次循环首 计次循环尾 变量循环首 变量循环尾 判断循环首 判断循环尾 循环判断首 循环判断尾 作用域 作用域结束 自动释放").split(' ');
 const QStringList typeFields=Str("参数 成员 程序集变量 类变量 子程序 DLL命令 外部命令 局部变量 全局变量 类").split(' ');
 const QStringList primitives=Str("整数型 字节型 短整数型 长整数型 小数型 双精度小数型 逻辑型 文本型 字节集 日期时间型 子程序指针").split(' ');
 const QStringList constants=Str("常量 图片 声音 外部文件 长文本").split(' ');
@@ -50,10 +51,85 @@ int priority(const Symbol &s,int spelling,int distance) {
     if((spelling==1 || spelling==2) && (s.category=="逻辑值" || s.category=="流程控制")) score-=1000;
     return score;
 }
-Symbol commandSymbol(const Library &lib,int id,const Str &owner={}) {
+bool isCommand(const Symbol &s) {
+    return s.category=="命令" || (s.category=="流程控制" && s.callable && !s.unit.isEmpty());
+}
+// Keep the short completion signature separately. The library pane, F1 and
+// expanded arguments share the SDK's parameter and platform descriptions.
+Str commandHelp(const Symbol &s,int active=-1) {
+    static const QMap<Str,Str> aliases{
+        {"通用型","all"},{"字节型","byte"},{"短整数型","short"},{"整数型","int"},
+        {"长整数型","int64"},{"小数型","float"},{"双精度小数型","double"},
+        {"逻辑型","bool"},{"文本型","text"},{"日期时间型","DateTime"},{"子程序指针","SubPtr"}
+    };
+    QStringList args,details;
+    int start=active<0?0:s.variadic?qMin(active,s.args.size()-1):active;
+    for(int i=qMax(start,0);i<s.args.size();++i) {
+        auto arg=s.args.at(i);
+        bool optional=arg.startsWith('[') && arg.endsWith(']');
+        if(optional) arg=arg.mid(1,arg.size()-2);
+        auto fields=arg.section(" ＝ ",0,0).split(' ');
+        auto name=fields.value(0),type=fields.value(1);
+        // ARG_INFO.m_dwState distinguishes a writable array from array data.
+        // Native signatures and saved interfaces can lack this SDK metadata.
+        Str mode;
+        Id flags=0;
+        if(s.abi && i<s.abi->parameters.size()) {
+            flags=s.abi->parameters[i].flags;
+            if(flags&16) mode="变量/变量数组";
+            else if(flags&8) mode="变量数组";
+            else if(flags&4) mode="变量";
+            else if(flags&32) mode="数组";
+        } else {
+            if(fields.contains("参考")) mode="变量";
+            if(fields.contains("数组")) mode+="数组";
+        }
+        if(active<0) {
+            auto label=type+mode+" "+name;
+            if(s.defaults.contains(i)) label+=" ＝ "+s.defaults.value(i);
+            args<<(optional?"["+label+"]":label);
+        }
+        auto alias=aliases.value(type);
+        if(!alias.isEmpty()) type+=" ("+alias+")";
+        Str text="参数<"+Str::number(active<0?i+1:active+1)+">的名称为“"+name+"”";
+        if(!type.isEmpty()) text+="，类型为“"+type+"”";
+        if(!mode.isEmpty()) text+="，要求提供"+mode.replace('/',"或");
+        else if(flags&64) text+="，可以提供数组或非数组数据";
+        else if(flags&512) text+="，可以提供单一变量、立即数或命令返回值";
+        if(s.defaults.contains(i)) text+="，默认值为"+s.defaults.value(i);
+        else if(optional) text+="，可以省略";
+        if(s.variadic && i==s.args.size()-1) text+="，可重复提供";
+        text+="。";
+        auto note=s.notes.value(i).trimmed();
+        if(!note.isEmpty()) text+=note;
+        else if(active>=0 && !s.help.isEmpty()) text+="\n"+s.help.trimmed();
+        if(active>=0) return text;
+        details<<text;
+    }
+    if(active>=0) return s.help;
+    if(s.variadic) args<<"…";
+    Str doc=s.name+" （"+args.join("，")+"）";
+    if(!s.type.isEmpty()) doc+="    返回"+s.type;
+    if(!s.english.isEmpty()) doc+="    "+s.english;
+    if(!s.owner.isEmpty()) doc+="    "+s.owner;
+    if(!s.unit.isEmpty()) doc+="    "+s.unit;
+    if(!s.help.isEmpty()) details.prepend(s.help.trimmed());
+    if(!details.isEmpty()) doc+="\n\n"+details.join('\n');
+    if(s.abi) {
+        // CMD_INFO describes the original library, not the native port.
+        QStringList platforms;
+        if(s.abi->flags&0x8000) platforms<<"Windows";
+        if(s.abi->flags&0x4000) platforms<<"Linux";
+        if(s.abi->flags&0x2000) platforms<<"Unix";
+        if(!platforms.isEmpty()) doc+="\n\n原版适用系统    "+platforms.join("、");
+    }
+    return doc;
+}
+}
+Symbol Symbol::command(const Library &lib,int id,const Str &owner) {
     auto sig=lib.signatures.value(id);
     auto s=make(lib.commands.value(id),"命令",sig.result,owner);
-    s.english=sig.english;s.notes=sig.notes;
+    s.english=sig.english;s.notes=sig.notes;s.abi=sig.abi;
     s.callable=true;s.args=sig.args;s.variadic=sig.variadic;
     for(auto it=sig.defaults.cbegin();it!=sig.defaults.cend();++it) {
         if(it.key()<0 || it.key()>=s.args.size()) continue;
@@ -66,6 +142,7 @@ Symbol commandSymbol(const Library &lib,int id,const Str &owner={}) {
     s.help=lib.help.value(id);s.unit=lib.caption;
     return s;
 }
+namespace {
 Str signature(const Symbol &s,int active=-1) {
     auto args=s.args;
     if(s.variadic) args<<"…";
@@ -76,11 +153,23 @@ Str signature(const Symbol &s,int active=-1) {
     return result;
 }
 }
+bool Symbol::isFinal() const {
+    static const QRegularExpression finalPattern("(?:^|[\\s|、])(?:终结|密封|final)(?=$|[\\s|、])",
+        QRegularExpression::CaseInsensitiveOption|QRegularExpression::UseUnicodePropertiesOption);
+    return modifiers.contains(finalPattern);
+}
 Str Symbol::parameter(int index) const {
     if(variadic && !args.isEmpty()) index=qMin(index,args.size()-1);
     return args.value(index);
 }
+Str Symbol::parameterHelp(int index) const {
+    if(isCommand(*this)) return commandHelp(*this,index);
+    if(variadic && !args.isEmpty()) index=qMin(index,args.size()-1);
+    auto note=notes.value(index);
+    return note.isEmpty()?help:note;
+}
 Str Symbol::description() const {
+    if(isCommand(*this)) return commandHelp(*this);
     auto where=owner.isEmpty()?unit:owner;
     if(imported && !owner.isEmpty()) where+="    "+unit;
     auto desc=category+"    "+signature(*this);
@@ -101,11 +190,16 @@ QVector<Symbol> CompletionIndex::parse(const Str &file,const Str &text) {
         if(!trimmed.startsWith('.') && !trimmed.startsWith("．")) continue;
         Line l;
         try {l=splitLine(line,n,file);} catch(const Error &) {continue;}
+        auto methodName=lifecycleName(l.directive);
+        if(!methodName.isEmpty()) {
+            l.directive="子程序";l.fields=QStringList{methodName};
+        }
         auto &tag=l.directive;
         if(!declarations.contains(tag) || l.name().isEmpty()) continue;
         auto &f=l.fields;
         auto sym=make(l.name(),tag,f.value(1));
         sym.file=file;sym.line=n;sym.help=l.comment;
+        if(tag=="类" || (tag=="子程序" && !owner.isEmpty())) sym.modifiers=f.value(2);
         bool saved=false;
         if(tag=="程序集" || tag=="类") {
             unit=sym.name;
@@ -135,6 +229,9 @@ QVector<Symbol> CompletionIndex::parse(const Str &file,const Str &text) {
                     if(flags.contains("可空")) arg="["+arg+"]";
                     result[method].args<<arg;
                     result[method].notes<<f.value(3);
+                    if(!result[method].owner.isEmpty())
+                        result[method].paramDeclarations<<l.text.mid(l.directive.size()+1).trimmed()+
+                            (l.comment.isEmpty()?"":"  ' "+l.comment);
                 }
             } else if(tag=="成员") sym.owner=record;
             else if(tag!="全局变量") {sym.unit=unit;sym.owner=owner;}
@@ -152,7 +249,41 @@ QVector<Symbol> CompletionIndex::parse(const Str &file,const Str &text) {
     }
     return result;
 }
-void CompletionIndex::update(const Str &file,const Str &text) {sources[file]=parse(file,text);}
+bool CompletionIndex::update(const Str &file,const Str &text) {
+    auto previous=inactive.take(file);
+    macroChanges.remove(file);
+    if(!definitions.isEmpty() || hasDirectives(text)) {
+        try {
+            auto active=expandSource(text,file,definitions,MacroTarget::host(),false,true);
+            sources[file]=parse(file,active.text);
+            inactive[file]=std::move(active.inactive);
+            macroChanges[file]=std::move(active.changes);
+            return previous!=inactive[file];
+        } catch(const Error &) {
+            // An incomplete directive must not make the document uneditable.
+        }
+    }
+    sources[file]=parse(file,text);
+    return !previous.isEmpty();
+}
+QMap<Str,Symbol> CompletionIndex::macros(const Str &file,int line) const {
+    QMap<Str,Symbol> result;
+    for(auto it=definitions.constBegin();it!=definitions.constEnd();++it) {
+        auto item=make(it.key(),"工程宏");
+        item.help=macroValueText(it.value());
+        result.insert(it.key(),item);
+    }
+    for(const auto &change:macroChanges.value(file)) {
+        if(change.line>=line) break;
+        if(change.removed) result.remove(change.name);
+        else {
+            auto item=make(change.name,"宏");
+            item.file=file;item.line=change.line;item.help=change.replacement;
+            result.insert(change.name,item);
+        }
+    }
+    return result;
+}
 QVector<Symbol> CompletionIndex::addModule(const Project &p,const Str &module,bool savedInterface) {
     QVector<Symbol> exports;
     for(const auto &file:p.editableSources()) {
@@ -178,6 +309,15 @@ QVector<Symbol> CompletionIndex::addModule(const Project &p,const Str &module,bo
     sources["#"+module]=exports;
     return exports;
 }
+QVector<Symbol> CompletionIndex::classDeclarations() const {
+    QVector<Symbol> out;
+    // A local wrapper can share a short name with a qualified SDK type.
+    for(const auto &list:sources) for(const auto &s:list) {
+        if(s.category=="类" || s.category=="程序集" || s.category=="数据类型" ||
+           (s.category=="子程序" && !s.owner.isEmpty())) out<<s;
+    }
+    return out;
+}
 void CompletionIndex::updateForms(const Project &p) {
     forms.clear();windowUnits.clear();
     for(auto &file:p.paths("窗口")) {
@@ -199,6 +339,7 @@ void CompletionIndex::updateForms(const Project &p) {
 }
 void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
     sources.clear();sdk.clear();windowTypes.clear();libraryCommands.clear();
+    definitions=p.index.value("宏定义").toObject();inactive.clear();macroChanges.clear();
     auto native=nativeLibraryNames();
     available.clear();
     for(const auto &name:Dependencies::availableLibraries(p)) {
@@ -213,16 +354,26 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
     for(auto &t:declarations) sdk<<make(t,"声明");
     Library core;
     coreSymbols(core);
+    auto isCore=[](const Library &lib) {
+        return lib.commands.value(52)=="赋值" && lib.commands.value(0)=="如果";
+    };
     for(const auto &lib:libs)
-        if(lib.commands.value(52)=="赋值" && lib.commands.value(0)=="如果") {core=lib;break;}
+        if(isCore(lib)) {core=lib;break;}
     operators.clear();
     for(int id=15;id<=52;++id)
-        if(id==52 || !operatorName(id).isEmpty()) operators[id]=commandSymbol(core,id);
+        if(id==52 || !operatorName(id).isEmpty()) operators[id]=Symbol::command(core,id);
     for(auto &t:controlFlow) {
         int id=core.commands.indexOf(t=="判断开始"?Str("判断"):t);
-        auto s=id<0?make(t,"流程控制"):commandSymbol(core,id);
+        auto s=id<0?make(t,"流程控制"):Symbol::command(core,id);
         s.name=t;s.initials=initials(t);s.category="流程控制";
-        s.callable=t!="否则" && t!="默认" && !t.endsWith("结束");
+        s.callable=t!="否则" && t!="默认" && t!="作用域" && !t.endsWith("结束");
+        if(t=="自动释放") {
+            s.english="RAII";
+            s.help="退出当前作用域、分支或循环时逆序执行。可在清理调用前加一个获取调用。";
+            s.args=QStringList{"清理调用"};
+        } else if(t=="作用域") {
+            s.english="scope";s.help="在此块结束时执行本层的自动释放。";
+        }
         sdk<<s;
     }
     for(Str name:{"真","假"}) {
@@ -231,8 +382,10 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
         sdk<<s;
     }
     for(auto &lib:libs) {
+        bool coreLibrary=isCore(lib) || eq(lib.name,"krnln");
         auto addSymbol=[&](Symbol s) {
             if(!s.owner.isEmpty() && !lib.name.isEmpty()) s.qualifiedOwner=(lib.name+"."+s.owner).toCaseFolded();
+            else if(coreLibrary && s.owner.isEmpty() && s.category=="命令") s.qualifiedOwner=".krnln";
             sdk<<s;
         };
         auto command=[&](int id,Str owner={}) {
@@ -242,7 +395,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
             const auto &sig=lib.signatures.value(id);
             if(sig.abi && (sig.abi->flags&12)) return;
             libraryCommands.insert(name.toCaseFolded());
-            addSymbol(commandSymbol(lib,id,owner));
+            addSymbol(Symbol::command(lib,id,owner));
         };
         for(auto &name:lib.completions) {
             auto s=make(name.name,name.owner.isEmpty()?"数据类型":"COM 成员",{},name.owner);
@@ -274,7 +427,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
                 sdk<<dataType;
             }
             auto props=lib.props.value(i+1);
-            if(props.contains("左边") && props.contains("顶边")) windowTypes.insert(type);
+            if(props.contains("左边") && props.contains("顶边")) windowTypes.insert(type.toCaseFolded());
             for(int j=0;j<props.size();++j) {
                 auto name=props[j];
                 if(name.isEmpty()) continue;
@@ -303,7 +456,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
     byOwner.clear();
     for(int i=0;i<sdk.size();++i) {
         auto &s=sdk.at(i);
-        byOwner[s.owner].append(i);
+        byOwner[s.owner.toCaseFolded()].append(i);
         if(!s.qualifiedOwner.isEmpty()) byOwner[s.qualifiedOwner].append(i);
     }
 }
@@ -314,6 +467,59 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
     column=qBound(0,column,text.size());
     out.start=out.end=column;
     QVector<Token> before;
+    auto fileMacros=macros(file,line);
+    auto first=text.trimmed();
+    if(first.startsWith('#') || first.startsWith("＃")) {
+        auto head=Lexer(first).next();
+        int start=column,end=column;
+        auto letter=[](QChar c){return c.isLetterOrNumber() || c=='_';};
+        while(start>0 && letter(text[start-1])) --start;
+        while(end<text.size() && letter(text[end])) ++end;
+        auto prefix=text.mid(start,(definition?end:column)-start);
+        auto leading=text.left(start).trimmed();
+        bool keyword=leading=="#" || leading=="＃";
+        if(keyword && !prefix.isEmpty() && !definition) {
+            for(auto it=preprocessorKeywords().cbegin();it!=preprocessorKeywords().cend();++it) {
+                if(!it.key().startsWith(prefix,Qt::CaseInsensitive)) continue;
+                auto s=make(it.key(),"预处理指令");
+                s.help="#"+it.value();
+                if(s.name==prefix) out.entries.prepend(s);else out.entries<<s;
+            }
+        } else if(!keyword && head.kind==K::Preprocessor) {
+            // Space accepts the first suggestion in the classic editor. A
+            // delimiter in a complete condition must stay a delimiter.
+            if(!force && !definition && !exact && prefix.isEmpty()) return out;
+            for(const auto &token:Lexer(text).all()) {
+                if(token.offset>=column) break;
+                if(token.kind==K::Comment || token.kind==K::Invalid ||
+                   (token.kind==K::Text && column<token.offset+token.length)) return out;
+            }
+            if(head.spelling=="#if" || head.spelling=="#elif" || head.spelling=="#ifdef" ||
+               head.spelling=="#ifndef" || head.spelling=="#undef") {
+                auto active=MacroTarget::host().builtins();
+                auto names=builtinMacros().values();
+                names.sort();
+                for(auto &name:names) {
+                    if((name=="defined" || name=="已定义" || name=="是否定义") &&
+                       head.spelling!="#if" && head.spelling!="#elif") continue;
+                    auto s=make(name,"预定义宏");
+                    s.help=active.contains(name)?"本机定义为 "+active[name]:"本机未定义";
+                    if(name=="defined" || name=="已定义" || name=="是否定义") s.help="判断括号内的宏是否已定义";
+                    fileMacros[name]=s;
+                }
+                if(!force && !exact && !definition && fileMacros.contains(prefix)) return out;
+                for(const auto &s:fileMacros) {
+                    if(!s.name.startsWith(prefix,Qt::CaseInsensitive)) continue;
+                    if(s.name==prefix) out.entries.prepend(s);else if(!definition && !exact) out.entries<<s;
+                }
+            }
+            if(out.entries.isEmpty()) return out;
+        }
+        if(!out.entries.isEmpty()) {
+            out.start=start;out.end=end;out.prefix=prefix;
+            return out;
+        }
+    }
     if(!definition && text.contains("支持库")) {
         auto first=text.trimmed();
         if(first.startsWith(".支持库") || first.startsWith("．支持库")) {
@@ -357,7 +563,8 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
     bool member=out.member=previous==K::Dot;
     bool constant=previous==K::Hash;
     bool pointer=previous==K::Ampersand;
-    bool typed=false,flags=false;
+    bool typed=false,flags=false,baseField=false;
+    Str declaringClass;
     QStringList permittedFlags;
     if(!before.isEmpty() && before.first().kind==K::Directive) {
         auto tag=before.first().spelling.mid(1);
@@ -377,10 +584,22 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
                 return out;
             }
             typed=commas==1 && typeFields.contains(tag);
+            baseField=typed && tag=="类";
+            if(baseField && before.value(1).kind==K::Identifier)
+                declaringClass=before[1].spelling.toCaseFolded();
             if(commas==2) {
                 if(tag=="参数") permittedFlags=QStringList{"参考","可空","数组","传址"};
                 if(tag=="程序集变量" || tag=="局部变量") permittedFlags<<"静态";
                 if(tag=="成员") permittedFlags<<"参考";
+                if(tag=="子程序") {
+                    bool inClass=false;
+                    for(auto &s:sources.value(file)) {
+                        if(s.line>line) break;
+                        if(s.category=="类" || s.category=="程序集") inClass=s.category=="类";
+                    }
+                    if(inClass) permittedFlags<<"重写"<<"终结";
+                }
+                if(tag=="类") permittedFlags<<"终结";
                 if(tag=="全局变量" || tag=="常量" || tag=="类" || tag=="子程序") permittedFlags<<"公开";
             }
             if((tag=="DLL命令" && commas==4) || (tag=="外部命令" && commas==5) ||
@@ -392,19 +611,21 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
     }
     Str unit,scope;
     QMap<Str,Str> bases;
+    QHash<Str,QSet<Str>> methods;
     QSet<Str> localTypes;
     for(auto it=sources.cbegin();it!=sources.cend();++it) for(auto &s:it.value()) {
         if(s.category=="类" || s.category=="数据类型") localTypes.insert(s.name.toCaseFolded());
-        if(s.category=="类" && !s.type.isEmpty()) bases[s.name]=s.type;
+        if(s.category=="类" && !s.type.isEmpty()) bases[s.name.toCaseFolded()]=s.type.toCaseFolded();
+        if(s.category=="子程序" && !s.owner.isEmpty()) methods[s.owner.toCaseFolded()].insert(s.name.toCaseFolded());
         if(it.key()!=file || s.line>line) continue;
         if(s.category=="程序集" || s.category=="类") {unit=s.name;scope.clear();}
         if(s.callable) scope=s.name;
     }
-    for(auto &name:windowUnits) bases[name]="窗口";
+    for(auto &name:windowUnits) bases[name.toCaseFolded()]="窗口";
     auto derive=[&](Str type) {
         QStringList chain;
         if(type.endsWith("[]")) type.chop(2);
-        if(type.contains('.')) type=type.toCaseFolded();
+        type=type.toCaseFolded();
         while(!type.isEmpty() && !chain.contains(type)) {
             chain<<type;
             type=bases.value(type);
@@ -430,38 +651,53 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
         }
     };
     auto rank=[&](const Symbol &s,const QStringList &chain) {
+        auto owner=s.owner.toCaseFolded();
         if(!s.qualifiedOwner.isEmpty()) {
             int level=chain.indexOf(s.qualifiedOwner);
             if(level>=0) return level;
-            if(localTypes.contains(s.owner.toCaseFolded())) return 100;
+            if(localTypes.contains(owner)) return 100;
+        }
+        if(s.category=="子程序" && !owner.isEmpty()) {
+            // Resolve the nearest override before testing its visibility.
+            // Even a distant inherited method precedes a free function.
+            const auto &owners=chain.isEmpty()?inClass:chain;
+            int level=owners.indexOf(owner);
+            if(level<0 || (!s.visible && !inClass.contains(owner))) return 100;
+            auto name=s.name.toCaseFolded();
+            for(int i=0;i<level;++i)
+                if(methods.value(owners[i]).contains(name)) return 100;
+            return chain.isEmpty()?1:0;
         }
         if(!chain.isEmpty()) {
-            if(s.owner.isEmpty()) return 100;
-            if(!s.visible && !inClass.contains(s.owner)) return 100;
-            int level=chain.indexOf(s.owner);
+            if(owner.isEmpty()) return 100;
+            if(!s.visible && !inClass.contains(owner)) return 100;
+            int level=chain.indexOf(owner);
             if(level>=0) return level;
-            if(s.owner=="窗口" && s.callable && windowTypes.contains(chain.first())) return 20;
+            if(owner=="窗口" && s.callable && windowTypes.contains(chain.first())) return 20;
             return 100;
         }
-        if(!s.scope.isEmpty()) return s.file==file && s.unit==unit && s.scope==scope?0:100;
-        if(!s.owner.isEmpty()) {
-            if(s.category=="组件") return s.unit==unit?2:100;
-            if(!inClass.contains(s.owner)) return 100;
-            return inClass.indexOf(s.owner)+1;
+        if(!s.scope.isEmpty()) return s.file==file && eq(s.unit,unit) && eq(s.scope,scope)?0:100;
+        if(!owner.isEmpty()) {
+            if(s.category=="组件") return eq(s.unit,unit)?2:100;
+            int level=inClass.indexOf(owner);
+            if(level<0) return 100;
+            return s.category=="类变量" || s.category=="程序集变量"?1:level+1;
         }
-        if(s.category=="类变量" || s.category=="程序集变量") return s.unit==unit?1:100;
-        if(s.category=="窗口" && !s.visible && s.unit!=unit) return 100;
-        if(s.unit==unit && !unit.isEmpty()) return 2;
+        if(s.category=="类变量" || s.category=="程序集变量") return eq(s.unit,unit)?1:100;
+        if(s.category=="窗口" && !s.visible && !eq(s.unit,unit)) return 100;
+        if(!unit.isEmpty() && eq(s.unit,unit)) return 2;
         if(s.file==file) return 3;
         if(!s.file.isEmpty()) return 4;
         return 5;
     };
-    auto resolve=[&](const Str &name,const QStringList &chain,bool call) {
+    auto resolve=[&](const Str &name,const QStringList &chain,bool call,bool objectOnly=false) {
         const Symbol *best=nullptr;
         int score=INT_MAX;
         auto code=name.toCaseFolded();
         each(chain,[&](const Symbol &s){
             if(call && !s.callable) return;
+            if(objectOnly && (!eq(s.name,name) || !(s.category.endsWith("变量") || s.category=="参数" ||
+                                                    s.category=="窗口" || s.category=="组件"))) return;
             int distance=rank(s,chain);
             if(distance>=100) return;
             int word=spellingRank(code,s,true,settings);
@@ -497,10 +733,15 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
         }
         QStringList chain;
         for(auto &part:parts) {
-            auto found=resolve(part.first,chain,part.second);
+            bool core=chain.isEmpty() && !part.second && eq(part.first,"krnln");
+            auto found=resolve(part.first,chain,part.second,core);
+            if(core && !found) {
+                chain<<".krnln";
+                continue;
+            }
             if(!found || found->type.isEmpty()) return QStringList{};
             auto type=found->type;
-            if(!found->qualifiedOwner.isEmpty() && (type==found->owner || type==found->owner+"[]"))
+            if(!found->qualifiedOwner.isEmpty() && (eq(type,found->owner) || eq(type,found->owner+"[]")))
                 type=found->qualifiedOwner;
             chain=derive(type);
         }
@@ -529,9 +770,7 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
             int arg=calls[ix].second;
             out.signature=Str("第 %1 个参数    ").arg(arg+1)+signature(*sym,sym->variadic?qMin(arg,sym->args.size()):arg);
             expected=sym->parameter(arg).section(' ',1,1).remove(']');
-            int slot=sym->variadic?qMin(arg,sym->args.size()-1):arg;
-            out.parameterHelp=sym->notes.value(slot);
-            if(out.parameterHelp.isEmpty()) out.parameterHelp=sym->help;
+            out.parameterHelp=sym->parameterHelp(arg);
         }
         break;
     }
@@ -549,6 +788,7 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
         if(!out.directive && s.category=="流程控制" && (!before.isEmpty() || s.name.endsWith("结束"))) return;
         if(flags && s.category!="标志" && !definition) return;
         if(typed && s.category!="数据类型" && s.category!="类") return;
+        if(baseField && (s.category!="类" || (!definition && (s.isFinal() || derive(s.name).contains(declaringClass))))) return;
         if(!typed && !definition && (s.category=="数据类型" || s.category=="类" || s.category=="程序集")) return;
         if(!out.directive && !typed && !flags && !definition && constant!=constants.contains(s.category)) return;
         if(pointer && (!s.callable || !s.owner.isEmpty())) return;
@@ -558,13 +798,26 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
         if(match<0) return;
         auto name=s.name.toCaseFolded();
         int score=priority(s,match,distance);
-        if(!expected.isEmpty() && s.type==expected) score-=20;
+        if(!expected.isEmpty() && eq(s.type,expected)) score-=20;
         if(!prefix.isEmpty()) score+=qMin(50,s.name.size());
         if(member && s.category=="属性") score-=20;
         if(!matches.contains(name)) {matches.insert(name,sorted.size());sorted.append({score,s});}
         else if(sorted[matches[name]].score>score) sorted[matches[name]]={score,s};
     };
-    if(flags && !definition) for(auto &name:permittedFlags) collect(make(name,"标志"));
+    if(!flags && !member && !constant && !pointer && !out.directive && !typed) {
+        auto it=fileMacros.constFind(out.prefix);
+        if(it!=fileMacros.cend()) {
+            if(force || definition || exact) out.entries<<it.value();
+            return out;
+        }
+        if(!exact && !definition) for(const auto &s:fileMacros) collect(s);
+    }
+    if(flags && !definition) for(auto &name:permittedFlags) {
+        auto item=make(name,"标志");
+        if(name=="重写") {item.english="override";item.help="要求基类中有同名且签名匹配的方法。";}
+        if(name=="终结") {item.english="final";item.help="阻止继承此类或继续重写此方法。";}
+        collect(item);
+    }
     else each(chain,collect);
     std::stable_sort(sorted.begin(),sorted.end(),[](auto &x,auto &y){return x.score<y.score;});
     for(auto &m:sorted) {

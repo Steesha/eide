@@ -28,7 +28,7 @@ struct ModuleImports {
     void restore(const Project &p,Source &src);
     void declare(Project &p,Source &src);
     void markDeclarations(Json &layout) const;
-    void sections(List &order,const Source &src,const State &st) const;
+    void sections(List &order,const Source &src,const State &st,const List &originalUnits) const;
 };
 Str declarationTable(const Str &tag);
 Str field(const Str &value);

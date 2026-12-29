@@ -87,7 +87,7 @@ void Workbench::createPanes() {
     connect(libraries,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem *item,QTreeWidgetItem*){
         if(!item) return;
         auto doc=item->data(0,Qt::UserRole).toString();
-        if(!doc.isEmpty()) showInfo(item->text(0)+"\n"+doc);
+        if(!doc.isEmpty()) showInfo(doc.startsWith(item->text(0)+" ")?doc:item->text(0)+"\n"+doc);
     });
     connect(libraries,&QTreeWidget::itemActivated,this,[this](QTreeWidgetItem *item,int){
         auto key=item->data(0,Qt::UserRole+5).toString();
@@ -120,8 +120,9 @@ void Workbench::createPanes() {
         if(i==2) {createDebugPanes();i=4;continue;}
         auto field=new QPlainTextEdit;
         field->setReadOnly(true);
+        field->document()->setDocumentMargin(2);
         field->setObjectName(tabs[i]);
-        field->setLineWrapMode(QPlainTextEdit::NoWrap);
+        field->setLineWrapMode(i?QPlainTextEdit::NoWrap:QPlainTextEdit::WidgetWidth);
         field->setMaximumBlockCount(30000);
         field->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
         field->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
@@ -432,7 +433,8 @@ void Workbench::fillLibrary() {
         auto cmd=[&](QTreeWidgetItem *parent,int i) {
             auto s=lib.commands.value(i);
             if(s.isEmpty()) return;
-            auto child=node(parent,s,3,lib.help.value(i));
+            auto owner=lib.group.value(i)<0?parent->text(0):Str{};
+            auto child=node(parent,s,3,Symbol::command(lib,i,owner).description());
             Str text=s+" ()";
             static const QMap<Str,Str> pairs{{"如果","否则\n\n.如果结束"},{"如果真","如果真结束"},
                 {"判断","默认\n\n.判断结束"},{"计次循环首","计次循环尾 ()"},{"变量循环首","变量循环尾 ()"},
@@ -499,7 +501,8 @@ void Workbench::fillLibrary() {
 }
 void Workbench::refreshIndex() {
     symbols.updateForms(project);
-    for(auto it=editors.cbegin();it!=editors.cend();++it) symbols.update(it.key(),it.value()->source());
+    for(auto it=editors.cbegin();it!=editors.cend();++it)
+        if(symbols.update(it.key(),it.value()->source())) it.value()->refreshColors();
     QSet<Str> expanded;
     for(QTreeWidgetItemIterator it(program);*it;++it) if((*it)->isExpanded()) expanded.insert((*it)->text(0));
     QSignalBlocker quiet(program);
@@ -533,10 +536,15 @@ void Workbench::refreshIndex() {
         for(const auto &s:symbols.fileSymbols(f)) {
             const auto &tag=s.category;
             if(tag=="子程序" && unit) {
-                node(unit,s.name,3,f,s.line);
+                auto child=node(unit,s.name,3,f,s.line);
+                child->setToolTip(0,(s.modifiers+" "+s.description()).trimmed());
             } else if(tag=="类" || tag=="程序集") {
                 unit=node(root,s.name,2,f,s.line);
-                files->addItem(art().strip(146,1),s.name,f);
+                if(tag=="类") {
+                    unit->setIcon(0,art().completion(s));
+                    unit->setToolTip(0,"类 "+s.name+(s.type.isEmpty()?"":"  基类 "+s.type)+"  "+s.modifiers);
+                }
+                files->addItem(tag=="类"?art().completion(s):art().strip(146,1),s.name,f);
                 files->setItemData(files->count()-1,s.line,Qt::UserRole+1);
                 beforeWindows(unit);found=true;
             } else if(tag=="常量" || tag=="外部文件" || tag=="长文本" || tag=="声音" || tag=="图片") {
@@ -568,12 +576,28 @@ void Workbench::refreshIndex() {
         }
     }
     for(auto &f:project.localResources()) node(assets,QFileInfo(f).fileName(),7,f);
-    if(project.paths("支持库").size()>1) {
+    QVector<QPair<Str,Json>> snapshots;
+    bool hasLibrary=false;
+    for(const auto &path:project.paths("支持库")) {
+        const auto lib=json(project.files.value(path));
+        if(lib["名称"].toString().compare("krnln",Qt::CaseInsensitive)) hasLibrary=true;
+        snapshots.append(qMakePair(path,lib));
+    }
+    if(hasLibrary) {
         auto libs=node(root,"支持库",0);
         libs->setData(0,Qt::UserRole+4,true);
-        for(auto &f:project.paths("支持库")) {
-            auto lib=json(project.files[f]);
-            node(libs,lib["说明"].toString(display(f)),0,f);
+        QSet<Str> active;
+        for(const auto &d:dependencies.items)
+            if(d.kind==DependencyKind::Library && d.owner.isEmpty()) active.insert(d.key);
+        for(const auto &[f,lib]:snapshots) {
+            auto label=lib["说明"].toString();
+            if(label.isEmpty()) label=lib["名称"].toString(display(f));
+            const bool inactive=lib["按源码引用"].toBool() && !active.contains(f);
+            auto child=node(libs,label+(inactive?" （本机未启用）":""),0,f);
+            if(inactive) {
+                child->setForeground(0,program->palette().color(QPalette::Disabled,QPalette::Text));
+                child->setToolTip(0,"仅在选中对应 .支持库 声明时生效。按 Alt+L 可切换检查目标。");
+            }
         }
     }
     for(QTreeWidgetItemIterator it(program);*it;++it) {

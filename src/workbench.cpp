@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "preprocessor.hpp"
 
 namespace e::ide {
 namespace {
@@ -147,6 +148,14 @@ void Workbench::createActions() {
         connect(action,&QAction::triggered,this,[this,fn]{guarded(fn);});
         return action;
     };
+    // Keep the IDE bindings on each action as its alternate profile. Qt
+    // then shows the active sequence in menus and tooltips automatically.
+    auto original=[this](QAction *action,std::initializer_list<Str> keys) {
+        Shortcut binding{action,{},action->shortcuts()};
+        for(const auto &key:keys) binding.classic<<QKeySequence(key);
+        shortcuts<<binding;
+        return action;
+    };
     auto create=add(file,"新建程序(&N)...",0,QKeySequence("Ctrl+Shift+N"),[this]{newProject();});
     auto openAction=add(file,"打开(&O)...",1,QKeySequence::Open,[this]{
         auto name=QFileDialog::getOpenFileName(this,"打开程序",QFileInfo(path).absolutePath(),filter);
@@ -159,8 +168,9 @@ void Workbench::createActions() {
     add(file,"另存为工程(&A)...",-1,QKeySequence::SaveAs,[this]{save(true);});
     file->addSeparator();
     add(file,"导出为易语言原格式...",-1,{},[this]{exportOriginal();});
+    original(add(file,"打印源码...",-1,{},[this]{printSource();}),{"Ctrl+P"});
     file->addSeparator();
-    auto exitAction=add(file,"退出(&X)",-1,QKeySequence::Quit,[this]{close();});
+    auto exitAction=original(add(file,"退出(&X)",-1,QKeySequence::Quit,[this]{close();}),{});
     auto undo=add(edit,"撤销(&U)",8,QKeySequence::Undo,[this]{
         if(auto e=editor()) e->undo();else if(auto d=designer()) d->undo();
     });
@@ -168,6 +178,7 @@ void Workbench::createActions() {
         if(auto e=editor()) e->redo();else if(auto d=designer()) d->redo();
     });
     edit->addSeparator();
+    original(redo,{"Ctrl+Y","Ctrl+Shift+Z"});
     auto transfer=[this](int op) {
         if(auto entry=qobject_cast<QLineEdit*>(QApplication::focusWidget())) {
             if(!op) entry->cut();else if(op==1) entry->copy();else entry->paste();
@@ -199,15 +210,23 @@ void Workbench::createActions() {
     add(edit,"自动完成命令或变量",-1,QKeySequence("Ctrl+Space"),[this]{if(auto e=editor()) e->complete();});
     add(edit,"跳转到定义处",-1,QKeySequence("Ctrl+B"),[this]{if(auto e=editor()) e->definition();});
     add(edit,"跳回先前位置",-1,QKeySequence("Ctrl+J"),[this]{returnToPosition();});
-    add(edit,"到对应窗口",-1,QKeySequence("Ctrl+U"),[this]{formView();});
+    add(edit,"到对应窗口或程序集",-1,QKeySequence("Ctrl+U"),[this]{
+        if(designer()) codeView();else formView();
+    });
+    auto move=edit->addMenu("相对光标移动");
+    command(move,"到上相关位置","Ctrl+Shift+Up",Editor::PreviousRelative);
+    command(move,"到下相关位置","Ctrl+Shift+Down",Editor::NextRelative);
+    command(move,"到上一组件","Ctrl+Alt+Up",Editor::PreviousMethod);
+    command(move,"到下一组件","Ctrl+Alt+Down",Editor::NextMethod);
     edit->addSeparator();
     auto search=add(edit,"查找(&F)...",22,QKeySequence::Find,[this]{findText(false);});
     add(edit,"寻找下一个",-1,QKeySequence("F3"),[this]{findNext();});
     add(edit,"寻找上一个",-1,QKeySequence("Shift+F3"),[this]{findNext(true);});
     add(edit,"寻找替换...",-1,QKeySequence("Ctrl+H"),[this]{findText(false,true);});
-    add(edit,"整体搜寻...",-1,QKeySequence("Ctrl+Alt+F"),[this]{findText(true);});
-    add(edit,"在程序中查找...",-1,QKeySequence("Ctrl+Shift+F"),[this]{findText(true);});
-    command(edit,"高亮标记待寻找单词","",Editor::HighlightWord);
+    auto searchProject=add(edit,"整体搜寻...",-1,QKeySequence("Ctrl+Alt+F"),[this]{findText(true);});
+    searchProject->setShortcuts({QKeySequence("Ctrl+Alt+F"),QKeySequence("Ctrl+Shift+F")});
+    original(searchProject,{"Ctrl+Alt+F"});
+    original(command(edit,"高亮标记待寻找单词","",Editor::HighlightWord),{"Ctrl+Q"});
     add(edit,"跳转到指定行...",-1,QKeySequence("Ctrl+W"),[this]{
         auto e=editor();
         if(!e) return;
@@ -236,27 +255,43 @@ void Workbench::createActions() {
     };
     showLeft=toggle("工作夹",10,QKeySequence("Alt+1"),[this]{leftPane->setVisible(showLeft->isChecked());});
     showBottom=toggle("输出夹",11,QKeySequence("Alt+2"),[this]{outputPane->setVisible(showBottom->isChecked());});
+    auto both=original(add(view,"同时显示或隐藏工作夹和输出夹",-1,{},[this] {
+        bool show=!showLeft->isChecked() || !showBottom->isChecked();
+        if(showLeft->isChecked()!=show) showLeft->trigger();
+        if(showBottom->isChecked()!=show) showBottom->trigger();
+    }),{"Alt+3"});
     showPalette=toggle("组件箱",12,QKeySequence("Alt+3"),[this]{
-        if(!designer() && showPalette->isChecked()) formView();
+        if(!designer()) {showPalette->setChecked(true);formView();}
         palettePane->setVisible(showPalette->isChecked() && designer());
     });
+    original(showPalette,{"Alt+4"});
     view->addSeparator();
     command(view,"到最近修改处","Ctrl+Backspace",Editor::LastEdit);
     command(view,"设置或取消书签","Ctrl+F6",Editor::SwitchBookmark);
     command(view,"到前书签","Shift+F6",Editor::PreviousBookmark);
     command(view,"到后书签","F6",Editor::NextBookmark);
+    original(add(view,"书签跳转...",-1,{},[this]{chooseBookmark();}),{"Ctrl+F7"});
     view->addSeparator();
-    add(view,"查看程序代码",-1,QKeySequence("F7"),[this]{codeView();});
-    add(view,"查看窗口设计",-1,QKeySequence("Shift+F7"),[this]{formView();});
+    original(add(view,"查看程序代码",-1,QKeySequence("F7"),[this]{codeView();}),{});
+    original(add(view,"查看窗口设计",-1,QKeySequence("Shift+F7"),[this]{formView();}),{});
+    previewAction=original(add(view,"预览窗口",-1,{},[this]{
+        if(auto d=designer()) d->preview();
+    }),{"Ctrl+Return","Ctrl+Enter"});
+    topAction=original(add(view,"到最顶层",-1,{},[this]{
+        if(auto d=designer()) d->raiseSelection();
+    }),{"Ctrl+T"});
     sourceView=toggle("纯文本源码", -1,QKeySequence("Ctrl+Shift+T"),[this]{codeView(sourceView->isChecked());},false);
     command(insert,"现行单元","Ctrl+N",Editor::InsertUnit);
     insert->addSeparator();
     add(insert,"程序集...",-1,{},[this]{addSource(false);});
+    add(insert,"类...",-1,{},[this]{newClass();})->setObjectName("insertClass");
+    add(insert,"重写基类方法...",-1,{},[this]{overrideMethod();})->setObjectName("overrideMethod");
     add(insert,"窗口...",-1,{},[this]{addSource(true);});
-    add(insert,"菜单编辑器...",-1,QKeySequence("Ctrl+Shift+E"),[this]{
+    original(add(insert,"菜单编辑器...",-1,QKeySequence("Ctrl+Shift+E"),[this]{
         if(!designer()) formView();
         if(auto d=designer()) d->editCollection("菜单");
-    });
+    }),{"Ctrl+E"});
+    original(add(insert,"文件名...",-1,{},[this]{insertFileName();}),{"F2"});
     add(insert,"子程序...",-1,{},[this]{newProcedure();});
     command(insert,"全局变量","Ctrl+G",Editor::InsertGlobal);
     command(insert,"参数","",Editor::InsertParameter);
@@ -274,18 +309,27 @@ void Workbench::createActions() {
     });
     runAction=add(run,"运行(&R)",13,QKeySequence("F5"),[this]{debugCommand("run");});
     stopAction=add(run,"停止(&S)",14,QKeySequence("Shift+F5"),[this]{stop();});
+    original(stopAction,{"Ctrl+F5"});
     stopAction->setEnabled(false);
     pauseAction=add(run,"中断运行",20,QKeySequence("Ctrl+Pause"),[this]{debugCommand("pause");});
     run->addSeparator();
     stepOverAction=add(run,"逐过程执行",16,QKeySequence("F10"),[this]{debugCommand("over");});
     stepIntoAction=add(run,"逐语句执行",17,QKeySequence("F11"),[this]{debugCommand("into");});
     stepOutAction=add(run,"执行到返回",18,QKeySequence("Shift+F11"),[this]{debugCommand("out");});
+    original(stepIntoAction,{"Shift+F8","F11"});
+    original(stepOutAction,{"Ctrl+Shift+F8","Shift+F11"});
+    runToAction=original(add(run,"执行到光标处",-1,{},[this]{runToCursor();}),{"Ctrl+F8"});
+    executionAction=original(add(run,"到现行执行位置",-1,{},[this]{
+        if(paused && calls->currentItem()==calls->topLevelItem(0)) showFrame(0);
+        else if(paused) calls->setCurrentItem(calls->topLevelItem(0));
+    }),{"Ctrl+."});
     run->addSeparator();
     breakpointAction=add(run,"设置或取消断点",19,QKeySequence("F9"),[this]{
         if(auto page=editor()) page->toggleBreakpoint();else showInfo("请先打开源码页。");
     });
+    original(add(run,"条件断点...",-1,{},[this]{editCondition();}),{"Ctrl+F9"});
     add(run,"清除全部断点",-1,QKeySequence("Ctrl+Shift+F9"),[this]{
-        breakpoints.clear();
+        breakpoints.clear();conditions.clear();
         for(auto page:editors) page->setBreakpoints({});
         updateBreakpoints();
     });
@@ -308,10 +352,15 @@ void Workbench::createActions() {
     });
     checkAction=add(build,"检查程序(&K)",15,QKeySequence("Ctrl+F7"),[this]{step(false,true);});
     buildAction=add(build,"编译(&C)...",-1,QKeySequence("F8"),[this]{step(false,false);});
+    original(checkAction,{"Ctrl+Shift+B"});
+    original(buildAction,{"F7","Shift+F7"});
+    buildAction->setToolTip("编译本机程序，静态链接易语言运行库，Qt 仍使用动态库。");
+    original(add(options,"在模块及支持库中查找...",-1,{},[this]{findLibrarySymbol();}),{"Ctrl+Shift+F"});
     add(options,"支持库和易模块配置...",-1,QKeySequence("Alt+L"),[this]{manageDependencies();});
     add(build,"检查目标平台...",-1,{},[this]{
         sync();dependencies=Dependencies::inspect(project);refreshPlatforms();showInfo(dependencies.summary(),true);
     });
+    add(build,"工程宏定义和预处理预览...",-1,{},[this]{macroSettings();})->setObjectName("macroSettings");
     createCMakeMenu(build);
     add(options,"支持库浏览...",-1,{},[this]{leftPane->show();showLeft->setChecked(true);left->setCurrentIndex(0);});
     auto prefs=add(options,"系统配置...",-1,{},[this]{editorSettings();});
@@ -319,11 +368,51 @@ void Workbench::createActions() {
     add(windows,"下一个窗口",-1,QKeySequence::NextChild,[this]{
         if(docs->count()) docs->setCurrentIndex((docs->currentIndex()+1)%docs->count());
     });
-    add(windows,"关闭当前窗口",-1,QKeySequence::Close,[this]{removePage(docs->currentIndex());});
-    auto about=add(help,"关于易语言 IDE",21,QKeySequence::HelpContents,[this]{
-        QMessageBox::about(this,"关于易语言 IDE","易语言跨平台开发环境\n\n双击组件编辑事件。按 F7 查看代码，Shift+F7 设计窗口。\n按 F5 编译运行，F8 生成本机程序。\n\n当前版本支持部分易语言语法、核心命令和组件。\n原文件导入后，在独立工程目录中保存。");
+    // Ctrl+W already belongs to the line-number dialog on every platform.
+    add(windows,"关闭当前窗口",-1,QKeySequence("Ctrl+F4"),[this]{removePage(docs->currentIndex());});
+    original(add(help,"即时帮助",-1,{},[this]{quickHelp();}),{"F1","Ctrl+/"});
+    auto fontLicense=add(help,"界面字体许可...",-1,{},[this] {
+        QDialog dialog(this);
+        dialog.setWindowTitle("界面字体许可");
+        auto layout=new QVBoxLayout(&dialog);
+        auto terms=new QPlainTextEdit;
+        terms->setReadOnly(true);
+        terms->setPlainText(utf8(readFile(":/fonts/OFL.txt")));
+        layout->addWidget(terms);
+        auto close=new QDialogButtonBox(QDialogButtonBox::Close);
+        close->button(QDialogButtonBox::Close)->setText("关闭");
+        connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        layout->addWidget(close);
+        dialog.resize(610,450);dialog.exec();
     });
-    for(auto a:{create,openAction,exitAction,showLeft,showBottom,prefs,about}) projectActions->removeAction(a);
+    projectActions->removeAction(fontLicense);
+    auto about=add(help,"关于易语言 IDE",21,QKeySequence::HelpContents,[this]{
+        auto intro=symbols.settings.classicShortcuts
+            ?Str("F7 编译，F8 单步跟踪，Shift+F8 进入调用。\nCtrl+U 切换窗口与程序集，F1 查看即时帮助。")
+            :Str("F7 查看代码，Shift+F7 设计窗口，F8 编译。");
+        QMessageBox::about(this,"关于易语言 IDE","易语言跨平台开发环境\n\n双击组件编辑事件，F5 编译运行。\n"+intro+
+                          "\n可在工具菜单的系统配置中切换快捷键。\n\n当前版本支持部分易语言语法、核心命令和组件。\n原文件导入后，在独立工程目录中保存。");
+    });
+    original(about,{});
+#ifdef Q_OS_MACOS
+    // Qt uses Command for portable Ctrl shortcuts on macOS. Also accept the
+    // physical Control key in the original profile, independent of UI language.
+    if(!QCoreApplication::testAttribute(Qt::AA_MacDontSwapCtrlAndMeta)) {
+        for(auto action:menuBar()->findChildren<QAction*>()) {
+            auto keys=action->shortcuts();
+            if(keys.isEmpty() || std::any_of(shortcuts.cbegin(),shortcuts.cend(),
+                    [action](const Shortcut &s){return s.action==action;})) continue;
+            shortcuts.append(Shortcut{action,keys,keys});
+        }
+        for(auto &binding:shortcuts) {
+            const auto keys=binding.classic;
+            for(auto key:keys) if(key.count()==1 && (key[0]&Qt::CTRL) && !(key[0]&Qt::META))
+                binding.classic.append(QKeySequence(key[0]^Qt::CTRL^Qt::META));
+        }
+    }
+#endif
+    applyShortcuts();
+    for(auto a:{create,openAction,exitAction,showLeft,showBottom,both,prefs,about}) projectActions->removeAction(a);
     auto bar=[this](const Str &title,int height) {
         auto b=addToolBar(title);
         b->setMovable(false);b->setFloatable(false);
@@ -406,6 +495,8 @@ void Workbench::activate(const Str &file,int line) {
         } else if(project.editableSources().contains(file)) {
             auto e=new Editor(file,utf8(project.files.value(file)),&symbols);
             e->setBreakpoints(breakpoints.value(file));
+            e->setBreakpointConditions(conditions.value(file));
+            e->setBookmarks(savedBookmarks.take(file));
             e->breakpointsChanged=[this]{updateBreakpoints();};
             e->describe=[this](const Str &s){hint->setPlainText(s);};
             e->navigate=[this](const Symbol &s) {
@@ -481,6 +572,8 @@ void Workbench::removePage(int i) {
     auto key=page->property("path").toString();
     if(auto e=editors.value(key)) {
         breakpoints[key]=e->breakpoints();
+        conditions[key]=e->breakpointConditions();
+        savedBookmarks[key]=e->bookmarkLines();
         symbols.update(key,e->source());
     }
     editors.remove(key);designers.remove(key);
@@ -489,6 +582,7 @@ void Workbench::removePage(int i) {
 void Workbench::activePage() {
     auto d=designer();
     if(auto bar=findChild<QToolBar*>("layoutTools")) bar->setEnabled(d);
+    previewAction->setEnabled(d);topAction->setEnabled(d);
     palettePane->setVisible(d && showPalette->isChecked());
     showPalette->setEnabled(projectOpen && (d || !project.paths("窗口").isEmpty()));
     if(d) {
@@ -634,6 +728,7 @@ void Workbench::clearProject() {
         }
     }
     editors.clear();designers.clear();
+    conditions.clear();savedBookmarks.clear();
     breakpoints.clear();watches->clear();updateWatches();
     project=Project{};path.clear();modified=false;
     resetCMake();
@@ -654,10 +749,10 @@ void Workbench::clearProject() {
 void Workbench::closeProject() {
     if(projectOpen && canClose()) clearProject();
 }
-void Workbench::setProject(Project p,const Str &file) {
+void Workbench::setProject(Project p,Str file) {
     p.validate();
     clearProject();
-    project=std::move(p);path=file;projectOpen=true;
+    project=std::move(p);path=std::move(file);projectOpen=true;
     resetCMake();
     projectActions->setEnabled(true);
     findChild<QToolBar*>("navigationTools")->setEnabled(true);
@@ -751,11 +846,22 @@ bool Workbench::eventFilter(QObject *watched,QEvent *event) {
     });
     return true;
 }
+bool Workbench::canSaveSingleSource() const {
+    const QFileInfo file(path);
+    if(file.suffix().compare("ecc",Qt::CaseInsensitive) || project.files.size()!=1 ||
+       !project.files.contains(file.fileName())) return false;
+    // Only the default index can be reconstructed by reopening a bare .ecc.
+    // A module reference or dependency location needn't add a second file.
+    Project single;
+    single.index["名称"]=file.completeBaseName();
+    single.add("源码",file.fileName(),{});
+    return single.index==project.index;
+}
 bool Workbench::save(bool choose) {
     if(!projectOpen) return false;
     sync();
     auto target=path;
-    if(!choose && path.endsWith(".ecc",Qt::CaseInsensitive) && project.files.size()==1) {
+    if(!choose && canSaveSingleSource()) {
         saveFile(path,project.files.first());
     } else {
         if(choose || !target.endsWith(".eproj",Qt::CaseInsensitive)) {
@@ -776,6 +882,7 @@ bool Workbench::save(bool choose) {
         if(path!=target) {
             path=target;
             resetCMake();
+            fillLibrary();refreshIndex();
         }
     }
     modified=false;
@@ -786,9 +893,8 @@ bool Workbench::save(bool choose) {
 void Workbench::exportOriginal() {
     sync();
     Str ext=project.index["类型"]=="易模块"?".ec":".e";
-    dependencies=Dependencies::inspect(project);
-    refreshPlatforms();
-    require(dependencies.legacyErrors.isEmpty(),dependencies.legacyErrors.join("\n"));
+    auto windows=Dependencies::inspect(preprocess(project,MacroTarget::legacy()));
+    require(windows.legacyErrors.isEmpty(),windows.legacyErrors.join("\n"));
     auto data=encodeLegacy(project,libraryPath(path));
     auto name=QFileDialog::getSaveFileName(this,"导出易语言原格式",safeName(project.index["名称"].toString())+"_导出"+ext,"易语言 (*"+ext+")");
     if(name.isEmpty()) return;
@@ -903,8 +1009,8 @@ void Workbench::showError(const Str &s) {
 }
 void Workbench::step(bool compileAndRun,bool checkOnly) {
     if(!projectOpen || process.state()!=QProcess::NotRunning) return;
-    if(useCMake->isChecked() && !checkOnly) {
-        cmakeStart(compileAndRun?CMakeTask::Run:CMakeTask::Build);
+    if(useCMake->isChecked()) {
+        cmakeStart(checkOnly?CMakeTask::Check:compileAndRun?CMakeTask::Run:CMakeTask::Build);
         return;
     }
     sync();

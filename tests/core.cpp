@@ -1,5 +1,6 @@
 #include "compiler.hpp"
 #include "dependencies.hpp"
+#include "preprocessor.hpp"
 #include "syntax.hpp"
 #include "wire.hpp"
 #include "bytecode.hpp"
@@ -124,6 +125,165 @@ void testProject() {
     },"越界");
     bytes[110]=char(bytes[110]^1);
     reject([&]{decodeLegacy(bytes,{});},"校验失败");
+}
+void testMacros() {
+    auto win32=MacroTarget::legacy();
+    auto win64=MacroTarget::parse("win64");
+    auto arm=MacroTarget::parse("windows-arm64");
+    auto mac=MacroTarget::parse("macos-arm64");
+    auto linux64=MacroTarget::parse("linux-x64");
+    auto tokens=Lexer("  ＃如果定义 WIN64\n#换行符\n# endif").all();
+    test(tokens[1].kind==TokenKind::Preprocessor && tokens[1].spelling=="#ifdef" &&
+         tokens[5].kind==TokenKind::Hash && tokens[8].spelling=="#endif","识别宏指令，保留常量标记");
+    auto program=console(R"ecc(#定义 求积(a, b) ((a) * (b))
+#define 双倍(x) 求积(x, 2)
+#define 取值 9
+#如果定义 WINDOWS
+#if defined(_WIN64) && !defined(WIN32) && defined(_WIN32)
+#ifdef ARM64
+#define 平台 “Windows ARM64”
+#else
+#define 平台 “Windows x64”
+#endif
+#否则如果 WIN32 && 已定义(_WIN32) 且 !defined(_WIN64) && !WIN64
+#define 平台 “原版 x86”
+#else
+#error 无效的架构
+#endif
+#elif defined(MACOS) && (PTR_BITS == 64)
+#define 平台 “Mac”
+#elif LINUX
+#define 平台 “Linux”
+#否则
+#define 平台 “其他”
+#如果结束
+#if 0
+.未定义的语句 (
+#ifdef 不生效
+#error 不生效
+#endif
+.支持库 无此库
+.外部命令 错误, , , , 错误平台
+#endif
+#如果未定义 未指定
+调试输出 (平台, 双倍(取值 + 1))
+#如果结束
+返回 (0))ecc");
+    auto original=program.files;
+    auto src=program.paths("源码").first();
+    auto active=[&](const MacroTarget &t){return utf8(preprocess(program,t).files[src]);};
+    test(active(win32).contains("“原版 x86”") && active(win64).contains("“Windows x64”") &&
+         active(arm).contains("“Windows ARM64”") && active(mac).contains("“Mac”") &&
+         active(linux64).contains("“Linux”"),"平台、位数和指令集的条件分支");
+    test(!active(mac).contains("未定义的语句") && active(win32).count('\n')==original[src].count('\n'),"剔除无效分支且保持行号");
+    auto deps=Dependencies::inspect(program);
+    test(deps.nativeTargets()==allPlatforms() && deps.problems().isEmpty() && deps.legacyErrors.isEmpty(),
+         "跳过不生效的依赖与语法 "+deps.summary());
+    test(run(program).endsWith(" 20\n"),"函数宏展开后经 LLVM 运行");
+    auto binary=encodeLegacy(program,{});
+    auto old=decodeLegacy(binary,{});
+    test(run(old)=="原版 x86 20\n" && encodeLegacy(old,{})==binary && original==program.files,
+         "Windows 32 位导出、未改写源代码、原件重新导出");
+    auto expand=[&](Str text){return expandSource(text,"宏.ecc",{},mac,true).text;};
+    test(expand("#define 色 11\n色 + #色 + “色” + \"色\" + 颜色 ' 色\n#undef 色\n色")==
+         "11 + #色 + “色” + \"色\" + 颜色 ' 色\n色","不改写字符串、注释、常量和其他名字");
+    test(expand("#define F(a, b) b + a\nF(命令 (1, 2), {3, 4})")=="{3, 4} + 命令 (1, 2)","宏参数内的逗号");
+    test(expand("#if (0 && (1/0)) || ((1 << 4) + 3 * 2 == 0x16 && (5 & 1))\n通过\n#endif")=="通过",
+         "条件表达式优先级、位运算和短路");
+    test(expand("#if 1\n甲\n#elif 2/0\n乙\n#endif")=="甲","已命中分支不再计算后续条件");
+    reject([&]{expand("#ifdef A\n#if 1\n#endif");},"宏.ecc:1");
+    reject([&]{expand("#else");},"缺少匹配");
+    reject([&]{expand("#ifdef A\n#else\n#else\n#endif");},"#else 后");
+    reject([&]{expand("#if 1/0");},"除数为零");
+    reject([&]{expand("#DEFINE A B\n#define B A\nA");},"递归宏");
+    reject([&]{expand("#define F(a,b) a\nF (1)");},"需要 2 个参数");
+    reject([&]{expand("#define WIN32 1");},"内置宏");
+    reject([&]{expand("#error 应当中止");},"应当中止");
+    auto bad=console("#if 0\n跳过 ()\n#endif\n返回 (没有的变量)");
+    reject([&]{compile(bad,Output::Check);},"程序集1.ecc:7");
+    auto badExport=console("#if 0\n跳过 ()\n#else\n.作用域结束\n#endif\n返回 (0)");
+    reject([&]{encodeLegacy(badExport,{});},"程序集1.ecc:7");
+    auto features=console("#ifdef 特性\n调试输出 (特性)\n#endif\n返回 (0)");
+    Json definitions;
+    defineMacro(definitions,"特性=17");features.index["宏定义"]=definitions;
+    test(run(features)=="17\n","工程定义适用于编译");
+    auto external=console("返回 (0)\n#ifdef WINDOWS\n.DLL命令 示例, 整数型, \"sample.dll\", \"Test\"\n#else\n"
+                          ".外部命令 示例, 整数型, \"libsample.so\", \"Test\", Linux\n#endif");
+    auto metadata=Dependencies::inspect(external);
+    test(metadata.legacyErrors.isEmpty() && metadata.nativeTargets().contains("Windows") &&
+         metadata.nativeTargets().contains("Linux") && !metadata.nativeTargets().contains("macOS"),
+         "各平台独立计算依赖，原格式只检查 Windows 声明 "+metadata.summary());
+    test(metadata.problems("Windows").isEmpty() && metadata.problems("Linux").isEmpty() &&
+         !metadata.problems("macOS").isEmpty() && metadata.problems("Windows-arm64").isEmpty(),
+         "非本机的依赖诊断使用各自目标的展开结果");
+    auto selected=console("#if defined(WIN32)\n返回 (10)\n#elif defined(LINUX) && defined(ARM64)\n返回 (20)\n#else\n#error 此目标未实现\n#endif");
+    auto filtered=Dependencies::inspect(selected);
+    test(filtered.legacyErrors.isEmpty() && filtered.problems("Linux-arm64").isEmpty() &&
+         filtered.problems("Linux-x86_64").join(" ").contains("此目标未实现") &&
+         filtered.problems("Windows").join(" ").contains("此目标未实现") &&
+         filtered.summary().contains("Linux-arm64"),"某个目标的 #error 不影响其它平台或原格式导出");
+    auto converted=decodeLegacy(encodeLegacy(external,{}),{});
+    test(Source::parse(converted).declarations.first().directive=="DLL命令","原格式只写入 Windows DLL 声明");
+}
+void testArchitectureGuards() {
+    // Only exercise file conversion. No executable bytes are provided here.
+    auto p=console(R"ecc(.局部变量 空数据, 字节集
+.局部变量 数, 整数型
+' 置入代码 (空数据)
+调试输出 (“置入代码”)
+置入代码 (空数据)
+置入代码 (空数据)
+调试输出 (“中间”)
+.如果真 (取变量地址 (数) ≠ 0)
+    调试输出 (“仅旧版”)
+.如果真结束
+返回 (0))ecc");
+    Dependencies::addNativeLibrary(p,"spec");
+    auto binary=encodeLegacy(p,{});
+    Stats stats;
+    auto imported=decodeLegacy(binary,{},&stats);
+    auto file=imported.editableSources().first();
+    auto text=utf8(imported.files[file]);
+    test(stats.x86Statements==3 && text.count("#如果 已定义(WIN32) 且 已定义(X86)")==2 &&
+         text.count("#如果结束")==2 && text.indexOf("#如果")>text.indexOf("“置入代码”"),
+         "按记录识别指令、连续语句合并、忽略注释与字符串");
+    for(auto &target:QStringList{"win64","windows-arm64","linux-x86","macos-arm64"}) {
+        auto view=preprocess(imported,MacroTarget::parse(target),true);
+        auto source=utf8(view.files[file]);
+        test(!source.contains("取变量地址") && !source.contains("仅旧版") && !source.contains("如果真结束") &&
+             source.contains("中间") && source.contains("“置入代码”"),"整块保护，不能留下半个流程 "+target);
+    }
+    test(encodeLegacy(imported,{})==binary,"自动加入保护后仍可逐字节还原");
+    QTemporaryDir dir;
+    auto path=dir.filePath("保留.eproj");
+    imported.write(path);
+    test(encodeLegacy(Project::read(path),{})==binary,"保护指令落盘后仍逐字节还原");
+    auto named=console(".局部变量 WIN32, 字节集\n.局部变量 X86, 整数型\n置入代码 (WIN32)\n返回 (X86)");
+    named.add("源码","源码/另一个.ecc",".版本 2\n.程序集 其它\n.子程序 WIN64, 整数型\n.局部变量 X86, 整数型\n返回 (X86)\n");
+    auto namedOriginal=encodeLegacy(named,{});
+    auto namedProject=decodeLegacy(namedOriginal,{});
+    test(encodeLegacy(namedProject,{})==namedOriginal,"架构保护不能改变与内置宏同名的原版变量或方法");
+    auto sameName=console("置入代码 ()\n返回 (0)\n.子程序 置入代码\n返回 ()");
+    auto local=decodeLegacy(encodeLegacy(sameName,{}),{});
+    test(!usesMacros(local),"同名用户方法不加架构保护");
+}
+void testInheritedNames() {
+    Symbols symbols;
+    const Id unrelated=0x49000001,base=0x49000002,middle=0x49000003,derived=0x49000004;
+    symbols.unit=derived;symbols.method=0x04000007;
+    symbols.baseClasses[derived]=middle;symbols.baseClasses[middle]=base;
+    symbols.define(0x04000001,"同名",unrelated);
+    symbols.define(0x04000003,"同名",base);
+    test(symbols.findCommand("同名",0).second==0x04000003 &&
+         symbols.findCommand("同名",unrelated).second==0x04000001,"隐式接收者优先按继承链选择方法编号");
+    symbols.define(0x04000005,"同名",middle);
+    test(symbols.findCommand("同名",0).second==0x04000005 &&
+         symbols.find("同名",0,4)==0x04000005,"最近的基类方法编号和子程序指针");
+    symbols.define(0x1500000a,"属性",unrelated);
+    symbols.define(0x1500000c,"属性",base);
+    test(symbols.find("属性")==0x1500000c,"从当前类继承的字段优先于无关成员");
+    symbols.define(0x2500000e,"属性",symbols.method);
+    test(symbols.find("属性")==0x2500000e,"局部变量仍优先于继承的字段");
 }
 void testCode() {
     auto p=console(R"ecc(.局部变量 计数，整数型
@@ -1762,6 +1922,33 @@ void testNewModuleExports() {
          Source::parse(copy).declarations.isEmpty() && Dependencies::inspect(copy).targets==QStringList{"Windows"} &&
          encodeLegacy(copy,{})==raw,"外部命令的参数和平台归属于模块");
 }
+void testAdjacentLibrary() {
+    // Read the original interface as metadata only. Give it an isolated
+    // name so no SDK installation can accidentally satisfy the reference.
+    const Str sdk="installed/e/lib/BmpOperate.fne";
+    if(!QFileInfo::exists(sdk)) return;
+    QTemporaryDir temp;
+    auto path=temp.filePath("支持库/独立位图.fne");
+    test(temp.isValid() && QDir().mkpath(temp.filePath("支持库")) && QFile::copy(sdk,path),"准备相邻支持库");
+    auto p=console(".局部变量 图片, 位图\n图片.取错误信息 ()\n返回 (0)");
+    p.root=temp.path();
+    Dependencies::addLibrary(p,path);
+    for(auto ext:QStringList{"e","ec"}) {
+        if(ext=="ec") p.index["类型"]="易模块";
+        auto file=temp.filePath("辨认."+ext);
+        auto raw=encodeLegacy(p,{});
+        saveFile(file,raw);
+        auto isolated=decodeLegacy(raw,{});
+        test(!isolated.files.value(isolated.editableSources().first()).contains("取错误信息"),"测试支持库不应在内置目录");
+        auto loaded=e::open(file);
+        auto source=loaded.files.value(loaded.editableSources().first());
+        test(source.contains("位图") && source.contains("图片.取错误信息") && Dependencies::inspect(loaded).problems().isEmpty(),
+             "解码阶段从相邻目录恢复类型和命令名 "+ext);
+        test(encodeLegacy(loaded,{})==raw,"本地支持库重新导出保留编号 "+ext);
+        loaded.root.clear();
+        test(encodeLegacy(loaded,{})==raw,"无支持库目录时仍可从记录还原使用的接口 "+ext);
+    }
+}
 void testDependencies() {
     auto cross=Project::read("examples/跨平台外部命令/跨平台外部命令.eproj");
     auto allowed=Dependencies::inspect(cross);
@@ -2162,8 +2349,8 @@ int main(int argc,char **argv) {
     try {
         testEnglishNames();testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();testModuleInterfaces();testNewModuleExports();logOut<<Str("工程读写与校验通过")<<Qt::endl;
-        testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
-        testEditBoxes();testPreferences();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testLegacyLocations();testVariableExtensions();testResourceExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
+        testMacros();testArchitectureGuards();testInheritedNames();testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
+        testEditBoxes();testPreferences();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testAdjacentLibrary();testDependencies();testLegacyLocations();testVariableExtensions();testResourceExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;
     } catch(const std::exception &ex) {logOut<<Str::fromUtf8(ex.what())<<Qt::endl;return 1;}

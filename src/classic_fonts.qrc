@@ -1,0 +1,6 @@
+<RCC>
+  <qresource prefix="/">
+    <file>fonts/ECCScreen12.ttf</file>
+    <file>fonts/OFL.txt</file>
+  </qresource>
+</RCC>

@@ -155,7 +155,7 @@ V Generator::command(const Expr &call) {
     if(object.t>=Named) {
         auto f=member(object.t,name);
         require(f,"未声明方法 "+typeName(object.t)+"."+name);
-        require(f->method->head.fields.value(2)=="公开" || (proc && derives(proc->owner,f->owner)),
+        require(f->method->head.fields.value(2).contains("公开") || (proc && derives(proc->owner,f->owner)),
             "不能访问未公开的方法 "+name);
         return invoke(*f,args,object.v);
     }

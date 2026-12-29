@@ -4,13 +4,12 @@
 namespace e::ir {
 namespace {
 Str literalName(Str s) {return (s.startsWith('"') || s.startsWith("“"))?unquote(s):s;}
-bool reference(const Str &flags) {return flags.contains("参考") || flags.contains("传址");}
 Str prototype(const Foreign &f) {
     auto name=f.head.fields.value(1);
     for(auto &l:f.parameters) {
         auto flags=l.fields.value(2);
         name+=","+l.fields.value(1);
-        if(reference(flags)) name+="&";
+        if(flags.contains("参考")) name+="&";
         if(flags.contains("数组")) name+="[]";
         if(flags.contains("可空")) name+="?";
     }
@@ -55,7 +54,7 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
         auto &l=target.parameters[i];
         auto flags=l.fields.value(2);
         auto t=resolve(l.fields.value(1));
-        bool ref=reference(flags);
+        bool ref=flags.contains("参考");
         if(flags.contains("数组") || t>=Named || t==Widget || (ref && (managed(t) || t==Bool)))
             l.error("外部参数 "+l.name()+" 暂不支持该类型的原生内存布局");
         types.push_back(ref?type(Pointer):abiType(t));

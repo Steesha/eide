@@ -1,4 +1,5 @@
 #include "dependencies.hpp"
+#include "preprocessor.hpp"
 #include "wire.hpp"
 #include <QRegularExpression>
 #include <functional>
@@ -18,6 +19,15 @@ namespace {
 Str cleanPlatform(const Str &s) {
     for(auto &target:allPlatforms()) if(!target.compare(s.trimmed(),Qt::CaseInsensitive)) return target;
     return {};
+}
+Str nativeTargetName(const Str &target,bool splitByArchitecture) {
+    if(target.isEmpty()) return {};
+    auto os=cleanPlatform(target);
+    if(!os.isEmpty()) return os;
+    auto parsed=MacroTarget::parse(target);
+    require(parsed.cpu=="x86_64" || parsed.cpu=="arm64" || parsed.name()==MacroTarget::host().name(),
+            "64 位原生目标不包括 "+parsed.name());
+    return splitByArchitecture?parsed.name():parsed.system;
 }
 Str unquoted(const Str &s) {return (s.startsWith('"') || s.startsWith("“"))?unquote(s):s;}
 Str guid(Str g) {return g.remove(QRegularExpression("[-{}]")).toLower();}
@@ -108,34 +118,67 @@ bool builtin(const Json &ref) {
 struct LibraryUse {
     QSet<Str> types,calls,constants;
     explicit LibraryUse(const Project &p) {
+        QMap<Str,QSet<Str>> methods,requests;
+        QMap<Str,Str> bases;
+        QSet<Str> ownConstants;
         for(const auto &file:p.paths("窗口"))
             for(auto item:json(p.files.value(file))["组件"].toArray())
                 types.insert(item.toObject()["类型"].toString().toCaseFolded());
         for(const auto &file:p.editableSources()) {
             Lexer lexer(utf8(p.files.value(file)));
             Token previous,before;
+            Str owner;
+            bool classHead=false;
             bool declaration=false,disabled=false;
             int field=0;
             for(;;) {
                 auto token=lexer.next();
                 if(token.kind==TokenKind::End) break;
                 if(token.kind==TokenKind::Newline) {
-                    previous=before={};field=0;declaration=false;disabled=false;
+                    previous=before={};field=0;declaration=false;disabled=false;classHead=false;
                 }
                 if(token.trivia() || disabled) continue;
                 if(token.kind==TokenKind::Directive) {
                     if(token.spelling==".禁用") {disabled=true;continue;}
+                    if(token.spelling==".程序集" || token.spelling==".类") owner.clear();
+                    classHead=token.spelling==".类";
                     declaration=true;
                 }
+                if(token.kind==TokenKind::Identifier && previous.kind==TokenKind::Directive) {
+                    const auto &tag=previous.spelling;
+                    if(tag==".类") owner=token.spelling.toCaseFolded();
+                    else if(tag==".子程序") methods[owner].insert(token.spelling.toCaseFolded());
+                    else if(tag==".常量" || tag==".图片" || tag==".声音")
+                        ownConstants.insert(token.spelling.toCaseFolded());
+                }
+                if(classHead && field==1 && previous.kind==TokenKind::Comma &&
+                   token.kind==TokenKind::Identifier && !owner.isEmpty())
+                    bases[owner]=token.spelling.toCaseFolded();
                 if(token.kind==TokenKind::Identifier && previous.kind==TokenKind::Hash)
                     constants.insert(token.spelling.toCaseFolded());
                 if(token.kind==TokenKind::Comma) ++field;
                 if(declaration && field==1 && token.kind==TokenKind::Identifier)
                     types.insert(token.spelling.toCaseFolded());
                 if(token.kind==TokenKind::LeftParen && previous.kind==TokenKind::Identifier &&
-                   before.kind!=TokenKind::Dot) calls.insert(previous.spelling.toCaseFolded());
+                   before.kind!=TokenKind::Dot) requests[owner].insert(previous.spelling.toCaseFolded());
                 before=previous;previous=token;
             }
+        }
+        // Generator::function resolves the current class and its ancestors,
+        // then top-level procedures, before considering support libraries.
+        // A same-named method in an unrelated class must not hide a real call.
+        constants.subtract(ownConstants);
+        for(auto it=requests.begin();it!=requests.end();++it) {
+            auto owner=it.key();
+            auto &names=it.value();
+            names.subtract(methods.value(Str{}));
+            QSet<Str> seen;
+            while(!owner.isEmpty() && !seen.contains(owner) && !names.isEmpty()) {
+                seen.insert(owner);
+                names.subtract(methods.value(owner));
+                owner=bases.value(owner);
+            }
+            calls.unite(names);
         }
     }
     void restrictTargets(Dependency &dependency,const Library &port) const {
@@ -198,6 +241,29 @@ Json describeLibrary(const Library &lib,const Str &path) {
     ref["引用"]=lib.references(all);
     return ref;
 }
+}
+Library legacyLibrary(const Project &p,const Json &ref,const Str &folder) {
+    auto name=ref["名称"].toString(),id=ref["标识"].toString();
+    if(!p.root.isEmpty() && !builtin(ref)) {
+        // Resolve the interface before decoding command and type ordinals.
+        // Inspecting the whole dependency tree here would reopen .ec files.
+        const auto path=findFile(p,ref["路径"].toString(),libraryFile(name),false);
+        if(!path.isEmpty()) {
+            try {
+                auto lib=verifyLibrary(ref,path);
+                lib.name=name;
+                return lib;
+            } catch(const Error &) {
+                // Keep the wire identity and numeric placeholders. The
+                // dependency dialog reports why this interface was rejected.
+                Library missing;
+                missing.name=name;
+                missing.guid=id;
+                return missing;
+            }
+        }
+    }
+    return Library::load(folder,name,id);
 }
 QStringList libraryTargets(const Json &ref) {
     if(!ref.contains("平台")) return builtin(ref)?allPlatforms():QStringList{"Windows"};
@@ -346,8 +412,29 @@ QVector<Line> imports(const Project &p) {
     }
     return result;
 }
+Str libraryName(const Line &line) {
+    auto name=unquoted(line.name());
+    if(name.endsWith(".fne",Qt::CaseInsensitive)) name.chop(4);
+    return name;
+}
+// A library added explicitly in the project is always required. A snapshot
+// saved while resolving a source directive belongs only to its active arms.
+// Keep its relative path, GUID and command numbers available for the next
+// time that arm is selected, even while the SDK itself is not installed.
+QStringList activeLibraries(const Project &p,const QVector<Line> &declarations) {
+    QSet<Str> selected;
+    for(const auto &l:declarations)
+        if(l.directive=="支持库") selected.insert(libraryName(l).toCaseFolded());
+    QStringList result;
+    for(const auto &path:p.paths("支持库")) {
+        const auto ref=json(p.files.value(path));
+        if(!ref["按源码引用"].toBool() || selected.contains(ref["名称"].toString().toCaseFolded())) result<<path;
+    }
+    return result;
+}
 void externalItems(Dependencies &deps,const Project &p,const Str &owner,QVector<Line> &libraries) {
     QMap<Str,int> groups;
+    QMap<Str,QSet<Str>> seen;
     for(auto &l:imports(p)) {
         if(l.directive=="支持库") {libraries<<l;continue;}
         auto name=l.name().toCaseFolded();
@@ -362,9 +449,13 @@ void externalItems(Dependencies &deps,const Project &p,const Str &owner,QVector<
         auto &d=deps.items[groups[name]];
         // A declaration conflict must still block compilation, but must
         // not hide other libraries or prevent the missing-module prompt.
-        if(d.platforms.contains(target))
-            d.nativeIssue=l.location()+"  同一目标平台重复声明外部命令 "+l.name()+"  "+target;
-        else d.platforms<<target;
+        if(seen[name].contains(target)) {
+            d.platforms.removeAll(target);
+            d.restrictions<<l.location()+"  同一目标平台重复声明外部命令 "+l.name()+"  "+target;
+        } else {
+            seen[name].insert(target);
+            d.platforms<<target;
+        }
         auto lib=unquoted(l.fields.value(2));
         auto entry=unquoted(l.fields.value(3));
         if(entry.isEmpty()) entry=l.name();
@@ -386,10 +477,17 @@ QStringList Dependencies::availableLibraries(const Project &p) {
 }
 QStringList Dependencies::sourceLibraries(const Project &p) {
     QStringList refs;
-    for(auto &l:imports(p)) if(l.directive=="支持库") refs<<unquoted(l.name());
+    Project active;
+    try {active=preprocess(p);}
+    catch(const Error &) {
+        // Incomplete or deliberately unsupported host branches must not
+        // disable module browsing and the other targets in the IDE.
+        return {};
+    }
+    for(auto &l:imports(active)) if(l.directive=="支持库") refs<<unquoted(l.name());
     return refs;
 }
-Dependencies Dependencies::inspect(const Project &p) {
+static Dependencies inspectResolved(const Project &p,const MacroTarget &target=MacroTarget::host()) {
     Dependencies deps;
     deps.targets=allPlatforms();
     QMap<Str,QStringList> done;
@@ -409,7 +507,7 @@ Dependencies Dependencies::inspect(const Project &p) {
         }
         QVector<Line> declared;
         externalItems(deps,project,owner,declared);
-        auto paths=project.paths("支持库");
+        auto paths=activeLibraries(project,declared);
         QSet<Str> seen;
         std::optional<LibraryUse> use;
         auto addLib=[&](Json ref,Str key) {
@@ -457,6 +555,7 @@ Dependencies Dependencies::inspect(const Project &p) {
             if(!d.nativeIssue.isEmpty() && !ref.contains("平台")) d.platforms=QStringList{"Windows"};
             intersect(deps.targets,d.platforms);
             if(!d.platforms.contains("Windows")) deps.legacyErrors<<"支持库 "+d.name+" 缺少 Windows 版本";
+            else if(d.missing() && key.isEmpty()) deps.legacyErrors<<d.problem;
             deps.items<<d;
         };
         bool hasCore=false;
@@ -464,8 +563,7 @@ Dependencies Dependencies::inspect(const Project &p) {
         if(!hasCore) addLib(Json{{"名称","krnln"}},{});
         for(auto &file:paths) addLib(json(project.files[file]),file);
         for(auto &line:declared) {
-            auto name=unquoted(line.name());
-            if(name.endsWith(".fne",Qt::CaseInsensitive)) name.chop(4);
+            auto name=libraryName(line);
             if(!name.isEmpty() && !seen.contains(name.toCaseFolded())) addLib(Json{{"名称",name}},{});
         }
         auto refs=project.index.value("模块").toArray();
@@ -483,7 +581,10 @@ Dependencies Dependencies::inspect(const Project &p) {
                 require(!d.path.isEmpty(),"未找到 "+basename(d.requested));
                 require(!active.contains(d.path),"循环引用 "+d.path);
                 if(!done.contains(d.path)) {
-                    auto module=e::open(d.path);
+                    auto original=e::open(d.path);
+                    deps.x86Blocks+=legacyX86Blocks(original);
+                    deps.conditionalModules|=usesMacros(original);
+                    auto module=preprocess(original,target);
                     require(module.index["类型"]=="易模块","文件不是易模块 "+d.path);
                     active.insert(d.path);
                     int start=deps.items.size();
@@ -500,6 +601,104 @@ Dependencies Dependencies::inspect(const Project &p) {
     return deps;
 }
 
+
+static Dependencies inspectForEditor(const Project &p,const MacroTarget &target,bool conditional,Project &local) {
+    Dependencies deps;
+    try {
+        local=conditional?preprocess(p,target):p;
+        deps=inspectResolved(local,target);
+    } catch(const Error &error) {
+        if(!conditional) throw;
+        // A #error for this machine should not prevent evaluating Windows
+        // export or a different native build. Keep project-level references.
+        local=p;
+        local.index.remove("宏定义");
+        for(const auto &file:p.editableSources()) local.files[file].clear();
+        deps=inspectResolved(local,target);
+        deps.preprocessingError=error.message;
+    }
+    if(conditional) deps.x86Blocks+=legacyX86Blocks(p);
+    return deps;
+}
+Dependencies Dependencies::inspectTarget(const Project &p,const MacroTarget &target) {
+    Project local;
+    return inspectForEditor(p,target,usesMacros(p),local);
+}
+Dependencies Dependencies::inspect(const Project &p) {
+    auto host=MacroTarget::host();
+    bool conditional=usesMacros(p);
+    Project local;
+    auto deps=inspectForEditor(p,host,conditional,local);
+    if(!conditional && !deps.conditionalModules) return deps;
+    const auto baseline=deps;
+    deps.targets.clear();
+    for(const auto &os:allPlatforms()) {
+        bool enabled=false;
+        QStringList processors{"x86_64","arm64"};
+        if(os==host.system && !processors.contains(host.cpu)) processors<<host.cpu;
+        for(const auto &cpu:processors) {
+            MacroTarget target{os,cpu};
+            try {
+                const bool current=target.name()==host.name();
+                if(current && !deps.preprocessingError.isEmpty()) {
+                    deps.variants[target.name()]=QStringList{deps.preprocessingError};
+                    continue;
+                }
+                auto other=current?local:preprocess(p,target);
+                bool reuse=current || (!deps.conditionalModules && deps.preprocessingError.isEmpty() && other.files==local.files);
+                auto variant=reuse?baseline:inspectResolved(other,target);
+                auto issues=variant.problems(os);
+                if(!variant.targets.contains(os) && issues.isEmpty()) issues<<"没有共同的目标平台";
+                deps.variants[target.name()]=issues;
+                if(variant.targets.contains(os) && (os!=host.system || current)) enabled=true;
+            } catch(const Error &error) {deps.variants[target.name()]=QStringList{error.message};}
+        }
+        if(enabled) deps.targets<<os;
+    }
+    try {
+        auto original=preprocess(p,MacroTarget::legacy(),true);
+        deps.legacyErrors=inspectResolved(original,MacroTarget::legacy()).legacyErrors;
+    } catch(const Error &error) {deps.legacyErrors=QStringList{error.message};}
+    return deps;
+}
+static QStringList libraryDirectives(const Str &text,const Str &file,const Json &definitions,
+                                     const QVector<MacroTarget> &targets) {
+    QStringList declarations;
+    auto collect=[&](const Str &source) {
+        for(const auto &line:source.split('\n')) {
+            auto s=line.trimmed();
+            if((s.startsWith('.') || s.startsWith("．")) && Lexer(s).next().spelling==".支持库")
+                declarations<<s;
+        }
+    };
+    collect(text);
+    for(const auto &target:targets) {
+        try {
+            collect(expandSource(text,file,definitions,target,false,true).text);
+        } catch(const Error &) {
+            // The build checks the selected source with its final definitions.
+        }
+    }
+    declarations.removeDuplicates();
+    return declarations;
+}
+QStringList Dependencies::buildInputs(const Project &p,const Str &entry,const MacroTarget &target,bool scan) {
+    if(!scan || !usesMacros(p)) {
+        auto active=preprocess(p,target);
+        return inspectResolved(active,target).inputs(active,entry);
+    }
+    // CMake runs this before target_compile_definitions and configuration
+    // generator expressions are known. Watch literal libraries in every
+    // branch as well as any that the known definitions already resolve.
+    Project index=p;
+    const auto definitions=p.index.value("宏定义").toObject();
+    index.index.remove("宏定义");
+    for(const auto &file:p.editableSources()) {
+        auto declarations=libraryDirectives(utf8(p.files.value(file)),file,definitions,{target});
+        index.files[file]=declarations.join('\n').toUtf8();
+    }
+    return inspectResolved(index,target).inputs(index,entry);
+}
 
 QStringList Dependencies::inputs(const Project &p,const Str &entry) const {
     QStringList result{QFileInfo(entry).absoluteFilePath()};
@@ -524,8 +723,22 @@ QStringList Dependencies::inputs(const Project &p,const Str &entry) const {
     return result;
 }
 
-QStringList Dependencies::problems(const Str &target) const {
+QStringList Dependencies::problems(const Str &requestedTarget) const {
+    Str target;
+    try {target=nativeTargetName(requestedTarget,!variants.isEmpty());}
+    catch(const Error &error) {return {error.message};}
     QStringList result;
+    if(!target.isEmpty() && !variants.isEmpty()) {
+        if(variants.contains(target)) return variants.value(target);
+        auto host=MacroTarget::host();
+        if(target==host.system) return variants.value(host.name());
+        for(auto it=variants.cbegin();it!=variants.cend();++it) {
+            if(!it.key().startsWith(target+"-")) continue;
+            if(it.value().isEmpty()) return {};
+            for(const auto &message:it.value()) result<<it.key()+"  "+message;
+        }
+        if(!result.isEmpty()) return result;
+    }
     for(auto &d:items) {
         auto where=d.owner.isEmpty()?Str{}:QFileInfo(d.owner).fileName()+" 引用的";
         auto label=where+d.label()+" "+d.name;
@@ -541,6 +754,16 @@ QStringList Dependencies::problems(const Str &target) const {
     return result;
 }
 QStringList Dependencies::nativeTargets() const {
+    if(!variants.isEmpty()) {
+        QStringList result;
+        auto host=MacroTarget::host();
+        for(auto &os:targets) for(auto it=variants.cbegin();it!=variants.cend();++it) {
+            if(!it.value().isEmpty() || !it.key().startsWith(os+"-")) continue;
+            if(os==host.system && it.key()!=host.name()) continue;
+            result<<os;break;
+        }
+        return result;
+    }
     for(const auto &d:items) if(d.missing() || !d.nativeIssue.isEmpty()) return {};
     return targets;
 }
@@ -553,15 +776,22 @@ Str Dependency::implementation() const {
 void Dependencies::check(const Str &target) const {
     auto errors=problems(target);
     require(errors.isEmpty(),errors.join("\n"));
-    require(targets.contains(target),"引用的支持库或外部命令没有共同的目标平台");
+    const auto name=nativeTargetName(target,!variants.isEmpty());
+    require(variants.contains(name) || targets.contains(name),"引用的支持库或外部命令没有共同的目标平台");
+}
+Str Dependencies::architectureNotice() const {
+    if(!x86Blocks) return {};
+    return Str("含 %1 处原版 x86 条件块。其他架构跳过原实现，请在 #否则 分支补充对应实现。").arg(x86Blocks);
 }
 Str Dependencies::summary() const {
     QStringList lines;
-    lines<<"当前目标    "+hostPlatform();
+    lines<<"当前目标    "+MacroTarget::host().name();
+    if(x86Blocks) lines<<architectureNotice();
+    if(!preprocessingError.isEmpty()) lines<<"本机预处理失败    "+preprocessingError;
     bool missing=!problems().isEmpty();
     auto native=nativeTargets();
     lines<<Str("依赖声明的平台    ")+(targets.isEmpty()?"无共同目标":targets.join("、"));
-    lines<<Str("64 位原生目标    ")+(missing?"依赖未齐，待核实":native.isEmpty()?"暂无可用目标":native.join("、"));
+    lines<<Str("64 位原生目标    ")+(missing && variants.isEmpty()?"依赖未齐，待核实":native.isEmpty()?"暂无可用目标":native.join("、"));
     lines<<(legacyErrors.isEmpty()?"原格式    Windows 版易语言，导出时检查格式兼容性":"无法导出原格式    "+legacyErrors.join("\n"));
     for(auto &d:items) {
         auto label=d.label()+"    "+d.name;
@@ -570,6 +800,8 @@ Str Dependencies::summary() const {
         if(!d.owner.isEmpty()) label=QFileInfo(d.owner).fileName()+" → "+label;
         lines<<label+"    "+d.platforms.join("、")+"    "+status;
     }
+    for(auto it=variants.cbegin();it!=variants.cend();++it)
+        lines<<it.key()+"    "+(it.value().isEmpty()?Str("依赖可用"):it.value().join("，"));
     lines<<"平台筛选仅检查依赖。使用“检查程序”验证 LLVM 前端是否支持所用命令。";
     return lines.join("\n");
 }
@@ -581,15 +813,18 @@ void checkLegacyTarget(const Project &p,const Source &source) {
         require(libraryTargets(ref).contains("Windows"),"支持库 "+ref["名称"].toString()+" 缺少 Windows 实现，不能导出到原格式");
     }
 }
-void Dependencies::addLibrary(Project &p,const Str &file) {
-    auto lib=Library::fromFile(file);
+static void saveLibrary(Project &p,const Library &lib,const Str &file,bool fromSource) {
     for(auto &f:p.paths("支持库")) {
         auto ref=json(p.files[f]);
         require(guid(ref["标识"].toString())!=guid(lib.guid) &&
                 ref["名称"].toString().compare(lib.name,Qt::CaseInsensitive),"已经引入这个支持库");
     }
     auto full=describeLibrary(lib,relative(p,file));
+    if(fromSource) full["按源码引用"]=true;
     p.add("支持库",p.uniquePath("支持库",lib.name,".elib"),dump(full));
+}
+void Dependencies::addLibrary(Project &p,const Str &file) {
+    saveLibrary(p,Library::fromFile(file),file,false);
 }
 void Dependencies::addNativeLibrary(Project &p,const Str &name) {
     auto lib=nativeLibrary(name);
@@ -602,7 +837,13 @@ void Dependencies::addNativeLibrary(Project &p,const Str &name) {
     p.add("支持库",p.uniquePath("支持库",lib.name,".elib"),dump(describeLibrary(lib,{})));
 }
 void Dependencies::materializeLibraries(Project &p) {
-    auto paths=p.paths("支持库");
+    auto declarations=imports(p);
+    auto paths=activeLibraries(p,declarations);
+    auto saved=p.paths("支持库");
+    if(saved!=paths) {
+        for(const auto &name:saved) if(!paths.contains(name)) p.files.remove(name);
+        p.index["支持库"]=List::fromStringList(paths);
+    }
     QSet<Str> existing;
     for(const auto &file:paths) existing.insert(json(p.files.value(file))["名称"].toString().toCaseFolded());
     if(!p.index.contains("原格式") && !existing.contains("krnln")) {
@@ -615,9 +856,8 @@ void Dependencies::materializeLibraries(Project &p) {
     }
     // In standalone .ecc files the directive is the only record of a reference.
     // Append new libraries, preserving the numeric indices of imported ones.
-    for(auto &l:imports(p)) if(l.directive=="支持库") {
-        auto name=unquoted(l.name());
-        if(name.endsWith(".fne",Qt::CaseInsensitive)) name.chop(4);
+    for(auto &l:declarations) if(l.directive=="支持库") {
+        auto name=libraryName(l);
         if(existing.contains(name.toCaseFolded())) continue;
         if(name.isEmpty()) l.error("请输入支持库名称");
         auto lib=nativeLibrary(name);
@@ -664,7 +904,7 @@ void Dependencies::locate(Project &p,int index,const Str &file) const {
             if(!d.owner.isEmpty() && !d.key.isEmpty())
                 for(auto &m:modules) if(m.path==d.owner && m.project.files.contains(d.key)) ref=json(m.project.files[d.key]);
             auto lib=verifyLibrary(ref,file);
-            if(d.owner.isEmpty()) addLibrary(p,file);
+            if(d.owner.isEmpty()) saveLibrary(p,lib,file,true);
             else {
                 auto overrides=p.index.value("依赖位置").toObject();
                 overrides[libraryFile(d.name)]=relative(p,file);
@@ -679,28 +919,70 @@ void Dependencies::locate(Project &p,int index,const Str &file) const {
         }
     } else fail("外部命令在源码中指定库名");
 }
+// Saving a standalone source as a project can move it away from a local
+// SDK. Remember only discoveries that the new search path would lose or
+// shadow. Keep them conditional even when the current OS skips that branch.
+static void rememberLocalLibraries(Project &p,const Project &destination) {
+    QSet<Str> known;
+    for(const auto &file:p.paths("支持库"))
+        known.insert(json(p.files.value(file))["名称"].toString().toCaseFolded());
+    const auto definitions=p.index.value("宏定义").toObject();
+    QVector<MacroTarget> targets{MacroTarget::legacy()};
+    for(const auto &os:allPlatforms()) targets<<MacroTarget{os,"x86_64"}<<MacroTarget{os,"arm64"};
+    for(const auto &file:p.editableSources()) {
+        auto source=p.files.value(file);
+        if(!source.contains("支持库")) continue;
+        auto text=utf8(source);
+        auto expand=!definitions.isEmpty() || hasDirectives(text);
+        auto lines=libraryDirectives(text,file,definitions,expand?targets:QVector<MacroTarget>{});
+        for(const auto &line:lines) {
+            try {
+                auto name=libraryName(splitLine(line,0,file));
+                if(name.isEmpty() || known.contains(name.toCaseFolded())) continue;
+                known.insert(name.toCaseFolded());
+                Json ref{{"名称",name}};
+                if(builtin(ref)) continue;
+                auto request=libraryFile(name);
+                auto found=findFile(p,{},request,false);
+                if(found.isEmpty() || found==findFile(destination,{},request,false)) continue;
+                saveLibrary(p,verifyLibrary(ref,found),found,true);
+            } catch(const Error &) {
+                // An unfinished directive or an unreadable SDK must not block
+                // saving. The IDE diagnoses it when its branch is selected.
+            }
+        }
+    }
+}
 void Dependencies::rebase(Project &p,const Str &directory) {
     QDir root(directory);
-    auto move=[&](Str path) {
-        if(path.isEmpty() || path.startsWith('$')) return path;
-        auto loc=QDir(p.root).absoluteFilePath(path);
-        if(!QFileInfo(loc).isFile() && QDir::isRelativePath(path)) return path;
+    Project destination;
+    destination.root=root.absolutePath();
+    rememberLocalLibraries(p,destination);
+    auto move=[&](const Str &path,const Str &fallback,bool module) {
+        auto loc=findFile(p,path,fallback,module);
+        if(loc.isEmpty()) return path;
+        if((path.isEmpty() || path.startsWith('$')) && loc==findFile(destination,path,fallback,module)) return path;
         return root.relativeFilePath(loc);
     };
     for(auto &file:p.paths("支持库")) {
-        auto ref=json(p.files[file]);
-        if(!ref.contains("路径")) continue;
-        ref["路径"]=move(ref["路径"].toString());p.files[file]=dump(ref);
+        auto ref=json(p.files.value(file));
+        auto path=ref.value("路径").toString();
+        if(path.isEmpty() && builtin(ref)) continue;
+        auto next=move(path,libraryFile(ref.value("名称").toString()),false);
+        if(path!=next) {ref["路径"]=next;p.files[file]=dump(ref);}
     }
     auto refs=p.index.value("模块").toArray();
     for(int i=0;i<refs.size();++i) {
-        auto ref=moduleRef(refs[i]);ref["路径"]=move(ref["路径"].toString());refs[i]=ref;
+        auto ref=moduleRef(refs[i]);
+        ref["路径"]=move(ref.value("路径").toString(),ref.value("原路径").toString(),true);
+        refs[i]=ref;
     }
     if(!refs.isEmpty()) p.index["模块"]=refs;
     auto overrides=p.index.value("依赖位置").toObject();
-    for(auto it=overrides.begin();it!=overrides.end();++it) it.value()=move(it.value().toString());
+    for(auto it=overrides.begin();it!=overrides.end();++it)
+        it.value()=move(it.value().toString(),it.key(),it.key().endsWith(".ec",Qt::CaseInsensitive));
     if(!overrides.isEmpty()) p.index["依赖位置"]=overrides;
-    p.root=root.absolutePath();
+    p.root=destination.root;
 }
 
 

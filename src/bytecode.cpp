@@ -40,6 +40,13 @@ Str readNote(Reader &r) {
 }
 }
 
+static bool isObject(Id id) {
+    switch(id>>24) {
+    case 0x05:case 0x15:case 0x25:case 0x35:case 0x45:
+    case 0x16:case 0x26:case 0x52:return true;
+    default:return false;
+    }
+}
 Str Symbols::define(Id id,Str s,Id owner,Id tp) {
     if(s.isEmpty() || s.contains(QChar::Null) || s.contains('\n') || s.contains('\r'))
         s=placeholder(id);
@@ -86,6 +93,12 @@ Id Symbols::find(const Str &s,Id owner,int category) const {
         return category && int(v>>24)!=category?0:v;
     }
     if(s=="本窗口" && !category && !owner && formOfUnit.contains(unit)) return formOfUnit[unit];
+    // Bare member references follow the current class before considering
+    // global names. An unrelated class may own a lower numeric method id.
+    if(!owner && unit && baseClasses.contains(unit) && (category==4 || !category)) {
+        if(!category && method) if(auto n=find(s,method)) return n;
+        if(auto n=findInHierarchy(unit,s,category)) return n;
+    }
     int best=-1;
     Id match=0;
     for(Id id:lookup.values(s.toCaseFolded())) {
@@ -93,10 +106,7 @@ Id Symbols::find(const Str &s,Id owner,int category) const {
         if(category && int(id>>24)!=category) continue;
         if(owner && o!=owner) continue;
         int score=o && o==method?4:o && o==unit?3:o==0?2:1;
-        if(!category) switch(id>>24) {
-        case 0x05:case 0x15:case 0x25:case 0x35:case 0x45:
-        case 0x16:case 0x26:case 0x52:score+=8;break;
-        }
+        if(!category && isObject(id)) score+=8;
         if(score>best || (score==best && id<match)) {best=score;match=id;}
     }
     return match;
@@ -185,7 +195,32 @@ Str Symbols::command(int lib,Id index) const {
         auto text=libs[lib].commands.value(int(index));
         if(!text.isEmpty()) {used.insert(text);return text;}
     }
-    return "_命令_"+Str::number(quint16(lib))+"_"+hex(index);
+    return commandPlaceholder(lib,index);
+}
+bool Symbols::legacyX86Command(int lib,Id index) const {
+    // Negative library numbers denote user procedures, DLLs or empty calls.
+    if(lib<0 || lib>=libs.size()) return false;
+    // Zero-based SDK ordinals for embedded instructions and interfaces that
+    // expose native addresses as 32-bit integers. Opaque handles and typed
+    // procedure pointers alone do not imply a fixed-width address.
+    struct Rule {Str name,guid; QSet<Id> commands;};
+    static const Rule rules[]{
+        {"krnln","d09f2340818511d396f6aaf844c7e325",{207,579,580,581,625,656,663,664,665}},
+        {"spec","a512548e76954b6e92c21055517615b0",{0,1,2,3,6,8,9,10,11,15}},
+        {"BmpOperate","4230593206e647a5ac798bdcdc58df61",{23}},          // Bitmap pointers
+        {"CodeStyleEdit","e5e6a8e356a843bd94609ddd678bd6d8",{125,126,127,128,129}}, // Document pointers
+        {"commobj","a068799b755146b98ca8eef8357afea4",{70,130}},        // Buffer addresses
+        {"shellEx","da19ac3add2f4121aad84ac5fbcafc71",{12}}              // Structure address
+    };
+    const auto &library=libs.at(lib);
+    for(const auto &rule:rules) {
+        if(!rule.commands.contains(index)) continue;
+        auto guid=library.guid.trimmed();
+        if(guid.isEmpty()) {
+            if(matches(library.name,rule.name)) return true;
+        } else if(matches(guid.remove('-').remove('{').remove('}'),rule.guid)) return true;
+    }
+    return false;
 }
 QPair<int,Id> Symbols::findCommand(const Str &s,Id receiver) const {
     used.insert(s);
@@ -291,6 +326,7 @@ namespace {
 struct Decoder {
     Reader r;
     const Symbols &symbols;
+    bool x86Only=false;
     int depth=0;
     explicit Decoder(const Bytes &data,const Symbols &s):r(data),symbols(s){}
     Expr receiver() {
@@ -373,6 +409,8 @@ struct Decoder {
     Expr call(bool statement) {
         auto cmd=r.u32();
         int lib=qint16(r.u16());
+        // A nested call can require the guard for the entire statement.
+        if(symbols.legacyX86Command(lib,cmd)) x86Only=true;
         int state=r.u16();
         auto original=readNote(r);
         int start=r.pos;
@@ -393,14 +431,58 @@ struct Decoder {
             if(!op.isEmpty() && (args.size()>=2 || (cmd==21 && args.size()==1)))
                 return {Expr::Operator,op,args};
         }
+        auto name=symbols.command(lib,cmd);
+        // A source declaration may shadow a core command. Preserve the
+        // original library identity when emitting a bare call would rebind.
+        if(lib==0 && object.empty() && cmd>=15 && !name.startsWith("_命令_") &&
+           (symbols.find(name,0,4) || symbols.find(name,0,10))) {
+            if(isObject(symbols.find("krnln"))) name=commandPlaceholder(lib,cmd);
+            else object=Expr{Expr::Name,"krnln"};
+        }
         args.prepend(object);
-        return {Expr::Call,symbols.command(lib,cmd),args};
+        return {Expr::Call,name,args};
+    }
+};
+
+// Follow the record boundaries, including drafts whose visible text does
+// not start with the original control directive. A live condition requires
+// its entire construct, whereas an ordinary call protects only its own row.
+struct LegacyGuards {
+    struct Frame {int first,end;bool disabled,protect;};
+    QVector<Frame> flow;
+    QMap<int,int> ranges;
+    int hits=0;
+    void record(int op,int row,bool disabled=false,bool hit=false) {
+        // The first case of .判断 starts with 0x6d, later cases use 0x6e.
+        int end=op==0x6b?0x72:op==0x6c?0x73:op==0x6d?0x74:op==0x70?0x71:0;
+        bool branch=op==0x6e && !flow.isEmpty() && flow.last().end==0x74;
+        bool closing=!flow.isEmpty() && op==flow.last().end;
+        // A disabled header leaves the body executable in source order.
+        // Its unflagged alternatives and loop test are also inactive.
+        if(disabled || ((branch || closing) && flow.last().disabled)) hit=false;
+        if(hit) ++hits;
+        if(end) flow.append(Frame{row,end,disabled,hit});
+        else if(branch) flow.last().protect|=hit;
+        else if(closing) {
+            auto block=flow.takeLast();
+            if(block.protect || hit) ranges[block.first]=row;
+        } else if(hit) ranges[row]=row;
+    }
+    void finish(int rows,QSet<int> &protectedRows) {
+        for(const auto &block:flow) if(block.protect) ranges[block.first]=rows-1;
+        // Overlapping nested blocks only contribute their lines once.
+        int next=0;
+        for(auto it=ranges.cbegin();it!=ranges.cend();++it) {
+            next=qMax(next,it.key());
+            while(next<=it.value()) protectedRows.insert(next++);
+        }
     }
 };
 } // namespace
 
-QVector<Str> Code::decode(const Symbols &symbols,Stats &stats,List &attributes) const {
+QVector<Str> Code::decode(const Symbols &symbols,Stats &stats,List &attributes,QSet<int> &x86Lines) const {
     Decoder d(data,symbols);
+    LegacyGuards guards;
     auto offsets=numbers(lines);
     QVector<Str> out;
     int indent=0;
@@ -414,9 +496,10 @@ QVector<Str> Code::decode(const Symbols &symbols,Stats &stats,List &attributes) 
         switch(op) {
         case 0x50: --indent; append(".否则"); ++indent;continue;
         case 0x51:case 0x52:case 0x53:case 0x54:case 0x55:--indent;continue;
-        case 0x72:append(".如果结束");continue;
-        case 0x73:append(".如果真结束");continue;
-        case 0x74:append(".判断结束");continue;
+        case 0x72:case 0x73:case 0x74:
+            guards.record(op,out.size());
+            append(op==0x72?".如果结束":op==0x73?".如果真结束":".判断结束");
+            continue;
         case 0x6d:continue;
         case 0x6f:append(".默认"); ++indent;continue;
         default:break;
@@ -424,8 +507,11 @@ QVector<Str> Code::decode(const Symbols &symbols,Stats &stats,List &attributes) 
         ++stats.statements;
         auto it=std::upper_bound(offsets.begin(),offsets.end(),Id(start));
         int until=it==offsets.end()?data.size():qMin(int(*it),data.size());
+        bool firstCase=op==0x6e && start && uchar(data[start-1])==0x6d;
+        int flowOp=firstCase?0x6d:op;
         try {
             require(op>=0x6a && op<=0x71,"非法语句标记");
+            d.x86Only=false;
             auto statement=d.call(true);
             auto extra=d.flags&~32;
             if(extra || d.zeroComment) attributes.append(List{out.size(),extra,d.zeroComment});
@@ -434,20 +520,24 @@ QVector<Str> Code::decode(const Symbols &symbols,Stats &stats,List &attributes) 
                 auto flow=op==0x6a?Str{}:op==0x6c?Str("如果真"):op==0x6b?Str("如果"):statement.text;
                 line=".草稿 "+(flow.isEmpty()?Str{}:flow+", ")+quote(d.source);
             } else if(op==0x6e) {
-                if(start && uchar(data[start-1])==0x6d) line=".判断开始"+line.mid(2);
+                if(firstCase) line=".判断开始"+line.mid(2);
                 else line="."+line;
             } else if(op!=0x6a) line="."+line;
             if(d.flags&0x20) line=".禁用 "+line;
             if(!d.note.isEmpty()) line+=(line.isEmpty()?"' ":"  ' ")+d.note;
+            guards.record(flowOp,out.size(),d.flags&0x20,d.x86Only && d.source.isEmpty());
             append(line);
             if(op==0x6b || op==0x6c || op==0x6e || op==0x70) ++indent;
         } catch(const Error &err) {
             ++stats.undecoded;
+            guards.record(flowOp,out.size());
             append(".未解码 "+hex(start)+"  ' "+err.message);
             d.depth=0;
             d.r.pos=until>start?until:data.size();
         }
     }
+    guards.finish(out.size(),x86Lines);
+    stats.x86Statements+=guards.hits;
     return out;
 }
 
@@ -584,9 +674,16 @@ struct Encoder {
         } else {
             require(x.kind==Expr::Call, "需要命令调用或赋值");
             object=x.args[0]; first=1;
-            Id tp=objectType(object);
-            auto pair=s.findCommand(x.text,tp);
-            lib=pair.first;index=pair.second;
+            int core=object.kind==Expr::Name && matches(object.text,"krnln") && !isObject(s.find(object.text)) && !s.libs.isEmpty()
+                    ?indexOf(s.libs.first().commands,x.text):-1;
+            if(core>=0) {
+                object=Expr{};
+                index=core;
+                s.used.insert(x.text);
+            } else {
+                auto pair=s.findCommand(x.text,objectType(object));
+                lib=pair.first;index=pair.second;
+            }
         }
         if(lib==-2 || lib==-3) mark(code.methods);
         if(!object.empty()) mark(code.vars);

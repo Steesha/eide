@@ -8,6 +8,9 @@ void Generator::line(const Line &l) {
         // it. Binary .e files have no disable flag on .否则 or .如果真结束.
         auto disabled=l.directive=="禁用";
         auto inner=disabled?splitLine(l.text.mid(3),l.number,l.file):l;
+        // Even a draft condition carries the original opening opcode.
+        if(disabled && inner.directive=="草稿" && inner.fields.size()==2 &&
+           (inner.fields[0]=="如果" || inner.fields[0]=="如果真")) inner.directive=inner.fields[0];
         auto tag=inner.directive;
         if(disabled && (tag=="如果" || tag=="如果真" || tag=="判断开始" ||
            tag=="计次循环首" || tag=="变量循环首" || tag=="判断循环首" || tag=="循环判断首")) {

@@ -130,7 +130,7 @@ void ModuleImports::markDeclarations(Json &layout) const {
         layout[it.key()]=records;
     }
 }
-void ModuleImports::sections(List &order,const Source &src,const State &st) const {
+void ModuleImports::sections(List &order,const Source &src,const State &st,const List &originalUnits) const {
     auto units=st.layout["程序集"].toArray();
     if(!added.isEmpty()) {
         int index=findRecord(order,12);
@@ -153,29 +153,50 @@ void ModuleImports::sections(List &order,const Source &src,const State &st) cons
         }
         updateRecord(order,12,data);
     }
-    QMap<Id,Id> flags;
-    QVector<Id> sequence;
+    // Preserve auxiliary rows byte-for-byte unless a known declaration
+    // changed. Old projects can include unknown IDs, zeroes or duplicates.
+    QSet<Id> removed;
+    for(auto row:originalUnits) {
+        auto n=id(row.toObject()["编号"]);
+        if((n>>24)==0x49) removed.insert(n);
+    }
+    QMap<Id,Id> flags,changed;
+    QVector<QPair<Id,Id>> sequence;
     int index=findRecord(order,11);
     if(index>=0) {
         Reader in(bytes(order[index].toObject()["内容"]));
         if(in.left()%8) return;
         while(in.left()) {
-            auto n=in.u32();sequence<<n;flags[n]=in.u32();
+            auto n=in.u32(),value=in.u32();
+            sequence.append({n,value});
+            flags[n]|=value;
         }
     }
+    Bytes extra;
     for(int i=0;i<units.size();++i) {
         auto n=id(units[i].toObject()["编号"]);
+        removed.remove(n);
         auto value=flags.value(n);
         if(src.units[i].head.directive=="类") {
             value&=~1u;
             if(src.units[i].head.fields.value(2).contains("公开")) value|=1;
         }
         if(stubs.contains(i)) value|=2;
-        if(value && !flags.contains(n)) sequence<<n;
-        flags[n]=value;
+        if(!flags.contains(n)) {
+            if(value) extra+=dword(n)+dword(value);
+        } else if(value!=flags.value(n)) changed[n]=value;
     }
     Bytes data;
-    for(auto id:sequence) if(flags.value(id)) data+=dword(id)+dword(flags[id]);
-    updateRecord(order,11,data);
+    for(auto row:sequence) {
+        auto n=row.first,value=row.second;
+        if(removed.contains(n)) continue;
+        if(changed.contains(n)) {
+            auto mask=flags.value(n)^changed.value(n);
+            value=(value&~mask)|(changed.value(n)&mask);
+            if(!value) continue;
+        }
+        data+=dword(n)+dword(value);
+    }
+    updateRecord(order,11,data+extra);
 }
 } // namespace e::legacy

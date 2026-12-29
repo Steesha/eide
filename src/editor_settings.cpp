@@ -34,6 +34,7 @@ EditorSettings EditorSettings::load() {
     QSettings config("ECC","EasyIDE");
     config.beginGroup("Editor");
     EditorSettings p;
+    p.classicShortcuts=config.value("classicShortcuts",true).toBool();
     p.mode=Input(qBound(0,config.value("keyboard",0).toInt(),2));
     p.southern=config.value("southern",true).toBool();
     p.automatic=config.value("automatic",true).toBool();
@@ -51,6 +52,7 @@ void EditorSettings::save() const {
     QSettings config("ECC","EasyIDE");
     config.beginGroup("Editor");
     config.setValue("keyboard",int(mode));
+    config.setValue("classicShortcuts",classicShortcuts);
     config.setValue("southern",southern);
     config.setValue("automatic",automatic);
     config.setValue("syntax",syntax);
@@ -96,7 +98,20 @@ void Workbench::editorSettings() {
     layout->addWidget(syntax,3,0,1,2);
     layout->addWidget(new QLabel("剪辑历史记录数"),4,0);
     layout->addWidget(historyCount,4,1);
-    layout->setRowStretch(5,1);
+    auto profile=new QComboBox;
+    profile->setObjectName("shortcutProfile");
+    profile->addItems({"易语言原版（默认）","原有 IDE 键位"});
+    layout->addWidget(new QLabel("快捷键方案"),5,0);
+    layout->addWidget(profile,5,1);
+    auto summary=new QLabel;
+    layout->addWidget(summary,6,0,1,2);
+    auto describe=[=] {
+        summary->setText(profile->currentIndex()==0
+            ?"F7 编译，F8 单步跟踪，Ctrl+F7 书签跳转。"
+            :"F7 查看代码，F8 编译，Ctrl+F7 检查程序。");
+    };
+    connect(profile,qOverload<int>(&QComboBox::currentIndexChanged),&dialog,describe);
+    layout->setRowStretch(7,1);
     auto visual=new QFormLayout(view);
     auto flow=new QCheckBox("画程序分支流程线");
     auto tree=new QCheckBox("画参数归属线");
@@ -108,6 +123,8 @@ void Workbench::editorSettings() {
     visual->addRow("语句行间距",gap);
     auto load=[&] {
         keys->button(int(prefs.mode))->setChecked(true);
+        profile->setCurrentIndex(prefs.classicShortcuts?0:1);
+        describe();
         southern->setChecked(prefs.southern);
         automatic->setChecked(prefs.automatic);
         syntax->setChecked(prefs.syntax);
@@ -149,9 +166,10 @@ void Workbench::editorSettings() {
     connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
     connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     box->addWidget(buttons);
-    dialog.resize(408,344);
+    dialog.resize(408,398);
     if(dialog.exec()!=QDialog::Accepted) return;
     prefs.mode=EditorSettings::Input(keys->checkedId());
+    prefs.classicShortcuts=profile->currentIndex()==0;
     prefs.southern=southern->isChecked();
     prefs.automatic=automatic->isChecked();
     prefs.syntax=syntax->isChecked();
@@ -163,6 +181,7 @@ void Workbench::editorSettings() {
     prefs.clipboardLimit=historyCount->value();
     prefs.save();
     symbols.settings=prefs;
+    applyShortcuts();
     while(clips->count()>prefs.clipboardLimit) delete clips->takeItem(clips->count()-1);
     for(auto e:editors) e->refreshColors();
 }

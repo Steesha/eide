@@ -1,6 +1,7 @@
 #include "project.hpp"
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDirIterator>
 #include <QProcess>
 #include <QTextStream>
 
@@ -32,6 +33,40 @@ void integration(const QStringList &args) {
     auto p=Project::read("examples/循环求和/循环求和.eproj");
     p.add("资源","资源/数字.bin","12");
     p.write(project);
+    auto cli=root+"/参数.ecc";
+    saveFile(cli,R"ecc(.版本 2
+.程序集 命令行
+.子程序 _启动子程序, 整数型
+.局部变量 参数表, 文本型, , "0"
+.局部变量 下标, 整数型
+#ifdef PREFIX
+标准输出 (, 到文本 (PREFIX))
+#endif
+取命令行 (参数表)
+.计次循环首 (取数组成员数 (参数表), 下标)
+    标准输出 (, “|” ＋ 参数表[下标])
+.计次循环尾 ()
+返回 (0)
+)ecc");
+    require(run(ecc,{"run",cli,"-D","PREFIX=3","--","--target","win64","-DPREFIX=5","--"})==
+            "3|--target|win64|-DPREFIX=5|--","显式分隔符之后的程序参数应原样传递");
+    require(run(ecc,{"run",cli,"-DPREFIX=1","first","-DPREFIX=9","--target=win32"})==
+            "1|first|-DPREFIX=9|--target=win32","遇到程序参数后不能继续解析编译选项");
+    run(ecc,{"run",cli,"--target","win64"},false);
+    run(ecc,{"preprocess",cli,"--targte","win32"},false);
+    run(ecc,{"preprocess",cli,"--target=win32","--target","win64"},false);
+    run(ecc,{"inputs",project,"--scan","-D"},false);
+    run(ecc,{"check",project,"--module","--replace-output"},false);
+    run(ecc,{"export",project,root+"/错误.e","--replace-output"},false);
+    require(!QFileInfo::exists(root+"/错误.e"),"不支持的覆盖选项不能创建输出");
+    run(ecc,{"ir",cli,"--debug","-o",root+"/参数.ll","-DPREFIX=8"});
+    require(!readFile(root+"/参数.ll").isEmpty(),"带 -o 的 LLVM 输出与宏、调试选项应可组合使用");
+    auto invalid=p.index;
+    invalid["宏定义"]=List{"A=1"};
+    saveFile(project,dump(invalid));
+    require(run(ecc,{"preprocess",project,"-DB"},false).contains("宏定义"),
+            "命令行 -D 不能覆盖工程中格式错误的宏定义");
+    saveFile(project,dump(p.index));
     auto lists=root+"/CMakeLists.txt";
     run(ecc,{"cmake",project});
     auto initial=readFile(lists);
@@ -80,44 +115,128 @@ void integration(const QStringList &args) {
     auto mod=Project::createModule("我的模块");
     auto source=mod.paths("源码").first();
     auto module=root+"/模块/我的模块.eproj";
-    mod.files[source]=".版本 2\n.程序集 工具\n.子程序 取值, 整数型, 公开\n返回 (72)\n";
+    mod.files[source]=R"ecc(.版本 2
+#ifndef WIN32
+#error 模块必须按 Windows x86 展开
+#endif
+#ifndef MODULE_VALUE
+#error 缺少模块配置
+#endif
+#ifndef MODULE_PROPERTY
+#error 缺少模块属性
+#endif
+.程序集 工具
+.子程序 取值, 整数型, 公开
+返回 (72 ＋ MODULE_VALUE)
+)ecc";
     mod.write(module);
+    auto withModule=root+"/旧目录/原有工程.eproj",legacy=root+"/旧目录/原有工程.e";
+    auto original=root+"/旧目录/原有模块.ec";
+    run(ecc,{"new",withModule,"--console"});
+    saveFile(original,"keep");
+    run(ecc,{"export",module,original,"-DMODULE_VALUE=1","-DMODULE_PROPERTY","--","--target","win64","--replace-output"},false);
+    require(readFile(original)=="keep","导出时的多余参数不能绕过目标限制或覆盖已有文件");
+    run(ecc,{"export",module,original,"-DMODULE_VALUE=1","-DMODULE_PROPERTY","--replace-output"});
+    run(ecc,{"add",withModule,original});
+    run(ecc,{"export",withModule,legacy});
+    auto imported=root+"/新目录/转换.eproj";
+    run(ecc,{"import",legacy,imported});
+    auto ref=Project::read(imported).index.value("模块").toArray().first().toObject();
+    require(QFileInfo(QFileInfo(imported).dir(),ref["路径"].toString())==QFileInfo(original),
+            "跨目录导入工程后应可找到原来的易模块");
+    run(ecc,{"export",imported,root+"/还原.e"});
+    require(readFile(legacy)==readFile(root+"/还原.e"),"跨目录转换不应改写旧工程中的模块路径");
     auto client=Project::create("调用",false);
-    client.files[client.paths("源码").first()]=".版本 2\n.程序集 调用\n.子程序 _启动子程序, 整数型\n标准输出 (, 到文本 (取值 ()))\n返回 (0)\n";
-    client.write(root+"/调用/调用.eproj");
-    saveFile(lists,initial+R"cmake(
-easy_add_module(mathlib PROJECT "模块/我的模块.eproj" OUTPUT_NAME "我的模块")
-easy_add_executable(client PROJECT "调用/调用.eproj" MODULES mathlib)
+    client.files[client.paths("源码").first()]=R"ecc(.版本 2
+#ifndef EXTRA
+#error 缺少目标宏
+#endif
+#ifndef 已配置
+#error 缺少多值生成表达式里的宏
+#endif
+#ifndef FROM_DEPENDENCY
+#error 缺少继承的宏
+#endif
+.程序集 调用
+.子程序 _启动子程序, 整数型
+标准输出 (, 到文本 (取值 () ＋ 偏移 ＋ EXTRA))
+返回 (0)
+)ecc";
+    auto entry=root+"/调用/调用.eproj";
+    client.write(entry);
+    require(run(ecc,{"inputs",entry,"--scan"}).contains("程序集1.ecc") &&
+            run(ecc,{"inputs",entry},false).contains("#error"),"配置扫描应容许尚未注入的目标宏，正常处理仍应报错");
+    Bytes targets=initial+R"cmake(
+easy_add_module(mathlib PROJECT "模块/我的模块.eproj" OUTPUT_NAME "我的 模块"
+  DEFINITIONS "$<IF:$<CONFIG:Debug>,MODULE_VALUE=1,MODULE_VALUE=0>")
+set_property(TARGET mathlib APPEND PROPERTY COMPILE_DEFINITIONS MODULE_PROPERTY)
 add_library(auxiliary INTERFACE)
+target_compile_definitions(auxiliary INTERFACE FROM_DEPENDENCY)
+easy_add_executable(client PROJECT "调用/调用.eproj" MODULES mathlib
+  DEFINITIONS "$<$<CONFIG:Debug>:偏移=10;已配置>" "$<$<NOT:$<CONFIG:Debug>>:偏移=5;已配置>")
+target_compile_definitions(client PRIVATE "$<IF:$<CONFIG:Debug>,EXTRA=3,EXTRA=2>")
 target_link_libraries(client PRIVATE auxiliary)
+easy_add_executable(second PROJECT "调用/调用.eproj" OUTPUT_NAME "第二 程序"
+  MODULES mathlib DEFINITIONS 偏移=7 已配置)
+target_compile_definitions(second PRIVATE EXTRA=1)
+target_link_libraries(second PRIVATE auxiliary)
 enable_testing()
 add_test(NAME sample COMMAND client)
-)cmake");
+)cmake";
+    saveFile(lists,targets);
+    // Make does not know a newly added target until we reconfigure.
+    configure();
+    auto moduleFile=root+"/out/modules/Release/我的 模块.ec";
+    auto moduleTime=[&]{return QFileInfo(moduleFile).lastModified();};
+    auto check=build("client_ecc_check");
+    auto generated=moduleTime();
+    require(generated.isValid() && !check.contains("ECC_RUN=") &&
+            !QDirIterator(root+"/out",QStringList{"client"+exe},QDir::Files,QDirIterator::Subdirectories).hasNext(),
+            "检查目标应只构建所需的模块，不链接或运行程序");
     auto clientExe=program(build("client_ecc_path"),"client");
-    require(run(clientExe,{})=="72","编译出的 .ec 应直接供同一工程的目标使用");
+    require(generated.isValid() && run(clientExe,{})=="79","编译出的 .ec 应直接供同一工程的目标使用");
+    auto second=program(build("second_ecc_path"),"第二 程序");
+    require(run(second,{})=="80" && moduleTime()==generated,"同一工程由不同目标使用各自的宏且共享模块");
     mod.files[source].replace("72","83");
     mod.write(module,true);
     build("client_ecc_path");
-    require(run(clientExe,{})=="83" && stamp()==last,"易模块增量重编影响范围不正确");
-    require(!Project::read(root+"/调用/调用.eproj").index.contains("模块"),"构建不得改写源工程");
+    require(run(clientExe,{})=="90" && stamp()==last && moduleTime()>generated,"易模块增量重编影响范围不正确");
+    generated=moduleTime();
+    targets.replace("EXTRA=2","EXTRA=4");
+    saveFile(lists,targets);
+    build("client_ecc_path");
+    require(run(clientExe,{})=="92" && moduleTime()==generated,"只修改目标宏应重编程序并复用模块");
+    targets.replace("MODULE_VALUE=0","MODULE_VALUE=2");
+    saveFile(lists,targets);
+    build("client_ecc_path");
+    require(run(clientExe,{})=="94" && moduleTime()>generated,"只修改模块宏应更新 .ec 并重编引用方");
+    require(!Project::read(entry).index.contains("模块"),"构建不得改写源工程");
     if(generator.contains("Multi-Config") || generator.startsWith("Visual Studio") || generator=="Xcode") {
         auto debug=program(build("app_ecc_path","Debug"));
         require(debug!=path && run(debug,{})=="结果 28\n","多配置生成器应分别构建 Debug 和 Release");
+        auto debugClient=program(build("client_ecc_path","Debug"),"client");
+        require(debugClient!=clientExe && run(debugClient,{})=="97" && run(clientExe,{})=="94" &&
+                QFileInfo::exists(root+"/out/modules/Debug/我的 模块.ec"),"程序和模块按配置独立展开宏");
     }
     p.files["源码/程序集1.ecc"].replace("返回 (0)","返回 (不存在的变量)");
     p.write(project,true);
+    build("app_ecc_check","Release",false);
+    require(stamp()==last,"检查失败时保留现有程序");
     build("app","Release",false);
     require(stamp()==last,"构建失败不得覆盖可执行文件");
     p.files["源码/程序集1.ecc"].replace("不存在的变量","0");
     p.write(project,true);
     changed("修复编译错误");
+    build("clean");
+    require(!QFileInfo::exists(moduleFile) && !QFileInfo::exists(clientExe),"清理应删除生成的模块和程序");
+    require(run(program(build("client_ecc_path"),"client"),{})=="94","清理后直接构建引用方应重建模块");
 }
 }
 int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);
     try {
         integration(app.arguments());
-        QTextStream(stdout)<<"CMake 工程、模块、增量编译与错误恢复通过"<<Qt::endl;
+        QTextStream(stdout)<<Str("CMake 工程、目标宏、模块、增量编译与错误恢复通过")<<Qt::endl;
     } catch(const std::exception &x) {
         QTextStream(stderr)<<Str::fromUtf8(x.what())<<Qt::endl;
         return 1;

@@ -26,10 +26,20 @@ bool newline(QChar c) {return c=='\r' || c=='\n';}
 bool dot(QChar c) {return c=='.' || c==QChar(0xff0e);}
 bool sign(QChar c) {return c=='-' || c=='+' || c==QChar(0xff0b) || c==QChar(0xff0d);}
 }
+const QMap<Str,Str> &preprocessorKeywords() {
+    static const QMap<Str,Str> words{
+        {"define","define"},{"定义","define"},{"undef","undef"},{"取消定义","undef"},{"撤销定义","undef"},
+        {"ifdef","ifdef"},{"如果定义","ifdef"},{"ifndef","ifndef"},{"如果未定义","ifndef"},
+        {"if","if"},{"如果","if"},{"elif","elif"},{"否则如果","elif"},{"否则若","elif"},
+        {"else","else"},{"否则","else"},{"endif","endif"},{"如果结束","endif"},{"结束如果","endif"},
+        {"error","error"},{"错误","error"}
+    };
+    return words;
+}
 Str Token::kindName(K kind) {
     static const QStringList names{"End","Invalid","Space","Newline","Comment","Directive",
         "Identifier","Number","Text","Boolean","Date","Operator","LeftParen","RightParen",
-        "LeftBracket","RightBracket","LeftBrace","RightBrace","Comma","Dot","Hash","Ampersand","Other"};
+        "LeftBracket","RightBracket","LeftBrace","RightBrace","Comma","Dot","Hash","Ampersand","Other","Preprocessor"};
     return names.value(static_cast<int>(kind));
 }
 QChar Lexer::peek(int delta) const {
@@ -59,6 +69,17 @@ Token Lexer::next() {
         ++pos;
         while(peek().isSpace() && !newline(peek())) ++pos;
         k=K::Space;
+    } else if(first && (c=='#' || c==QChar(0xff03))) {
+        // #常量 is an ordinary expression. Only complete directive names at
+        // the beginning of a line can introduce a preprocessing directive.
+        ++pos;
+        int i=pos;
+        while(i<source.size() && source[i].isSpace() && !newline(source[i])) ++i;
+        int start=i;
+        while(int n=identifierLength(i)) i+=n;
+        auto key=preprocessorKeywords().value(source.mid(start,i-start).toLower());
+        if(key.isEmpty()) k=K::Hash;
+        else {pos=i;k=K::Preprocessor;t.spelling="#"+key;}
     } else if(c=='\'' || c==QChar(0x2019) || c==QChar(0xff07)) {
         while(pos<source.size() && !newline(peek())) ++pos;
         k=K::Comment;
@@ -114,7 +135,8 @@ Token Lexer::next() {
     t.length=pos-t.offset;
     t.raw=source.mid(t.offset,t.length);
     t.byteLength=t.raw.toUtf8().size();byte+=t.byteLength;
-    t.spelling=t.raw;
+    if(k==K::Preprocessor) {first=false;return t;}
+    t.spelling=k==K::Hash?Str("#"):t.raw;
     if(k==K::Other) {
         t.spelling=canonical(t.raw);
         k=punctuation(t.spelling);

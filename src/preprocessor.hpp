@@ -1,0 +1,36 @@
+#pragma once
+#include "project.hpp"
+
+namespace e {
+// A non-host target selects source branches only. LLVM still emits native code.
+struct MacroTarget {
+    Str system,cpu;
+    static MacroTarget host();
+    static MacroTarget legacy() {return {"Windows","x86"};}
+    static MacroTarget parse(const Str &value);
+    QMap<Str,Str> builtins() const;
+    Str name() const {return system+"-"+cpu;}
+};
+inline const Str legacyX86Guard="#如果 已定义(WIN32) 且 已定义(X86)  ' 原版 x86 专用，其他架构需另行实现";
+int legacyX86Blocks(const Project &project);
+struct MacroChange {
+    int line;
+    Str name,replacement;
+    bool removed=false;
+};
+struct ExpandedSource {
+    Str text;
+    QSet<int> inactive;
+    QVector<int> sourceLines; // Original line for every emitted compact line.
+    QVector<MacroChange> changes;
+};
+Str macroValueText(const QJsonValue &value);
+void defineMacro(Json &definitions,const Str &argument);
+bool hasDirectives(const Str &text);
+bool usesMacros(const Project &p);
+const QSet<Str> &builtinMacros();
+ExpandedSource expandSource(const Str &source,const Str &file,const Json &definitions,
+                            const MacroTarget &target,bool compact=false,bool editing=false);
+Project preprocess(const Project &p,const MacroTarget &target=MacroTarget::host(),bool compact=false,
+                   QMap<Str,QVector<int>> *originalLines=nullptr);
+} // namespace e

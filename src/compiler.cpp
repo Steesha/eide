@@ -1,5 +1,6 @@
 #include "frontend.hpp"
 #include "dependencies.hpp"
+#include "preprocessor.hpp"
 #include <QCoreApplication>
 #include <QProcess>
 #include <QTemporaryDir>
@@ -62,11 +63,16 @@ V Generator::managedCall(const char *name,ArrayRef<Value*> args,T t,T elem) {
     return {t,v,elem};
 }
 void Generator::cleanup() {
-    for(auto *value:temps) runtime("e_release",type(Void),{value});
+    for(auto it=temps.crbegin();it!=temps.crend();++it) runtime("e_release",type(Void),{*it});
     temps.clear();
 }
+void Generator::releaseSlot(Value *address) {
+    auto value=b.CreateLoad(b.getPtrTy(),address);
+    b.CreateStore(zero(Text),address);
+    runtime("e_release",type(Void),{value});
+}
 void Generator::cleanupLocals() {
-    for(auto *ptr:owned) runtime("e_release",type(Void),{b.CreateLoad(type(Text),ptr)});
+    for(auto it=owned.crbegin();it!=owned.crend();++it) releaseSlot(*it);
 }
 Value *Generator::alloc(Type *t,const Str &name) {
     auto &entry=fn->getEntryBlock();
@@ -127,6 +133,7 @@ Slot Generator::slot(const Line &l,bool global,const Str &scope) {
         if(globals.contains(name)) l.error("变量重复 "+f.value(0));
         a.addr=new GlobalVariable(module,type(a.t),false,GlobalValue::InternalLinkage,zero(a.t),name.toStdString());
         globals[name]=a;
+        if(managed(a.t)) managedGlobals.append(a);
     } else {
         if(locals.contains(name)) l.error("变量重复 "+f.value(0));
         if(f.value(2).contains("静态")) a=slot(l,true,proc->unit+"."+proc->method->name()+".");
@@ -262,7 +269,7 @@ void Generator::declarations() {
                 if(param.optional) argTypes.push_back(type(Bool));
             }
             auto sig=FunctionType::get(type(f.ret),argTypes,false);
-            auto link=project.index["类型"]=="易模块" && m.head.fields.value(2)=="公开"?
+            auto link=project.index["类型"]=="易模块" && m.head.fields.value(2).contains("公开")?
                 Function::ExternalLinkage:Function::InternalLinkage;
             f.fn=Function::Create(sig,link,name.toStdString(),module);
             methods[name]=f;
@@ -285,7 +292,7 @@ Proc *Generator::function(const Str &name) {
     }
     return result;
 }
-V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object,bool direct) {
+V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
     require(args.size()<=target.params.size(),"参数过多 "+target.method->name());
     SmallVector<Value*,8> values;
     SmallVector<Value*,4> omitted;
@@ -318,10 +325,10 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object,bool di
         if(p.optional) values.push_back(b.getInt1(!x.empty()));
     }
     Value *callee=target.fn;
-    if(object && !direct && target.dispatch>=0)
+    if(object && target.dispatch>=0)
         callee=runtime("e_virtual",b.getPtrTy(),{object,b.getInt32(target.dispatch)});
     auto v=b.CreateCall(target.fn->getFunctionType(),callee,values);
-    for(auto slot:omitted) runtime("e_release",type(Void),{b.CreateLoad(b.getPtrTy(),slot)});
+    for(auto it=omitted.rbegin();it!=omitted.rend();++it) releaseSlot(*it);
     if(managed(target.ret)) temps.append(v);
     return {target.ret,v};
 }
@@ -329,12 +336,16 @@ void Generator::finish(V result) {
     auto ret=proc->ret;
     if(ret!=Void) {
         if(!result.v) result={ret,zero(ret)};
-        result=convert(result,ret);
+        // A local destructor may mutate the source after this point. Take
+        // the same value snapshot as an assignment, preserving class identity.
+        result=copyValue(convert(result,ret));
         if(managed(ret)) runtime("e_retain",type(ret),{result.v});
     } else require(!result.v,"该子程序未声明返回值类型");
-    if(debug) runtime("e_trace_leave",type(Void));
+    // Destructors run in the returning frame. Popping it first would hide
+    // the caller and turn a debugger step-over into a step into the destructor.
     cleanup();
     cleanupLocals();
+    if(debug) runtime("e_trace_leave",type(Void));
     if(ret==Void) b.CreateRetVoid();else b.CreateRet(result.v);
 }
 void Generator::body(Proc &f) {
@@ -411,7 +422,7 @@ void Generator::mainFunction() {
         bind();
     }
     if(debug) debugInit();
-    for(auto &a:globals) if(a.t==Array || a.t>=Native) initialize(a);
+    for(auto &a:managedGlobals) if(a.t==Array || a.t>=Native) initialize(a);
     for(auto entry:project.index["模块初始化"].toArray()) {
         auto init=function(entry.toString());
         require(init,"缺少模块初始化子程序 "+entry.toString());
@@ -427,8 +438,8 @@ void Generator::mainFunction() {
         cleanup();
     }
     if(!forms.isEmpty()) status={Int,runtime("e_ui_run",type(Int))};
+    for(auto it=managedGlobals.crbegin();it!=managedGlobals.crend();++it) releaseSlot(it->addr);
     if(debug) runtime("e_trace_end",type(Void));
-    for(auto &a:globals) if(managed(a.t)) runtime("e_release",type(Void),{b.CreateLoad(type(a.t),a.addr)});
     b.CreateRet(status.v);
 }
 void Generator::generate() {
@@ -455,8 +466,9 @@ Bytes compile(const Project &project,Output kind,bool debug) {
     require(target,Str::fromStdString(diagnostic));
     std::unique_ptr<TargetMachine> machine(target->createTargetMachine(triple,"generic","",TargetOptions(),Reloc::PIC_));
     require(bool(machine),"无法创建 LLVM 目标机");
-    auto deps=Dependencies::inspect(project);
-    auto linked=deps.link(project);
+    auto active=preprocess(project);
+    auto deps=Dependencies::inspect(active);
+    auto linked=deps.link(active);
     ir::Generator gen(linked);
     gen.debug=debug;
     for(const auto &d:deps.items)

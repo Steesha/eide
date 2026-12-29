@@ -2,6 +2,7 @@
 #include "syntax.hpp"
 
 namespace e {
+struct MacroTarget;
 enum class DependencyKind { Library, Module, External };
 struct Dependency {
     DependencyKind kind=DependencyKind::Library;
@@ -16,13 +17,20 @@ struct Dependency {
 struct Dependencies {
     QVector<Dependency> items;
     QStringList targets,legacyErrors;
+    QMap<Str,QStringList> variants;
+    int x86Blocks=0;
+    bool conditionalModules=false;
+    Str preprocessingError;
+    Str architectureNotice() const;
     // Dependency order, with indirect modules before the clients that use them.
     struct Module {Str path; Project project;};
     QVector<Module> modules;
     static Dependencies inspect(const Project &p);
+    static Dependencies inspectTarget(const Project &p,const MacroTarget &target);
     QStringList problems(const Str &target={}) const;
     QStringList nativeTargets() const;
     QStringList inputs(const Project &p,const Str &entry) const;
+    static QStringList buildInputs(const Project &p,const Str &entry,const MacroTarget &target,bool scan);
     Str summary() const;
     void check(const Str &target) const;
     Project link(const Project &p) const;
@@ -39,6 +47,7 @@ Str hostPlatform();
 QStringList allPlatforms();
 Str externalPlatform(const Line &line);
 QStringList libraryTargets(const Json &ref);
+Library legacyLibrary(const Project &p,const Json &ref,const Str &folder);
 void readModuleReferences(Project &p,const Json &layout,const Bytes &data,Stats *stats=nullptr);
 void migrateModuleInterfaces(Project &p);
 void detachModuleInterfaces(Project &p,const Json &layout,Stats *stats);

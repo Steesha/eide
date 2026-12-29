@@ -1,0 +1,33 @@
+.版本 2
+
+.类 平台问候, 问候, 公开 终结
+
+.构造
+调试输出 (“创建对象”)
+
+.析构
+调试输出 (“销毁对象”)
+
+.子程序 平台名称, 文本型, 公开 重写
+
+#如果定义 WIN32
+    #定义 系统 “Windows 32”
+#elif defined(WIN64)
+    #define 系统 “Windows 64”
+#elif defined(MACOS)
+    #定义 系统 “macOS”
+#elif defined(LINUX)
+    #定义 系统 “Linux”
+#else
+    #定义 系统 “其他平台”
+#endif
+
+#ifdef ARM64
+    返回 (系统 ＋ “ ARM64”)
+#elif X64
+    返回 (系统 ＋ “ x64”)
+#elif X86
+    返回 (系统 ＋ “ x86”)
+#else
+    返回 (系统)
+#endif

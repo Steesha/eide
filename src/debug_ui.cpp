@@ -30,6 +30,107 @@ Str pathOf(const QTreeWidgetItem *item) {
     while((item=item->parent())) result=item->text(0)+(result.startsWith('[')?"":".")+result;
     return result;
 }
+// Only inspect the runtime's snapshot. A breakpoint expression must not call
+// the debuggee, mutate variables or dereference addresses in the IDE process.
+void validateCondition(const Expr &x) {
+    if(x.kind==Expr::Operator)
+        require(QStringList{"负","且","或","＝","≠","＜","＞","≤","≥"}.contains(x.text),"不支持的断点运算符 "+x.text);
+    else require(x.kind==Expr::Name || x.kind==Expr::Member || x.kind==Expr::Index ||
+                 x.kind==Expr::Number || x.kind==Expr::String || x.kind==Expr::Boolean,
+                 "断点条件只能使用变量、常量值和比较，不能调用命令。");
+    for(auto &child:x.args) validateCondition(child);
+}
+struct Condition {
+    QMap<Str,Str> values;
+    void add(const Json &v,const Str &parent={}) {
+        auto name=v["name"].toString().toCaseFolded();
+        if(!parent.isEmpty()) name=parent+(name.startsWith('[')?"":".")+name;
+        if(values.contains(name)) return;
+        values.insert(name,v["value"].toString());
+        for(auto child:v["children"].toArray()) add(child.toObject(),name);
+    }
+    Str path(const Expr &x) const {
+        if(x.kind==Expr::Name) return x.text;
+        if(x.kind==Expr::Member) return path(x.args[0])+"."+x.text;
+        require(x.kind==Expr::Index,"无效的变量名 "+x.format());
+        return path(x.args[0])+"["+value(x.args[1])+"]";
+    }
+    static int compare(const Str &a,const Str &b) {
+        if(a.startsWith("“") && b.startsWith("“")) return a.compare(b);
+        if((a=="真" || a=="假") && (b=="真" || b=="假")) return (a=="真")-(b=="真");
+        bool av,bv;
+        auto i=a.toLongLong(&av),j=b.toLongLong(&bv);
+        if(av && bv) return (i>j)-(i<j);
+        auto m=a.toDouble(&av),n=b.toDouble(&bv);
+        require(av && bv,"条件中的值无法比较 "+a+" 和 "+b);
+        return (m>n)-(m<n);
+    }
+    bool test(const Expr &x) const {
+        auto s=value(x);
+        if(s=="真" || s=="假") return s=="真";
+        return compare(s,"0")!=0;
+    }
+    Str value(const Expr &x) const {
+        if(x.kind==Expr::Boolean || x.kind==Expr::Number) return x.text;
+        if(x.kind==Expr::String) return "“"+x.text+"”";
+        if(x.kind!=Expr::Operator) {
+            auto key=path(x).toCaseFolded();
+            auto s=values.value(key);
+            require(!s.isEmpty() && !s.endsWith("…”"),"当前变量表中没有完整的值 "+key);
+            return s;
+        }
+        if(x.text=="负") {
+            auto s=value(x.args[0]);
+            return s.startsWith('-')?s.mid(1):"-"+s;
+        }
+        if(x.text=="且" || x.text=="或") {
+            bool any=x.text=="或";
+            for(auto &a:x.args) if(test(a)==any) return any?"真":"假";
+            return any?"假":"真";
+        }
+        int c=compare(value(x.args[0]),value(x.args[1]));
+        bool result=x.text=="＝"?c==0:x.text=="≠"?c!=0:x.text=="＜"?c<0:
+                    x.text=="＞"?c>0:x.text=="≤"?c<=0:c>=0;
+        return result?"真":"假";
+    }
+};
+}
+void Workbench::editCondition() {
+    QPointer<Editor> page=editor();
+    int line=page?page->executableLine():0;
+    if(!line) {showInfo("请将光标移至可执行的语句。");return;}
+    auto entries=page->breakpointConditions();
+    bool ok=false;
+    auto input=QInputDialog::getText(this,"条件断点",
+        "输入变量名或比较条件，如 下标 ＝ 3。可用 且、或 组合，留空设为普通断点。",
+        QLineEdit::Normal,entries.value(line),&ok).trimmed();
+    if(!page || !ok) return;
+    if(input.isEmpty()) entries.remove(line);
+    else {validateCondition(expression(input));entries[line]=input;}
+    auto marks=page->breakpoints();
+    marks.insert(line);
+    page->setBreakpoints(marks);
+    page->setBreakpointConditions(entries);
+    updateBreakpoints();
+}
+bool Workbench::checkCondition(const Json &frame) {
+    auto text=conditions.value(frame["file"].toString()).value(frame["line"].toInt());
+    if(text.isEmpty()) return true;
+    try {
+        Condition c;
+        for(auto local:frame["locals"].toArray()) c.add(local.toObject());
+        for(auto item:sharedVariables) {
+            auto shared=item.toObject();
+            auto owner=shared["unit"].toString();
+            if(owner.isEmpty() || !owner.compare(frame["unit"].toString(),Qt::CaseInsensitive)) c.add(shared);
+        }
+        auto x=expression(text);
+        validateCondition(x);
+        return c.test(x);
+    } catch(const Error &err) {
+        log->appendPlainText("无法计算断点条件，已暂停。"+err.message);
+        return true;
+    }
 }
 void Workbench::createDebugPanes() {
     calls=table(bottom,2,"调用表",{"子程序","程序集","源码文件","行号"});
@@ -63,12 +164,15 @@ void Workbench::createDebugPanes() {
     });
 }
 void Workbench::debugActions(bool idle) {
+    if(idle) {runToFile.clear();runToLine=0;}
     runAction->setEnabled(idle || paused);
     runAction->setText(paused?"继续运行(&R)":"运行(&R)");
     stopAction->setEnabled(!idle);
     stepIntoAction->setEnabled(idle || paused);
     stepOverAction->setEnabled(idle || paused);
-    stepOverAction->setShortcut(paused?QKeySequence("F10"):QKeySequence("Ctrl+F10"));
+    runToAction->setEnabled(idle || paused);
+    executionAction->setEnabled(paused);
+    applyShortcuts();
     deleteLineAction->setEnabled(idle);
     stepOutAction->setEnabled(paused && frames.size()>1);
     pauseAction->setEnabled(!idle && !paused && debugSocket);
@@ -104,6 +208,7 @@ void Workbench::disconnectDebugger() {
     paused=false;
     statusBar()->clearMessage();
     debugMode="run";
+    runToFile.clear();runToLine=0;
     frames={};sharedVariables={};
     for(auto page:editors) page->setExecutionLine(0);
     calls->clear();variables->clear();updateWatches();
@@ -114,7 +219,10 @@ void Workbench::sendDebug(Json message) {
     debugSocket->flush();
 }
 void Workbench::updateBreakpoints() {
-    for(auto i=editors.cbegin();i!=editors.cend();++i) breakpoints[i.key()]=i.value()->breakpoints();
+    for(auto i=editors.cbegin();i!=editors.cend();++i) {
+        breakpoints[i.key()]=i.value()->breakpoints();
+        conditions[i.key()]=i.value()->breakpointConditions();
+    }
     Json files;
     for(auto i=breakpoints.cbegin();i!=breakpoints.cend();++i) {
         if(i->isEmpty()) continue;
@@ -122,7 +230,24 @@ void Workbench::updateBreakpoints() {
         for(int line:*i) lines.append(line);
         files[i.key()]=lines;
     }
+    // Send the temporary stop to the runtime only. It must never change
+    // the user's red marks or replace a condition on the same line.
+    if(runToLine) {
+        auto lines=files[runToFile].toArray();
+        if(!lines.contains(runToLine)) lines.append(runToLine);
+        files[runToFile]=lines;
+    }
     sendDebug({{"op","update"},{"files",files}});
+}
+void Workbench::runToCursor() {
+    int line=editor()?editor()->executableLine():0;
+    if(!line) {showInfo("请将光标移至可执行的语句。");return;}
+    require(!useCMake->isChecked() || cmake.config=="Debug","请先在 CMake 构建设置中选择 Debug。");
+    runToFile=currentFile();
+    runToLine=line;
+    try {debugCommand("run");}
+    catch(...) {runToFile.clear();runToLine=0;throw;}
+    if(process.state()==QProcess::NotRunning) {runToFile.clear();runToLine=0;}
 }
 void Workbench::debugCommand(const Str &command) {
     if(process.state()==QProcess::NotRunning) {
@@ -133,6 +258,7 @@ void Workbench::debugCommand(const Str &command) {
     }
     if(!debugSocket || (!paused && command!="pause")) return;
     if(command=="pause") {sendDebug({{"op",command}});return;}
+    debugMode=command;
     paused=false;
     calls->clear();variables->clear();updateWatches();
     for(auto page:editors) page->setExecutionLine(0);
@@ -153,6 +279,13 @@ void Workbench::onDebugMessage() {
             frames=message["frames"].toArray();
             sharedVariables=message["globals"].toArray();
             if(frames.isEmpty()) {sendDebug({{"op","run"}});continue;}
+            auto top=frames.first().toObject();
+            bool reached=runToLine && top["line"].toInt()==runToLine && top["file"]==runToFile;
+            if(!reached && debugMode=="run" && message["reason"]=="断点" && !checkCondition(top)) {
+                sendDebug({{"op","run"}});
+                continue;
+            }
+            runToLine=0;runToFile.clear();
             paused=true;
             {
                 QSignalBlocker guard(calls);
@@ -170,10 +303,9 @@ void Workbench::onDebugMessage() {
             }
             debugActions(false);
             showFrame(0);
-            auto top=frames.first().toObject();
             int line=top["line"].toInt();
             if(auto page=editors.value(top["file"].toString())) line=page->displayedLine(line);
-            auto note=Str("%1    %2    %3  第 %4 行").arg(message["reason"].toString(),top["name"].toString(),
+            auto note=Str("%1    %2    %3  第 %4 行").arg(reached?Str("执行到光标处"):message["reason"].toString(),top["name"].toString(),
                                                        top["file"].toString()).arg(line);
             statusBar()->showMessage(note);
             log->appendPlainText(note);

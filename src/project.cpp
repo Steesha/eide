@@ -246,6 +246,7 @@ Str Stats::summary() const {
     auto result=Str("%1 个程序集，%2 个子程序，%3 个窗口，%4 个组件，%5 项资源，%6 行，%7 行未解码，%8 个子程序含兼容数据")
         .arg(units-interfaceUnits).arg(methods-interfaceMethods).arg(windows).arg(controls).arg(resources)
         .arg(statements).arg(undecoded).arg(preserved);
+    if(x86Statements) result+=Str("，%1 条原版 x86 语句已加条件保护").arg(x86Statements);
     if(interfaceUnits) result+=Str("，另有 %1 个模块接口单元、%2 个模块子程序声明").arg(interfaceUnits).arg(interfaceMethods);
     return result;
 }
@@ -273,9 +274,8 @@ Project open(const Str &path, Stats *stats) {
         return p;
     }
     require(ext=="e" || ext=="ec", "需要 .e、.ec、.eproj 或 .ecc");
-    auto project = decodeLegacy(readFile(path),libraryPath(path),stats);
+    auto project = decodeLegacy(readFile(path),libraryPath(path),stats,{},QFileInfo(path).absolutePath());
     project.index["名称"] = QFileInfo(path).completeBaseName();
-    project.root=QFileInfo(path).absolutePath();
     return project;
 }
 } // namespace e

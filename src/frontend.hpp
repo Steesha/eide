@@ -67,6 +67,7 @@ struct Aggregate {
     QVector<Slot> fields;
     QMap<Str,int> index;
     QVector<Proc*> vtable;
+    Constant *table=nullptr;
     Function *create=nullptr,*destroy=nullptr;
 };
 struct Control {
@@ -96,6 +97,7 @@ struct Generator {
     QMap<T,Aggregate> aggregates;
     QSet<Str> widgetTypes;
     QMap<Str,Slot> globals,locals;
+    QVector<Slot> managedGlobals;
     QMap<Str,Expr> constants;
     QSet<Str> expanding;
     QMap<Str,Control> controls;
@@ -122,6 +124,7 @@ struct Generator {
     Value *runtime(const char *name,Type *ret,ArrayRef<Value*> args={});
     V managedCall(const char *name,ArrayRef<Value*> args,T t=Text,T elem=Void);
     void cleanup();
+    void releaseSlot(Value *address);
     void cleanupLocals();
     Value *alloc(Type *t,const Str &name);
     Value *indices(const QVector<Value*> &values);
@@ -165,7 +168,7 @@ struct Generator {
     V toBinary(V value);
     V binaryLiteral(const Expr &value);
     V readBinary(const QVector<Expr> &args);
-    V invoke(Proc &target,const QVector<Expr> &args,Value *object=nullptr,bool direct=false);
+    V invoke(Proc &target,const QVector<Expr> &args,Value *object=nullptr);
     Proc *function(const Str &name);
     Control control(const Expr &x);
     bool isControl(const Expr &x);

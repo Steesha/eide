@@ -1,5 +1,7 @@
 #include "classic.hpp"
 #include "libs/items.hpp"
+#include "libs/lists.hpp"
+#include "libs/window.hpp"
 #include "libs/animation.hpp"
 #include "libs/extra.hpp"
 #include "libs/canvas.hpp"
@@ -360,6 +362,79 @@ void Designer::drawHandles(QPainter &p,const QRect &rect) const {
         p.drawRect(QRect(points[i]-QPoint(3,3),QSize(6,6)));
     }
 }
+QWidget *Designer::previewControl(Json c,QWidget *parent) const {
+    auto kind=c["类型"].toString(),title=c["标题"].toString();
+    if(resource) for(auto field:{"图片","底图","正常图片","点燃图片","按下图片","禁止图片","背景图片","图片组","热点图片组","禁止图片组","检查框图片组","表头图片组","状态图片组"}) {
+        auto path=c.value(field).toString();
+        if(!path.isEmpty()) c[field]=Str::fromLatin1(resource(path).toBase64());
+    }
+    QWidget *w=nullptr;
+    if(kind=="按钮") w=new QPushButton(title,parent);
+    else if(kind=="选择框") w=new QCheckBox(title,parent);
+    else if(kind=="单选框") w=new QRadioButton(title,parent);
+    else if(kind=="分组框") w=new QGroupBox(title,parent);
+    else if(kind=="进度条") w=new QProgressBar(parent);
+    else if(kind=="滑块条") w=new QSlider(Qt::Horizontal,parent);
+    else if(kind=="横向滚动条" || kind=="纵向滚动条") w=new QScrollBar(kind=="横向滚动条"?Qt::Horizontal:Qt::Vertical,parent);
+    else if(kind=="画板") w=new rt::Canvas(c,parent);
+    else if(kind=="选择夹" || kind=="高级选择夹") {
+        auto tabs=new QTabWidget(parent);
+        for(auto label:c["页标题"].toArray()) tabs->addTab(new QWidget,label.toString());
+        tabs->setCurrentIndex(c["现行子夹"].toInt());
+        w=tabs;
+    }
+    if(!w) w=rt::makeItems(kind,c,parent);
+    if(!w) w=rt::makeListControl(kind,c,parent);
+    if(!w) w=rt::makePicture(kind,c,parent,true);
+    if(!w) w=rt::makeAnimation(kind,c,parent,true);
+    if(!w) w=rt::makeExtraControl(kind,c,parent);
+    if(!w) w=rt::makeDateControl(kind,c,parent);
+    if(!w) return nullptr;
+    if(c.contains("字体数据")) w->setFont(rt::logFont(Bytes::fromHex(c["字体数据"].toString().toLatin1()),w->font()));
+    if(auto b=qobject_cast<QAbstractButton*>(w)) {
+        b->setChecked(c["选中"].toBool());
+        if(c.contains("图片")) rt::setPictureData(w,"图片",Bytes::fromBase64(c["图片"].toString().toLatin1()));
+    }
+    w->setObjectName(c["名称"].toString());
+    w->setEnabled(!c["禁止"].toBool());
+    return w;
+}
+void Designer::preview() {
+    QDialog dialog(this);
+    dialog.setObjectName("windowPreview");
+    dialog.setWindowTitle(form["标题"].toString());
+    // A child window in a regular dialog keeps Escape and the close button
+    // available even for borderless, disabled or always-on-top designs.
+    rt::Window shell(form);
+    shell.setParent(&dialog,Qt::Widget);
+    auto layout=new QVBoxLayout(&dialog);
+    layout->setContentsMargins(0,0,0,0);
+    layout->addWidget(&shell);
+    auto items=form["组件"].toArray();
+    int maxDepth=0;
+    for(auto item:items) if(item.toObject()["类型"]=="菜单") {
+        auto depth=item.toObject()["层次"].toInt();
+        require(depth>=0 && depth<=maxDepth && depth<=256,"菜单层次无效");
+        maxDepth=depth+1;
+    }
+    shell.menus(items);
+    QVector<QWidget*> controls(items.size());
+    for(auto i:hierarchy.order) {
+        auto c=items.at(i).toObject();
+        auto kind=c["类型"].toString();
+        if(!c["可视"].toBool(true) || kind=="菜单" || kind=="动画物体") continue;
+        auto node=hierarchy.nodes[i];
+        auto parent=node.parent>=0?controls[node.parent]:shell.client();
+        auto bounds=box(c);
+        if(auto tabs=qobject_cast<QTabWidget*>(parent)) {
+            parent=tabs->widget(node.page);
+            bounds.translate(-2,-tabs->tabBar()->sizeHint().height());
+        }
+        if(parent && (controls[i]=previewControl(c,parent))) controls[i]->setGeometry(bounds);
+    }
+    dialog.resize(box(form).width(),qMax(1,box(form).height()-26));
+    dialog.exec();
+}
 void Designer::drawControl(QPainter &p,const Json &c,const QRect &r) const {
     auto kind=c["类型"].toString(),text=c["标题"].toString();
     p.save();p.setClipRect(r,Qt::IntersectClip);
@@ -375,19 +450,7 @@ void Designer::drawControl(QPainter &p,const Json &c,const QRect &r) const {
             QWidget parent;
             parent.setFont(font());
             parent.resize(r.size());
-            if(resource) for(auto field:{"图片","底图","正常图片","点燃图片","按下图片","禁止图片","背景图片","图片组","热点图片组","禁止图片组","检查框图片组","表头图片组","状态图片组"}) {
-                auto path=settings[field].toString();
-                if(!path.isEmpty()) settings[field]=Str::fromLatin1(resource(path).toBase64());
-            }
-            auto w=rt::makeItems(kind,settings,&parent);
-            if(!w && kind=="画板") w=new rt::Canvas(settings,&parent);
-            if(!w) w=rt::makePicture(kind,settings,&parent,true);
-            if(!w) w=rt::makeAnimation(kind,settings,&parent,true);
-            if(!w) w=rt::makeExtraControl(kind,settings,&parent);
-            if(!w) w=rt::makeDateControl(kind,settings,&parent);
-            if(w) {
-                if(c.contains("字体数据")) w->setFont(rt::logFont(Bytes::fromHex(c["字体数据"].toString().toLatin1()),w->font()));
-                w->setEnabled(!c["禁止"].toBool());
+            if(auto w=previewControl(settings,&parent)) {
                 w->resize(r.size());
                 w->ensurePolished();
                 if(auto tree=qobject_cast<QTreeWidget*>(w)) {
@@ -605,19 +668,59 @@ void Designer::mouseDoubleClickEvent(QMouseEvent *e) {
     auto kind=c["类型"].toString();
     if(editEvent) editEvent(Library::primaryEvent(current<0?"窗口":kind));
 }
+void Designer::raiseSelection() {
+    if(current<0 || selected()["类型"]=="菜单") return;
+    auto list=form["组件"].toArray();
+    auto original=list;
+    auto node=hierarchy.nodes[current];
+    QVector<int> siblings;
+    for(int i=0;i<list.size();++i) {
+        auto other=hierarchy.nodes[i];
+        if(node.parent==other.parent && node.page==other.page && list.at(i).toObject()["类型"]!="菜单")
+            siblings<<i;
+    }
+    // The first sibling is painted last. Keep menu order and other pages intact.
+    auto order=siblings;
+    std::stable_partition(order.begin(),order.end(),[&](int i){return selection.contains(i);});
+    beginEdit();
+    for(int i=0;i<order.size();++i) list[siblings[i]]=original.at(order[i]);
+    form["组件"]=list;
+    current=siblings[order.indexOf(current)];
+    auto chosen=selection;
+    for(int i:order) selection.remove(i);
+    for(int i=0;i<order.size();++i) if(chosen.contains(order[i])) selection.insert(siblings[i]);
+    endEdit();
+}
 void Designer::keyPressEvent(QKeyEvent *e) {
     if(e->key()==Qt::Key_Escape) {setTool({});select(-1);if(toolDone)toolDone();return;}
     if(e->key()==Qt::Key_Delete || e->key()==Qt::Key_Backspace) {removeSelected();return;}
-    if(current>=0 && selected()["类型"]!="菜单") {
-        auto r=box(selected());
-        auto n=e->modifiers()&Qt::ControlModifier?8:1;
-        if(e->key()==Qt::Key_Left) r.translate(-n,0);
-        else if(e->key()==Qt::Key_Right) r.translate(n,0);
-        else if(e->key()==Qt::Key_Up) r.translate(0,-n);
-        else if(e->key()==Qt::Key_Down) r.translate(0,n);
-        else {QAbstractScrollArea::keyPressEvent(e);return;}
-        beginEdit();
-        auto j=selected();setBox(j,r);setSelected(j);endEdit();
+    bool resize=e->modifiers()&Qt::ShiftModifier;
+    if((current<0 && !resize) || selected()["类型"]=="菜单") {QAbstractScrollArea::keyPressEvent(e);return;}
+    auto n=e->modifiers()&Qt::ControlModifier?8:1;
+    QPoint delta;
+    if(e->key()==Qt::Key_Left) delta.setX(-n);
+    else if(e->key()==Qt::Key_Right) delta.setX(n);
+    else if(e->key()==Qt::Key_Up) delta.setY(-n);
+    else if(e->key()==Qt::Key_Down) delta.setY(n);
+    else {QAbstractScrollArea::keyPressEvent(e);return;}
+    beginEdit();
+    auto adjust=[&](Json &j) {
+        auto r=box(j);
+        if(resize) {
+            r.setWidth(qBound(1,r.width()+delta.x(),16384));
+            r.setHeight(qBound(1,r.height()+delta.y(),16384));
+        } else r.translate(delta);
+        setBox(j,r,!resize);
+    };
+    if(current<0) adjust(form);
+    else {
+        auto list=form["组件"].toArray();
+        for(int i:selection) {
+            auto j=list.at(i).toObject();
+            if(j["类型"]!="菜单") {adjust(j);list[i]=j;}
+        }
+        form["组件"]=list;
     }
+    endEdit();
 }
 } // namespace e::ide

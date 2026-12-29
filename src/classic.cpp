@@ -1,6 +1,14 @@
 #include "classic.hpp"
 #include "wire.hpp"
 
+// The UI lives in a static library. Keep the resource registration in a
+// global-scope function so the linker also pulls in Qt's resource object.
+static QStringList screenFamilies() {
+    Q_INIT_RESOURCE(classic_fonts);
+    int id=QFontDatabase::addApplicationFont(":/fonts/ECCScreen12.ttf");
+    return id<0?QStringList{}:QFontDatabase::applicationFontFamilies(id);
+}
+
 namespace e::ide {
 using namespace wire;
 namespace {
@@ -184,6 +192,28 @@ QIcon Art::widget(const Str &type) const {
 }
 Str display(const Str &path) {return QFileInfo(path).completeBaseName();}
 
+QFont sourceFont() {
+    // The source editor and code previews keep Song's half-width Latin
+    // metrics and the bearings of its Chinese quotation marks.
+    static const auto font=[] {
+        const auto installed=QFontDatabase().families();
+        QStringList families;
+        for(auto name:{"SimSun","宋体","NSimSun","新宋体","SimSong","简宋","Songti SC","STSong",
+                       "Noto Serif CJK SC","Source Han Serif SC","AR PL UMing CN",
+                       "WenQuanYi Zen Hei Mono","WenQuanYi Micro Hei","Arial"})
+            if(installed.contains(name)) families<<name;
+        QFont f;
+        if(!families.isEmpty()) f.setFamilies(families);
+        f.setPixelSize(12);
+        // Resolve these explicitly. Otherwise QWidget inherits the pixel
+        // font's no-antialiasing flag, which drops thin strokes in Song.
+        f.setStyleStrategy(QFont::PreferDefault);
+        f.setKerning(true);
+        return f;
+    }();
+    return font;
+}
+
 void classicStyle(QApplication &app) {
     app.setStyle(QStyleFactory::create("Windows"));
     app.setAttribute(Qt::AA_DontShowIconsInMenus,false);
@@ -202,18 +232,17 @@ void classicStyle(QApplication &app) {
     palette.setColor(QPalette::Dark,QColor("#808080"));
     palette.setColor(QPalette::Shadow,QColor("#383838"));
     app.setPalette(palette);
-    QFont font;
-    const auto installed=QFontDatabase().families();
-    QStringList families;
-    // SimSun and macOS SimSong both have half-em Latin glyphs and proper
-    // left/right bearings for full-width Chinese quotation marks.
-    for(auto name:{"SimSun","宋体","NSimSun","新宋体","SimSong","简宋","Songti SC","STSong",
-                   "Noto Serif CJK SC","Source Han Serif SC","AR PL UMing CN",
-                   "WenQuanYi Zen Hei Mono","WenQuanYi Micro Hei","Arial"})
-        if(installed.contains(name)) families<<name;
-    if(!families.isEmpty()) font.setFamilies(families);
-    font.setPixelSize(12);
-    app.setFont(font);
+    auto screen=sourceFont();
+    static const auto pixels=screenFamilies();
+    if(!pixels.isEmpty()) {
+        screen.setFamilies(pixels+screen.families());
+        screen.setKerning(false);
+        // The font is drawn on a 12×12 grid. Keep its edges on the same
+        // logical pixels on Retina screens as on a 1× Windows desktop.
+        if(qFuzzyCompare(app.devicePixelRatio(),qreal(qRound(app.devicePixelRatio()))))
+            screen.setStyleStrategy(QFont::NoAntialias);
+    }
+    app.setFont(screen);
     QApplication::setWheelScrollLines(3);
 }
 } // namespace e::ide

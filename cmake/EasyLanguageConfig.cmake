@@ -64,9 +64,8 @@ if(NOT TARGET EasyLanguage::Runtime)
 endif()
 
 function(_easy_add kind target)
-  cmake_parse_arguments(PARSE_ARGV 2 arg "" "PROJECT;OUTPUT_NAME" "DEPENDS;MODULES")
   if(NOT arg_PROJECT OR arg_UNPARSED_ARGUMENTS OR arg_KEYWORDS_MISSING_VALUES)
-    message(FATAL_ERROR "Expected ${target} PROJECT <path.eproj> [OUTPUT_NAME name] [DEPENDS ...] [MODULES ...]")
+    message(FATAL_ERROR "Expected ${target} PROJECT <path.eproj> [OUTPUT_NAME name] [DEPENDS ...] [MODULES ...] [DEFINITIONS ...]")
   endif()
   if(NOT target MATCHES "^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$")
     message(FATAL_ERROR "Use an ASCII CMake target identifier and OUTPUT_NAME for a display name")
@@ -78,7 +77,23 @@ function(_easy_add kind target)
     message(FATAL_ERROR "Expected a file name for OUTPUT_NAME, got ${arg_OUTPUT_NAME}")
   endif()
   get_filename_component(entry "${arg_PROJECT}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-  _easy_query(info inputs "${entry}")
+  # The target and its configuration are not available during the scan.
+  # Only forward literals. --scan also collects imports in inactive branches.
+  set(definitions)
+  set(scan_options)
+  foreach(def IN LISTS arg_DEFINITIONS)
+    string(REGEX REPLACE "^-D" "" def "${def}")
+    if(NOT def STREQUAL "")
+      list(APPEND definitions "${def}")
+      if(NOT def MATCHES "\\$<")
+        list(APPEND scan_options "-D${def}")
+      endif()
+    endif()
+  endforeach()
+  if(kind STREQUAL "module")
+    list(APPEND scan_options --target win32)
+  endif()
+  _easy_query(info inputs "${entry}" --scan ${scan_options})
   string(JSON actual GET "${info}" kind)
   if(NOT actual STREQUAL kind)
     message(FATAL_ERROR "${entry} is a ${actual}, expected ${kind}")
@@ -105,6 +120,7 @@ function(_easy_add kind target)
     list(APPEND deps "${module}" "${file}")
   endforeach()
 
+  set(debug_option)
   if(kind STREQUAL "module")
     set(directory "${CMAKE_CURRENT_BINARY_DIR}/modules/$<CONFIG>")
     set(output "${directory}/${arg_OUTPUT_NAME}.ec")
@@ -113,12 +129,20 @@ function(_easy_add kind target)
     set(directory "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${target}.easy/$<CONFIG>")
     set(output "${directory}/${target}${CMAKE_CXX_OUTPUT_EXTENSION}")
     set(command object)
-    list(APPEND options "$<$<CONFIG:Debug>:--debug>")
+    set(debug_option "$<$<CONFIG:Debug>:--debug>")
   endif()
+  # Keep ECC-only definitions out of any C++ sources on the executable.
+  # JOIN skips empty branches, including a completely inactive config.
+  set(own "$<TARGET_GENEX_EVAL:${target},$<TARGET_PROPERTY:${target},EASY_DEFINITIONS>>")
+  set(defines "${own}$<SEMICOLON>$<TARGET_PROPERTY:${target},COMPILE_DEFINITIONS>")
+  set(flags "$<JOIN:${defines},$<SEMICOLON>-D>")
+  list(APPEND options "$<$<NOT:$<STREQUAL:${flags},>>:-D${flags}>")
+  # The entry is already in inputs. MAIN_DEPENDENCY would limit a shared
+  # .eproj to one custom build rule, in particular in Visual Studio.
   add_custom_command(OUTPUT "${output}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${directory}"
-    COMMAND "${EasyLanguage_COMPILER}" "${command}" "${entry}" "${output}" --replace-output ${options}
-    MAIN_DEPENDENCY "${entry}" DEPENDS ${deps}
+    COMMAND "${EasyLanguage_COMPILER}" "${command}" "${entry}" "${output}" --replace-output ${debug_option} ${options}
+    DEPENDS ${deps}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     COMMENT "ECC ${target} (${command})" VERBATIM COMMAND_EXPAND_LISTS)
   if(kind STREQUAL "module")
@@ -134,18 +158,32 @@ function(_easy_add kind target)
     if(rpath)
       set_property(TARGET "${target}" APPEND PROPERTY BUILD_RPATH "${rpath}")
     endif()
-    # Report the actual generator-specific path even after a no-op build.
+    # Check exactly the same E sources, module files and target definitions.
+    # There is no dependency on the executable, so checking never links it.
+    add_custom_target("${target}_ecc_check"
+      COMMAND "${EasyLanguage_COMPILER}" check "${entry}" ${options}
+      DEPENDS ${deps}
+      WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+      COMMENT "ECC ${target} (check)" VERBATIM COMMAND_EXPAND_LISTS)
+    # Report the entry and the actual generator-specific path even after a
+    # no-op build. The IDE verifies the requested target before launching.
     add_custom_target("${target}_ecc_path"
+      COMMAND "${CMAKE_COMMAND}" -E echo "ECC_TARGET=${target} $<CONFIG> ${entry}"
       COMMAND "${CMAKE_COMMAND}" -E echo "ECC_RUN=$<TARGET_FILE:${target}>"
       DEPENDS "${target}" VERBATIM)
   endif()
   set_property(TARGET "${target}" PROPERTY EASY_PROJECT "${entry}")
+  set_property(TARGET "${target}" PROPERTY EASY_DEFINITIONS "${definitions}")
   message(STATUS "EasyLanguage ${kind} ${target} | ${entry}")
 endfunction()
 
+# Parse before forwarding arguments so quoted expressions returning lists
+# (for example "$<$<CONFIG:Debug>:A=1;B=2>") retain their argument boundaries.
 function(easy_add_executable target)
-  _easy_add(program "${target}" ${ARGN})
+  cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;OUTPUT_NAME" "DEPENDS;MODULES;DEFINITIONS")
+  _easy_add(program "${target}")
 endfunction()
 function(easy_add_module target)
-  _easy_add(module "${target}" ${ARGN})
+  cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;OUTPUT_NAME" "DEPENDS;MODULES;DEFINITIONS")
+  _easy_add(module "${target}")
 endfunction()

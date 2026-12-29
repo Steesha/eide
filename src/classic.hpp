@@ -17,6 +17,7 @@ public:
 };
 const Art &art();
 Str display(const Str &path);
+QFont sourceFont();
 void classicStyle(QApplication &app);
 class Editor:public QWidget {
     class Sheet;
@@ -51,6 +52,11 @@ public:
     void toggleFold();
     void unfoldAll();
     void toggleBreakpoint();
+    int executableLine() const;
+    QList<int> bookmarkLines() const;
+    void setBookmarks(const QList<int> &lines);
+    QMap<int,Str> breakpointConditions() const;
+    void setBreakpointConditions(const QMap<int,Str> &conditions);
     void setBreakpoints(const QSet<int> &lines);
     QSet<int> breakpoints() const;
     void setExecutionLine(int line);
@@ -70,7 +76,8 @@ public:
     void appendText(const Str &s);
     void go(int line);
     Str currentUnit() const;
-    void selectMethod(const Str &name,const Library::Signature &prototype={},const Str &unit={});
+    void selectMethod(const Str &name,const Library::Signature &prototype={},const Str &unit={},
+                      const Str &modifiers={});
     void undo();
     void redo();
     void transfer(int operation);
@@ -90,6 +97,7 @@ class Designer:public QAbstractScrollArea {
     Json before;
     mutable QCache<Str,QPixmap> previews{16*1024};
     int contentTop=26;
+    QWidget *previewControl(Json,QWidget *) const;
     void drawControl(QPainter &,const Json &,const QRect &) const;
     void drawHandles(QPainter &,const QRect &) const;
     QRect frame() const;
@@ -125,6 +133,8 @@ public:
     void undo();
     void redo();
     void align(int action);
+    void preview();
+    void raiseSelection();
     std::function<void()> selectionChanged,changed,toolDone;
     std::function<void(Str)> editEvent;
 };

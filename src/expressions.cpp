@@ -240,11 +240,25 @@ V Generator::readBinary(const QVector<Expr> &args) {
     return {result,b.CreateTruncOrBitCast(raw,type(result))};
 }
 V Generator::builtin(const Expr &call) {
-    const Str &name=call.text;
+    Str name=call.text;
     auto args=call.args.mid(1);
-    if(!call.args[0].empty()) return command(call);
-    if(auto f=function(name)) return invoke(*f,args,nullptr,true);
-    if(auto it=imports.constFind(key(name));it!=imports.cend()) return invokeExternal(it.value(),args);
+    const auto &receiver=call.args[0];
+    bool qualifiedCore=receiver.kind==Expr::Name && key(receiver.text)=="krnln" && !lookup(receiver.text).addr;
+    if(!receiver.empty() && !qualifiedCore) return command(call);
+    if(qualifiedCore || name.startsWith("_命令_0_")) {
+        static const auto known=[] {Library lib;coreSymbols(lib);return lib.commands;}();
+        if(qualifiedCore) {
+            if(!known.contains(name)) return command(call);
+        } else {
+            bool ok=false;
+            auto index=name.section('_',-1).toUInt(&ok,16);
+            require(ok && index<Id(known.size()) && commandPlaceholder(0,index)==name,"未知的核心命令 "+name);
+            name=known[int(index)];
+        }
+    } else {
+        if(auto f=function(name)) return invoke(*f,args);
+        if(auto it=imports.constFind(key(name));it!=imports.cend()) return invokeExternal(it.value(),args);
+    }
     if(auto it=nativeCommands.constFind(key(name));it!=nativeCommands.cend() && it->lib.compare("spec",Qt::CaseInsensitive)==0) {
         if(name=="调试输出" || name=="验证" || name=="取文本") return special(name,args);
         return invokeNative(*it,args);

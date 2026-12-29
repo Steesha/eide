@@ -15,7 +15,7 @@ struct Array: Object {
     bool managed;
     explicit Array(bool owns):managed(owns){}
     void clear(int start) {
-        if(managed) for(size_t i=start;i<data.size();++i) release(data[i].object);
+        if(managed) for(size_t i=data.size();i>size_t(start);--i) release(data[i-1].object);
     }
     ~Array() override {clear(0);}
     void resize(bool preserve,int count,const i32 *sizes) {

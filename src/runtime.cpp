@@ -433,6 +433,10 @@ Object *e_copy(Object *o) {return copyObject(o);}
 Object *e_record(i32 count,const char *kinds,void **table,i32 methods,Record::Destructor destroy) {
     return new Record(count,kinds,table,methods,destroy);
 }
+void e_set_vtable(Record *r,void **table,i32 methods) {
+    r->vtable=table;
+    r->methods=methods;
+}
 void *e_field(Record *r,i32 index) {
     if(!r || index<0 || index>=int(r->fields.size())) error("无效的成员引用");
     return &r->fields[index];
@@ -708,7 +712,7 @@ void e_remove(Object *o,i32 pos,i32 count) {
     if(!a || a->dims.size()!=1 || pos<1 || pos>int(a->data.size())+1) error("删除位置越界");
     int first=pos-1;
     int n=std::clamp<int>(count,0,int(a->data.size())-first);
-    if(a->managed) for(int i=0;i<n;++i) release(a->data[first+i].object);
+    if(a->managed) for(int i=first+n;i>first;--i) release(a->data[i-1].object);
     a->data.erase(a->data.begin()+first,a->data.begin()+first+n);
     a->dims[0]-=n;
 }

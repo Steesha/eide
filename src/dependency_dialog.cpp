@@ -19,15 +19,23 @@ void Workbench::refreshPlatforms() {
     auto enabled=dependencies.nativeTargets();
     auto missing=dependencies.problems();
     Str text;
-    if(!missing.isEmpty()) text=Str("缺少 %1 项依赖    Alt+L").arg(missing.size());
+    if(!dependencies.preprocessingError.isEmpty()) text="本机预处理失败    请查看编译目标";
+    else if(!missing.isEmpty()) text=Str("缺少 %1 项依赖    Alt+L").arg(missing.size());
     else if(enabled.isEmpty()) text=dependencies.targets.isEmpty()?"依赖没有共同目标平台":"缺少 64 位原生实现    Alt+L";
     else if(enabled.size()==allPlatforms().size()) text="原生目标    "+enabled.join(" / ");
     else text="仅支持    "+enabled.join(" / ");
+    if(dependencies.x86Blocks) text+="    含原版 x86 条件块";
     platforms->setText(text+"    本机    "+hostPlatform()+"    ");
     platforms->setStyleSheet(!missing.isEmpty() || !enabled.contains(hostPlatform())?"color:#990000;":"");
     auto info=dependencies.summary();
     platforms->setToolTip(info.left(1600).toHtmlEscaped().replace("\n","<br>"));
-    if(!missing.isEmpty() || !enabled.contains(hostPlatform())) hint->setPlainText(info);
+    // Reindexing also runs while the user is reading command help.
+    const auto previous=hint->property("dependencySummary").toString();
+    const bool warn=!missing.isEmpty() || !enabled.contains(hostPlatform()) || dependencies.x86Blocks;
+    if((warn && hint->document()->isEmpty()) ||
+       (!previous.isEmpty() && info!=previous && hint->toPlainText()==previous))
+        hint->setPlainText(info);
+    hint->setProperty("dependencySummary",info);
 }
 void Workbench::addLibrary() {
     auto file=choose(this,false,folder(project,false));
@@ -47,14 +55,32 @@ void Workbench::addModule() {
 bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
     sync();
     Project draft=project;
-    auto deps=Dependencies::inspect(draft);
-    if(missingOnly && deps.problems().isEmpty()) return true;
+    auto local=Dependencies::inspect(draft);
+    if(missingOnly && local.problems().isEmpty()) return true;
+    Dependencies deps;
     QDialog dialog(this);
     dialog.setObjectName("dependencies");
     dialog.setWindowTitle(missingOnly?"请指定支持库或易模块的位置":"支持库和易模块配置");
-    dialog.resize(750,418);
+    dialog.resize(750,450);
     auto layout=new QVBoxLayout(&dialog);
+    auto targetRow=new QHBoxLayout;layout->addLayout(targetRow);
+    auto target=new QComboBox;
+    target->setObjectName("dependencyTarget");
+    auto label=new QLabel("检查目标(&T)");
+    label->setBuddy(target);
+    targetRow->addWidget(label);targetRow->addWidget(target);
+    const auto host=MacroTarget::host(),legacy=MacroTarget::legacy();
+    target->addItem("本机  "+host.name(),host.name());
+    target->addItem("原格式  "+legacy.name()+"（.e / .ec）",legacy.name());
+    for(const auto &system:allPlatforms()) for(const auto &cpu:QStringList{"x86_64","arm64"}) {
+        const auto name=system+"-"+cpu;
+        if(name!=host.name()) target->addItem(name,name);
+    }
+    targetRow->addWidget(new QLabel("切换检查范围不改变编译目标。"));
+    targetRow->addStretch();
     auto message=new QLabel;
+    message->setObjectName("dependencyStatus");
+    message->setTextFormat(Qt::PlainText);
     message->setWordWrap(true);layout->addWidget(message);
     auto table=new QTreeWidget;
     table->setObjectName("references");
@@ -78,6 +104,7 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
     auto native=new QMenu(addNative);
     addNative->setMenu(native);
     auto addLib=button("选择支持库...","addLibrary");
+    addLib->setToolTip("为整个工程添加支持库。只在指定分支使用的库请在源码中声明，并用“定位文件”指定位置。");
     auto addModule=button("添加易模块...","addModule");
     auto remove=button("移除引用","removeDependency");
     bar->addStretch();
@@ -99,6 +126,11 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
         remove->setEnabled(canRemove);
         remove->setToolTip(canRemove?"保留文件，仅移除工程中的引用":"旧格式的引用包含固定编号，导出时需要保留");
         QStringList lines;
+        if(valid && d.kind==DependencyKind::Library && d.owner.isEmpty() &&
+           (d.key.isEmpty()?!d.builtin:json(draft.files.value(d.key))["按源码引用"].toBool())) {
+            lines<<"此库随源码中的 .支持库 声明生效。“定位文件”只为该声明保存接口和位置。";
+            remove->setToolTip(canRemove?"仅移除接口和定位信息，源码仍保留该声明。":"要取消引用，请编辑源码中的 .支持库 声明。");
+        }
         if(!d.problem.isEmpty()) lines<<d.problem;
         if(!d.nativeIssue.isEmpty()) lines<<d.nativeIssue;
         lines<<d.restrictions;
@@ -113,16 +145,28 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
         detail->setPlainText(lines.join("\n"));
     };
     auto refresh=[&] {
+        const bool current=target->currentIndex()<=0;
+        const auto selectedTarget=current?host:MacroTarget::parse(target->currentData().toString());
+        const bool original=selectedTarget.name()==legacy.name();
+        // Keep source and project edits on draft. Only the dependency list
+        // (including references in .ec files) follows the selected branch.
+        try {
+            deps=current?local:Dependencies::inspectTarget(draft,selectedTarget);
+        } catch(const Error &error) {
+            deps=Dependencies{};
+            deps.preprocessingError=error.message;
+        }
+        QSignalBlocker updating(table);
         table->clear();
         int firstMissing=-1,requested=-1;
         auto errors=deps.problems();
         int row=0;
         for(int i=0;i<deps.items.size();++i) {
-            auto &d=deps.items[i];
+            const auto &d=deps.items.at(i);
             if(!d.owner.isEmpty() && d.builtin && d.nativeIssue.isEmpty() && d.restrictions.isEmpty()) continue;
             if(!moduleKey.isEmpty() && d.kind==DependencyKind::Module && d.owner.isEmpty() && d.key==moduleKey)
                 requested=row;
-            auto location=d.implementation();
+            auto location=original && !d.missing() && !d.path.isEmpty()?QDir::toNativeSeparators(d.path):d.implementation();
             auto item=new QTreeWidgetItem(table,{d.name,d.label(),d.platforms.join("、"),location});
             item->setData(0,Qt::UserRole,i);item->setToolTip(3,location);
             item->setIcon(0,art().strip(146,d.kind==DependencyKind::Library?0:d.kind==DependencyKind::Module?2:3));
@@ -130,16 +174,22 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
                 item->setForeground(0,Qt::darkRed);item->setForeground(3,Qt::darkRed);
                 if(firstMissing<0) firstMissing=row;
             }
-            if(!d.platforms.contains(hostPlatform())) item->setForeground(2,Qt::darkRed);
-            if(!d.nativeIssue.isEmpty()) item->setForeground(3,Qt::darkRed);
+            if(!d.platforms.contains(selectedTarget.system)) item->setForeground(2,Qt::darkRed);
+            if(!original && !d.nativeIssue.isEmpty()) item->setForeground(3,Qt::darkRed);
             ++row;
         }
         table->setCurrentItem(table->topLevelItem(requested>=0?requested:qMax(0,firstMissing)));
-        auto targets=deps.nativeTargets();
-        auto info=Str("本机    ")+hostPlatform()+"      64 位原生目标    "+(targets.isEmpty()?"暂无":targets.join("、"));
-        if(!errors.isEmpty()) info+=Str("\n有 %1 项依赖尚未定位。双击红色项目选择文件，也可以先编辑源码。").arg(errors.size());
-        else if(targets.isEmpty() && !deps.targets.isEmpty()) info+="\n可继续编辑和补全。编译前需要移植下方标出的支持库或组件。";
-        else info+=deps.legacyErrors.isEmpty()?"\n原版易语言只能在 Windows 上编译导出的 .e、.ec。":"\n"+deps.legacyErrors.first();
+        auto targets=local.nativeTargets();
+        auto info=current?Str("64 位原生目标    ")+(targets.isEmpty()?"暂无":targets.join("、")):
+            "当前检查    "+selectedTarget.name()+(original?"    原格式导出":"    64 位原生依赖");
+        const auto issues=original?deps.legacyErrors:deps.problems(selectedTarget.name());
+        message->setToolTip((current?local.summary():issues.join("\n")).toHtmlEscaped().replace("\n","<br>"));
+        if(!deps.preprocessingError.isEmpty()) info+="\n"+deps.preprocessingError;
+        else if(!errors.isEmpty()) info+=Str("\n有 %1 项依赖尚未定位。双击红色项目选择文件，也可以先编辑源码。").arg(errors.size());
+        else if(!issues.isEmpty()) info+="\n"+issues.first();
+        else if(original) info+="\n原版易语言按 Windows x86 编译导出的 .e、.ec。";
+        else if(current && !local.legacyErrors.isEmpty()) info+="\n原格式导出受限，请切换到“原格式”查看。";
+        else info+="\n当前目标的依赖已满足。使用“检查程序”验证本机编译。";
         message->setText(info);
         ok->setText(errors.isEmpty()?"确定":"继续编辑");
         change();
@@ -149,10 +199,11 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
             auto next=draft;
             fn(next);
             auto resolved=Dependencies::inspect(next);
-            table->clear();draft=std::move(next);deps=std::move(resolved);
+            draft=std::move(next);local=std::move(resolved);
             refresh();
         } catch(const Error &e) {QMessageBox::warning(&dialog,"依赖配置",e.message);}
     };
+    connect(target,qOverload<int>(&QComboBox::currentIndexChanged),&dialog,refresh);
     connect(native,&QMenu::aboutToShow,&dialog,[&]{
         native->clear();
         for(auto &name:nativeLibraryNames()) {
@@ -207,9 +258,9 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
         // placeholders. Re-decode it only while no user edits would be lost.
         if(!modified && (path.endsWith(".e",Qt::CaseInsensitive) || path.endsWith(".ec",Qt::CaseInsensitive))) {
             QMap<Str,Library> loaded;
-            for(auto &d:deps.items)
+            for(auto &d:local.items)
                 if(d.kind==DependencyKind::Library && d.owner.isEmpty() && !d.missing()) loaded[d.name]=d.library;
-            auto original=decodeLegacy(readFile(path),libraryPath(path),nullptr,loaded);
+            auto original=decodeLegacy(readFile(path),libraryPath(path),nullptr,loaded,draft.root);
             original.root=draft.root;
             original.index["名称"]=draft.index["名称"];
             for(auto key:{"模块","依赖位置"}) if(draft.index.contains(key)) original.index[key]=draft.index[key];
