@@ -68,6 +68,8 @@ void Workbench::debugActions(bool idle) {
     stopAction->setEnabled(!idle);
     stepIntoAction->setEnabled(idle || paused);
     stepOverAction->setEnabled(idle || paused);
+    stepOverAction->setShortcut(paused?QKeySequence("F10"):QKeySequence("Ctrl+F10"));
+    deleteLineAction->setEnabled(idle);
     stepOutAction->setEnabled(paused && frames.size()>1);
     pauseAction->setEnabled(!idle && !paused && debugSocket);
     checkAction->setEnabled(idle);

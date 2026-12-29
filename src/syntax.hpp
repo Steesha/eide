@@ -7,9 +7,13 @@ struct Expr {
     Kind kind = Empty;
     Str text;
     QVector<Expr> args;
+    // Half-open UTF-16 source ranges. A missing argument has begin == end.
+    // Synthetic expressions built by the binary reader have no source range.
+    int begin = -1, end = -1, commandEnd = -1;
     Expr() = default;
     Expr(Kind k, Str t, QVector<Expr> a = {}) : kind(k), text(std::move(t)), args(std::move(a)) {}
     Str format(int parent = 0) const;
+    int argumentPrecedence(int index) const;
     bool empty() const { return kind==Empty; }
 };
 Str operatorName(int cmd);

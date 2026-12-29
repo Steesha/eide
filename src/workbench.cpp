@@ -30,6 +30,7 @@ Workbench::Workbench() {
     setAcceptDrops(true);
     resize(1250,815);
     menuBar()->setNativeMenuBar(false);
+    symbols.settings=EditorSettings::load();
     createActions();
     createPanes();
     debugActions(true);
@@ -88,7 +89,7 @@ void Workbench::createActions() {
         connect(action,&QAction::triggered,this,[this,fn]{guarded(fn);});
         return action;
     };
-    auto create=add(file,"新建程序(&N)...",0,QKeySequence::New,[this]{newProject();});
+    auto create=add(file,"新建程序(&N)...",0,QKeySequence("Ctrl+Shift+N"),[this]{newProject();});
     auto openAction=add(file,"打开(&O)...",1,QKeySequence::Open,[this]{
         auto name=QFileDialog::getOpenFileName(this,"打开程序",QFileInfo(path).absolutePath(),filter);
         if(!name.isEmpty()) open(name);
@@ -126,12 +127,49 @@ void Workbench::createActions() {
     auto cut=add(edit,"剪切(&T)",3,QKeySequence::Cut,[=]{transfer(0);});
     auto copy=add(edit,"复制(&C)",4,QKeySequence::Copy,[=]{transfer(1);});
     auto paste=add(edit,"粘贴(&P)",5,QKeySequence::Paste,[=]{transfer(2);});
+    auto command=[&](QMenu *menu,const Str &name,const Str &key,Editor::Action op) {
+        return add(menu,name,-1,QKeySequence(key),[this,op]{if(auto e=editor()) e->execute(op);});
+    };
+    deleteLineAction=command(edit,"删除行","F10",Editor::DeleteLine);
+    command(edit,"插入新行","Ins",Editor::InsertLine);
+    command(edit,"编译当前行","Shift+Return",Editor::CompileLine);
+    command(edit,"展开或收起参数","Alt+Return",Editor::ExpandParameters);
     edit->addSeparator();
     add(edit,"自动完成命令或变量",-1,QKeySequence("Ctrl+Space"),[this]{if(auto e=editor()) e->complete();});
-    add(edit,"转到定义",-1,QKeySequence("F12"),[this]{if(auto e=editor()) e->definition();});
+    add(edit,"跳转到定义处",-1,QKeySequence("Ctrl+B"),[this]{if(auto e=editor()) e->definition();});
+    add(edit,"跳回先前位置",-1,QKeySequence("Ctrl+J"),[this]{returnToPosition();});
+    add(edit,"到对应窗口",-1,QKeySequence("Ctrl+U"),[this]{formView();});
     edit->addSeparator();
     auto search=add(edit,"查找(&F)...",22,QKeySequence::Find,[this]{findText(false);});
+    add(edit,"寻找下一个",-1,QKeySequence("F3"),[this]{findNext();});
+    add(edit,"寻找上一个",-1,QKeySequence("Shift+F3"),[this]{findNext(true);});
+    add(edit,"寻找替换...",-1,QKeySequence("Ctrl+H"),[this]{findText(false,true);});
+    add(edit,"整体搜寻...",-1,QKeySequence("Ctrl+Alt+F"),[this]{findText(true);});
     add(edit,"在程序中查找...",-1,QKeySequence("Ctrl+Shift+F"),[this]{findText(true);});
+    command(edit,"高亮标记待寻找单词","",Editor::HighlightWord);
+    add(edit,"跳转到指定行...",-1,QKeySequence("Ctrl+W"),[this]{
+        auto e=editor();
+        if(!e) return;
+        bool accepted=false;
+        int line=e->displayedLine(e->textEdit()->textCursor().blockNumber()+1);
+        auto n=QInputDialog::getInt(this,"跳转到指定行","行号",line,1,e->textEdit()->blockCount(),1,&accepted);
+        if(accepted) {rememberPosition();e->goDisplayed(n);}
+    });
+    edit->addSeparator();
+    auto folds=edit->addMenu("收缩展开/屏蔽");
+    add(folds,"收缩或展开当前段",-1,QKeySequence("Ctrl+Shift+["),[this]{if(auto e=editor()) e->toggleFold();});
+    add(folds,"展开所有子程序",-1,QKeySequence("Ctrl+Shift+M"),[this]{if(auto e=editor()) e->unfoldAll();});
+    folds->addSeparator();
+    command(folds,"屏蔽","Ctrl+K",Editor::Mask);
+    command(folds,"解除屏蔽","Ctrl+M",Editor::Unmask);
+    for(bool convert:{false,true}) {
+        auto menu=edit->addMenu(convert?"转换为":"加到当前块首尾");
+        for(Str kind:{"如果","如果真","判断开始","判断循环首","循环判断首","计次循环首","变量循环首"}) {
+            if(kind=="判断循环首") menu->addSeparator();
+            add(menu,kind=="判断开始"?"判断":kind,-1,{},[this,kind,convert]{if(auto e=editor()) e->wrap(kind,convert);});
+        }
+    }
+    command(edit,"插入判断分支","",Editor::InsertCase);
     auto toggle=[&](const Str &name,int ix,const QKeySequence &seq,std::function<void()> fn,bool enabled=true){
         auto item=add(view,name,ix,seq,fn);item->setCheckable(true);item->setChecked(enabled);return item;
     };
@@ -142,23 +180,27 @@ void Workbench::createActions() {
         palettePane->setVisible(showPalette->isChecked() && designer());
     });
     view->addSeparator();
-    add(view,"折叠或展开当前段",-1,QKeySequence("Ctrl+M"),[this]{if(auto e=editor()) e->toggleFold();});
-    add(view,"全部展开",-1,QKeySequence("Ctrl+Shift+M"),[this]{if(auto e=editor()) e->unfoldAll();});
+    command(view,"到最近修改处","Ctrl+Backspace",Editor::LastEdit);
+    command(view,"设置或取消书签","Ctrl+F6",Editor::SwitchBookmark);
+    command(view,"到前书签","Shift+F6",Editor::PreviousBookmark);
+    command(view,"到后书签","F6",Editor::NextBookmark);
+    view->addSeparator();
     add(view,"查看程序代码",-1,QKeySequence("F7"),[this]{codeView();});
     add(view,"查看窗口设计",-1,QKeySequence("Shift+F7"),[this]{formView();});
     sourceView=toggle("纯文本源码", -1,QKeySequence("Ctrl+Shift+T"),[this]{codeView(sourceView->isChecked());},false);
+    command(insert,"现行单元","Ctrl+N",Editor::InsertUnit);
+    insert->addSeparator();
     add(insert,"程序集...",-1,{},[this]{addSource(false);});
     add(insert,"窗口...",-1,{},[this]{addSource(true);});
     add(insert,"菜单编辑器...",-1,QKeySequence("Ctrl+Shift+E"),[this]{
         if(!designer()) formView();
         if(auto d=designer()) d->editCollection("菜单");
     });
-    add(insert,"子程序...",-1,QKeySequence("Ctrl+N, Ctrl+M"),[this]{newProcedure();});
-    for(auto key:{"参数","局部变量","程序集变量"}) {
-        add(insert,Str(key),-1,{},[this,key]{
-            if(auto e=editor()) e->insertText("."+Str(key)+" 新"+Str(key)+", 整数型");
-        });
-    }
+    add(insert,"子程序...",-1,{},[this]{newProcedure();});
+    command(insert,"全局变量","Ctrl+G",Editor::InsertGlobal);
+    command(insert,"参数","",Editor::InsertParameter);
+    command(insert,"局部变量","Ctrl+L",Editor::InsertLocal);
+    command(insert,"程序集变量","",Editor::InsertMember);
     insert->addSeparator();
     add(insert,"置入资源...",-1,{},[this]{addResource();});
     add(insert,"引入支持库...",-1,{},[this]{addLibrary();});
@@ -210,6 +252,7 @@ void Workbench::createActions() {
         sync();dependencies=Dependencies::inspect(project);refreshPlatforms();showInfo(dependencies.summary(),true);
     });
     add(options,"支持库浏览...",-1,{},[this]{leftPane->show();showLeft->setChecked(true);left->setCurrentIndex(0);});
+    add(options,"系统配置...",-1,{},[this]{editorSettings();});
     add(options,"刷新支持库和程序树",-1,{},[this]{sync();fillLibrary();refreshIndex();});
     add(windows,"下一个窗口",-1,QKeySequence::NextChild,[this]{
         if(docs->count()) docs->setCurrentIndex((docs->currentIndex()+1)%docs->count());
@@ -299,6 +342,10 @@ void Workbench::activate(const Str &file,int line) {
             e->breakpointsChanged=[this]{updateBreakpoints();};
             e->describe=[this](const Str &s){hint->setPlainText(s);};
             e->navigate=[this](const Str &file,int n){activate(file,n);};
+            e->beforeNavigate=[this]{rememberPosition();};
+            e->goBack=[this]{returnToPosition();};
+            e->showForm=[this]{formView();};
+            e->copied=[this](const Str &value){rememberCopy(value);};
             editors.insert(file,e);
             connect(e->textEdit()->document(),&QTextDocument::contentsChange,this,[this](int,int removed,int added){
                 if(removed || added) dirty();
@@ -386,7 +433,14 @@ void Workbench::formView() {
     auto forms=project.paths("窗口");
     if(forms.isEmpty() || designer()) return;
     auto target=forms.first();
-    for(auto &f:forms) if(json(project.files[f])["程序集"]==display(currentFile())) {target=f;break;}
+    auto unit=display(currentFile());
+    if(auto e=editor()) {
+        for(auto b=e->textEdit()->textCursor().block();b.isValid();b=b.previous()) {
+            auto name=b.text().trimmed();
+            if(name.startsWith(".程序集 ")) {unit=splitLine(name,1,currentFile()).name();break;}
+        }
+    }
+    for(auto &f:forms) if(json(project.files[f])["程序集"]==unit) {target=f;break;}
     activate(target);
 }
 void Workbench::goToEvent(const Str &event) {
@@ -430,6 +484,7 @@ void Workbench::sync(bool commit) {
 void Workbench::setProject(Project p,const Str &file) {
     p.validate();
     reindex.stop();
+    history.clear();
     {
         QSignalBlocker block(docs);
         while(docs->count()) {
@@ -442,7 +497,8 @@ void Workbench::setProject(Project p,const Str &file) {
     breakpoints.clear();watches->clear();updateWatches();
     project=std::move(p);path=file;
     modified=false;
-    log->clear();hint->clear();searchResult->clear();bottom->setCurrentIndex(0);
+    log->clear();hint->clear();results[0]->clear();results[1]->clear();bottom->setCurrentIndex(0);
+    if(searchPanel) searchPanel->close();
     runArguments.clear();
     fillLibrary();refreshIndex();
     auto forms=project.paths("窗口");
@@ -610,23 +666,22 @@ void Workbench::newProcedure() {
     require(n.contains(QRegularExpression("^[\\p{L}_][\\p{L}\\p{N}_]*$")),"无效的子程序名称");
     editor()->selectMethod(n);
 }
-void Workbench::findText(bool all) {
-    auto term=QInputDialog::getText(this,"查找","请输入要查找的内容");
-    if(term.isEmpty()) return;
-    if(!all) {
-        codeView(true);
-        if(!editor() || !editor()->search(term)) showInfo("没有找到 "+term);
+void Workbench::rememberPosition() {
+    if(auto e=editor()) {
+        Visit pos{currentFile(),e->textEdit()->textCursor().position()};
+        if(!history.isEmpty() && history.last().file==pos.file && history.last().position==pos.position) return;
+        history.append(pos);
+        if(history.size()>128) history.removeFirst();
+    }
+}
+void Workbench::returnToPosition() {
+    while(!history.isEmpty()) {
+        auto visit=history.takeLast();
+        if(!project.files.contains(visit.file)) continue;
+        activate(visit.file);
+        if(auto e=editor()) e->selectRange(visit.position,0);
         return;
     }
-    sync();
-    QStringList matches;
-    for(auto &f:project.editableSources()) {
-        auto lines=utf8(project.files[f]).split('\n');
-        for(int i=0;i<lines.size();++i) if(lines[i].contains(term,Qt::CaseInsensitive))
-            matches<<f+"("+Str::number(i+1)+")  "+lines[i];
-    }
-    searchResult->setPlainText(matches.isEmpty()?"未找到匹配项":matches.join("\n"));
-    showBottom->setChecked(true);outputPane->show();bottom->setCurrentWidget(searchResult);
 }
 void Workbench::guarded(const std::function<void()> &fn) {
     try {fn();} catch(const std::exception &e) {showError(Str::fromUtf8(e.what()));}

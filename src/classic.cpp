@@ -99,6 +99,62 @@ QIcon Art::strip(int id,int ix,int width) const {
     if(ix<0 || pix.width()<(ix+1)*width) return {};
     return QIcon(pix.copy(ix*width,0,width,pix.height()));
 }
+QIcon Art::completion(const Symbol &s) const {
+    auto &kind=s.category;
+    int id=1;
+    if(kind=="组件") id=5;
+    else if(kind=="窗口") id=4;
+    else if(kind=="属性" || kind=="成员" || kind=="COM 成员") id=7;
+    else if(kind=="命令" || kind=="流程控制") id=s.owner.isEmpty()?11:12;
+    else if(kind=="子程序") id=s.owner.isEmpty()?0:12;
+    else if(s.callable) id=16;
+    else if(kind=="数据类型" || kind=="类") id=17;
+    else if(kind=="常量" || kind=="逻辑值" || kind=="枚举项") id=10;
+    else if(kind=="参数") id=8;
+    else if(kind=="全局变量" || kind=="程序集变量" || kind=="类变量") id=3;
+    else if(kind=="声明" || kind=="标志") id=19;
+    else if(kind.contains("支持库") || kind=="原版接口") id=18;
+    auto icon=strip(573,id,12);
+    if(!icon.isNull()) return icon;
+    // Standalone installations use a small, fixed palette and integer pixels.
+    QPixmap pix(12,12);
+    pix.fill(Qt::transparent);
+    QPainter p(&pix);
+    auto navy=QColor(0,0,128),blue=QColor(0,0,255);
+    if(id==4 || id==5) {
+        p.fillRect(0,0,11,10,navy);p.fillRect(1,2,9,7,Qt::white);
+        p.fillRect(8,0,2,1,Qt::white);
+        if(id==5) {
+            p.fillRect(1,3,11,9,navy);p.fillRect(2,5,9,6,Qt::white);
+            p.fillRect(4,6,1,3,blue);p.fillRect(6,7,1,2,Qt::red);
+            p.fillRect(8,6,1,3,blue);
+        }
+    } else if(id==7 || id>=17 || id==10) {
+        auto page=[&](int x,int y,int width,int height,QColor paper) {
+            p.setPen(Qt::black);p.setBrush(paper);
+            p.drawRect(x,y,width-1,height-1);
+            for(int line=y+2;line<y+height-1;line+=2) p.fillRect(x+2,line,width-4,1,blue);
+        };
+        if(id==10) {page(4,0,8,7,Qt::yellow);page(0,5,8,7,Qt::yellow);}
+        else {
+            page(0,1,10,11,id==17?Qt::yellow:id==18?Qt::cyan:Qt::white);
+            if(id==7) {p.fillRect(4,1,8,5,navy);p.fillRect(5,2,6,3,Qt::cyan);p.fillRect(6,3,3,1,blue);}
+        }
+    } else {
+        if(s.callable) {
+            p.drawLine(1,3,1,10);p.drawLine(0,8,2,8);p.drawPoint(1,9);
+        }
+        int x=s.callable?7:6;
+        auto tint=id==11?Qt::magenta:id==12 || id==8?Qt::cyan:id==1?Qt::green:
+                  id==16?Qt::gray:Qt::yellow;
+        p.setBrush(tint);
+        p.drawPolygon(QPolygon({{x,0},{x+4,4},{x+4,7},{x,11},{x-4,7},{x-4,4}}));
+        p.drawLine(x-3,5,x,8);p.drawLine(x,8,x+3,5);p.drawLine(x,8,x,10);
+        p.setPen(Qt::white);p.drawPoint(x-1,3);
+    }
+    p.end();
+    return QIcon(pix);
+}
 QIcon Art::widget(const Str &type) const {
     static const QMap<Str,int> table{
         {"编辑框",261},{"图片框",264},{"外形框",1002},{"画板",1020},{"分组框",263},{"标签",262},

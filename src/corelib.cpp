@@ -889,6 +889,15 @@ void coreSymbols(Library &lib) {
         lib.signatures[96].defaults[5]=true;
         lib.signatures[116].defaults[2]=false;
         lib.signatures[192].defaults[1]=0;
+        static const QMap<int,Str> aliases{
+            {0,"ife"},{1,"if"},{2,"switch"},{3,"while"},{5,"DoWhile"},{7,"counter"},{9,"for"},
+            {11,"continue"},{12,"break"},{13,"return"},{14,"end"},{19,"add"},{33,"log"},
+            {45,"and"},{52,"set"},{88,"ToTime"},{89,"val"},{90,"str"},{191,"InputBox"},
+            {192,"MsgBox"},{197,"OutputDebugText"},{200,"LoadWin"},{216,"destroy"},
+            {217,"SetFocus"},{230,"GetCount"},{332,"AddText"}
+        };
+        for(auto i=aliases.cbegin();i!=aliases.cend();++i)
+            if(lib.signatures[i.key()].english.isEmpty()) lib.signatures[i.key()].english=i.value();
     }
 }
 const QMap<Str,double> &coreNumbers() {

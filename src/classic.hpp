@@ -12,6 +12,7 @@ class Art {
 public:
     Art();
     QIcon strip(int id,int ix,int width=16) const;
+    QIcon completion(const Symbol &symbol) const;
     QIcon widget(const Str &name) const;
 };
 const Art &art();
@@ -23,6 +24,20 @@ class Editor:public QWidget {
     Str file;
 public:
     Editor(const Str &file,const Str &text,CompletionIndex *index=nullptr);
+    enum Action {
+        InsertLine, DeleteLine, CompileLine, InsertUnit, InsertLocal, InsertParameter,
+        InsertGlobal, InsertMember, Mask, Unmask, ExpandParameters, InsertCase,
+        PreviousMethod, NextMethod, PreviousRelative, NextRelative, SwitchBookmark,
+        NextBookmark, PreviousBookmark, LastEdit, HighlightWord
+    };
+private:
+    void editRows(Action action,const Str &wrap={},bool convert=false);
+public:
+    void execute(Action action);
+    void wrap(const Str &tag,bool convert=false);
+    void goDisplayed(int line);
+    void selectRange(int start,int length);
+    Str currentWord() const;
     QWidget *currentWidget() const;
     int currentIndex() const;
     void complete();
@@ -37,6 +52,9 @@ public:
     void refreshColors();
     void definition();
     std::function<void(const Str &,int)> navigate;
+    std::function<void()> beforeNavigate,goBack,showForm;
+    std::function<void(const Str &)> copied;
+    void pasteText(const Str &text);
     std::function<void(const Str &)> describe;
     void showSource(bool on);
     Str source() const;

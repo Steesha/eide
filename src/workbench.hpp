@@ -16,7 +16,14 @@ class Workbench:public QMainWindow {
     QTreeWidget *program=nullptr,*libraries=nullptr;
     QTableWidget *props=nullptr;
     QComboBox *objects=nullptr,*events=nullptr,*files=nullptr,*procedures=nullptr;
-    QPlainTextEdit *hint=nullptr,*log=nullptr,*searchResult=nullptr;
+    QPlainTextEdit *hint=nullptr,*log=nullptr;
+    QListWidget *results[2]{},*clips=nullptr;
+    struct Search {
+        Str term,replacement;
+        bool exact=false,word=false,all=false;
+        int output=0;
+    } search;
+    QPointer<QDialog> searchPanel;
     QWidget *palettePane=nullptr,*leftPane=nullptr,*outputPane=nullptr;
     QButtonGroup *tools=nullptr;
     QComboBox *componentGroup=nullptr;
@@ -27,6 +34,9 @@ class Workbench:public QMainWindow {
     QAction *runAction=nullptr,*stopAction=nullptr,*checkAction=nullptr,*buildAction=nullptr;
     QAction *stepIntoAction=nullptr,*stepOverAction=nullptr,*stepOutAction=nullptr,*pauseAction=nullptr;
     QAction *breakpointAction=nullptr;
+    QAction *deleteLineAction=nullptr;
+    struct Visit {Str file;int position;};
+    QVector<Visit> history;
     QLocalServer debugServer;
     QPointer<QLocalSocket> debugSocket;
     QMap<Str,QSet<int>> breakpoints;
@@ -58,6 +68,7 @@ class Workbench:public QMainWindow {
     Editor *editor() const;
     Designer *designer() const;
     void createActions();
+    void editorSettings();
     void createPanes();
     void setupPalette(QVBoxLayout *);
     void setupProperties();
@@ -81,7 +92,13 @@ class Workbench:public QMainWindow {
     bool manageDependencies(bool missingOnly=false);
     void refreshPlatforms();
     void newProcedure();
-    void findText(bool all);
+    void findText(bool all,bool replace=false);
+    void findNext(bool backward=false,bool replace=false);
+    int findAll(bool replace=false);
+    void setupSearchPages();
+    void rememberCopy(const Str &value);
+    void rememberPosition();
+    void returnToPosition();
     void exportOriginal();
     void showInfo(const Str &s,bool output=false);
     void showError(const Str &s);

@@ -60,10 +60,11 @@ struct Dictionary {
     }
 };
 const Dictionary &dictionary() {static const Dictionary data;return data;}
-enum class Mode { Abbreviated, Full, Double, Complete };
-bool match(const QString &input,const QString &name,Mode mode,bool southern) {
+enum class Mode { Abbreviated, Full, Double, Complete, Spelling };
+bool match(const QString &input,const QString &name,Mode mode,bool southern,bool prefix=false) {
     const auto &dict=dictionary();
-    const bool completion=mode==Mode::Complete;
+    const bool completion=mode==Mode::Complete || prefix;
+    const bool mixed=completion || mode==Mode::Spelling;
     // Track the offsets still reachable after each character. Polyphonic
     // identifiers never require enumerating all combinations of readings.
     QVector<int> offsets{0},next;
@@ -72,7 +73,7 @@ bool match(const QString &input,const QString &name,Mode mode,bool southern) {
         auto accept=[&](int n) {if(!next.contains(n)) next.append(n);};
         for(int at:offsets) {
             if(at==input.size()) {if(completion) return true;continue;}
-            if(input.at(at)==c || (completion && input.at(at)==c.toLower())) accept(at+1);
+            if(input.at(at)==c || (mixed && input.at(at)==c.toLower())) accept(at+1);
             auto check=[&](const QString &s) {
                 int length=qMin(input.size()-at,s.size());
                 if((completion || length==s.size()) && input.midRef(at,length)==s.leftRef(length)) accept(at+length);
@@ -86,7 +87,7 @@ bool match(const QString &input,const QString &name,Mode mode,bool southern) {
                 } else {
                     check(p.full);
                     if(p.last.startsWith('u') && (p.first=="l" || p.first=="n")) check(p.first+"v"+p.last.mid(1));
-                    if(completion && input.at(at)==p.first.front()) accept(at+1);
+                    if(mixed && input.at(at)==p.first.front()) accept(at+1);
                 }
             };
             for(int index:dict.find(c)) {
@@ -140,7 +141,13 @@ bool inputMatches(QString input,const QString &text,bool southern,int mode) {
     if(mode==2) return match(input,text,Mode::Double,southern);
     return match(input,text,Mode::Abbreviated,southern) || match(input,text,Mode::Full,southern);
 }
-bool completion(const QString &prefix,const QString &name) {
-    return !prefix.isEmpty() && match(prefix,name,Mode::Complete,false);
+bool completion(const QString &prefix,const QString &name,bool southern) {
+    return !prefix.isEmpty() && match(prefix,name,Mode::Complete,southern);
+}
+bool spelling(const QString &code,const QString &name,bool southern) {
+    return !code.isEmpty() && code.size()>=name.size() && match(code,name,Mode::Spelling,southern);
+}
+bool doubleInput(const QString &code,const QString &name,bool southern,bool prefix) {
+    return !code.isEmpty() && match(code,name,Mode::Double,southern,prefix);
 }
 } // namespace e::pinyin

@@ -111,7 +111,7 @@ void Workbench::createPanes() {
     bottom->setIconSize({16,16});
     console->addWidget(bottom);
     QStringList tabs{"提示","输出","调用表","监视表","变量表","搜寻1","搜寻2","剪辑历史"};
-    for(int i=0;i<tabs.size();++i) {
+    for(int i=0;i<5;++i) {
         if(i==2) {createDebugPanes();i=4;continue;}
         auto field=new QPlainTextEdit;
         field->setReadOnly(true);
@@ -123,8 +123,8 @@ void Workbench::createPanes() {
         bottom->addTab(field,art().strip(148,i),tabs[i]);
         if(i==0) hint=field;
         if(i==1) log=field;
-        if(i==5) searchResult=field;
     }
+    setupSearchPages();
     auto close=new QToolButton;
     close->setText("×");close->setFixedSize(17,16);
     close->setAutoRaise(true);close->setToolTip("隐藏输出夹");

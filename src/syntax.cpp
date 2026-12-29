@@ -24,10 +24,11 @@ Str lexicalError(const Token &t) {
 }
 class Parser {
     const QVector<Token> &tokens;
-    int index=0,depth=0;
+    int index=0,depth=0,last=0;
     Token current;
     Str token;
     void next() {
+        last=current.offset+current.length;
         int col=current.column+current.length;
         while(index<tokens.size()) {
             current=tokens[index++];
@@ -57,7 +58,11 @@ class Parser {
         QVector<Expr> args;
         if(take(end)) return args;
         do {
-            if(token=="," || token==end) args.append(Expr{});
+            if(token=="," || token==end) {
+                Expr gap;
+                gap.begin=gap.end=current.offset;
+                args.append(gap);
+            }
             else args.append(parse(1));
         } while(take(","));
         expect(end);
@@ -102,19 +107,25 @@ class Parser {
     }
     Expr parse(int min) {
         require(++depth<=128,"表达式嵌套过深");
+        int start=current.offset;
         auto x=primary();
         int count=0;
         for(;;) {
+            x.begin=start;
+            x.end=last;
             require(++count<=1024,"表达式过长");
             if(take(".")) x={Expr::Member,name(),{x}};
             else if(take("[")) {
                 x={Expr::Index,{}, {x,parse(1)}};
                 expect("]");
-            } else if(take("(")) {
+            } else if(token=="(") {
+                int callee=last;
+                next();
                 require(x.kind==Expr::Name || x.kind==Expr::Member,"需要命令名");
                 auto args=list(")");
                 args.prepend(x.kind==Expr::Name ? Expr{} : x.args[0]);
                 x={Expr::Call,x.text,args};
+                x.commandEnd=callee;
             } else {
                 auto op=token;
                 int level=precedence(op);
@@ -147,6 +158,12 @@ public:
 Str operatorName(int cmd) {return operators.value(cmd);}
 int operatorId(const Str &op) {return operators.key(op,-1);}
 Expr expression(const Str &source) {return Parser(Lexer(source).all()).run();}
+int Expr::argumentPrecedence(int index) const {
+    if(kind!=Operator) return 0;
+    int level=precedence(text);
+    // The right side of a left-associative operator must retain its grouping.
+    return level+int(text!="负" && index>0);
+}
 Str Expr::format(int parent) const {
     switch(kind) {
     case String: return quote(text);
@@ -168,7 +185,8 @@ Str Expr::format(int parent) const {
         if(text=="负") s="－"+args[0].format(p);
         else {
             QStringList a;
-            for(int i=0;i<args.size();++i) a<<args[i].format(p+(i>0 || args[i].text==text ? 1:0));
+            for(int i=0;i<args.size();++i)
+                a<<args[i].format(argumentPrecedence(i)+int(i==0 && args[i].text==text));
             s=a.join(" "+text+" ");
         }
         return parent>p?"("+s+")":s;

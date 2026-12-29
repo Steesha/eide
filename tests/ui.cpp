@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "edit_language.hpp"
 #include <QtTest/QTest>
 #include <cstdio>
 
@@ -8,6 +9,296 @@ class UiTest {
     static void flush() {
         QApplication::sendPostedEvents();
         QApplication::processEvents();
+    }
+    static void inputLanguage(const CompletionIndex &symbols,const Str &file) {
+        auto query=[&](const Str &s){return symbols.lookup(file,4,s,s.size(),true);};
+        auto controls=query("bq");
+        auto member=query("bq1.");
+        check(controls.entries.value(0).name=="并且" && controls.entries.value(1).name=="标签1",
+              "首拼精确命令和组件前缀排序");
+        check(member.entries.size()>8 && member.entries.first().name=="左边" &&
+              query("bq1.bt").entries.value(0).name=="标题" && query("bq1.bj").entries.value(0).name=="标记",
+              "缩写接收者和成员、属性顺序");
+        check(query("jia").entries.value(0).name=="假" && query("xxk(").signature.contains("提示信息"),
+              "全拼逻辑值和缩写调用签名");
+        EditLanguage lang{&symbols,file,4};
+        auto expect=[&](const Str &s,const Str &desired){
+            auto f=lang.format(s);
+            check(f.error.isEmpty() && f.text==desired,"语句 "+s+" 得到 "+f.text+" "+f.error);
+        };
+        expect("bq1.bt = \"1\"","标签1.标题 ＝ “1”");
+        expect("bq1.ks=jia","标签1.可视 ＝ 假");
+        expect("标q1.标ti=\"x\"","标签1.标题 ＝ “x”");
+        expect("jia","假");
+        expect("biaoqian1.biaoti=dwb(12+5*2)","标签1.标题 ＝ 到文本 (12 ＋ 5 × 2)");
+        expect("bq1.bt=\"bq1.bt=jia\" ' bq1.ks=jia","标签1.标题 ＝ “bq1.bt=jia”  ' bq1.ks=jia");
+        expect("xxk","信息框 (, 0, , )");
+        expect("xxk(bq1.bt)","信息框 (标签1.标题, 0, , )");
+        expect("rgz(bq1.ks=zhen)",".如果真 (标签1.可视 ＝ 真)");
+        expect("jcxhs(5,)",".计次循环首 (5, )");
+        expect("pd",".判断开始 ()");
+        expect("bq1.bt=scwhy(bjk1.nr)","标签1.标题 ＝ 生成问候语 (编辑框1.内容)");
+        auto configured=symbols;
+        configured.settings.mode=EditorSettings::English;
+        EditLanguage english{&configured,file,4};
+        check(english.format("msgbox(STR(1+2))").text=="信息框 (到文本 (1 ＋ 2), 0, , )" &&
+              english.format("false").text=="假" && english.format("jia").text=="jia","英文命令及逻辑值");
+        configured.settings.mode=EditorSettings::DoublePinyin;
+        check(english.format("jw").text=="假","双拼逻辑值 "+english.format("jw").text);
+        configured.settings.mode=EditorSettings::Pinyin;
+        configured.settings.phrases=QStringList{"遍历次数","遍历位置"};
+        auto name=Str(".局部变量 blcs");
+        check(configured.lookup(file,4,name,name.size()).entries.value(0).name=="遍历次数","新名称词组");
+        auto a=lang.arguments("标签1.标题 ＝ “1”");
+        check(a.size()==2 && a[0].name=="被赋值的变量或变量数组" && a[0].begin==0 && a[0].end==6 &&
+              a[1].begin==9 && a[1].end==12,"赋值参数位置和名称");
+        Str nested="信息框 (到文本 (1 ＋ 2), 0, , )";
+        auto b=lang.arguments(nested);
+        check(b.size()==4 && b[0].name=="提示信息" && b[1].name=="按钮" && b[2].begin==b[2].end &&
+              nested.mid(b[0].begin,b[0].end-b[0].begin)=="到文本 (1 ＋ 2)" &&
+              b[3].begin==nested.size()-1,"嵌套调用和空参数范围");
+    }
+    static void classicInput(CompletionIndex symbols,const Str &file) {
+        Str header=".版本 2\n.程序集 窗口程序集1\n.子程序 试验\n";
+        Editor page(file,header+"\n返回 ()\n",&symbols);
+        page.resize(880,580);page.show();flush();
+        QApplication::setActiveWindow(&page);
+        auto edit=page.textEdit();
+        auto doc=edit->document();
+        auto gutter=page.findChild<QWidget*>("lineNumbers");
+        auto popup=page.findChild<QTreeWidget*>("completion");
+        auto line=[&](int n){return doc->findBlockByNumber(n-1);};
+        auto key=[&](Qt::Key k,Qt::KeyboardModifiers mods=Qt::NoModifier) {QTest::keyClick(edit,k,mods);flush();};
+        auto type=[&](Str s){QTest::keyClicks(edit,s);flush();};
+        auto y=[&](int n){return edit->cursorRect(QTextCursor(line(n))).center().y();};
+        auto expand=[&](int y) {QTest::mouseClick(gutter,Qt::LeftButton,Qt::NoModifier,{gutter->width()-16,y});flush();};
+        auto snap=[&](const Str &name,QWidget *widget=nullptr){
+            if(qEnvironmentVariable("ECC_SHOW_INPUT")!=name) return;
+            QByteArray png;QBuffer buffer(&png);buffer.open(QIODevice::WriteOnly);
+            (widget?widget:&page)->grab().save(&buffer,"PNG");
+            std::puts(png.toBase64().constData());std::fflush(stdout);
+        };
+        page.go(4);edit->setFocus();
+        type("bq");QTest::qWait(100);
+        check(popup->isVisible() && popup->topLevelItemCount()>1 && popup->columnCount()==1 &&
+              popup->currentItem()->text(0)=="并且" && !popup->topLevelItem(1)->icon(0).isNull(),"自动首拼和图标");
+        snap("bq",popup);
+        type("1.");QTest::qWait(100);
+        check(popup->isVisible() && popup->currentItem()->text(0)=="左边" && line(4).text()=="bq1.",
+              "保留缩写的组件点号提示 "+line(4).text());
+        type("bt");QTest::qWait(100);
+        check(popup->isVisible() && popup->currentItem()->text(0)=="标题","缩写组件的属性提示");
+        type(" = \"1\"");key(Qt::Key_Return);
+        check(line(4).text()=="标签1.标题 ＝ “1”" && edit->textCursor().blockNumber()==4,
+              "快速输入整行 "+page.source());
+        page.undo();flush();
+        check(line(4).text().startsWith("bq1.") && doc->blockCount()==6,"一次撤销回车转换");
+        page.redo();flush();
+        page.go(5);type("bq1.ks=jia");QTest::qWait(100);key(Qt::Key_Return);
+        check(line(5).text()=="标签1.可视 ＝ 假" && edit->textCursor().blockNumber()==5,
+              "未手选候选按回车提交语句 "+page.source());
+        type("jia");QTest::qWait(100);key(Qt::Key_Return);
+        check(line(6).text()=="假","直接输入假");
+        type("xxk(dwb(1+2))");key(Qt::Key_Return,Qt::ShiftModifier);
+        auto before=page.source();
+        check(line(7).text()=="信息框 (到文本 (1 ＋ 2), 0, , )" && edit->textCursor().blockNumber()==6,
+              "编译当前行保留位置 "+page.source());
+        page.go(4);
+        int first=y(4),below=y(5);
+        expand(first);
+        int step=(y(5)-below)/2;
+        check(step>=14 && step<=32 && page.source()==before && edit->textCursor().block()==line(4),
+              Str("展开赋值保留源码和行号 %1 %2 %3").arg(first).arg(below).arg(y(5)));
+        snap("assignment");
+        key(Qt::Key_Down);key(Qt::Key_Home);key(Qt::Key_End,Qt::ShiftModifier);
+        check(edit->textCursor().selectedText()=="标签1.标题","参数行内选择左值 "+edit->textCursor().selectedText());
+        key(Qt::Key_Tab);key(Qt::Key_Home);key(Qt::Key_End,Qt::ShiftModifier);
+        check(edit->textCursor().selectedText()=="“1”","Tab 移到右值");
+        type("\"");
+        check(line(4).text()=="标签1.标题 ＝ \"" && y(5)==below+2*step,"未闭合字符串持续同步");
+        type("2\"");key(Qt::Key_Return);
+        check(line(4).text()=="标签1.标题 ＝ “2”" && edit->textCursor().block()==line(5),"提交展开值");
+        expand(first);
+        check(y(5)==below && page.source()!=before,"收起赋值保留修改");
+        auto parent=y(7);
+        int normal=y(8)-parent;
+        page.go(7);expand(parent);
+        check(y(8)-parent==normal+4*step,"信息框展开四个参数");
+        key(Qt::Key_Down);expand(parent+step);
+        key(Qt::Key_Down);expand(parent+2*step);
+        check(y(8)-parent==normal+7*step,"递归展开到加法");
+        auto point=QPoint(390,parent+4*step);
+        QTest::mouseClick(edit->viewport(),Qt::LeftButton,Qt::NoModifier,point);
+        key(Qt::Key_Home);key(Qt::Key_End,Qt::ShiftModifier);
+        check(edit->textCursor().selectedText()=="2","单击展开的第二个加数");
+        type("25");
+        check(line(7).text()=="信息框 (到文本 (1 ＋ 25), 0, , )" && y(8)-parent==normal+7*step,"多级同步编辑");
+        snap("nested");
+        page.undo();flush();
+        check(line(7).text().contains("1 ＋ 2)"),"撤销展开值 "+line(7).text());
+        page.redo();flush();
+        check(line(7).text().contains("1 ＋ 25)"),"重做展开值");
+        expand(parent);
+        page.go(7);key(Qt::Key_End);key(Qt::Key_Return);
+        type("rgz(bq1.ks=zhen)");key(Qt::Key_Return);
+        type("jcxhs(5,)");key(Qt::Key_Return);
+        type("bq1.bt=dwb(1+2)");key(Qt::Key_Return,Qt::ShiftModifier);
+        check(page.source().contains(".如果真 (标签1.可视 ＝ 真)\n    .计次循环首 (5, )\n        标签1.标题 ＝ 到文本 (1 ＋ 2)\n    .计次循环尾 ()\n    \n.如果真结束"),
+              "嵌套自动缩进 "+page.source());
+        snap("flow");
+        auto saved=page.source();
+        page.showSource(true);flush();
+        check(line(13).isVisible() && page.source()==saved,"纯文本源码能直接编辑结束指令");
+        page.showSource(false);flush();
+        check(!line(13).isVisible() && page.source()==saved,"表格视图保留结束指令原文");
+        page.go(10);
+        key(Qt::Key_K,Qt::ControlModifier);
+        check(line(10).text().startsWith("        .禁用 标签1.标题"),"屏蔽含有缩进的语句 "+line(10).text());
+        key(Qt::Key_M,Qt::ControlModifier);
+        check(page.source()==saved,"解除屏蔽恢复语句");
+        key(Qt::Key_Insert);
+        check(line(10).text()=="        " && line(11).text().contains("标签1.标题"),"Ins 带缩进插入");
+        key(Qt::Key_F10);
+        check(page.source()==saved,"删除新行");
+        page.go(10);page.execute(Editor::SwitchBookmark);page.go(4);page.execute(Editor::NextBookmark);
+        check(edit->textCursor().blockNumber()==9,"跳到书签");
+        key(Qt::Key_L,Qt::ControlModifier);
+        check(line(4).text().trimmed()==".局部变量" && edit->textCursor().block()==line(4),"在方法头插入变量");
+        type("count");key(Qt::Key_Tab);type("zsx");key(Qt::Key_Return);
+        check(line(4).text()==".局部变量 count, 整数型" && line(5).text().trimmed()==".局部变量",
+              "类型转换和连续插入表格 "+page.source());
+        key(Qt::Key_F10);
+        page.go(5);page.wrap("如果真");
+        check(page.source().contains(".如果真 ()\n    标签1.标题 ＝ “2”\n.如果真结束"),"将当前行包入分支");
+        page.go(5);page.wrap("判断开始",true);page.execute(Editor::InsertCase);
+        check(page.source().contains(".判断开始 ()\n    标签1.标题 ＝ “2”\n.判断 ()\n    \n.默认\n    \n.判断结束"),
+              "转换和增加分支 "+page.source());
+        page.go(3);key(Qt::Key_Return);
+        check(line(4).text().trimmed()==".参数","子程序行回车插入参数");
+        page.close();
+
+        Editor shortCall(file,header+"信息框 (“提示”)\n返回 ()\n",&symbols);
+        shortCall.resize(700,400);shortCall.show();flush();
+        QApplication::setActiveWindow(&shortCall);
+        edit=shortCall.textEdit();doc=edit->document();gutter=shortCall.findChild<QWidget*>("lineNumbers");
+        shortCall.go(4);edit->setFocus();flush();
+        expand(y(4));
+        for(int i=0;i<3;++i) key(Qt::Key_Down);
+        type("bq1.bt");key(Qt::Key_Return);
+        check(line(4).text()=="信息框 (“提示”, , 标签1.标题)","省略参数写入和缩写补全 "+shortCall.source());
+        key(Qt::Key_Up);key(Qt::Key_Home);key(Qt::Key_End,Qt::ShiftModifier);
+        QInputMethodEvent ime;ime.setCommitString("“中文标题”");QApplication::sendEvent(edit,&ime);flush();
+        check(line(4).text()=="信息框 (“提示”, , “中文标题”)","展开区输入法和选中替换 "+line(4).text());
+        shortCall.go(4);key(Qt::Key_End);type(" ");
+        check(y(5)-y(4)==normal,"直接改父行收起下级");
+        shortCall.close();
+
+        Editor math(file,header+"数值 ＝ 2 × 3\n返回 ()\n",&symbols);
+        math.resize(740,400);math.show();flush();
+        QApplication::setActiveWindow(&math);
+        edit=math.textEdit();doc=edit->document();gutter=math.findChild<QWidget*>("lineNumbers");
+        math.go(4);edit->setFocus();flush();
+        expand(y(4));key(Qt::Key_Down);key(Qt::Key_Down);
+        key(Qt::Key_Return,Qt::AltModifier);
+        key(Qt::Key_Down);key(Qt::Key_Down);
+        key(Qt::Key_A,Qt::ControlModifier);
+        check(edit->textCursor().selectedText()=="3","选中展开参数");
+        key(Qt::Key_Right,Qt::ShiftModifier);
+        check(edit->textCursor().selectedText()=="3","扩展选择不会超出参数");
+        math.pasteText("1+\n2");
+        key(Qt::Key_Return,Qt::ShiftModifier);
+        check(line(4).text()=="数值 ＝ 2 × (1 ＋ 2)","替换参数保持运算优先级 "+math.source());
+        math.close();
+
+        Editor list(file,header+"值 ＝ 1 ＋ 2 ＋ 3\n返回 ()\n",&symbols);
+        list.resize(600,320);list.show();flush();
+        QApplication::setActiveWindow(&list);
+        edit=list.textEdit();doc=edit->document();gutter=list.findChild<QWidget*>("lineNumbers");
+        list.go(4);edit->setFocus();flush();
+        expand(y(4));key(Qt::Key_Down);
+        auto initial=list.source();
+        key(Qt::Key_Insert);
+        check(initial==list.source(),"固定参数不能新增行");
+        key(Qt::Key_Down);key(Qt::Key_Return,Qt::AltModifier);
+        key(Qt::Key_Down);key(Qt::Key_Down);
+        auto height=y(5)-y(4);
+        key(Qt::Key_Insert);
+        check(y(5)-y(4)>height && line(4).text()=="值 ＝ 1 ＋  ＋ 2 ＋ 3","在可变参数前插入一格 "+list.source());
+        type("10");key(Qt::Key_Return,Qt::ShiftModifier);
+        check(line(4).text()=="值 ＝ 1 ＋ 10 ＋ 2 ＋ 3","新增加数 "+list.source());
+        key(Qt::Key_F10);
+        check(list.source()==initial && y(5)-y(4)==height,"删除多余参数及运算符 "+list.source());
+        list.undo();flush();
+        check(line(4).text()=="值 ＝ 1 ＋ 10 ＋ 2 ＋ 3" && y(5)-y(4)>height,"撤销后恢复参数树 "+list.source());
+        list.redo();flush();
+        check(list.source()==initial && y(5)-y(4)==height,"重做后恢复参数树");
+        list.go(4);
+        for(int n=0;n<5;++n) key(Qt::Key_Down);
+        key(Qt::Key_Return);type("4");
+        check(line(4).text()=="值 ＝ 1 ＋ 2 ＋ 3 ＋ 4","在末项回车追加参数 "+list.source());
+        list.resize(600,176);flush();
+        for(int n=5;n<=24;++n) {key(Qt::Key_Return);type(Str::number(n));}
+        auto caret=edit->inputMethodQuery(Qt::ImCursorRectangle).toRect();
+        check(line(4).text().endsWith(" ＋ 23 ＋ 24") && edit->viewport()->geometry().contains(caret.center()),
+              Str("长参数列表随光标翻页 %1 %2 ").arg(caret.y()).arg(edit->height())+list.source());
+        key(Qt::Key_PageUp);
+        key(Qt::Key_A,Qt::ControlModifier);
+        check(edit->textCursor().selectedText().toInt()>0 && edit->textCursor().selectedText().toInt()<24,
+              "展开区向上翻页 "+edit->textCursor().selectedText());
+        list.close();
+    }
+    static void searches(const Str &path) {
+        Workbench w;
+        w.symbols.settings=EditorSettings{};
+        w.open(path);w.show();flush();QApplication::setActiveWindow(&w);
+        auto a=w.currentFile();
+        auto files=w.project.editableSources();files.removeAll(a);
+        auto b=files.value(0);
+        check(!b.isEmpty() && !w.editors.contains(b),"全程序查找准备");
+        auto name=Str("生成问候语");
+        w.search={name,"构建问候语",true,true,true,1};
+        check(w.findAll()==2 && w.results[1]->count()==2 && w.results[0]->count()==0 &&
+              !w.editors.contains(b),"全字搜寻不打开无关标签页");
+        w.editor()->go(4);w.findNext();
+        auto selection=[&]{return w.editor()->textEdit()->textCursor().selectedText();};
+        check(selection()==name,"从光标搜寻");
+        w.findNext();
+        check(w.currentFile()==b && selection()==name,"跨文件继续搜寻");
+        w.findNext(true);
+        check(w.currentFile()==a && selection()==name,"反向搜寻");
+        w.returnToPosition();
+        check(w.currentFile()==b,"跳回跨文件搜寻前位置");
+        w.results[1]->itemActivated(w.results[1]->item(0));
+        check(selection()==name && w.currentFile()==a,"激活搜寻结果");
+        w.symbols.settings.clipboardLimit=2;
+        w.rememberCopy("甲");w.rememberCopy("乙");w.rememberCopy("丙");w.rememberCopy("乙");
+        check(w.clips->count()==2 && w.clips->item(0)->text()=="乙" && w.clips->item(1)->text()=="丙","剪辑历史去重与容量");
+        auto initial=w.editor()->source();
+        w.clips->itemActivated(w.clips->item(1));
+        check(w.editor()->source().contains("丙 (编辑框1.内容)"),"剪辑历史替换选区");
+        w.editor()->undo();
+        check(initial==w.editor()->source(),"撤销插入历史");
+        check(w.findAll(true)==2 && w.currentFile()==a,"跨页替换");
+        for(auto file:{a,b}) {
+            auto page=w.editors.value(file);
+            check(page && page->source().contains("构建问候语"),"搜索替换写入编辑器");
+            page->undo();
+            check(page->source().contains(name),"每个页签一次撤销");
+        }
+        w.search={".如果真结束",{},true,false,true,0};w.findNext();
+        check(w.currentFile()==b && w.editor()->currentIndex()==1 && selection()==w.search.term,"切换纯文本显示隐藏的结束语句");
+        w.activate(a,4);
+        auto edit=w.editor()->textEdit();
+        edit->setFocus();flush();
+        QTest::keyClick(edit,Qt::Key_K,Qt::ControlModifier);flush();
+        check(w.editor()->source().contains(".禁用 标签1.标题"),"主窗口屏蔽快捷键");
+        QTest::keyClick(edit,Qt::Key_M,Qt::ControlModifier);flush();
+        check(initial==w.editor()->source(),"主窗口解除屏蔽快捷键");
+        QTest::keyClick(edit,Qt::Key_Insert);flush();
+        check(edit->textCursor().block().text().trimmed().isEmpty(),"主窗口插入行");
+        QTest::keyClick(edit,Qt::Key_F10);flush();
+        check(initial==w.editor()->source(),"非调试状态 F10 删除行");
+        w.hide();
     }
     static void debugger(Workbench &w) {
         auto paused=[&](int row,int depth) {
@@ -156,10 +447,15 @@ public:
               tree.nodes[2].page==1 && tree.nodes[1].active && !tree.nodes[2].active &&
               encodeLegacy(decoded,libraryPath())==nested,"页号、父子关系和旧格式往返");
         pages.close();
+        searches(path);
         Workbench w;
+        w.symbols.settings=EditorSettings{};
         w.open(path);w.show();flush();
         check(w.editor() && w.docs->count()==2 && !w.palettePane->isVisible(),"启动与代码页");
         auto editor=w.editor();
+        inputLanguage(w.symbols,w.currentFile());
+        classicInput(w.symbols,w.currentFile());
+        QApplication::setActiveWindow(&w);editor->textEdit()->setFocus();flush();
         auto edit=editor->textEdit();
         check(editor->currentWidget()==edit && edit->hasFocus() && !w.modified,"整页编辑器");
         auto original=editor->source();

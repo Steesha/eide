@@ -18,6 +18,52 @@ Symbol make(Str name,Str kind,Str type={},Str owner={}) {
     s.initials=CompletionIndex::initials(name);
     return s;
 }
+// Only a complete spelling may change the source automatically. Prefixes
+// and substring matches are useful in the list but require a selection.
+int spellingRank(const Str &code,const Symbol &s,bool exact,const EditorSettings &settings) {
+    if(code.isEmpty()) return exact?-1:0;
+    auto &name=s.name;
+    if(eq(code,name)) return 0;
+    bool latin=code.front().unicode()<128 || std::any_of(code.cbegin(),code.cend(),[](QChar c){
+        return c>='a' && c<='z';
+    });
+    bool pinyinMode=settings.mode==EditorSettings::Pinyin;
+    bool doubleMode=settings.mode==EditorSettings::DoublePinyin;
+    if(latin && pinyinMode && (s.initials==code || pinyin::spelling(code,name))) return 1;
+    if(latin && doubleMode && pinyin::doubleInput(code,name,settings.southern,false)) return 1;
+    if(latin && settings.mode==EditorSettings::English && eq(code,s.english)) return 1;
+    if(latin && pinyinMode && settings.southern && code.size()>1 && pinyin::spelling(code,name,true)) return 2;
+    if(exact) return -1;
+    if(name.startsWith(code,Qt::CaseInsensitive)) return 2;
+    if(pinyinMode && (s.initials.startsWith(code) || (latin && pinyin::completion(code,name)))) return 3;
+    if(latin && doubleMode && pinyin::doubleInput(code,name,settings.southern,true)) return 3;
+    if(latin && settings.mode==EditorSettings::English && s.english.startsWith(code,Qt::CaseInsensitive)) return 3;
+    if(latin && pinyinMode && settings.southern && pinyin::completion(code,name,true)) return 4;
+    if(name.contains(code,Qt::CaseInsensitive)) return 4;
+    if(pinyinMode && code.size()>1 && s.initials.contains(code)) return 5;
+    return -1;
+}
+int priority(const Symbol &s,int spelling,int distance) {
+    int score=spelling*10000+distance*100;
+    if((spelling==1 || spelling==2) && (s.category=="逻辑值" || s.category=="流程控制")) score-=1000;
+    return score;
+}
+Symbol commandSymbol(const Library &lib,int id,const Str &owner={}) {
+    auto sig=lib.signatures.value(id);
+    auto s=make(lib.commands.value(id),"命令",sig.result,owner);
+    s.english=sig.english;s.notes=sig.notes;
+    s.callable=true;s.args=sig.args;s.variadic=sig.variadic;
+    for(auto it=sig.defaults.cbegin();it!=sig.defaults.cend();++it) {
+        if(it.key()<0 || it.key()>=s.args.size()) continue;
+        auto &arg=s.args[it.key()];
+        Str value=it->isString()?quote(it->toString()):it->isBool()?Str(it->toBool()?"真":"假"):
+                  Str::number(it->toDouble(),'g',15);
+        s.defaults[it.key()]=value;
+        arg.insert(arg.endsWith(']')?arg.size()-1:arg.size()," ＝ "+value);
+    }
+    s.help=lib.help.value(id);s.unit=lib.caption;
+    return s;
+}
 Str signature(const Symbol &s,int active=-1) {
     auto args=s.args;
     if(s.variadic) args<<"…";
@@ -28,9 +74,14 @@ Str signature(const Symbol &s,int active=-1) {
     return result;
 }
 }
+Str Symbol::parameter(int index) const {
+    if(variadic && !args.isEmpty()) index=qMin(index,args.size()-1);
+    return args.value(index);
+}
 Str Symbol::description() const {
     auto where=owner.isEmpty()?unit:owner;
     auto desc=category+"    "+signature(*this);
+    if(!english.isEmpty()) desc+="    "+english;
     if(!where.isEmpty()) desc+="    "+where;
     if(!file.isEmpty()) desc+="    "+file+(line>0?" ("+Str::number(line)+")":"");
     if(!help.isEmpty()) desc+="\n"+help;
@@ -80,6 +131,7 @@ QVector<Symbol> CompletionIndex::parse(const Str &file,const Str &text) {
                     if(flags.contains("数组")) arg+=" 数组";
                     if(flags.contains("可空")) arg="["+arg+"]";
                     result[method].args<<arg;
+                    result[method].notes<<f.value(3);
                 }
             } else if(tag=="成员") sym.owner=record;
             else if(tag!="全局变量") {sym.unit=unit;sym.owner=owner;}
@@ -147,30 +199,34 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
     updateForms(p);
     for(auto &t:primitives) sdk<<make(t,"数据类型");
     for(auto &t:declarations) sdk<<make(t,"声明");
+    Library core;
+    coreSymbols(core);
+    for(const auto &lib:libs)
+        if(lib.commands.value(52)=="赋值" && lib.commands.value(0)=="如果") {core=lib;break;}
+    operators.clear();
+    for(int id=15;id<=52;++id)
+        if(id==52 || !operatorName(id).isEmpty()) operators[id]=commandSymbol(core,id);
     for(auto &t:controlFlow) {
-        auto s=make(t,"流程控制");
+        int id=core.commands.indexOf(t=="判断开始"?Str("判断"):t);
+        auto s=id<0?make(t,"流程控制"):commandSymbol(core,id);
+        s.name=t;s.initials=initials(t);s.category="流程控制";
         s.callable=t!="否则" && t!="默认" && !t.endsWith("结束");
         sdk<<s;
     }
-    for(auto name:{"真","假"}) sdk<<make(name,"逻辑值","逻辑型");
+    for(Str name:{"真","假"}) {
+        auto s=make(name,"逻辑值","逻辑型");
+        s.english=name=="真"?"true":"false";
+        sdk<<s;
+    }
     for(auto &lib:libs) {
         auto command=[&](int id,Str owner={}) {
             auto name=lib.commands.value(id);
             if(name.isEmpty() || name=="构造函数" || name=="析构函数" || name=="复制构造函数" ||
                name=="构造" || name=="析构" || name=="复制构造") return;
+            const auto &sig=lib.signatures.value(id);
+            if(sig.abi && (sig.abi->flags&12)) return;
             libraryCommands.insert(name.toCaseFolded());
-            auto sig=lib.signatures.value(id);
-            auto s=make(name,"命令",sig.result,owner);
-            s.callable=true;s.args=sig.args;s.variadic=sig.variadic;
-            for(auto it=sig.defaults.cbegin();it!=sig.defaults.cend();++it) {
-                if(it.key()<0 || it.key()>=s.args.size()) continue;
-                auto &arg=s.args[it.key()];
-                Str value=it->isString()?quote(it->toString()):it->isBool()?Str(it->toBool()?"真":"假"):
-                          Str::number(it->toDouble());
-                arg.insert(arg.endsWith(']')?arg.size()-1:arg.size()," ＝ "+value);
-            }
-            s.help=lib.help.value(id);s.unit=lib.caption;
-            sdk<<s;
+            sdk<<commandSymbol(lib,id,owner);
         };
         for(auto &name:lib.completions) {
             auto s=make(name.name,name.owner.isEmpty()?"数据类型":"COM 成员",{},name.owner);
@@ -212,10 +268,12 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
             if(lib.group.value(i,1)>0 && !members.contains(i) && !controlFlow.contains(lib.commands[i])) command(i);
         for(auto &c:lib.constants) if(!c.isEmpty()) sdk<<make(c,"常量");
     }
+    byOwner.clear();
+    for(int i=0;i<sdk.size();++i) byOwner[sdk.at(i).owner].append(i);
 }
 
 
-Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int column,bool force,bool definition) const {
+Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int column,bool force,bool definition,bool exact) const {
     Suggestions out;
     column=qBound(0,column,text.size());
     out.start=out.end=column;
@@ -260,7 +318,7 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
     if(definition && out.prefix.isEmpty()) return out;
     if(before.size()==1 && before.front().kind==K::Dot) {out.directive=true;before.clear();}
     auto previous=before.isEmpty()?K::End:before.last().kind;
-    bool member=previous==K::Dot;
+    bool member=out.member=previous==K::Dot;
     bool constant=previous==K::Hash;
     bool pointer=previous==K::Ampersand;
     bool typed=false,flags=false;
@@ -270,6 +328,18 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
         if(declarations.contains(tag)) {
             int commas=0;
             for(auto &t:before) if(t.kind==K::Comma) ++commas;
+            if(commas==0 && !definition && tag!="版本") {
+                if(out.prefix.isEmpty() && !force) return out;
+                auto code=out.prefix.toCaseFolded();
+                for(const auto &word:settings.phrases) {
+                    auto entry=make(word,"名称词组");
+                    if(spellingRank(code,entry,exact,settings)>=0) out.entries<<entry;
+                }
+                std::stable_sort(out.entries.begin(),out.entries.end(),[](const Symbol &a,const Symbol &b){
+                    return a.name.size()<b.name.size();
+                });
+                return out;
+            }
             typed=commas==1 && typeFields.contains(tag);
             if(commas==2) {
                 if(tag=="参数") permittedFlags=QStringList{"参考","可空","数组","传址"};
@@ -303,11 +373,22 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
         return chain;
     };
     auto inClass=derive(unit);
-    auto each=[&](auto visit) {
+    auto each=[&](const QStringList &chain,auto visit) {
         for(auto it=sources.cbegin();it!=sources.cend();++it)
             for(auto &s:it.value()) visit(s);
         for(auto &s:forms) visit(s);
-        for(auto &s:sdk) visit(s);
+        // A property lookup should not scan every other component's SDK.
+        auto group=[&](const Str &owner) {
+            auto it=byOwner.constFind(owner);
+            if(it!=byOwner.cend()) for(auto id:*it) visit(sdk.at(id));
+        };
+        if(chain.isEmpty()) {
+            group({});
+            for(const auto &type:inClass) group(type);
+        } else {
+            for(const auto &type:chain) group(type);
+            if(windowTypes.contains(chain.first()) && !chain.contains("窗口")) group("窗口");
+        }
     };
     auto rank=[&](const Symbol &s,const QStringList &chain) {
         if(!chain.isEmpty()) {
@@ -333,11 +414,16 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
     };
     auto resolve=[&](const Str &name,const QStringList &chain,bool call) {
         const Symbol *best=nullptr;
-        int score=100;
-        each([&](const Symbol &s){
-            if(!eq(s.name,name) || (call && !s.callable)) return;
+        int score=INT_MAX;
+        auto code=name.toCaseFolded();
+        each(chain,[&](const Symbol &s){
+            if(call && !s.callable) return;
             int distance=rank(s,chain);
-            if(distance<score) {score=distance;best=&s;}
+            if(distance>=100) return;
+            int word=spellingRank(code,s,true,settings);
+            if(word<0) return;
+            int candidate=priority(s,word,distance);
+            if(candidate<score) {score=candidate;best=&s;}
         });
         return best;
     };
@@ -393,7 +479,10 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
         if(sym && (!sym->args.isEmpty() || sym->variadic)) {
             int arg=calls[ix].second;
             out.signature=Str("第 %1 个参数    ").arg(arg+1)+signature(*sym,sym->variadic?qMin(arg,sym->args.size()):arg);
-            expected=sym->args.value(arg).section(' ',1,1).remove(']');
+            expected=sym->parameter(arg).section(' ',1,1).remove(']');
+            int slot=sym->variadic?qMin(arg,sym->args.size()-1):arg;
+            out.parameterHelp=sym->notes.value(slot);
+            if(out.parameterHelp.isEmpty()) out.parameterHelp=sym->help;
         }
         break;
     }
@@ -402,10 +491,13 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
     if(member && chain.isEmpty()) return out;
     auto prefix=out.prefix.toCaseFolded();
     struct Match {int score;Symbol s;};
-    QMap<Str,Match> matches;
+    QHash<Str,int> matches;
+    QVector<Match> sorted;
     auto collect=[&](const Symbol &s) {
         if(s.name.isEmpty()) return;
-        if(out.directive!=(s.category=="声明" || s.category=="流程控制")) return;
+        if(out.directive && s.category!="声明" && s.category!="流程控制") return;
+        if(!out.directive && s.category=="声明") return;
+        if(!out.directive && s.category=="流程控制" && (!before.isEmpty() || s.name.endsWith("结束"))) return;
         if(flags && s.category!="标志" && !definition) return;
         if(typed && s.category!="数据类型" && s.category!="类") return;
         if(!typed && !definition && (s.category=="数据类型" || s.category=="类" || s.category=="程序集")) return;
@@ -413,28 +505,18 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
         if(pointer && (!s.callable || !s.owner.isEmpty())) return;
         int distance=rank(s,chain);
         if(distance>=100) return;
-        int match=0;
+        int match=spellingRank(prefix,s,exact || definition,settings);
+        if(match<0) return;
         auto name=s.name.toCaseFolded();
-        if(!prefix.isEmpty()) {
-            if(name==prefix) match=0;
-            else if(definition) return;
-            else if(name.startsWith(prefix)) match=1;
-            else if(s.initials==prefix) match=2;
-            else if(s.initials.startsWith(prefix)) match=3;
-            else if(prefix.at(0).unicode()<128 && pinyin::completion(prefix,s.name)) match=3;
-            else if(name.contains(prefix)) match=4;
-            else if(prefix.size()>1 && s.initials.contains(prefix)) match=5;
-            else return;
-        }
-        int score=match*1000+distance*10+qMin(8,s.name.size());
-        if(!expected.isEmpty() && s.type==expected) score-=12;
-        if(!matches.contains(name) || matches[name].score>score) matches[name]={score,s};
+        int score=priority(s,match,distance);
+        if(!expected.isEmpty() && s.type==expected) score-=20;
+        if(!prefix.isEmpty()) score+=qMin(50,s.name.size());
+        if(member && s.category=="属性") score-=20;
+        if(!matches.contains(name)) {matches.insert(name,sorted.size());sorted.append({score,s});}
+        else if(sorted[matches[name]].score>score) sorted[matches[name]]={score,s};
     };
     if(flags && !definition) for(auto &name:permittedFlags) collect(make(name,"标志"));
-    else each(collect);
-    QVector<Match> sorted;
-    sorted.reserve(matches.size());
-    for(auto &m:matches) sorted<<m;
+    else each(chain,collect);
     std::stable_sort(sorted.begin(),sorted.end(),[](auto &x,auto &y){return x.score<y.score;});
     for(auto &m:sorted) {
         if(!force && sorted.size()==1 && m.s.name==out.prefix && !m.s.callable) break;
@@ -442,5 +524,12 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
         out.entries<<m.s;
     }
     return out;
+}
+std::optional<Symbol> CompletionIndex::resolve(const Str &file,int line,const Str &text,int end,bool call) const {
+    if(end<=0) return {};
+    auto match=lookup(file,line,text,end,true,false,true);
+    for(auto &s:match.entries)
+        if(!call || s.callable) return s;
+    return {};
 }
 } // namespace e::ide

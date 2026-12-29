@@ -75,6 +75,8 @@ struct Library {
     struct Signature {
         Str result;
         QStringList args;
+        Str english;
+        QStringList notes;
         bool variadic=false;
         QMap<int,QJsonValue> defaults;
         // The typed interface is read from the SDK or the native implementation.

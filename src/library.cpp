@@ -267,6 +267,7 @@ public:
                     x.group<<((category>>16)&0xc?0:qint16(category));
                     x.help<<name(entry+8,4096);
                     Library::Signature sig;
+                    sig.english=name(entry+4);
                     sig.result=typeName(u(entry+16));
                     auto state=category>>16;
                     sig.abi.emplace();
@@ -289,6 +290,7 @@ public:
                             else if((type&0xffff00ff)==0x80000001) sig.defaults[j]=initial;
                         }
                         Str text=name(a)+" "+typeName(type);
+                        sig.notes<<name(a+4,4096);
                         if(flags&12) text+=" 参考";
                         if(flags&40) text+=" 数组";
                         if(flags&3) text="["+text+"]";
