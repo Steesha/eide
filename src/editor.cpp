@@ -2404,8 +2404,10 @@ public:
         if(found.entries.isEmpty()) return;
         auto first=found.entries.first();
         if(owner->describe) owner->describe(first.description());
-        if(!first.library.isEmpty() && owner->navigate) {
-            // The workbench records a visit only after validating this SDK location.
+        if(owner->navigate && (!first.library.isEmpty() ||
+           (isReadOnly() && !first.file.isEmpty() && first.file!=owner->file))) {
+            // Validate SDK entries and other files in a source library before
+            // recording a visit, including private declarations in the library.
             owner->navigate(first);
             return;
         }

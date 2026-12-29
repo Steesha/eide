@@ -1185,6 +1185,9 @@ static QVariant callItem(const char *target,i32 op,const char *tags,const i32 *n
         case '-':args<<QVariant{};break;
         case 'i':args<<numbers[i];break;
         case 't':args<<readValue(refs[i],numbers[i]);break;
+        case 'o':
+            if(!dynamic_cast<NativeObject*>(refs[i])) error("组件方法需要支持库对象");
+            Q_FALLTHROUGH();
         case 'r':args<<QVariant::fromValue(static_cast<void*>(refs[i]));break;
         case 'B':{
             auto array=dynamic_cast<Array*>(refs[i]);

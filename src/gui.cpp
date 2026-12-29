@@ -394,8 +394,8 @@ void Generator::bind() {
             SmallVector<Value*,8> parameters;
             auto context=adapter->getArg(0);
             auto api=widgetLibraries.constFind(c.kind);
-            auto signatureArgs=api==widgetLibraries.cend()?QStringList{}:
-                api->eventSignature(api->types.indexOf(c.kind)+1,event).args;
+            auto signatureArgs=c.component.addr?nativeTypes[c.component.t].eventSignatures.value(event).args:
+                api==widgetLibraries.cend()?QStringList{}:api->eventSignature(api->types.indexOf(c.kind)+1,event).args;
             struct Output { int index; T t; Value *slot; };
             QVector<Output> outputs;
             for(int i=0;i<f.params.size();++i) {

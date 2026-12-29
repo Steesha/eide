@@ -511,25 +511,49 @@ CompletionIndex &Workbench::activeSymbols() {
     if(auto external=libraryPages.value(currentFile())) return *external->names;
     return symbols;
 }
-CompletionIndex Workbench::librarySymbols(const Str &file,const Str &text) const {
-    // A caller can define different macros from the library it links.
-    // Read only the trusted library entry that supplied this source location.
-    Json macros;
-    for(const auto &dependency:dependencies.items) {
-        const auto &lib=dependency.library;
-        if(lib.sourceProject.isEmpty() || !dependency.owner.isEmpty()) continue;
-        if(std::none_of(lib.implementations.cbegin(),lib.implementations.cend(),
-                        [&](const Library::Implementation &impl){return impl.file==file;})) continue;
-        try {macros=json(readFile(lib.sourceProject)).value("宏定义").toObject();}
-        catch(const Error &) {} // Keep an already open page readable after a move.
-        break;
+CompletionIndex Workbench::librarySymbols(const Str &file,const Str &library,const Str &entry,Str &text) const {
+    QFileInfo info(file);
+    require(info.isAbsolute() && info.suffix().compare("ecc",Qt::CaseInsensitive)==0 &&
+            info.isFile() && info.isReadable(),"无法读取支持库源码 "+file);
+    if(entry.isEmpty()) {
+        if(text.isNull()) text=utf8(readFile(file));
+        return symbols.forLibrary(file,text);
     }
-    return symbols.forLibrary(file,text,macros);
+    // Project::read validates member paths and rejects symlinks. Never open
+    // an arbitrary file merely because a private declaration refers to it.
+    QFileInfo manifest(entry);
+    require(manifest.isAbsolute() && manifest.suffix().compare("eproj",Qt::CaseInsensitive)==0 &&
+            manifest.isFile() && !manifest.isSymLink(),"无法读取支持库工程 "+entry);
+    auto p=Project::read(entry);
+    require(isSupport(p) && !p.index.value("名称").toString().trimmed().compare(library,Qt::CaseInsensitive),
+            "支持库工程与命令来源不符 "+entry);
+    auto member=QDir(p.root).relativeFilePath(file);
+    require(p.editableSources().contains(member),"支持库 "+library+" 未登记此源码文件 "+file);
+    if(text.isNull()) text=utf8(p.files.value(member));
+    else p.files[member]=text.toUtf8();
+    // The library owns its macros and SDK. In particular dependencies of
+    // this library are not necessarily available directly to its caller.
+    auto refs=Dependencies::inspect(p);
+    QVector<Library> sdk;
+    for(const auto &d:refs.items)
+        if(d.kind==DependencyKind::Library && d.owner.isEmpty() && !d.missing()) sdk<<d.library;
+    CompletionIndex result;
+    result.settings=symbols.settings;
+    result.reset(p,sdk,true);
+    for(const auto &module:refs.modules) result.addModule(module.project,QFileInfo(module.path).fileName());
+    return result;
 }
 void Workbench::refreshLibraryPages() {
     for(auto it=libraryPages.cbegin();it!=libraryPages.cend();++it) {
         auto page=it.value();
-        *page->names=librarySymbols(it.key(),page->source());
+        auto text=page->source();
+        try {
+            *page->names=librarySymbols(it.key(),libraryOrigins.value(it.key()),libraryProjects.value(it.key()),text);
+        } catch(const Error &) {
+            // Moving a library must not break the editable project. Keep the
+            // displayed snapshot and validate all subsequent jumps anew.
+            page->names->settings=symbols.settings;
+        }
         page->refreshColors();
     }
 }
@@ -544,23 +568,20 @@ void Workbench::linkEditor(Editor *e) {
         if(editor()==e) updateNavigation(false);
     });
 }
-void Workbench::openImplementation(const Str &file,const Str &library,int line,const Str &command) {
+void Workbench::openImplementation(const Str &file,const Str &library,int line,const Str &entry,const Symbol *target) {
     auto page=libraryPages.value(file);
     std::unique_ptr<CompletionIndex> names;
     Str source;
-    if(!page) {
-        QFileInfo info(file);
-        require(info.isAbsolute() && info.suffix().compare("ecc",Qt::CaseInsensitive)==0 &&
-                info.isFile() && info.isReadable(),"无法读取支持库源码 "+file);
-        source=utf8(readFile(file));
-        names=std::make_unique<CompletionIndex>(librarySymbols(file,source));
-    }
-    if(!command.isEmpty()) {
+    if(!page) names=std::make_unique<CompletionIndex>(librarySymbols(file,library,entry,source));
+    else require(entry==libraryProjects.value(file),"此文件正在另一个支持库中显示，请先关闭该页。");
+    if(target) {
+        auto command=target->sourceName.isEmpty()?target->name:target->sourceName;
+        auto category=target->library.isEmpty()?target->category:Str("子程序");
         const auto declarations=(page?page->names:names)->fileSymbols(file);
         const bool found=std::any_of(declarations.cbegin(),declarations.cend(),[&](const Symbol &s) {
-            return s.line==line && s.category=="子程序" && !s.name.compare(command,Qt::CaseInsensitive);
+            return s.line==line && s.category==category && !s.name.compare(command,Qt::CaseInsensitive);
         });
-        require(found,"未在第 "+Str::number(line)+" 行找到子程序 “"+command+"”。请刷新支持库后重试。");
+        require(found,"未在第 "+Str::number(line)+" 行找到"+category+" “"+command+"”。请刷新支持库后重试。");
         rememberPosition();
     }
     if(!page) {
@@ -568,6 +589,7 @@ void Workbench::openImplementation(const Str &file,const Str &library,int line,c
         linkEditor(page);
         libraryPages.insert(file,page);
         libraryOrigins.insert(file,library);
+        libraryProjects.insert(file,entry);
         page->setProperty("path",file);
         int tab=docs->addTab(page,art().strip(146,0),display(file)+" ["+library+" · 只读]");
         docs->setTabToolTip(tab,"支持库 "+library+"\n"+QDir::toNativeSeparators(file));
@@ -582,7 +604,15 @@ void Workbench::navigate(const Symbol &s) {
             showInfo(s.description()+"\n\n支持库 "+s.library+" 未提供此命令的 .ecc 源码。");
             return;
         }
-        try {openImplementation(s.file,s.library,s.line,s.name);}
+        try {openImplementation(s.file,s.library,s.line,s.sourceProject,&s);}
+        catch(const Error &e) {showInfo(s.description()+"\n\n"+e.message);}
+        return;
+    }
+    auto page=currentFile();
+    if(libraryPages.contains(page) && !s.file.isEmpty() && QFileInfo(s.file).isAbsolute()) {
+        auto entry=libraryProjects.value(page);
+        if(entry.isEmpty()) return;
+        try {openImplementation(s.file,libraryOrigins.value(page),s.line,entry,&s);}
         catch(const Error &e) {showInfo(s.description()+"\n\n"+e.message);}
         return;
     }
@@ -614,7 +644,7 @@ void Workbench::navigate(const Symbol &s) {
 Designer *Workbench::designer() const {return designers.value(currentFile());}
 void Workbench::activate(const Str &file,int line) {
     if(libraryOrigins.contains(file)) {
-        guarded([&]{openImplementation(file,libraryOrigins.value(file),line);});
+        guarded([&]{openImplementation(file,libraryOrigins.value(file),line,libraryProjects.value(file));});
         return;
     }
     if(file.isEmpty() || !project.files.contains(file)) return;
@@ -845,7 +875,7 @@ void Workbench::clearProject() {
             page->deleteLater();
         }
     }
-    editors.clear();designers.clear();libraryPages.clear();libraryOrigins.clear();libraryCommands.clear();
+    editors.clear();designers.clear();libraryPages.clear();libraryOrigins.clear();libraryProjects.clear();libraryCommands.clear();
     conditions.clear();savedBookmarks.clear();
     breakpoints.clear();watches->clear();updateWatches();
     project=Project{};path.clear();modified=false;

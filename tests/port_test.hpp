@@ -13,6 +13,8 @@ void consoleTests();
 void imageconvertTests();
 void cncnvTests();
 void eapiTests();
+void xmlrpcTests();
+void openglTests();
 void xpTests();
 void shellexTests();
 void edbTests();

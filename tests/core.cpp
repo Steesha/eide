@@ -87,6 +87,14 @@ void testLexer() {
     test(args.size()==8 && args[2].empty() && args[4].kind==Expr::Pointer,"省略参数与子程序指针");
     test(expression("“字” ＋ \"a\\\"b\"").args.last().text=="a\"b","双引号转义");
     reject([]{splitLine("  调用(“未闭合)",8,"语法.ecc");},"语法.ecc:8  第 6 列");
+    auto condition=statement("选中[1] = 数量 >= 2 且 计数 = 4");
+    test(condition.text=="＝" && condition.args[1].text=="且" && condition.args[1].args[0].text=="≥" &&
+         expression("a = b 且 c = d").text=="且","赋值应保留整个逻辑表达式，条件中的等号仍是比较");
+    auto compare=console(".局部变量 通过, 逻辑型\n通过 = 1 < 2 且 4 = 2 + 2\n调试输出 (通过)\n返回 (0)");
+    auto original=encodeLegacy(compare,{});
+    auto decoded=decodeLegacy(original,{});
+    test(run(compare)=="真\n" && run(decoded)=="真\n" && encodeLegacy(decoded,{})==original,
+         "赋值右侧的比较和逻辑表达式运行及原格式往返");
     reject([]{expression("1 + )");},"第 5 列");
     reject([]{expression(Str(2000,'(')+"1");},"嵌套过深");
     auto partial=Lexer("“漏引号\n.子程序 后续").all();

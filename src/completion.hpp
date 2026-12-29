@@ -17,6 +17,7 @@ struct EditorSettings {
 };
 struct Symbol {
     Str name,category,type,owner,scope,unit,file,help,initials,english,qualifiedOwner,library;
+    Str sourceProject,sourceName;
     int line=0;
     bool callable=false,visible=true,variadic=false,imported=false;
     QStringList args,notes;
@@ -50,8 +51,8 @@ class CompletionIndex {
     static QVector<Symbol> parse(const Str &file,const Str &text);
 public:
     EditorSettings settings;
-    void reset(const Project &p,const QVector<Library> &libs);
-    CompletionIndex forLibrary(const Str &file,const Str &source,const Json &macros={}) const;
+    void reset(const Project &p,const QVector<Library> &libs,bool external=false);
+    CompletionIndex forLibrary(const Str &file,const Str &source) const;
     bool update(const Str &file,const Str &text);
     bool excluded(const Str &file,int line) const {
         auto it=inactive.constFind(file);

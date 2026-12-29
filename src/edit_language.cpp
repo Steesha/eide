@@ -75,7 +75,7 @@ FormattedLine EditLanguage::format(const Str &input,bool fragment,int precedence
         if(isSimple(result.tag)) {
             if(code!="."+result.tag) return result;
         } else {
-            Expr root=expression(code);
+            Expr root=fragment?expression(code):statement(code);
             if(root.kind==Expr::Name || root.kind==Expr::Member) {
                 auto command=index->resolve(file,number,code,root.end,true);
                 if(command) {
@@ -98,7 +98,7 @@ QVector<Argument> EditLanguage::arguments(const Str &text,bool statement) const 
     QVector<Argument> list;
     if(!index || text.isEmpty()) return list;
     try {
-        auto root=expression(text);
+        auto root=statement?e::statement(text):expression(text);
         Symbol command;
         int first=0;
         if(root.kind==Expr::Call) {

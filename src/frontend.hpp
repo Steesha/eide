@@ -37,6 +37,7 @@ struct Parameter {
     bool ref,optional;
     bool indirect=false; // Explicit references, arrays and user-defined types.
     bool flexible=false; // Public SDK argument accepts one value or an array.
+    bool integerCallback=false,selector=false;
 };
 struct Proc {
     const Method *method=nullptr;
@@ -63,6 +64,7 @@ struct NativeType {
     Function *create=nullptr;
     QMap<Str,NativeCommand> methods;
     QStringList events;
+    QMap<Str,Library::Signature> eventSignatures;
     bool component=false;
     QMap<Str,Str> properties;
     QSet<Str> writable;
@@ -103,7 +105,8 @@ struct Generator {
     QMap<Str,NativeCommand> nativeCommands;
     QStringList sourceLibraries;
     QMap<T,NativeType> nativeTypes;
-    QMap<Str,QJsonValue> libraryConstants;
+    QMap<Str,QJsonValue> libraryConstants,exactConstants;
+    void importEnums(const Library &lib);
     QMap<Str,Str> unported;
     QMap<Str,T> userTypes;
     QMap<T,Aggregate> aggregates;
@@ -175,8 +178,8 @@ struct Generator {
     V invokeExternal(const Foreign &target,const QVector<Expr> &args);
     void addLibrary(const Library &lib);
     V special(const Str &name,const QVector<Expr> &args);
-    Value *checkedCallback(const Expr &arg);
-    V invokeSource(const NativeCommand &cmd,const QVector<Expr> &args);
+    Value *checkedCallback(const Expr &arg,bool withInteger);
+    V invokeSource(const NativeCommand &cmd,const QVector<Expr> &args,Value *object);
     void supportLifetime();
     V invokeNative(const NativeCommand &command,const QVector<Expr> &args,Value *object=nullptr);
     void body(Proc &f);

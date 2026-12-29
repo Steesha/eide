@@ -143,7 +143,8 @@ class CodeEdit final: public QPlainTextEdit {
     int underline=0,underlineColor=0;
     int callAt=-1,callStart=0,callEnd=0,callBack=0xe1ffff,callFore=0x808080,callHighlight=0x800000;
     int autoAt=-1,autoPrefix=0,listType=0;
-    bool userList=false,context=true,caretOn=true,painting=false;
+    bool userList=false,context=true,caretOn=true,painting=false,completing=false;
+    quint64 listRevision=0;
     QVector<QPair<int,int>> braceHighlights;
     bool notify(const QString &event,QVariantList args={});
     void sync(int position,int removed,int added);
@@ -646,7 +647,7 @@ void CodeEdit::clickMargin(QMouseEvent *ev) {
         auto m=margins[i];
         if(x>=m.width) {x-=m.width;continue;}
         auto mods=ev->modifiers();
-        int keys=(mods&Qt::ShiftModifier?1:0)|(mods&Qt::ControlModifier?2:0)|(mods&Qt::AltModifier?4:0);
+        int keys=(mods&Qt::ControlModifier?1:0)|(mods&Qt::ShiftModifier?2:0)|(mods&Qt::AltModifier?4:0);
         if(m.mouse && events.contains("旁注栏被单击")) notify("旁注栏被单击",{keys,startOf(b),i});
         else if((m.mask&0xfe000000u) && (level(b)&foldHeader)) {
             info(b,true)->expanded=!expanded(b);
@@ -702,8 +703,7 @@ void CodeEdit::paintEvent(QPaintEvent *ev) {
             auto col=column(index.byte(block.position()+indent));
             int width=indentWidth();
             auto offset=origin.x()+document()->documentMargin();
-            for(int j=width;j<=col;++j) {
-                if(j%width) continue;
+            for(qint64 j=width;j<=col;j+=width) {
                 double x=offset+space*j;
                 if(x>viewport()->width()) break;
                 auto style=j==switches[106]?styleMatch:styleGuide;
@@ -849,21 +849,26 @@ void CodeEdit::updatePrefix() {
     pickPrefix(index.range(autoPrefix,pos));
 }
 void CodeEdit::complete() {
-    if(autoAt<0) return;
+    if(autoAt<0 || completing) return;
     auto item=popup->currentItem();
     if(!item) {cancel();return;}
     auto choice=item->text();
     int start=autoPrefix;
-    bool custom=userList;
-    cancel();
-    if(custom) notify("用户列表被选择",{listType,choice});
-    else if(writable()) {
-        QPointer<CodeEdit> self(this);
-        replaceRange(start,position(),choice);
-        if(self) notify("自动完成项被选择",{start,choice});
+    if(userList) {
+        cancel();notify("用户列表被选择",{listType,choice});return;
     }
+    // The selection event runs *before* insertion. Its handler can cancel the
+    // selection or replace this list with new candidates.
+    auto revision=listRevision;
+    completing=true;
+    if(!notify("自动完成项被选择",{start,choice})) return;
+    completing=false;
+    if(revision!=listRevision) return;
+    cancel();
+    replaceRange(start,position(),choice);
 }
 void CodeEdit::cancel() {
+    ++listRevision;
     autoAt=-1;
     popup->hide();popup->clear();
 }
@@ -931,7 +936,9 @@ void CodeEdit::keyPressEvent(QKeyEvent *ev) {
             auto start=document()->findBlock(c.selectionStart()),end=document()->findBlock(c.selectionEnd());
             if(c.hasSelection() && c.selectionEnd()==end.position()) end=end.previous();
             c.beginEditBlock();
-            for(auto line=start;line.isValid() && line.blockNumber()<=end.blockNumber();line=line.next()) {
+            // The edit block commits the byte index only once. Editing from
+            // the last line keeps the earlier offsets valid until then.
+            for(auto line=end;line.isValid() && line.blockNumber()>=start.blockNumber();line=line.previous()) {
                 auto n=column(index.byte(line.position()+firstNonSpace(line.text())));
                 indent(line,n+(key==Qt::Key_Backtab?-width:width));
             }
@@ -1297,12 +1304,11 @@ std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
     case 180:return index.characterBytes.value(a,0);
     case 181:return index.character(a);
     case 182: {
-        // This SDK command counts each high byte of its ANSI parameter
-        // twice. The original returns 4 for 中 and 9 for A中文.
-        auto bytes=ansi(str(0));
-        qint64 count=bytes.size();
-        for(auto byte:bytes) if(quint8(byte)>=128) ++count;
-        return int(qMin<qint64>(count,INT_MAX));
+        // Original Windows component interprets the input byte sequence with
+        // CP1252. E.g. GBK 81 40 (丂) yields 3, 81 84 (亜) yields 5.
+        auto wide=QTextCodec::codecForName("Windows-1252")->toUnicode(ansi(str(0)));
+        wide.replace(QChar::ReplacementCharacter,QChar(0x81));
+        return wide.toUtf8().size();
     }
     case 183:underline=a==1;underlineColor=b;viewport()->update();break;
     default:return std::nullopt;

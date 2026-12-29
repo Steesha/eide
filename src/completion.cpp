@@ -146,6 +146,8 @@ Symbol Symbol::command(const Library &lib,int id,const Str &owner) {
     if(implementation!=lib.implementations.cend() && implementation->line>0) {
         s.file=implementation->file;
         s.line=implementation->line;
+        s.sourceProject=lib.sourceProject;
+        s.sourceName=lib.sourceCommands.key(id,s.name);
     }
     return s;
 }
@@ -273,12 +275,11 @@ bool CompletionIndex::update(const Str &file,const Str &text) {
     sources[file]=parse(file,text);
     return !previous.isEmpty();
 }
-CompletionIndex CompletionIndex::forLibrary(const Str &file,const Str &source,const Json &macros) const {
-    // Share SDK tables, but never resolve a library's private calls against
-    // the application's declarations or leak its helpers into completion.
+CompletionIndex CompletionIndex::forLibrary(const Str &file,const Str &source) const {
+    // Fallback for standalone source locations without a project entry.
     CompletionIndex result=*this;
     result.sources.clear();
-    result.definitions=macros;
+    result.definitions=Json{};
     result.forms.clear();
     result.windowUnits.clear();
     result.inactive.clear();
@@ -357,7 +358,7 @@ void CompletionIndex::updateForms(const Project &p) {
         }
     }
 }
-void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
+void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool external) {
     sources.clear();sdk.clear();windowTypes.clear();libraryCommands.clear();
     definitions=p.index.value("宏定义").toObject();inactive.clear();macroChanges.clear();
     auto native=nativeLibraryNames();
@@ -368,7 +369,8 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs) {
         else item.help="可读取原版接口用于补全，64 位编译需要原生移植。";
         available<<item;
     }
-    for(auto &file:p.editableSources()) update(file,utf8(p.files.value(file)));
+    for(auto &file:p.editableSources())
+        update(external?QDir(p.root).absoluteFilePath(file):file,utf8(p.files.value(file)));
     updateForms(p);
     for(auto &t:primitives) sdk<<make(t,"数据类型");
     for(auto &t:declarations) sdk<<make(t,"声明");

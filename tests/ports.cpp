@@ -107,6 +107,8 @@ int main(int argc,char **argv) {
             {"iext5",iext5Tests},
             {"eapi",eapiTests},
             {"support",supportTests},
+            {"xmlrpc",xmlrpcTests},
+            {"opengl",openglTests},
             {"xp",xpTests},
             {"shellex",shellexTests},
             {"figures",figuresTests},

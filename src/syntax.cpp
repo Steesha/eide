@@ -105,7 +105,7 @@ class Parser {
         if(s=="真" || s=="假") return {Expr::Boolean,s};
         return {Expr::Name,s};
     }
-    Expr parse(int min) {
+    Expr parse(int min,bool statement=false) {
         require(++depth<=128,"表达式嵌套过深");
         int start=current.offset;
         auto x=primary();
@@ -131,7 +131,12 @@ class Parser {
                 int level=precedence(op);
                 if(level<min || op=="负") break;
                 next();
-                auto y=parse(level+1);
+                // A statement's first '=' after an assignable target is the
+                // assignment command. Comparisons and logical operations on
+                // its right belong to the assigned expression.
+                bool assign=statement && op=="＝" &&
+                    (x.kind==Expr::Name || x.kind==Expr::Index || x.kind==Expr::Member);
+                auto y=parse(assign?1:level+1);
                 if((op=="＋" || op=="－" || op=="×" || op=="÷" || op=="且" || op=="或") && x.kind==Expr::Operator && x.text==op)
                     x.args.append(y);
                 else x={Expr::Operator,op,{x,y}};
@@ -142,10 +147,10 @@ class Parser {
     }
 public:
     explicit Parser(const QVector<Token> &list):tokens(list){}
-    Expr run() {
+    Expr run(bool statement=false) {
         try {
             next();
-            auto x=parse(1);
+            auto x=parse(1,statement);
             require(token.isEmpty(),"无法识别 " + token);
             return x;
         } catch(const Error &e) {
@@ -158,6 +163,7 @@ public:
 Str operatorName(int cmd) {return operators.value(cmd);}
 int operatorId(const Str &op) {return operators.key(op,-1);}
 Expr expression(const Str &source) {return Parser(Lexer(source).all()).run();}
+Expr statement(const Str &source) {return Parser(Lexer(source).all()).run(true);}
 int Expr::argumentPrecedence(int index) const {
     if(kind!=Operator) return 0;
     int level=precedence(text);
@@ -197,7 +203,7 @@ Str Expr::format(int parent) const {
 Str Line::location() const {return file+":"+Str::number(number);}
 void Line::error(const Str &message) const {fail(location()+"  "+message);}
 Expr Line::parse() const {
-    try {return Parser(tokens).run();}
+    try {return Parser(tokens).run(true);}
     catch(const Error &x) {error(x.message);}
 }
 

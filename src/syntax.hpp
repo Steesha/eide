@@ -24,6 +24,7 @@ inline Str commandPlaceholder(int library,Id index) {
 Str operatorName(int cmd);
 int operatorId(const Str &op);
 Expr expression(const Str &source);
+Expr statement(const Str &source);
 struct Line {
     Str file;
     int number = 0;

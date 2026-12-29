@@ -117,18 +117,23 @@ bool builtin(const Json &ref) {
 // .elib contains an interface snapshot, often of the *entire* library.
 // Only declared types, controls and actual calls constrain a partial port.
 struct LibraryUse {
-    QSet<Str> types,calls,constants;
+    QSet<Str> types,calls,constants,members;
     explicit LibraryUse(const Project &p) {
         QMap<Str,QSet<Str>> methods,requests;
         QMap<Str,Str> bases;
+        QMap<Str,QSet<Str>> variables,memberUses;
         QSet<Str> ownConstants;
         for(const auto &file:p.paths("窗口"))
-            for(auto item:json(p.files.value(file))["组件"].toArray())
-                types.insert(item.toObject()["类型"].toString().toCaseFolded());
+            for(auto item:json(p.files.value(file))["组件"].toArray()) {
+                auto control=item.toObject();
+                auto kind=control["类型"].toString().toCaseFolded();
+                types.insert(kind);
+                variables[control["名称"].toString().toCaseFolded()].insert(kind);
+            }
         for(const auto &file:p.editableSources()) {
             Lexer lexer(utf8(p.files.value(file)));
-            Token previous,before;
-            Str owner;
+            Token previous,before,receiver;
+            Str owner,declarationName;
             bool classHead=false;
             bool declaration=false,disabled=false;
             int field=0;
@@ -136,7 +141,7 @@ struct LibraryUse {
                 auto token=lexer.next();
                 if(token.kind==TokenKind::End) break;
                 if(token.kind==TokenKind::Newline) {
-                    previous=before={};field=0;declaration=false;disabled=false;classHead=false;
+                    previous=before=receiver={};declarationName.clear();field=0;declaration=false;disabled=false;classHead=false;
                 }
                 if(token.trivia() || disabled) continue;
                 if(token.kind==TokenKind::Directive) {
@@ -147,6 +152,7 @@ struct LibraryUse {
                 }
                 if(token.kind==TokenKind::Identifier && previous.kind==TokenKind::Directive) {
                     const auto &tag=previous.spelling;
+                    declarationName=token.spelling.toCaseFolded();
                     if(tag==".类") owner=token.spelling.toCaseFolded();
                     else if(tag==".子程序") methods[owner].insert(token.spelling.toCaseFolded());
                     else if(tag==".常量" || tag==".图片" || tag==".声音")
@@ -160,13 +166,27 @@ struct LibraryUse {
                 if(token.kind==TokenKind::Identifier && previous.kind==TokenKind::Hash)
                     constants.insert(token.spelling.toCaseFolded());
                 if(token.kind==TokenKind::Comma) ++field;
-                if(declaration && field==1 && token.kind==TokenKind::Identifier)
+                if(declaration && field==1 && token.kind==TokenKind::Identifier) {
                     types.insert(token.spelling.toCaseFolded());
+                    variables[declarationName].insert(token.spelling.toCaseFolded());
+                }
+                if(token.kind==TokenKind::LeftParen && previous.kind==TokenKind::Identifier &&
+                   before.kind==TokenKind::Dot)
+                    memberUses[previous.spelling.toCaseFolded()].insert(
+                        receiver.kind==TokenKind::Identifier?receiver.spelling.toCaseFolded():Str{});
                 if(token.kind==TokenKind::LeftParen && previous.kind==TokenKind::Identifier &&
                    before.kind!=TokenKind::Dot) requests[owner].insert(previous.spelling.toCaseFolded());
-                before=previous;previous=token;
+                receiver=before;before=previous;previous=token;
             }
         }
+        for(auto it=memberUses.cbegin();it!=memberUses.cend();++it)
+            for(const auto &object:*it) {
+                auto owners=variables.value(object);
+                // An indexed or returned object needs the full type checker.
+                // Only consider types that appear in this project.
+                if(owners.isEmpty()) owners=types;
+                for(const auto &kind:owners) members.insert(kind+"."+it.key());
+            }
         // Generator::function resolves the current class and its ancestors,
         // then top-level procedures, before considering support libraries.
         // A same-named method in an unrelated class must not hide a real call.
@@ -184,6 +204,7 @@ struct LibraryUse {
             calls.unite(names);
         }
     }
+    bool referenced(const Str &name) const {return calls.contains(name) || members.contains(name);}
     void restrictTargets(Dependency &dependency,const Library &port) const {
         auto apply=[&](const QMap<int,QStringList> &rules,const QStringList &names,
                        const QSet<Str> &used,const Str &prefix) {
@@ -502,7 +523,14 @@ QStringList Dependencies::sourceLibraries(const Project &p) {
     for(auto &l:imports(active)) if(l.directive=="支持库") refs<<unquoted(l.name());
     return refs;
 }
-static Dependencies inspectResolved(const Project &p,const MacroTarget &target=MacroTarget::host()) {
+// A source dependency is a separate compilation unit. Track its availability
+// recursively without leaking its private imports into the caller's namespace.
+struct SourceGraph {
+    QSet<Str> active;
+    QMap<Str,Str> paths;
+    QMap<Str,Dependency> resolved;
+};
+static Dependencies inspectGraph(const Project &p,const MacroTarget &target,SourceGraph &graph) {
     Dependencies deps;
     deps.targets=allPlatforms();
     QMap<Str,QStringList> done;
@@ -570,6 +598,12 @@ static Dependencies inspectResolved(const Project &p,const MacroTarget &target=M
                     // supplement the interface with source-defined additions.
                     d.library.implementations=port.implementations;
                     d.library.sourceProject=port.sourceProject;
+                    d.library.sourceCommands=port.sourceCommands;
+                    d.library.sourceOwners=port.sourceOwners;
+                    d.library.extensionCommands=port.extensionCommands;
+                    for(auto it=port.members.cbegin();it!=port.members.cend();++it)
+                        for(auto ordinal:*it) if(!d.library.members[it.key()].contains(ordinal))
+                            d.library.members[it.key()].append(ordinal);
                     for(int i=0;i<port.commands.size();++i) {
                         if(port.commands[i].isEmpty()) continue;
                         while(d.library.commands.size()<=i) d.library.commands<<Str{};
@@ -577,12 +611,14 @@ static Dependencies inspectResolved(const Project &p,const MacroTarget &target=M
                         d.library.commands[i]=port.commands[i];
                         if(d.library.group.size()<=i) d.library.group.resize(i+1);
                         d.library.group[i]=port.group[i];
+                        while(d.library.help.size()<=i) d.library.help<<Str{};
+                        if(d.library.help.at(i).isEmpty()) d.library.help[i]=port.help.value(i);
                         d.library.signatures[i]=port.signatures.value(i);
                         d.library.nativeSymbols[i]=port.nativeSymbols.value(i);
                     }
                     for(auto it=port.constantValues.begin();it!=port.constantValues.end();++it)
                         d.library.constantValues[it.key()]=it.value();
-                    for(auto &name:port.extensionCommands) if(use->calls.contains(name))
+                    for(auto &name:port.extensionCommands) if(use->referenced(name))
                         deps.legacyErrors<<"原版支持库不含扩展命令 "+name;
                 }
                 if(port.name=="ePlatform") deps.legacyErrors<<"跨平台系统接口 ePlatform 不能导出到原格式";
@@ -614,10 +650,51 @@ static Dependencies inspectResolved(const Project &p,const MacroTarget &target=M
             d.platforms=allPlatforms();
             try {
                 auto file=QFileInfo(QDir(project.root),d.requested);
-                d.library=loadSupport(file.absoluteFilePath(),target);
+                auto canonical=file.canonicalFilePath();
+                require(file.isFile() && d.requested.endsWith(".eproj",Qt::CaseInsensitive),
+                        "找不到源码支持库工程 "+file.absoluteFilePath());
+                require(graph.active.size()<32 && graph.resolved.size()<512 && !graph.active.contains(canonical),
+                        "源码支持库循环引用或嵌套过深 "+canonical);
+                // Re-evaluate across architectures, even when the client is
+                // unconditional. Its library may hide a #ifdef in a child.
+                deps.conditionalModules=true;
+                if(!graph.resolved.contains(canonical)) {
+                    graph.active.insert(canonical);
+                    try {
+                        auto original=Project::read(canonical);
+                        deps.x86Blocks+=legacyX86Blocks(original);
+                        auto child=preprocess(original,target);
+                        Dependency details;
+                        details.library=sourceInterface(child,canonical);
+                        auto key=details.library.name.toCaseFolded();
+                        require(!graph.paths.contains(key) || graph.paths.value(key)==canonical,
+                                "存在同名的源码支持库 "+details.library.name);
+                        graph.paths[key]=canonical;
+                        auto nested=inspectGraph(child,target,graph);
+                        deps.x86Blocks+=nested.x86Blocks;
+                        details.platforms=nested.targets;
+                        details.problem=nested.problems().join("，");
+                        for(const auto &item:nested.items) {
+                            if(!item.nativeIssue.isEmpty()) details.nativeIssue+=item.name+" "+item.nativeIssue+" ";
+                            if(item.platforms!=allPlatforms()) details.restrictions<<item.name+" 需要 "+item.platforms.join("、");
+                        }
+                        graph.resolved.insert(canonical,std::move(details));
+                    } catch(const Error &) {
+                        graph.active.remove(canonical);
+                        throw;
+                    }
+                    graph.active.remove(canonical);
+                }
+                const auto &details=graph.resolved[canonical];
+                d.library=details.library;
                 d.name=d.library.name;
                 d.path=d.library.sourceProject;
                 d.description=d.library.caption;
+                d.platforms=details.platforms;
+                d.problem=details.problem;
+                d.nativeIssue=details.nativeIssue;
+                d.restrictions=details.restrictions;
+                intersect(deps.targets,d.platforms);
                 require(!seen.contains(d.name.toCaseFolded()),"支持库重复 "+d.name);
                 require(d.name.compare("krnln",Qt::CaseInsensitive) && d.name.compare("ePlatform",Qt::CaseInsensitive),
                         "不可替换系统接口 "+d.name);
@@ -665,6 +742,11 @@ static Dependencies inspectResolved(const Project &p,const MacroTarget &target=M
     return deps;
 }
 
+
+static Dependencies inspectResolved(const Project &p,const MacroTarget &target=MacroTarget::host()) {
+    SourceGraph graph;
+    return inspectGraph(p,target,graph);
+}
 
 static Dependencies inspectForEditor(const Project &p,const MacroTarget &target,bool conditional,Project &local) {
     Dependencies deps;
@@ -892,7 +974,7 @@ void prepareLegacyTarget(Project &p,const Source &source) {
         require(port.name!="ePlatform","跨平台系统接口 ePlatform 不能导出为 .e 或 .ec");
         if(!port.extensionCommands.isEmpty()) {
             if(!use) use.emplace(p);
-            for(const auto &name:port.extensionCommands) if(use->calls.contains(name))
+            for(const auto &name:port.extensionCommands) if(use->referenced(name))
                 fail("原版支持库 "+port.name+" 不含扩展命令 "+name);
         }
         require(libraryTargets(ref).contains("Windows"),"支持库 "+ref["名称"].toString()+" 缺少 Windows 实现，不能导出到原格式");

@@ -1,6 +1,7 @@
 #include "frontend.hpp"
 #include "dependencies.hpp"
 #include "support.hpp"
+#include "libs/catalog.hpp"
 #include "preprocessor.hpp"
 #include <QCoreApplication>
 #include <QProcess>
@@ -237,13 +238,11 @@ void Generator::store(const Expr &dest,V x) {
     } else assign(address(dest),x);
 }
 void Generator::declarations() {
+    const auto exports=isSupport(project)?sourceInterface(project):Library{};
+    importEnums(exports);
     initForms();
     declareTypes();
     declareImports();
-    const auto exports=isSupport(project)?sourceInterface(project):Library{};
-    for(auto it=exports.enums.cbegin();it!=exports.enums.cend();++it)
-        for(auto member=it->cbegin();member!=it->cend();++member)
-            libraryConstants[key(exports.types.value(it.key()-1)+"."+member.key())]=member.value();
     for(auto &line:source.declarations) {
         auto f=line.fields;
         if(line.directive=="全局变量") slot(line,true,{});
@@ -295,7 +294,23 @@ void Generator::declarations() {
             bool exportCommand=isSupport(project) && !owner && publicMethod;
             auto link=exportCommand || (project.index["类型"]=="易模块" && publicMethod)?
                 Function::ExternalLinkage:Function::InternalLinkage;
-            auto symbol=exportCommand?exports.nativeSymbols.value(exports.commands.indexOf(m.name())):name;
+            auto ordinal=exports.sourceCommands.value(m.name(),-1);
+            auto symbol=exportCommand?exports.nativeSymbols.value(ordinal):name;
+            if(exportCommand && ordinal>=0) {
+                auto receiver=exports.sourceOwners.value(ordinal);
+                if(receiver) {
+                    auto t=f.params.first().t;
+                    require(nativeObject(t) && nativeTypes[t].create->getName()==exports.nativeTypes.value(receiver).toStdString(),
+                            "对象方法需要对应的平台类型 "+name);
+                }
+                const auto signature=exports.signatures.value(ordinal);
+                for(int i=0;i<signature.abi->parameters.size();++i) {
+                    auto &param=f.params[i+int(receiver!=0)];
+                    auto arg=signature.abi->parameters.at(i);
+                    param.integerCallback=arg.flags&catalog::integerCallback;
+                    param.selector=arg.type==0x80000000;
+                }
+            }
             require(!symbol.isEmpty(),"找不到公开命令 "+name);
             f.fn=Function::Create(sig,link,symbol.toStdString(),module);
             methods[name]=f;
@@ -342,7 +357,11 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
                 if(managed(p.t)) omitted.push_back(slot.addr);
             } else values.push_back(zero(p.t));
         } else if(p.t==Pointer && !p.indirect && target.fn->hasExternalLinkage()) {
-            values.push_back(checkedCallback(x));
+            values.push_back(checkedCallback(x,p.integerCallback));
+        } else if(p.selector) {
+            auto v=expr(x);
+            require(v.t==Text || numeric(v.t),p.name+" 需要索引或名称");
+            values.push_back(toText(v).v);
         } else if(p.flexible) {
             auto dst=p.ref?address(x):Slot{};
             if(p.ref && dst.t==Array) {
@@ -594,7 +613,7 @@ Bytes compile(const Project &project,Output kind,bool debug) {
     std::unique_ptr<TargetMachine> machine(target->createTargetMachine(triple,"generic","",TargetOptions(),Reloc::PIC_));
     require(bool(machine),"无法创建 LLVM 目标机");
     auto active=preprocess(project);
-    auto deps=Dependencies::inspect(active);
+    auto deps=Dependencies::inspectTarget(active,MacroTarget::host());
     auto linked=deps.link(active);
     ir::Generator gen(linked);
     gen.debug=debug;
@@ -626,6 +645,9 @@ Toolchain toolchain(bool debug) {
     kit.libraries<<"-Wl,-framework,CoreFoundation";
 #elif defined(ECC_ICU_I18N)
     kit.libraries<<Str(ECC_ICU_I18N)<<Str(ECC_ICU_CORE);
+#endif
+#ifdef ECC_QT_GAMEPAD
+    kit.libraries<<Str(ECC_QT_GAMEPAD);
 #endif
 #ifdef ECC_QT_MEDIA
     kit.libraries<<Str(ECC_QT_MEDIA);

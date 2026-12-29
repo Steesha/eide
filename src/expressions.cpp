@@ -167,9 +167,12 @@ V Generator::expr(const Expr &x) {
             return {Real,ConstantFP::get(type(Real),n)};
         }
         if(libraryConstants.contains(k)) {
-            auto value=libraryConstants.value(k);
+            auto value=exactConstants.value(x.text,libraryConstants.value(k));
             if(value.isString()) return literal(value.toString().toUtf8());
-            return integer(value.toInt());
+            if(value.isBool()) return {Bool,b.getInt1(value.toBool())};
+            auto number=value.toDouble();
+            if(std::trunc(number)==number && number>=INT32_MIN && number<=INT32_MAX) return integer(int(number));
+            return {Real,ConstantFP::get(type(Real),number)};
         }
         fail("未定义常量 #"+x.text);
     }

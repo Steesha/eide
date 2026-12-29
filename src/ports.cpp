@@ -4,6 +4,21 @@
 #include <algorithm>
 
 namespace e::ir {
+void Generator::importEnums(const Library &lib) {
+    for(auto it=lib.enums.cbegin();it!=lib.enums.cend();++it) {
+        auto name=lib.types.value(it.key()-1);
+        if(name.isEmpty()) continue;
+        if(!userTypes.contains(key(name))) userTypes[key(name)]=Int;
+        userTypes[key(lib.name+"."+name)]=Int;
+        for(auto e=it->cbegin();e!=it->cend();++e) {
+            // SDK key enums can distinguish e.g. 键A and 键a. Keep normal
+            // case-insensitive matching as a fallback for other constants.
+            auto symbol=name+"."+e.key();
+            exactConstants[symbol]=e.value();
+            libraryConstants[key(symbol)]=e.value();
+        }
+    }
+}
 void Generator::addLibrary(const Library &lib) {
     // Link only compiled-in symbols. Neither a legacy library nor an editing
     // snapshot gets to choose a symbol or a C calling convention.
@@ -26,6 +41,7 @@ void Generator::addLibrary(const Library &lib) {
         auto &native=nativeTypes[t];
         native.name=name;
         native.events=port.events.value(it.key());
+        native.eventSignatures=port.eventSignatures.value(it.key());
         native.component=port.nativeComponents.contains(it.key()) || !native.events.isEmpty();
         native.writable=port.writableProperties.value(it.key());
         auto properties=port.props.value(it.key()),kinds=port.propTypes.value(it.key());
@@ -65,7 +81,7 @@ void Generator::addLibrary(const Library &lib) {
             auto name=port.commands.value(i);
             auto sig=port.signatures.value(i);
             require(sig.abi.has_value(),"支持库方法缺少命令原型 "+name);
-            members.insert(key(name),{symbol,port.name,name,*sig.abi,types});
+            members.insert(key(name),{symbol,port.name,name,*sig.abi,types,sourcePort});
         }
     }
     for(int i=0;i<lib.commands.size();++i) {
@@ -79,11 +95,11 @@ void Generator::addLibrary(const Library &lib) {
             if(symbol=="e_thread_start") threads=true;
         } else if(lib.name.compare("krnln",Qt::CaseInsensitive)) unported.insert(key(name),lib.name);
     }
-    for(auto it=port.constantValues.cbegin();it!=port.constantValues.cend();++it)
+    for(auto it=port.constantValues.cbegin();it!=port.constantValues.cend();++it) {
         libraryConstants[key(it.key())]=it.value();
-    for(auto it=lib.enums.cbegin();it!=lib.enums.cend();++it)
-        for(auto e=it->cbegin();e!=it->cend();++e)
-            libraryConstants[key(lib.types.value(it.key()-1)+"."+e.key())]=e.value();
+        exactConstants[it.key()]=it.value();
+    }
+    importEnums(lib);
 }
 
 V Generator::nativeProperty(V object,const Str &name,const V *input) {
@@ -153,11 +169,17 @@ V Generator::special(const Str &name,const QVector<Expr> &args) {
     runtime("e_print",type(Void),{result.v,b.getInt32(1)});
     return {};
 }
-Value *Generator::checkedCallback(const Expr &arg) {
+Value *Generator::checkedCallback(const Expr &arg,bool withInteger) {
     if(arg.kind==Expr::Pointer) {
         const auto callback=function(arg.text);
-        require(callback && !callback->owner && callback->params.isEmpty() && callback->ret==Void,
-                "支持库回调需要 &普通无参无返回值子程序");
+        bool valid=callback && !callback->owner && callback->ret==Void &&
+                   callback->params.size()==int(withInteger);
+        if(valid && withInteger) {
+            const auto &p=callback->params.first();
+            valid=p.t==Int && !p.indirect && !p.optional;
+        }
+        require(valid,withInteger?"支持库回调需要接收一个整数型参数的无返回值普通子程序":
+                                  "支持库回调需要 &普通无参无返回值子程序");
         if(proc) instanceUses.append({b.GetInsertBlock(),callback->fn});
         return callback->fn;
     }
@@ -166,18 +188,22 @@ Value *Generator::checkedCallback(const Expr &arg) {
     if(proc && isSupport(project) && arg.kind==Expr::Name && proc->fn->hasExternalLinkage()) {
         unsigned index=0;
         for(const auto &p:proc->params) {
-            if(p.t==Pointer && !p.indirect && p.name==key(arg.text)) return fn->getArg(index);
+            if(p.t==Pointer && !p.indirect && p.name==key(arg.text)) {
+                require(p.integerCallback==withInteger,"支持库回调参数声明与平台接口不一致 "+p.name);
+                return fn->getArg(index);
+            }
             index+=p.optional?2:1;
         }
     }
     fail("支持库回调只接受可在编译时核对的子程序引用");
 }
 
-V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args) {
+V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args,Value *object) {
     // A source library uses exactly the same calling convention as a local
     // procedure, including i1 booleans, omitted arguments and array references.
     auto typeOf=[&](Id id) {
         if(cmd.types.contains(id)) return cmd.types.value(id);
+        if(id==0x80000000) return Text;
         return id==0x10004?resolve("字体"):resolve(basicType(id),true);
     };
     Method method;
@@ -187,12 +213,20 @@ V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args) {
     target.ret=typeOf(cmd.abi.result);
     if(cmd.abi.flags&64) {target.returnElement=target.ret;target.ret=Array;}
     SmallVector<Type*,8> types;
+    if(object) {
+        // The first .ecc parameter borrows the receiver. A normal by-value
+        // call would clone the native object and lose its state on return.
+        target.owner=Native;
+        types.push_back(b.getPtrTy());
+    }
     for(const auto &arg:cmd.abi.parameters) {
         Parameter p{cmd.name+" 参数 "+Str::number(target.params.size()+1),typeOf(arg.type),Void,
                     bool(arg.flags&4),bool(arg.flags&2)};
         if(arg.flags&32) {p.elem=p.t;p.t=Array;}
         p.indirect=p.ref || p.t>=Named || p.t==Array;
         p.flexible=arg.flags&64;
+        p.integerCallback=arg.flags&catalog::integerCallback;
+        p.selector=arg.type==0x80000000;
         types.push_back(p.indirect?b.getPtrTy():type(p.t));
         if(p.optional) types.push_back(type(Bool));
         target.params<<p;
@@ -200,16 +234,16 @@ V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args) {
     auto signature=FunctionType::get(type(target.ret),types,false);
     auto symbol=cmd.symbol.toStdString();
     target.fn=cast<Function>(module.getOrInsertFunction(symbol,signature).getCallee());
-    if(!(cmd.abi.flags&32)) return invoke(target,args);
+    if(!(cmd.abi.flags&32)) return invoke(target,args,object);
     auto fixed=target.params.size()-1;
     require(args.size()>fixed && args.size()<=512,cmd.name+" 缺少可变参数或参数过多");
     auto packed=args.mid(0,fixed);
     packed.append(Expr{Expr::Array,{},args.mid(fixed)});
-    return invoke(target,packed);
+    return invoke(target,packed,object);
 }
 
 V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Value *object) {
-    if(cmd.source) return invokeSource(cmd,args);
+    if(cmd.source) return invokeSource(cmd,args,object);
     const auto &params=cmd.abi.parameters;
     auto location=cmd.lib+"."+cmd.name;
     bool variadic=(cmd.abi.flags&32) && !params.isEmpty() && (params.last().flags&catalog::tagged);
@@ -306,7 +340,7 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
             else if(!ref && (t==Int || t==Bool)) values.push_back(b.getInt32(p.initial));
             else values.push_back(zero(ref?Pointer:t));
         } else if(t==Pointer) {
-            values.push_back(checkedCallback(args.at(i)));
+            values.push_back(checkedCallback(args.at(i),p.flags&catalog::integerCallback));
         } else if(p.flags&catalog::tagged) {
             Value *slot;
             if(ref) {

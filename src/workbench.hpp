@@ -108,13 +108,13 @@ class Workbench:public QMainWindow {
     // and debugging. Retain their origin for Ctrl+J even after closing a tab.
     struct LibraryPage;
     QMap<Str,LibraryPage*> libraryPages;
-    QMap<Str,Str> libraryOrigins;
+    QMap<Str,Str> libraryOrigins,libraryProjects;
     QMap<QTreeWidgetItem*,Symbol> libraryCommands;
     QList<QAction*> writingActions;
     void linkEditor(Editor *page);
     void navigate(const Symbol &symbol);
-    void openImplementation(const Str &file,const Str &library,int line,const Str &command={});
-    CompletionIndex librarySymbols(const Str &file,const Str &text) const;
+    void openImplementation(const Str &file,const Str &library,int line,const Str &entry,const Symbol *target=nullptr);
+    CompletionIndex librarySymbols(const Str &file,const Str &library,const Str &entry,Str &text) const;
     void refreshLibraryPages();
     CompletionIndex &activeSymbols();
     Str currentFile() const;

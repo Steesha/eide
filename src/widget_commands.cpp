@@ -1,4 +1,5 @@
 #include "frontend.hpp"
+#include "libs/catalog.hpp"
 
 namespace e::ir {
 Str Generator::widgetProperty(const Str &kind,const Str &name) const {
@@ -77,6 +78,9 @@ V Generator::itemCommand(V object,const Expr &call) {
             if(octets) {
                 require(value.t==Array && value.elem==Byte,name+" 需要字节型数组");
                 tag='B';
+            } else if(generic && signature.abi && (signature.abi->parameters.value(at).flags&catalog::objectArgument)) {
+                require(nativeObject(value.t),name+" 需要支持库对象");
+                tag='o';
             } else if(generic && value.t==Widget) tag='w';
             else if(generic && scalarOrArray && value.t==Array && value.elem==Widget) tag='W';
             else if(generic || fractional) {

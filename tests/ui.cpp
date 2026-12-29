@@ -79,6 +79,10 @@ class UiTest {
         auto a=lang.arguments("标签1.标题 ＝ “1”");
         check(a.size()==2 && a[0].name=="被赋值的变量或变量数组" && a[0].begin==0 && a[0].end==6 &&
               a[1].begin==9 && a[1].end==12,"赋值参数位置和名称");
+        Str compare="通过 ＝ 计数 ≥ 3 且 有效 ＝ 真";
+        auto pair=lang.arguments(compare);
+        check(pair.size()==2 && compare.mid(pair[1].begin,pair[1].end-pair[1].begin)=="计数 ≥ 3 且 有效 ＝ 真" &&
+              lang.format(compare).text=="通过 ＝ (计数 ≥ 3 且 有效 ＝ 真)","展开及格式化保留赋值右侧的逻辑比较");
         Str nested="信息框 (到文本 (1 ＋ 2), 0, , )";
         auto b=lang.arguments(nested);
         check(b.size()==4 && b[0].name=="提示信息" && b[1].name=="按钮" && b[2].begin==b[2].end &&
@@ -1180,7 +1184,8 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         check(w.modified && w.editor()!=caller && w.save(false) && readFile(source)==body &&
               readFile(app).contains("本地修改") && w.canSaveSingleSource(),"库页激活时仍只保存所属工程");
         w.closeProject();flush();
-        check(w.libraryPages.isEmpty() && w.libraryOrigins.isEmpty() && w.history.isEmpty() && !w.docs->count(),
+        check(w.libraryPages.isEmpty() && w.libraryOrigins.isEmpty() && w.libraryProjects.isEmpty() &&
+              w.history.isEmpty() && !w.docs->count(),
               "关闭工程同步释放外部浏览状态");
 
         saveFile(app,".版本 2\n.支持库 cncnv\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
@@ -1201,6 +1206,64 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
             check(w.editor()==caller && caller->currentWord()=="内码转换" && !w.modified && w.canSaveSingleSource(),
                   "Ctrl+J 从内置支持库返回调用点");
         }
+        saveFile(app,".版本 2\n.支持库 Exmlrpc\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 服务端, 远程服务\n.局部变量 客户端, 请求客户端\n"
+                     "服务端.取消息类型 (1)\n客户端.取消息类型 (1)\n返回 (0)\n");
+        w.open(app,false);
+        caller=w.editor();
+        for(int line:{7,8}) {
+            locate(line,"取消息类型");ctrl(Qt::Key_B);
+            auto name=line==7?"服务_取消息类型":"客户端_取消息类型";
+            check(w.editor()!=caller && w.editor()->textEdit()->isReadOnly() &&
+                  w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 "+Str(name)+","),
+                  "同名成员命令按实例类型跳转到包装方法 "+Str(name)+" "+w.hint->toPlainText());
+            ctrl(Qt::Key_J);
+            check(w.editor()==caller && caller->currentWord()=="取消息类型","返回成员命令调用");
+        }
+
+        auto base=Project::createSupport("基础库");
+        base.files[base.paths("源码").first()]=".版本 2\n.支持库 cncnv\n.程序集 基础\n"
+            ".子程序 下层方法, 文本型, 公开\n返回 (内码转换 (“示例”, 0))\n";
+        base.write(temp.filePath("基础 库/基础库.eproj"));
+        auto upper=Project::createSupport("包装库");
+        upper.index["源码支持库"]=List{"../基础 库/基础库.eproj"};
+        upper.index["宏定义"]=Json{{"LIB_API",1}};
+        upper.files[upper.paths("源码").first()]=".版本 2\n.程序集 包装\n#ifdef LIB_API\n"
+            ".子程序 库入口, 文本型, 公开\n返回 (内部辅助 ())\n#endif\n";
+        upper.add("源码","辅助/代码.ecc",".版本 2\n.程序集 实现\n#ifdef LIB_API\n"
+            ".子程序 内部辅助, 文本型\n返回 (下层方法 ())\n#endif\n");
+        auto upperFile=temp.filePath("包装/包装库.eproj");
+        upper.write(upperFile);
+        auto client=Project::create("示例",false);
+        client.index["源码支持库"]=List{"../包装/包装库.eproj"};
+        client.files[client.paths("源码").first()]=".版本 2\n.程序集 主程序\n.子程序 _启动子程序, 整数型\n"
+            "调试输出 (库入口 ())\n返回 (0)\n";
+        auto clientFile=temp.filePath("示例/示例.eproj");
+        client.write(clientFile);w.open(clientFile,false);caller=w.editor();
+        const QStringList chain{"库入口","内部辅助","下层方法","内码转换"};
+        for(int i=0;i<chain.size();++i) {
+            auto word=chain.at(i);
+            locate(i==0?4:5,word);ctrl(Qt::Key_B);
+            check(w.editor()!=caller && w.editor()->textEdit()->isReadOnly() &&
+                  w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 "+word+",") &&
+                  w.history.size()==i+1 && w.libraryPages.size()==i+1,
+                  "按各支持库的宏、工程文件和 SDK 逐级导航到 "+word+" "+w.hint->toPlainText());
+        }
+        w.removePage(2);flush(); // Reopen the private helper from history.
+        for(int i=chain.size()-1;i>=0;--i) {
+            ctrl(Qt::Key_J);
+            check(w.editor()->currentWord()==chain.at(i) && w.history.size()==i,"按原位置逐级返回 "+chain.at(i));
+        }
+        check(w.editor()==caller && !w.modified && !w.symbols.resolve(w.currentFile(),4,"内部辅助",4) &&
+              !w.symbols.resolve(w.currentFile(),4,"下层方法",4),"嵌套浏览不向应用暴露私有实现或传递依赖");
+        auto outside=temp.filePath("未登记.ecc");
+        saveFile(outside,upper.files[upper.paths("源码").first()]);
+        auto stale=w.symbols.resolve(w.currentFile(),4,"库入口",3);
+        check(stale && QFileInfo(stale->sourceProject)==QFileInfo(upperFile),"公开命令携带所属工程路径");
+        stale->file=outside;
+        w.navigate(*stale);
+        check(w.editor()==caller && w.history.isEmpty() && w.hint->toPlainText().contains("未登记"),
+              "拒绝打开支持库工程之外的文件，保留原调用位置");
         w.closeProject();
     }
     static void supportProject() {
