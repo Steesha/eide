@@ -1,6 +1,7 @@
 #include "items.hpp"
 #include "iext_rows.hpp"
 #include "images.hpp"
+#include "drawing.hpp"
 #include "../rt.hpp"
 
 namespace e::rt {
@@ -40,106 +41,274 @@ public:
     virtual List rows(const QString &key) const=0;
     virtual void load(const QString &key,const List &items)=0;
 };
+// One direct child keeps QToolBar::actionAt usable for tooltip associations.
+// The application handles the arrow itself, so no implicit QMenu is opened.
+class SplitButton final:public QToolButton {
+    QAction *dropdown;
+    QStyleOptionToolButton splitStyle() const {
+        QStyleOptionToolButton option;
+        initStyleOption(&option);
+        option.features&=~QStyleOptionToolButton::PopupDelay;
+        option.features|=QStyleOptionToolButton::HasMenu|QStyleOptionToolButton::MenuButtonPopup;
+        option.subControls|=QStyle::SC_ToolButtonMenu;
+        return option;
+    }
+    bool pressed=false;
+protected:
+    void paintEvent(QPaintEvent *) override {
+        auto option=splitStyle();
+        if(pressed) {
+            option.activeSubControls=QStyle::SC_ToolButtonMenu;
+            option.state|=QStyle::State_Sunken;
+        }
+        QStylePainter painter(this);
+        painter.drawComplexControl(QStyle::CC_ToolButton,option);
+    }
+    void mousePressEvent(QMouseEvent *event) override {
+        auto option=splitStyle();
+        auto arrow=style()->subControlRect(QStyle::CC_ToolButton,&option,QStyle::SC_ToolButtonMenu,this);
+        if(arrow.isEmpty() || arrow.width()>=width()/2)
+            arrow=QRect(width()-arrowWidth(),0,arrowWidth(),height());
+        if(event->button()==Qt::LeftButton && arrow.contains(event->pos())) {
+            pressed=true;
+            update();
+            event->accept();
+            return;
+        }
+        QToolButton::mousePressEvent(event);
+    }
+    void mouseReleaseEvent(QMouseEvent *event) override {
+        if(pressed && event->button()==Qt::LeftButton) {
+            pressed=false;
+            update();
+            event->accept();
+            if(rect().contains(event->pos())) dropdown->trigger();
+            return;
+        }
+        QToolButton::mouseReleaseEvent(event);
+    }
+    void keyPressEvent(QKeyEvent *event) override {
+        if(event->key()==Qt::Key_Down) {
+            event->accept();
+            dropdown->trigger();
+            return;
+        }
+        QToolButton::keyPressEvent(event);
+    }
+public:
+    explicit SplitButton(QAction *action,QWidget *parent):QToolButton(parent),dropdown(action) {}
+    int arrowWidth() const {return qMax(12,style()->pixelMetric(QStyle::PM_MenuButtonIndicator));}
+    QSize sizeHint() const override {
+        return QToolButton::sizeHint()+QSize(arrowWidth(),0);
+    }
+};
 class Toolbar final:public QToolBar,public Settings {
     struct Button {
         QAction *action;
-        int kind,image,state;
+        QWidget *item;
+        QToolButton *body;
+        int kind,image,state,extraStyle;
     };
     QVector<Button> buttons;
+    bool arranging=false;
     void appearance(const Button &b) {
         auto a=b.action;
         a->setVisible(!(b.state&8));
         a->setEnabled(!(b.state&4));
         if(a->isCheckable()) a->setChecked(b.state&1);
+        b.item->setVisible(a->isVisible());
+        if(!b.body) return;
+        bool flat=flag("平面",true);
         QIcon icon;
-        for(auto pair:{std::make_pair("图片组",QIcon::Normal),std::make_pair("禁止图片组",QIcon::Disabled),std::make_pair("热点图片组",QIcon::Active)}) {
+        for(auto pair:{std::make_pair("图片组",QIcon::Normal),std::make_pair("禁止图片组",QIcon::Disabled),
+                       std::make_pair("热点图片组",QIcon::Active)}) {
+            if(pair.second==QIcon::Active && !flat) continue;
             auto p=iconAt(b.image,pair.first);
             if(!p.isNull()) icon.addPixmap(p,pair.second);
         }
         a->setIcon(icon);
-        if(auto btn=qobject_cast<QToolButton*>(widgetForAction(a))) {
-            btn->setDown(b.state&2);
-            btn->setAutoRaise(flag("平面",true));
-            btn->setStyleSheet((b.state&16)?"color:grey":"");
+        auto tip=a->property("tip").toString();
+        if(Qt::mightBeRichText(tip)) tip=Qt::convertFromPlainText(tip);
+        b.body->setAutoRaise(flat);
+        b.body->setToolTip(tip);
+        b.body->setStyleSheet((b.state&16)?"color:grey":"");
+        if(b.kind==3) {
+            b.body->setText(a->text());
+            b.body->setIcon(icon);
+            b.body->setIconSize(iconSize());
+            b.body->setToolButtonStyle(toolButtonStyle());
+        }
+        b.body->setDown(b.kind==0 && (b.state&2));
+    }
+    void selectRadio(int i) {
+        if(buttons[i].kind!=2) return;
+        for(int delta:{-1,1}) {
+            for(int j=i+delta;j>=0 && j<buttons.size() && buttons.at(j).kind==2;j+=delta) {
+                if(!(buttons[j].state&1)) continue;
+                buttons[j].state&=~1;
+                appearance(buttons[j]);
+            }
         }
     }
-    void clicked(QAction *action) {
+    void clicked(QAction *action,bool drop) {
         int i=actions().indexOf(action);
-        if(i<0 || i>=buttons.size()) return;
+        if(i<0 || i>=buttons.size() || !action->isEnabled() || !action->isVisible()) return;
         auto &b=buttons[i];
         if(b.kind==1 || b.kind==2) {
-            if(b.kind==2) {
-                for(int delta:{-1,1}) for(int j=i+delta;j>=0 && j<buttons.size() && buttons.at(j).kind==2;j+=delta) {
-                    buttons[j].state&=~1;
-                    appearance(buttons[j]);
-                }
-            }
+            selectRadio(i);
             b.state=(b.state&~1)|int(b.kind==2 || action->isChecked());
             appearance(b);
         }
-        if(b.kind==3) {
-            auto p=mapTo(window(),actionGeometry(action).bottomLeft()+QPoint(0,1));
+        if(drop) {
+            auto p=b.item->mapToGlobal(QPoint(0,b.item->height()));
             notify("被下拉",{i,p.x(),p.y()});
-        } else notify("被单击",{i});
+        } else if(b.kind!=4) notify("被单击",{i});
     }
-    int insert(int index,int kind,int picture,const QString &title,const QString &tip,int state) {
+    int insert(int index,int kind,int picture,const QString &title,const QString &tip,int state,int extraStyle=0) {
         if(index==-1) index=buttons.size();
         if(index<0 || index>buttons.size() || kind<0 || kind>4) return -1;
-        auto a=new QAction(title,this);
-        a->setSeparator(kind==4);
-        a->setCheckable(kind==1 || kind==2);
-        a->setToolTip(tip);
-        a->setProperty("tip",tip);
-        insertAction(actions().value(index),a);
-        buttons.insert(index,{a,kind,picture,state});
+        QAction *action;
+        if(kind==3) {
+            auto split=new QWidgetAction(this);
+            auto body=new SplitButton(split,this);
+            split->setDefaultWidget(body);
+            action=split;
+            connect(body,&QToolButton::clicked,this,[this,action]{clicked(action,false);});
+        } else action=new QAction(this);
+        action->setText(title);
+        action->setSeparator(kind==4);
+        action->setCheckable(kind==1 || kind==2);
+        action->setToolTip(tip);
+        action->setProperty("tip",tip);
+        insertAction(index<buttons.size()?buttons.at(index).action:nullptr,action);
+        auto item=widgetForAction(action);
+        auto body=qobject_cast<QToolButton*>(item);
+        buttons.insert(index,{action,item,body,kind,picture,state,extraStyle});
         appearance(buttons[index]);
-        connect(a,&QAction::triggered,this,[this,a]{clicked(a);});
+        connect(action,&QAction::triggered,this,[this,action,kind]{clicked(action,kind==3);});
         return index;
+    }
+    void remove(int index) {
+        auto action=buttons.takeAt(index).action;
+        removeAction(action);
+        action->deleteLater();
+    }
+protected:
+    bool eventFilter(QObject *obj,QEvent *event) override {
+        if(obj==parentWidget() && event->type()==QEvent::Resize) arrange();
+        return QToolBar::eventFilter(obj,event);
+    }
+    bool event(QEvent *e) override {
+        if(e->type()==QEvent::ParentAboutToChange && parentWidget()) parentWidget()->removeEventFilter(this);
+        if(e->type()==QEvent::ParentChange && parentWidget()) parentWidget()->installEventFilter(this);
+        auto result=QToolBar::event(e);
+        if(e->type()==QEvent::Show || e->type()==QEvent::FontChange || e->type()==QEvent::Resize ||
+           e->type()==QEvent::LayoutRequest) arrange();
+        return result;
+    }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        auto bg=option("背景颜色",defaultColor);
+        p.fillRect(rect(),bg<0?palette().color(QPalette::Button):rgbOf(bg));
+        if(flag("上边线",true)) {
+            p.setPen(palette().color(QPalette::Dark));
+            p.drawLine(0,0,width()-1,0);
+            p.setPen(palette().color(QPalette::Light));
+            p.drawLine(0,1,width()-1,1);
+        }
     }
 public:
     Toolbar(const Json &settings,QWidget *parent):QToolBar(parent),Settings(settings) {
+        // QToolBar's built-in layout can only collapse excess actions into
+        // an extension menu. Keep its actions and child widgets for tooltip
+        // association, and arrange visible buttons in rows as in the SDK.
+        layout()->setEnabled(false);
+        setMovable(false);
+        if(parent) parent->installEventFilter(this);
+        if(!options.contains("背景颜色")) options["背景颜色"]=defaultColor;
         updateOptions();
         load("工具条按钮",options["工具条按钮"].toArray());
+    }
+    void arrange() {
+        if(arranging) return;
+        QScopedValueRollback<bool> busy(arranging,true);
+        auto host=parentWidget();
+        int position=option("位置");
+        bool dock=host && position!=2;
+        bool wrap=flag("允许多行",true);
+        int available=dock?host->width():width();
+        int indent=qBound(0,option("起始空白"),32768);
+        int x=indent,y=flag("上边线",true)?2:0,h=22;
+        for(auto &button:buttons) if(!(button.state&8) && button.kind!=4)
+            h=qMax(h,button.item->sizeHint().height());
+        for(auto &button:buttons) {
+            if(button.state&8) continue;
+            auto w=qBound(1,button.item->sizeHint().width(),32768);
+            if(wrap && x>indent && x+w>available) {
+                y=qMin(QWIDGETSIZE_MAX,y+h);
+                x=indent;
+            }
+            button.item->setGeometry(x,y,w,h);
+            x=qMin(QWIDGETSIZE_MAX,x+w);
+        }
+        if(dock) {
+            auto height=qMin(QWIDGETSIZE_MAX,y+h);
+            QRect target(0,position==1?qMax(0,host->height()-height):0,available,height);
+            if(geometry()!=target) setGeometry(target);
+        }
+        update();
     }
     void updateOptions() override {
         setToolButtonStyle(flag("列表方式")?Qt::ToolButtonTextBesideIcon:Qt::ToolButtonTextUnderIcon);
         auto pix=iconAt(0);
-        if(!pix.isNull()) setIconSize(pix.size());
-        setContentsMargins(qBound(0,option("起始空白"),32768),0,0,0);
+        setIconSize(pix.isNull()?QSize(16,16):pix.size());
         for(auto &button:buttons) appearance(button);
+        arrange();
     }
     void load(const QString &,const List &items) override {
-        while(!buttons.isEmpty()) delete buttons.takeLast().action;
+        while(!buttons.isEmpty()) remove(buttons.size()-1);
         for(auto item:items) {
             auto f=item.toObject();
-            insert(-1,f["类型"].toInt(),f["图片"].toInt(-1),f["标题"].toString(),f["提示"].toString(),f["状态"].toInt());
+            insert(-1,f["类型"].toInt(),f["图片"].toInt(-1),f["标题"].toString(),f["提示"].toString(),
+                   f["状态"].toInt(),f["附加样式"].toInt());
         }
+        arrange();
     }
     List rows(const QString &) const override {
         List result;
-        for(auto &b:buttons)
-            result.append(Json{{"类型",b.kind},{"图片",b.image},{"标题",b.action->text()},{"状态",b.state},
-                              {"提示",b.action->property("tip").toString()}});
+        for(auto &b:buttons) {
+            Json row{{"类型",b.kind},{"图片",b.image},{"标题",b.action->text()},{"状态",b.state},
+                     {"提示",b.action->property("tip").toString()}};
+            if(b.extraStyle) row["附加样式"]=b.extraStyle;
+            result.append(row);
+        }
         return result;
     }
     QVariant execCommand(int op,const QVariantList &args) override {
         int i=num(args,0,-1);
-        if(op==37) return insert(i,num(args,1),num(args,2,-1),args.value(3).toString(),args.value(4).toString(),num(args,5));
+        if(op==37) {
+            int added=insert(i,num(args,1),num(args,2,-1),args.value(3).toString(),args.value(4).toString(),num(args,5));
+            arrange();
+            return added;
+        }
         if(op==39) return buttons.size();
         if(i<0 || i>=buttons.size()) return op==40 || op==41?QVariant():QVariant(-1);
         auto &button=buttons[i];
         switch(op) {
-        case 38:delete buttons.takeAt(i).action;break;
+        case 38:remove(i);arrange();return {};
         case 40:return button.action->text();
         case 41:return button.action->property("tip");
         case 42:return button.kind;
         case 43:return button.state;
         case 44:return button.image;
         case 45:button.action->setProperty("tip",args.value(1));button.action->setToolTip(args.value(1).toString());break;
-        case 46:button.state|=num(args,1);appearance(button);break;
-        case 47:button.state&=~num(args,1);appearance(button);break;
+        case 46:button.state|=num(args,1);break;
+        case 47:button.state&=~num(args,1);break;
         case 86:button.action->setText(args.value(1).toString());break;
         }
+        if(op==46 && (num(args,1)&1)) selectRadio(i);
+        appearance(button);
+        arrange();
         return {};
     }
 };
@@ -669,6 +838,8 @@ bool bindItems(QObject *obj,const QString &event,EventHandler handler) {
 std::optional<QString> readItems(QObject *obj,const QString &key) {
     auto view=dynamic_cast<Settings*>(obj);
     if(!view) return {};
+    if(key=="左边" || key=="顶边" || key=="宽度" || key=="高度")
+        if(auto toolbar=dynamic_cast<Toolbar*>(obj)) toolbar->arrange();
     if(auto items=dynamic_cast<Items*>(obj))
         if(auto result=items->read(key)) return result;
     if(logic(key)) {
@@ -693,7 +864,11 @@ QByteArray readItemBytes(QObject *obj,const QString &key) {
     auto view=dynamic_cast<Settings*>(obj);
     if(!view) error("组件没有此字节集属性 "+key);
     if(key.endsWith("图片组")) return QByteArray::fromBase64(view->options[key].toString().toLatin1());
-    try {return wire::packRows(key,view->rows(key));}
+    try {
+        auto rows=view->rows(key);
+        if(key=="工具条按钮" && rows.isEmpty()) return {};
+        return wire::packRows(key,rows);
+    }
     catch(const Error &e) {error(e.message);}
 }
 void writeItemBytes(QObject *obj,const QString &key,const QByteArray &value) {

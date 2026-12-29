@@ -5,14 +5,21 @@ List unpackRows(const Str &key,const Bytes &value) {
     Reader r(value);
     List rows;
     static const int style[]={0,2,6,8,1};
-    Id count=(key=="工具条按钮" && r.left())?r.u32():0;
+    const bool counted=key=="工具条按钮" || key=="栏目";
+    Id count=(counted && r.left())?r.u32():0;
+    if(key=="栏目") require(count<=4096,"状态条栏目过多");
     while(r.left()) {
         require(rows.size()<1000000,"组件项目过多");
+        if(counted) require(Id(rows.size())<count,key+"数量不正确");
         Json item;
         auto ints=[&](std::initializer_list<const char*> fields) {
             for(auto field:fields) item[field]=qint32(r.u32());
         };
-        if(key=="工具条按钮") {
+        if(key=="栏目") {
+            ints({"宽度","类型","图片"});
+            item["文本"]=r.zstr();
+            item["提示"]=r.zstr();
+        } else if(key=="工具条按钮") {
             ints({"图片"});
             item["状态"]=r.u8()^4;
             int prop=r.u8(),kind=-1;
@@ -43,18 +50,22 @@ List unpackRows(const Str &key,const Bytes &value) {
         }
         rows.append(item);
     }
-    if(key=="工具条按钮") require(count==Id(rows.size()),"工具条按钮数量不正确");
+    if(counted) require(count==Id(rows.size()),key+"数量不正确");
     return rows;
 }
 Bytes packRows(const Str &key,const List &rows) {
     Bytes value;
-    if(key=="工具条按钮") value=dword(rows.size());
+    if(key=="栏目") require(rows.size()<=4096,"状态条栏目过多");
+    if(key=="工具条按钮" || key=="栏目") value=dword(rows.size());
     for(auto v:rows) {
         require(v.isObject(),key+" 需要一组项目");
         auto item=v.toObject();
         auto number=[&](const char *field,int fallback=0){value+=dword(item[field].toInt(fallback));};
         auto string=[&](const char *field){value+=zstr(item[field].toString());};
-        if(key=="工具条按钮") {
+        if(key=="栏目") {
+            number("宽度",50);number("类型");number("图片",-1);
+            string("文本");string("提示");
+        } else if(key=="工具条按钮") {
             static const int style[]={0,2,6,8,1};
             int kind=item["类型"].toInt();
             require(kind>=0 && kind<5,"未知工具条按钮类型");

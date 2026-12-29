@@ -1214,6 +1214,54 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         w.hide();
     }
 #include "ui_datasource.hpp"
+    static void builtinNavigation() {
+        QHash<Str,Str> files;
+        auto verify=[&](const Library &lib,int op) {
+            auto target=nativeDefinition(lib,op);
+            const auto label=lib.name+"."+lib.commands.value(op);
+            check(!target.file.isEmpty() && target.line>0,"没有找到原生入口 "+label);
+            if(!files.contains(target.file)) files.insert(target.file,utf8(readFile(target.file)));
+            check(nativeDefinitionMatches(target.file,files.value(target.file),target.symbol,target.line),
+                  "定位行与当前实现不匹配 "+label);
+            return target;
+        };
+        // Require every direct binding of this build, including *either*
+        // the JDK implementation or the no-JDK diagnostic entry points.
+        for(const auto &name:nativeLibraryNames()) {
+            auto lib=nativeLibrary(name);
+            if(!lib.sourceProject.isEmpty()) continue;
+            for(auto entry=lib.nativeSymbols.cbegin();entry!=lib.nativeSymbols.cend();++entry) {
+                if(lib.unavailableCommands.contains(entry.key())) continue;
+                auto target=verify(lib,entry.key());
+                check(target.symbol==*entry,"跳转到了不同的运行时符号 "+*entry);
+            }
+        }
+        auto os=nativeLibrary("ePlatform");
+        auto java=verify(os,800);
+        check(java.file.endsWith("/java.cpp") || java.file.endsWith("/java_unavailable.cpp"),
+              "Java 只索引所编译的后端");
+        auto link=verify(os,177);
+        auto helper=nativeReference(link.file,"    return shortcut(path,target,arguments);",14);
+        check(helper.file==link.file && helper.symbol.endsWith("::shortcut") &&
+              nativeDefinitionMatches(link.file,files.value(link.file),helper.symbol,helper.line),
+              "多行参数的辅助函数定位首行");
+        for(auto name:{"iext","iext2","iext5","script","CnCalendar","EChartBar"}) {
+            auto lib=nativeLibrary(name);
+            for(auto methods:lib.members) for(int op:methods)
+                if(!lib.commands.value(op).isEmpty() && !lib.unavailableCommands.contains(op))
+                    verify(lib,op);
+        }
+        auto core=Library::load({},"krnln");
+        for(int op=0;op<=13;++op)
+            check(verify(core,op).file.endsWith("/flow.cpp"),"控制语句应定位到 LLVM 控制流实现");
+        for(int op:{22,26,84,97,123,126,178,184,195})
+            check(verify(core,op).file.endsWith("/expressions.cpp"),"共享命令表应定位到真实的编译分支");
+        check(verify(core,241).line==verify(core,259).line &&
+              verify(core,241).line==verify(core,271).line,"组合框、列表框和选择列表框共用相同操作");
+        auto canvas=verify(core,284),printer=verify(core,313);
+        check(canvas.file.endsWith("/canvas.cpp") && printer.file.endsWith("/printer.cpp"),
+              "画板和打印机中同名方法应分别定位到自己的实现");
+    }
     static void libraryNavigation() {
         QTemporaryDir temp;
         check(temp.isValid(),"支持库源码测试目录");
@@ -1517,6 +1565,54 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "从数据库入口继续查看行集编码实现");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && caller->currentWord()=="保存到ADTG" && !w.modified,"从行集编码实现返回工程");
+        saveFile(app,".版本 2\n.支持库 eAPI\n.程序集 主程序\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 格式化文本, 文本型\n.局部变量 取显示模式列表, 整数型\n"
+                     "格式化文本 ＝ 格式化文本 （“%d”, 7）\n取显示模式列表 ＝ 取显示模式列表 ()[1].宽度\n返回 (取显示模式列表)\n");
+        w.open(app,false);caller=w.editor();
+        locate(7,"格式化文本");ctrl(Qt::Key_B);
+        check(w.editor()==caller && caller->textEdit()->textCursor().blockNumber()==4,"左值定位同名局部变量");
+        ctrl(Qt::Key_J);
+        {
+            const auto file=w.currentFile();
+            auto edit=caller->textEdit();
+            auto atCall=[&](int line,const Str &name,int offset) {
+                auto block=edit->document()->findBlockByNumber(line-1);
+                auto pos=block.text().lastIndexOf(name);
+                check(pos>=0,"定位同名调用 "+name);
+                QTextCursor c(block);c.setPosition(block.position()+pos+offset);
+                edit->setTextCursor(c);edit->setFocus();flush();
+            };
+            auto args=EditLanguage{&w.symbols,file,7}.arguments("格式化文本 （“%d”, 7）");
+            check(args.size()==2 && args.first().name=="格式","展开参数使用同名命令签名");
+            check(w.symbols.lookup(file,7,"格式化文",4,true).entries.value(0).category=="局部变量" &&
+                  w.symbols.lookup(file,7,"格式化文 （",4,true).entries.value(0).callable,
+                  "普通输入优先补全变量，括号之前优先补全命令");
+            atCall(7,"格式化文本",2);ctrl(Qt::Key_B);
+            check(w.editor()!=caller && w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 格式化文本,"),
+                  "全角括号右值定位同名支持库命令");
+            ctrl(Qt::Key_J);
+            atCall(8,"取显示模式列表",2);ctrl(Qt::Key_B);
+            check(w.editor()!=caller && w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 取显示模式列表,"),
+                  "数组下标前的同名支持库调用");
+            ctrl(Qt::Key_J);
+            locate(8,"宽度");ctrl(Qt::Key_B);
+            check(w.editor()!=caller && w.editor()->textEdit()->textCursor().block().text().startsWith(".成员 宽度,"),
+                  "从同名调用的数组结果跳到成员");
+            ctrl(Qt::Key_J);
+            auto original=caller->source();
+            auto popup=edit->findChild<QTreeWidget*>("completion");
+            for(auto key:{Qt::Key_Tab,Qt::Key_Return}) {
+                const Str name=key==Qt::Key_Tab?"格式化文本":"取显示模式列表";
+                atCall(key==Qt::Key_Tab?7:8,name,name.size());
+                QTest::keyClick(edit,Qt::Key_Backspace);
+                caller->complete();flush();
+                check(popup && popup->isVisible() && popup->currentItem() && popup->currentItem()->text(0)==name,
+                      "保留已有括号时补全命令前缀 "+name);
+                QTest::keyClick(edit,key);flush();
+                check(caller->source()==original,"Tab 和回车不重复插入调用括号 "+name);
+            }
+            check(w.canSaveSingleSource() && w.save(false),"保存同名命令测试程序");
+        }
         w.open("examples/源码支持库/示例.eproj",false);
         caller=w.editor();
         librarySource=caller->source();
@@ -1582,7 +1678,100 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         w.navigate(*stale);
         check(w.editor()==caller && w.history.isEmpty() && w.hint->toPlainText().contains("未登记"),
               "拒绝打开支持库工程之外的文件，保留原调用位置");
+        locate(4,"库入口");ctrl(Qt::Key_B);
+        auto opened=w.editor();
+        auto refresh=opened->findChild<QToolButton*>("reloadLibrarySource");
+        auto refreshMenu=w.findChild<QAction*>("refreshSupport");
+        check(refresh && refreshMenu && opened!=caller,"引用的源码页提供刷新支持库按钮");
+        const auto visibleFile=w.currentFile();
+        const auto current=opened->source();
+        auto changed=current;
+        changed.prepend("' 第一版更新\r\n");
+        saveFile(visibleFile,changed.toUtf8());
+        refresh->click();flush();
+        check(w.currentFile()==visibleFile && w.editor()==opened && opened->textEdit()->isReadOnly() &&
+              opened->source().startsWith("' 第一版更新\n") && !w.modified &&
+              opened->textEdit()->textCursor().block().text().contains("子程序 库入口"),
+              "重载支持库时应保持只读和阅读位置");
+        locate(6,"内部辅助");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("辅助/代码.ecc"),"更新后新行号能定位到私有成员");
+        saveFile(visibleFile,current.toUtf8());
+        refreshMenu->trigger();flush();
+        ctrl(Qt::Key_J);
+        check(w.editor()==opened && opened->currentWord()=="内部辅助" && opened->source()==current,
+              "返回栈中的调用点随库文件增删行移动");
+        auto label=opened->findChild<QLabel*>("librarySource");
+        const auto moved=visibleFile+".ecc";
+        check(QFile::rename(visibleFile,moved),"临时挪开测试用库文件");
+        refresh->click();flush();
+        check(label && label->text().contains("上次读取") && opened->source()==current &&
+              !w.modified && opened->textEdit()->isReadOnly(),"刷新失败不丢掉打开的支持库源码");
+        check(QFile::rename(moved,visibleFile),"恢复测试用库文件");
+        auto updated=current;
+        updated.replace("返回 (内部辅助 ())","返回 (“更新” ＋ 内部辅助 ())");
+        saveFile(visibleFile,updated.toUtf8());
+        refresh->click();flush();
+        check(!label->text().contains("上次读取") && opened->source()==updated,
+              "库文件恢复后能够重新加载");
+        ctrl(Qt::Key_J);
+        check(w.editor()==caller && caller->currentWord()=="库入口" && w.history.isEmpty() && !w.modified,
+              "刷新库不改变应用的返回历史或保存状态");
         w.closeProject();
+
+        // Two unrelated SDKs share short record, field, constant and resource
+        // names. Only unqualified names should depend on the import order.
+        for(auto id:{Str("甲"),Str("乙")}) {
+            auto lib=Project::createSupport(id+"库");
+            lib.files[lib.paths("源码").first()]=Str(".版本 2\n.程序集 实现\n.子程序 取"+id+"数据, 外层, 公开\n"
+                ".局部变量 值, 外层\n返回 (值)\n.子程序 取"+id+"资源, 整数型, 公开\n返回 (取字节集长度 (#图标))\n"
+                ".子程序 同名方法, "+(id=="甲"?"整数型, 公开\n返回 (41)\n":"文本型, 公开\n返回 (“乙”)\n")).toUtf8();
+            lib.add("源码","类型.ecc",Str(".版本 2\n.数据类型 外层, 公开\n.成员 内部, 内层\n.数据类型 内层, 公开\n"
+                ".成员 数值, 整数型\n.成员 "+id+"专属, 整数型\n.常量 库编号, "+(id=="甲"?"41":"42")+", 公开\n"
+                ".常量 "+(id=="甲"?"Index, 31":"index, 32")+", 公开\n").toUtf8());
+            lib.add("源码","资源.ecc",".版本 2\n.图片 图标, “资源/图标.bmp”\n");
+            lib.add("资源","资源/图标.bmp",Bytes::fromHex("424d3a000000000000003600000028000000010000000100000001001800"
+                "00000000040000000000000000000000000000000000000000ff0000"));
+            lib.write(temp.filePath(id+"/库.eproj"));
+        }
+        auto dual=Project::create("多库",false);
+        dual.files[dual.paths("源码").first()]=".版本 2\n.程序集 应用\n.子程序 _启动子程序, 整数型\n"
+            ".局部变量 例, 乙库.外层\n.局部变量 短, 外层\n例 ＝ 取乙数据 ()\n"
+            "调试输出 (例.内部.数值, 取乙数据 ().内部.乙专属, 短.内部.数值)\n"
+            "调试输出 (取甲资源 (), 取乙资源 (), 到大写 (同名方法 ()))\n返回 (#库编号)\n";
+        for(auto first:{Str("甲"),Str("乙")}) {
+            Str last=first=="甲"?"乙":"甲";
+            dual.index["源码支持库"]=List{"../"+first+"/库.eproj","../"+last+"/库.eproj"};
+            auto path=temp.filePath("多库/调用.eproj");
+            dual.write(path,true);w.open(path,false);caller=w.editor();
+            auto file=w.currentFile();
+            auto symbol=[&](const Str &s) {return w.symbols.lookup(file,7,s,s.size(),true,true).entries.value(0);};
+            check(symbol("短.内部.数值").library==first+"库" && symbol("短.内部."+last+"专属").name.isEmpty() &&
+                  symbol(".局部变量 短, 外层").description().contains("同名类型"),"短类型按首个引用解析，不合并同名库字段");
+            check(symbol("取乙数据 ().内部").library=="乙库" && symbol("取乙数据 ().内部.甲专属").name.isEmpty(),
+                  "调用结果保留返回类型所属库");
+            locate(7,"数值");ctrl(Qt::Key_B);
+            check(w.currentFile().endsWith("乙/类型.ecc"),"限定类型的嵌套成员保留库名");
+            ctrl(Qt::Key_J);
+            locate(9,"库编号");ctrl(Qt::Key_B);
+            check(w.currentFile().endsWith(last+"/类型.ecc") && symbol("#库编号").description().contains("同名常量"),
+                  "同名库常量按最后一次引用解析");
+            check(symbol("#Index").library=="甲库" && symbol("#index").library=="乙库" && symbol("#INDEX").library==last+"库",
+                  "常量优先精确匹配大小写，未命中时按引用次序回退");
+            ctrl(Qt::Key_J);
+            locate(8,"同名方法");ctrl(Qt::Key_B);
+            auto chosen=symbol("同名方法");
+            check(w.currentFile()==chosen.file && chosen.library==first+"库" && chosen.description().contains("同名命令"),
+                  "外层期望的参数类型不改变重名命令的引用顺序");
+            ctrl(Qt::Key_J);
+            for(const auto &id:{first,last}) {
+                locate(8,"取"+id+"资源");ctrl(Qt::Key_B);
+                locate(7,"图标");ctrl(Qt::Key_B);
+                check(w.currentFile().endsWith(id+"/资源.ecc"),"库内资源使用所属工程的声明");
+                ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+            }
+            check(w.editor()==caller && w.history.isEmpty() && !w.modified,"多个支持库间跳转不修改工程");
+            w.closeProject();
+        }
     }
     static void supportProject() {
         BuildDirectory temp;
@@ -2360,6 +2549,7 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         check(legacyFolds(edited,file).isEmpty(),"改名后不把收缩状态应用到同一位置的其他方法");
     }
     static void run() {
+        builtinNavigation();
         originalFolds();
         extensionPreview();
         QTemporaryDir temp;

@@ -76,7 +76,7 @@ add_library(ert STATIC
 # implementation. Extra translation units share the same catalog.
 set(ecc_platform_ports
     geometry desktop xmlrpc graphics surfaces drop capture playback office scene speech mail download
-    transport wizard webform internet torrent java phone wnet ui
+    transport wizard webform internet torrent phone wnet ui
 )
 foreach(port IN LISTS ecc_platform_ports)
     target_sources(eproject PRIVATE src/platform/${port}_catalog.cpp)
@@ -211,7 +211,7 @@ if(ECC_WITH_JAVA)
             AND EXISTS "${jdk}/include/${jni_platform}/jni_md.h" AND EXISTS "${jdk}/${jvm_file}")
             set(ecc_jni ON)
             target_include_directories(ert SYSTEM PRIVATE "${jdk}/include" "${jdk}/include/${jni_platform}")
-            target_compile_definitions(ert PRIVATE ECC_HAS_JNI=1 ECC_JVM_FILE="${jdk}/${jvm_file}")
+            target_compile_definitions(ert PRIVATE ECC_JVM_FILE="${jdk}/${jvm_file}")
             message(STATUS "Javalib uses ${jdk}/${jvm_file}")
             break()
         endif()
@@ -219,6 +219,14 @@ if(ECC_WITH_JAVA)
     if(ECC_JAVA_HOME AND NOT ecc_jni)
         message(FATAL_ERROR "ECC_JAVA_HOME needs JNI headers and ${jvm_file} in the same JDK")
     endif()
+endif()
+# Compile and publish exactly the selected backend. Both implementations
+# provide the same symbols so a source browser cannot infer this afterwards.
+target_sources(eproject PRIVATE src/platform/java_catalog.cpp)
+if(ecc_jni)
+    target_sources(ert PRIVATE src/platform/java.cpp)
+else()
+    target_sources(ert PRIVATE src/platform/java_unavailable.cpp)
 endif()
 if(TARGET Qt5::Gamepad)
     target_link_libraries(ert PRIVATE Qt5::Gamepad)
@@ -310,7 +318,7 @@ get_target_property(runtime_sources ert SOURCES)
 # these files may be followed by the IDE's native source browser.
 file(GLOB runtime_headers CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
     "src/platform/*.hpp" "src/libs/*.hpp" "src/rt*.hpp")
-list(APPEND runtime_sources ${runtime_headers} src/expressions.cpp)
+list(APPEND runtime_sources ${runtime_headers} src/expressions.cpp src/flow.cpp)
 set(runtime_files)
 foreach(source IN LISTS runtime_sources)
     if(source MATCHES "^src/((platform/|libs/)?[^/]+[.](cpp|hpp|mm))$")
@@ -365,7 +373,7 @@ if(BUILD_TESTING)
   add_executable(e_port_tests tests/ports.cpp)
   set(ecc_integration_ports
       accordion advancedtabs btdownload cncnv directx downlib drop eapi editcontrol ewizard film iconv
-      iext2extras imagegroups internet isapi java mmedia office ogrelib opengl phone pop3 range richedit
+      iext iext2extras imagegroups internet isapi java mmedia office ogrelib opengl phone pop3 range richedit
       shellex sock speech support twain wnet xmlrpc xp
   )
   foreach(port IN LISTS ecc_integration_ports ecc_native_ports)

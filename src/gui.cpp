@@ -172,7 +172,8 @@ V Generator::get(const Expr &x) {
         "默认文件后缀","字体名称","帮助文件名"}.contains(x.text)) return s;
     if(QStringList{"通常","存档","系统","隐藏","创建时提示","文件必须存在","文件覆盖提示","目录必须存在",
         "不改变目录","加粗","倾斜","删除线","下划线"}.contains(x.text)) return binary("＝",s,literal("真"));
-    if(x.text=="是否自动折行" || x.text=="播放动画" || x.text=="自动重画" || x.text=="允许选择多项" || x.text=="自动排序" || x.text=="单选") return binary("＝",s,literal("真"));
+    if(x.text=="是否自动折行" || x.text=="播放动画" || x.text=="自动重画" || x.text=="允许选择多项" || x.text=="自动排序" || x.text=="单选"
+       || (c.widget=="状态条" && x.text=="尺寸调节器")) return binary("＝",s,literal("真"));
     if(x.text=="电子信箱地址" || x.text=="Internet地址") return s;
     if(x.text=="标题" || x.text=="内容" || x.text=="标记" || x.text=="地址") return s;
     if(x.text=="被选择文本" || x.text=="密码遮盖字符") return s;
@@ -360,14 +361,18 @@ V Generator::command(const Expr &call) {
             int op=-1;
             for(auto idx:api.members.value(2)) if(api.commands[idx]==name) op=idx;
             require(op>=19 && op<=36,"未知状态条命令 "+name);
+            require(args.size()<=api.signatures[op].args.size(),"状态条."+name+" 参数过多");
+            if(op==21 || op>=23) require(!args.isEmpty() && !args[0].empty(),"状态条."+name+" 需要栏目索引");
             auto num=[&](int i,int def=0)->Value* {
                 return i<args.size() && !args[i].empty()?convert(expr(args[i]),Int).v:b.getInt32(def);
             };
             auto string=[&](int i)->Value* {
                 return i<args.size() && !args[i].empty()?toText(expr(args[i])).v:zero(Text);
             };
-            auto v=managedCall("e_status_cmd",{object.v,b.getInt32(op),op==20?b.getInt32(0):num(0),
-                string(op==20?0:1),op==20?num(1):b.getInt32(0),string(2),num(3,-1),num(4)});
+            auto index=op==20?b.getInt32(0):num(0);
+            auto value=op>=34?toText({Int,num(1,op==34?50:op==36?-1:0)}).v:string(op==20?0:1);
+            auto v=managedCall("e_status_cmd",{object.v,b.getInt32(op),index,value,
+                op==20?num(1,50):b.getInt32(0),string(2),num(3,-1),num(4)});
             if(op==23 || op==24) return v;
             if(op==20 || (op>=22 && op<=31)) return convert({Real,runtime("e_to_number",type(Real),{v.v})},Int);
             return {};

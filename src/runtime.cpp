@@ -885,6 +885,7 @@ static void constructControl(const QString &name) {
         return;
     } else control=makeDateControl(kind,c,w);
     if(!control) control=makeExtension(kind,c,w);
+    if(kind=="状态条") c["_ecc_resizable"]=bool(ui.designs.value(window)["边框"].toInt(2)&1);
     if(!control) control=makeExtraControl(kind,c,w);
     if(!control) control=makeListControl(kind,c,w);
     if(!control) control=makeItems(kind,c,w);
@@ -994,6 +995,7 @@ Object *e_get_bytes(const char *target,const char *key) {
         if(auto data=api->readBytes(obj,QString::fromUtf8(key))) return new Text(*data);
     if(auto data=pictureData(obj,QString::fromUtf8(key))) return new Text(*data);
     if(auto data=listBytes(obj,QString::fromUtf8(key))) return new Text(*data);
+    if(auto data=extraBytes(obj,QString::fromUtf8(key))) return new Text(*data);
     if(auto canvas=dynamic_cast<Canvas*>(obj)) return new Text(canvas->sheet.background);
     if(auto value=animationBytes(obj,QString::fromUtf8(key))) return new Text(*value);
     return new Text(readItemBytes(obj,QString::fromUtf8(key)));
@@ -1003,6 +1005,7 @@ void e_put_bytes(const char *target,const char *key,Object *value) {
     if(auto api=extension(obj);api && api->writeBytes && api->writeBytes(obj,QString::fromUtf8(key),bytes(value))) return;
     if(setPictureData(obj,QString::fromUtf8(key),bytes(value))) return;
     if(setListBytes(obj,QString::fromUtf8(key),bytes(value))) return;
+    if(writeExtraBytes(obj,QString::fromUtf8(key),bytes(value))) return;
     if(auto canvas=dynamic_cast<Canvas*>(obj)) return canvas->setPicture(bytes(value));
     if(writeAnimation(obj,QString::fromUtf8(key),bytes(value))) return;
     writeItemBytes(obj,QString::fromUtf8(key),bytes(value));

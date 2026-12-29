@@ -161,6 +161,7 @@ int main(int argc,char **argv) {
             {"imagegroups",imageGroupsTests},
             {"ogrelib",ogrelibTests},
             {"office",officeTests},
+            {"iext",iextTests},
             {"iext2extras",iext2ExtrasTests},
             {"twain",twainTests},
             {"speech",speechTests},

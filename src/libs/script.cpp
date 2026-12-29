@@ -282,10 +282,15 @@ public:
             Evaluator evaluator(work,budget,language=="VBScript");
             auto source=args.value(0).toString();
             Value value;
-            if(op==3) {
+            switch(op) {
+            case 0:value=evaluator.execute(source,false);break;
+            case 1:value=evaluator.execute(source,true);break;
+            case 3:
                 if(args.size()>maxParameters+1) fail(1,"参数过多");
                 value=evaluator.run(source,args.mid(1));
-            } else value=evaluator.execute(source,op==1);
+                break;
+            default:fail(1,"未知脚本命令");
+            }
             budget.tick(1);
             session=std::move(work);
             return op==0?Value(true):Value(result(value));

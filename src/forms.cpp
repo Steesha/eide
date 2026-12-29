@@ -2,6 +2,7 @@
 #include "hierarchy.hpp"
 #include "formassets.hpp"
 #include "libs/advancedtabs_format.hpp"
+#include "libs/iext_rows.hpp"
 #include <array>
 
 namespace e::legacy {
@@ -119,8 +120,11 @@ struct Property {
     const char *name;
     int index;
     bool flag=false;
+    Id mask=~Id(0);
 };
 QVector<Property> fields(Id type,const Json &control,const Bytes &data) {
+    if(control["类型"]=="透明标签" && data.size()>=28 && at(data,0)==1)
+        return {{"效果",1},{"文本颜色",2},{"横向对齐方式",3},{"纵向对齐方式",4},{"是否自动折行",5,true,1}};
     if(control["类型"]=="分隔条" && data.size()>=12 && at(data,0)==1)
         return {{"背景颜色",1},{"方向",2}};
     if(control["类型"]=="超级按钮" && data.size()>=76 && (at(data,0)==1 || at(data,0)==2))
@@ -200,7 +204,7 @@ void readFields(Json &c,const Bytes &data,Id type) {
         int pos=4*field.index;
         if(pos+4>data.size()) break;
         auto value=at(data,pos);
-        c[field.name]=field.flag?QJsonValue(value!=0):QJsonValue(qint32(value));
+        c[field.name]=field.flag?QJsonValue(bool(value&field.mask)):QJsonValue(qint32(value));
     }
 }
 Bytes writeFields(const Json &c,Bytes data,Id type) {
@@ -219,8 +223,9 @@ Bytes writeFields(const Json &c,Bytes data,Id type) {
         if(pos+4>data.size()) break;
         if(!c.contains(field.name)) continue;
         auto value=c[field.name];
-        if(field.flag && value.toBool()==bool(at(data,pos))) continue;
-        data.replace(pos,4,dword(field.flag?int(value.toBool()):value.toInt()));
+        auto original=at(data,pos);
+        if(field.flag && value.toBool()==bool(original&field.mask)) continue;
+        data.replace(pos,4,dword(field.flag?(original&~field.mask)|Id(value.toBool()):Id(value.toInt())));
     }
     return data;
 }
@@ -370,6 +375,9 @@ struct Appearance {
             keys<<"点燃图片"<<"通常图片"<<"字体"<<"经过提示音"<<"单击提示音";
         } else if(kind=="IP编辑框" && data.size()>=8 && at(data,0)==1) {
             offset=4;
+            keys<<"字体";
+        } else if(kind=="透明标签" && data.size()>=28 && at(data,0)==1) {
+            offset=24;
             keys<<"字体";
         } else switch(type) {
         case 0x10005:offset=66;keys<<"字体";break;
@@ -535,13 +543,7 @@ struct Collection {
                 if(r.u32()!=1) return false;
                 r.skip(12);r.blob();r.blob();
                 start=r.pos;
-                Reader sub(r.blob());
-                auto n=sub.left()?sub.u32():0;
-                if(n>4096) return false;
-                for(Id i=0;i<n;++i)
-                    items.append(Json{{"宽度",qint32(sub.u32())},{"类型",qint32(sub.u32())},
-                        {"图片",qint32(sub.u32())},{"文本",sub.zstr()},{"提示",sub.zstr()}});
-                sub.done();
+                items=unpackRows("栏目",r.blob());
             } else if(type=="组合框" || type=="列表框" || type=="选择列表框") {
                 auto version=r.u32();
                 if(!version || version>(type=="选择列表框"?1u:3u)) return false;
@@ -568,13 +570,7 @@ struct Collection {
         require(next.size()<=65535,"栏目或项目过多");
         Bytes output;
         if(status) {
-            output=dword(next.size());
-            for(auto v:next) {
-                auto item=v.toObject();
-                output+=dword(item["宽度"].toInt())+dword(item["类型"].toInt())+dword(item["图片"].toInt(-1))+
-                        zstr(item["文本"].toString())+zstr(item["提示"].toString());
-            }
-            output=blob(output);
+            output=blob(packRows("栏目",next));
         } else {
             if(payload==values) output=blob(rawValues);
             else {
@@ -771,7 +767,7 @@ Json control(State &st, Project &p, Id id, Reader &r, const Str &window, Id unit
             if(kind=="超级按钮" && layout["通用属性"].toBool())
                 ButtonSuffix().read(c,q.mid(i+4+n),at(q,0)==2,p,layout["后"].toArray());
         } else {
-            c[textKey]=type==0x1000b?"按钮":"";
+            c[textKey]=type==0x1000b?"按钮":kind=="透明标签" && q.isEmpty()?"透明标签":"";
             layout["属性"]=parts(p,window+"_"+name,q);
             if(layout["通用属性"].toBool()) {
                 if(kind=="高级选择夹") readAdvancedTabs(c,q,p,layout["属性"].toArray());
@@ -901,6 +897,14 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
     if(kind=="超级编辑框" && meta.isEmpty())
         return b+update(pack({1,0,1,0xff000000,1,1,0,1,0,0,0}))+string(title);
     auto props=join(p,meta["属性"].toArray());
+    if(kind=="透明标签" && props.isEmpty() && (meta.isEmpty() || meta["通用属性"].toBool())) {
+        if(!c.contains("标题")) title="透明标签";
+        // Untouched controls without a private block have the built-in caption.
+        if(!meta.isEmpty() && title=="透明标签" && !c.contains("字体数据") && !c.contains("效果") &&
+           !c.contains("文本颜色") && !c.contains("横向对齐方式") && !c.contains("纵向对齐方式") &&
+           !c.contains("是否自动折行")) return b;
+        return b+update(pack({1,0,0,0,1,0,0}))+string(title);
+    }
     if(type>=0x10011 && type<=0x10014 && props.isEmpty()) {
         // Original controls with untouched defaults store no private block.
         for(auto &property:fields(type,c,props)) if(c.contains(property.name)) {

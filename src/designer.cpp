@@ -247,6 +247,12 @@ void Designer::add(const Str &type,QRect r) {
     }
     else if(type=="工具条" || type=="状态条") {
         c[type=="工具条"?"工具条按钮":"栏目"]=List{};
+        c["位置"]=0;c["背景颜色"]=-16777216;
+        if(type=="状态条") c["尺寸调节器"]=false;
+        else {
+            c["平面"]=true;c["上边线"]=true;c["列表方式"]=false;
+            c["允许多行"]=true;c["起始空白"]=0;
+        }
         if(r.width()<5 || r.height()<5) r.setSize({256,type=="工具条"?32:22});
     }
     else if(type=="选择夹" || type=="高级选择夹") {
@@ -276,6 +282,10 @@ void Designer::add(const Str &type,QRect r) {
         c["标题"]="标签";
         const auto &defaults=rt::labelDefaults();
         for(auto it=defaults.begin();it!=defaults.end();++it) c[it.key()]=it.value();
+    }
+    else if(type=="透明标签") {
+        c["标题"]=type;c["效果"]=0;c["文本颜色"]=0;
+        c["横向对齐方式"]=0;c["纵向对齐方式"]=1;c["是否自动折行"]=false;
     }
     else if(type=="表格") {
         c["数据源"]="";c["表格线颜色"]=0;c["背景颜色"]=0xffffff;c["缩放比"]=100;
@@ -547,6 +557,7 @@ QWidget *Designer::previewControl(Json c,QWidget *parent) const {
     if(!w) w=rt::makeListControl(kind,c,parent);
     if(!w) w=rt::makePicture(kind,c,parent,true);
     if(!w) w=rt::makeAnimation(kind,c,parent,true);
+    if(kind=="状态条") c["_ecc_resizable"]=bool(form["边框"].toInt(2)&1);
     if(!w) w=rt::makeExtraControl(kind,c,parent);
     if(!w) w=rt::makeDateControl(kind,c,parent);
     if(!w) return nullptr;
@@ -623,8 +634,13 @@ Designer::Preview Designer::previewImage(Json settings) const {
         tree->doItemsLayout();
     }
     result.picture=QPixmap(size);
-    result.picture.fill(QColor("#efefef"));
-    w->render(&result.picture);
+    if(settings["类型"]=="透明标签") {
+        result.picture.fill(Qt::transparent);
+        w->render(&result.picture,{},QRegion(),QWidget::DrawChildren);
+    } else {
+        result.picture.fill(QColor("#efefef"));
+        w->render(&result.picture);
+    }
     rt::advancedTabsGeometry(w,result.page,result.headers);
     auto cost=1+(qint64(size.width())*size.height()*4+qint64(key.size())*2+result.headers.size()*int(sizeof(QRect)))/1024;
     if(cost<=previews.maxCost()) previews.insert(key,new Preview(result),int(cost));
@@ -634,7 +650,7 @@ void Designer::drawControl(QPainter &p,const Json &c,const QRect &r) const {
     auto kind=c["类型"].toString(),text=c["标题"].toString();
     p.save();p.setClipRect(r,Qt::IntersectClip);
     p.setPen(Qt::black);
-    p.fillRect(r,QColor("#efefef"));
+    if(kind!="透明标签") p.fillRect(r,QColor("#efefef"));
     static const auto native=Str("编辑框 标签 图片框 图形按钮 超级链接框 画板 动画物体 动画框 树型框 超级列表框 状态条 工具条 外形框 分隔条 超级编辑框 超级按钮 IP编辑框 透明标签 月历 日期框 农历月历 农历日期框").split(' ');
     if((kind=="表格" || rt::range::supports(kind) || native.contains(kind) || previewExtensions().contains(kind)) &&
        r.width()<=2048 && r.height()<=2048) {

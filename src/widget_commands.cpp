@@ -17,6 +17,7 @@ bool Generator::binaryProperty(const Str &kind,const Str &name) const {
     if(kind=="动画框") return name=="背景图片";
     if(kind=="动画物体") return name=="图片" || name.endsWith("声音");
     if(kind=="树型框") return name=="项目" || name=="图片组" || name=="检查框图片组";
+    if(kind=="状态条") return name=="项目" || name=="图片组";
     if(kind=="工具条") return name=="工具条按钮" || name=="图片组" || name=="热点图片组" || name=="禁止图片组";
     if(kind=="超级列表框") return name=="报表列" || name=="表项" || name=="图片组" || name=="表头图片组" || name=="状态图片组";
     return false;

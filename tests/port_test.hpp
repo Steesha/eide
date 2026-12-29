@@ -26,6 +26,7 @@ void richEditTests();
 void imageGroupsTests();
 void ogrelibTests();
 void officeTests();
+void iextTests();
 void iext2ExtrasTests();
 void twainTests();
 void speechTests();

@@ -1,5 +1,7 @@
 #include "libs/extensions.hpp"
 #include "libs/editbox.hpp"
+#include "libs/extra.hpp"
+#include "libs/items.hpp"
 #include "libs/picture.hpp"
 #include "libs/window.hpp"
 #include "libs/menu_design.hpp"
@@ -15,6 +17,8 @@
 using namespace e::rt;
 extern "C" i32 e_load_image(Object *,i32);
 extern "C" void e_free_image(i32);
+extern "C" Object *e_image_group_create(i32,i32);
+extern "C" i32 e_image_group_add(Object **,Object *,i32);
 extern "C" NativeObject *e_os_drop_new();
 extern "C" i32 e_os_drop_register(NativeObject *receiver,i32 id,i32 enable);
 
@@ -133,6 +137,136 @@ bool deliver(QWidget &widget,const QMimeData &mime,Qt::DropAction operation=Qt::
     QCoreApplication::sendEvent(&widget,&drop);
     return drop.isAccepted();
 }
+QByteArray blockIcon(QColor color) {
+    QImage tile(8,8,QImage::Format_RGB32);
+    tile.fill(color);
+    QBuffer output;
+    output.open(QIODevice::WriteOnly);
+    check(tile.save(&output,"PNG"),"测试图片写入内存");
+    Text image(output.data());
+    auto group=e_image_group_create(8,8);
+    auto index=e_image_group_add(&group,&image,-1);
+    auto result=bytes(group);
+    release(group);
+    check(index==0,"生成控件图片组");
+    return result;
+}
+void statusLayout() {
+    QWidget host;
+    host.resize(360,220);
+    QPalette colors;
+    colors.setColor(QPalette::Window,QColor("#dbeaff"));
+    host.setPalette(colors);
+    auto bar=makeExtraControl("状态条",{{"尺寸调节器",true},{"背景颜色",255}},&host);
+    auto label=qobject_cast<QLabel*>(makeExtraControl("透明标签",{{"标题","图层"},{"效果",3},
+                                       {"文本颜色",255},{"横向对齐方式",2},{"纵向对齐方式",2}},&host));
+    label->setGeometry(20,40,160,45);
+    statusCommand(bar,20,0,"甲",50,"", -1,0);
+    statusCommand(bar,20,0,"乙",-1,"", -1,1);
+    host.show();
+    QApplication::processEvents();
+    auto lastWidth=[&]{return statusCommand(bar,30,1,{},0,{},-1,0).toInt();};
+    check(bar->geometry().bottom()==host.rect().bottom() && lastWidth()==308,"底部状态条和自动宽度栏目");
+    auto grip=bar->findChild<QSizeGrip*>();
+    check(grip && !grip->isHidden(),"允许调节大小的底栏显示尺寸调节器");
+    host.resize(405,230);
+    check(bar->width()==405 && lastWidth()==353,"状态条随客户区宽度改变");
+    writeExtraControl(bar,"位置","1");
+    check(grip->isHidden() && bar->y()==0,"顶栏无尺寸调节器");
+    writeExtraControl(bar,"位置","2");
+    bar->setGeometry(4,110,180,28);
+    host.resize(380,250);
+    check(bar->geometry()==QRect(4,110,180,28) && lastWidth()==128,"自由位置状态条保留手动布局");
+    auto snapshot=host.grab().toImage();
+    auto pixel=[&](int x,int y) {
+        return snapshot.pixelColor(qRound(x*snapshot.devicePixelRatio()),qRound(y*snapshot.devicePixelRatio()));
+    };
+    check(pixel(170,122)==QColor(Qt::red),"状态条背景使用易语言颜色");
+    check(pixel(21,41)==QColor("#dbeaff") && label->alignment().testFlag(Qt::AlignRight) &&
+          label->alignment().testFlag(Qt::AlignBottom),"透明标签透出底色且尊重对齐方式");
+    setPictureProperty(label,"是否自动折行","真");
+    check(label->wordWrap(),"透明标签动态折行");
+    auto data=extraBytes(bar,"项目").value();
+    statusCommand(bar,19,0,{},0,{},-1,0);
+    check(extraBytes(bar,"项目")->isEmpty() && writeExtraBytes(bar,"项目",data) &&
+          lastWidth()==128 && extraBytes(bar,"项目")==data,"栏目字节集往返保留自动宽度");
+    const QColor green(18,110,90);
+    auto images=blockIcon(green);
+    statusCommand(bar,36,0,"0",0,{},-1,0);
+    check(writeExtraBytes(bar,"图片组",images) && extraBytes(bar,"图片组")==images,"状态条图片组读写");
+    snapshot=host.grab().toImage();
+    check(pixel(10,124)==green,"状态条已有栏目随图片组刷新");
+}
+void toolbarLayout() {
+    QWidget host;
+    host.resize(620,210);
+    auto bar=qobject_cast<QToolBar*>(makeItems("工具条",{{"起始空白",11},{"工具条按钮",QJsonArray{
+        QJsonObject{{"标题","打开"},{"类型",3},{"图片",0}},
+        QJsonObject{{"标题","甲"},{"类型",2},{"状态",1}},
+        QJsonObject{{"标题","乙"},{"类型",2}},
+        QJsonObject{{"类型",4}},
+        QJsonObject{{"标题","丙"},{"类型",2},{"状态",1}}}}},&host));
+    host.show();
+    QApplication::processEvents();
+    auto split=bar->widgetForAction(bar->actions().first());
+    check(split && split->x()==11 && bar->actionAt(split->geometry().center())==bar->actions().first(),
+          "起始空白和工具条命中位置");
+    auto button=qobject_cast<QToolButton*>(split);
+    check(button,"下拉按钮");
+    int clicked=-1;
+    QVariantList dropdown;
+    bindItems(bar,"被单击",[&](QVariantList *args){clicked=args->first().toInt();return 0;});
+    bindItems(bar,"被下拉",[&](QVariantList *args){dropdown=*args;return 0;});
+    auto click=[&](QPoint position) {
+        QMouseEvent press(QEvent::MouseButtonPress,position,Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+        QMouseEvent release(QEvent::MouseButtonRelease,position,Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(button,&press);
+        QApplication::sendEvent(button,&release);
+    };
+    click(button->rect().center());
+    check(clicked==0 && dropdown.isEmpty(),"单击下拉按钮主体");
+    clicked=-1;
+    click(QPoint(button->width()-3,button->height()/2));
+    auto point=split->mapToGlobal(QPoint(0,split->height()));
+    check(clicked==-1 && dropdown==QVariantList{0,point.x(),point.y()},"下拉箭头给出屏幕坐标");
+    bar->actions().at(2)->trigger();
+    auto state=[&](int i) {return itemCommand(bar,43,{i}).toInt();};
+    check(clicked==2 && state(1)==0 && state(2)==1 && state(4)==1,"单选按钮之间由分隔条分组");
+    itemCommand(bar,46,{1,1});
+    check(state(1)==1 && state(2)==0 && state(4)==1,"修改状态遵守单选分组");
+    itemCommand(bar,46,{0,4});
+    clicked=-1;
+    button->click();
+    check(clicked==-1 && !button->isEnabled(),"禁止整个下拉按钮");
+    itemCommand(bar,47,{0,4});
+    writeItems(bar,"位置","1");
+    host.resize(64,210);
+    auto second=bar->widgetForAction(bar->actions().at(1));
+    check(bar->geometry().bottom()==host.rect().bottom() && second->y()>split->y(),"工具条底边停靠并换行");
+    writeItems(bar,"允许多行","假");
+    check(second->y()==split->y(),"单行工具条");
+    writeItems(bar,"位置","2");
+    bar->setGeometry(12,24,440,50);
+    host.resize(580,210);
+    check(bar->geometry()==QRect(12,24,440,50),"自由位置工具条保留手动尺寸");
+    writeItemBytes(bar,"图片组",blockIcon(Qt::blue));
+    writeItemBytes(bar,"热点图片组",blockIcon(Qt::red));
+    writeItemBytes(bar,"禁止图片组",blockIcon(Qt::green));
+    auto icon=[&](QIcon::Mode state) {
+        return button->icon().pixmap(8,8,state).toImage().pixelColor(3,3);
+    };
+    check(icon(QIcon::Normal)==QColor(Qt::blue) && icon(QIcon::Disabled)==QColor(Qt::green) &&
+          icon(QIcon::Active)==QColor(Qt::red),"工具条普通、禁用和热点状态使用相应图片组");
+    writeItems(bar,"平面","假");
+    check(icon(QIcon::Active)!=QColor(Qt::red) && !button->autoRaise(),"非平面工具条忽略热点图片组");
+    itemCommand(bar,46,{0,8});
+    check(!button->isVisible() && second->x()==11,"隐藏工具条按钮后重新排列");
+    auto saved=readItemBytes(bar,"工具条按钮");
+    writeItemBytes(bar,"工具条按钮",{});
+    check(bar->actions().isEmpty(),"清空按钮同时释放动作");
+    writeItemBytes(bar,"工具条按钮",saved);
+    check(bar->actions().size()==5 && readItemBytes(bar,"工具条按钮")==saved,"恢复按钮与分组状态");
+}
 void menuEvents() {
     Window window({{"名称","测试窗口"}});
     auto actions=window.menus({
@@ -241,6 +375,8 @@ int main(int argc,char **argv) {
         dropEvents();
         menuEvents();
         editEvents();
+        statusLayout();
+        toolbarLayout();
         return 0;
     } catch(const std::exception &e) {
         std::fprintf(stderr,"%s\n",e.what());

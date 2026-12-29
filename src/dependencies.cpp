@@ -336,7 +336,13 @@ bool matchesNativeCommand(const Library &lib,const Library &port,int id,const St
     }
     if(member) {
         if(!matched || lib.group.at(id)>0 || port.group.at(id)>0) return false;
-    } else if(!owner.isEmpty() || lib.group.at(id)<=0 || port.group.at(id)<=0) return false;
+    } else {
+        // A loop tail has an SDK signature and an LLVM branch, but is
+        // deliberately absent from the list of standalone commands.
+        const bool loopTail=owner.isNull() && port.name=="krnln" && (id==4 || id==6 || id==8 || id==10)
+            && !lib.group.at(id) && !port.group.at(id);
+        if(!loopTail && (!owner.isEmpty() || lib.group.at(id)<=0 || port.group.at(id)<=0)) return false;
+    }
     auto a=lib.signatures.constFind(id),b=port.signatures.constFind(id);
     if(a==lib.signatures.cend() || b==port.signatures.cend() ||
        a->result!=b->result || a->args.size()!=b->args.size() || a->variadic!=b->variadic) return false;

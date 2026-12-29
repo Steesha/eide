@@ -158,7 +158,9 @@ QWidget *bindingEditor(Designer *d,const Json &object,const Str &key,std::functi
                                                  "禁止调整列宽","允许粘贴扩展"}.contains(key);
     const bool editFlag=type=="编辑框" && (key=="是否允许多行" || key=="隐藏选择");
     const bool rangeFlag=rt::range::supports(type) && (key=="允许选择" || key=="允许拖动跟踪");
-    bool logical=sourceFlag || tableFlag || editFlag || rangeFlag || (type=="标签" && key=="是否自动折行");
+    const bool toolbarFlag=type=="工具条" && (key=="平面" || key=="上边线" || key=="列表方式" || key=="允许多行");
+    bool logical=sourceFlag || tableFlag || editFlag || rangeFlag || toolbarFlag ||
+        ((type=="标签" || type=="透明标签") && key=="是否自动折行") || (type=="状态条" && key=="尺寸调节器");
     QStringList options;
     if(logical) options<<"假"<<"真";
     else if(rt::range::supports(type)) {
@@ -168,8 +170,13 @@ QWidget *bindingEditor(Designer *d,const Json &object,const Str &key,std::functi
         if(key=="边框") options<<"无边框"<<"凹入式"<<"凸出式"<<"浅凹入式"<<"镜框式"<<"单线边框式";
     }
     else if(type=="数据库提供者" && key=="字节集字段处理") options<<"字节集"<<"图片"<<"文本";
-    else if(type=="标签") {
-        if(key=="效果") options<<"通常"<<"凹入"<<"凸出"<<"阴影"<<"透明";
+    else if(type=="状态条" && key=="位置") options<<"底边"<<"顶边"<<"自由";
+    else if(type=="工具条" && key=="位置") options<<"顶边"<<"底边"<<"自由";
+    else if(type=="标签" || type=="透明标签") {
+        if(key=="效果") {
+            options<<"通常"<<"凹入"<<"凸出"<<"阴影";
+            if(type=="标签") options<<"透明";
+        }
         if(key=="边框") options<<"无边框"<<"凹入式"<<"凸出式"<<"浅凹入式"<<"镜框式"<<"单线边框式"<<"渐变镜框式";
         if(key=="底图方式") options<<"图片居左上"<<"图片平铺"<<"图片居中";
         if(key=="渐变背景方式") options<<"无渐变背景"<<"从上到下"<<"从左到右"<<"从左上到右下"<<"从右上到左下"
@@ -189,7 +196,8 @@ QWidget *bindingEditor(Designer *d,const Json &object,const Str &key,std::functi
     auto box=new QComboBox;
     box->setFrame(false);
     int index=logical?int(value.toBool(key=="允许添加" || key=="允许删除" || key=="隐藏选择" || key.startsWith("显示") ||
-                                       key.startsWith("允许"))):value.toInt(key=="边框"?1:0);
+                                       key.startsWith("允许") || (toolbarFlag && key!="列表方式"))):
+                      value.toInt(key=="边框" || key=="纵向对齐方式"?1:0);
     for(int n=0;n<options.size();++n) box->addItem(logical?options[n]:Str::number(n)+". "+options[n],n);
     if(index<0 || index>=box->count()) {box->addItem(Str::number(index),index);index=box->count()-1;}
     box->setCurrentIndex(index);
@@ -483,7 +491,7 @@ void Workbench::refreshProps() {
         }
         if(type=="超文本浏览框" && k=="字体大小" && !c.contains(k)) v=2;
         static const auto pictureTypes=Str("按钮 选择框 单选框 图形按钮 图片框 画板 标签 动画框 动画物体 树型框 工具条 超级列表框 状态条 超级按钮 卷帘式菜单 高级选择夹 超级菜单 高级影像框").split(' ');
-        static const auto fontTypes=Str("打印机 按钮 选择框 单选框 分组框 标签 编辑框 画板 动画框 动画物体 树型框 工具条 超级列表框 状态条 列表框 组合框 选择列表框 超级链接框 超级编辑框 超级按钮 IP编辑框 高级选择夹 卷帘式菜单").split(' ');
+        static const auto fontTypes=Str("打印机 按钮 选择框 单选框 分组框 标签 透明标签 编辑框 画板 动画框 动画物体 树型框 工具条 超级列表框 状态条 列表框 组合框 选择列表框 超级链接框 超级编辑框 超级按钮 IP编辑框 高级选择夹 卷帘式菜单").split(' ');
         if(pictureTypes.contains(type) && (k=="底图" || k.endsWith("图片") || k.endsWith("图片组") || k.endsWith("声音"))) {
             auto label=v.toString().isEmpty()?Str("（无）"):QFileInfo(v.toString()).fileName();
             auto button=new QPushButton(label+" ...");
@@ -703,7 +711,7 @@ void Workbench::fillLibrary() {
     }
     refreshPalette(sdk);
     symbols.reset(project,sdk);
-    refreshLibraryPages();
+    refreshLibraryPages(true);
     auto addModule=[&](const Project &api,const Str &name,const Str &location,bool cached) {
         auto root=node(libraries->invisibleRootItem(),name+(cached?" （已保存接口）":""),0,location);
         root->setToolTip(0,location);

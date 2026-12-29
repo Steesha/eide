@@ -115,7 +115,8 @@ class Workbench:public QMainWindow {
     void navigate(const Symbol &symbol);
     void openImplementation(const Str &file,const Str &library,int line,const Str &entry,const Symbol *target=nullptr);
     CompletionIndex librarySymbols(const Str &file,const Str &library,const Str &entry,Str &text) const;
-    void refreshLibraryPages();
+    void refreshLibraryPages(bool reload=false);
+    void refreshSupport();
     CompletionIndex &activeSymbols();
     Str currentFile() const;
     Editor *editorFor(const Str &file) const;

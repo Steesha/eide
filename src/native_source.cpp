@@ -55,6 +55,10 @@ struct RuntimeSources {
         // this build. Never open a path supplied by the call site or an SDK.
         auto name=qualified.section("::",-1);
         auto scope=qualified.section("::",0,-2);
+        if(!scope.isEmpty()) {
+            auto local=symbols.constFind(keys.value(file)+"::"+qualified);
+            if(local!=symbols.cend()) return *local;
+        }
         QSet<Str> visited;
         QVector<Str> pending{file};
         NativeDefinition found;
@@ -83,10 +87,10 @@ struct RuntimeSources {
         files.insert(path);
     }
     void indexHelpers(const QFileInfo &file,const Str &source) {
-        // Free functions at file scope only. Keep these names local to the
-        // translation unit and require an unambiguous definition and call.
+        // File-scope functions and out-of-class definitions. Keep the latter
+        // qualified so a bare call cannot resolve to another type's method.
         static const QRegularExpression helper(
-            R"rx(^(?:(?:inline|static|constexpr|const) +)*[A-Za-z_][A-Za-z_0-9:]*[ \t*&]+([A-Za-z_][A-Za-z_0-9]*) *\([^{};()\n]*\) *(?:noexcept *)?\{)rx",
+            R"rx(^(?:(?:inline|static|constexpr|const) +)*[A-Za-z_][A-Za-z_0-9:]*(?:<[\w:, ]+>)?[ \t*&]+([A-Za-z_][A-Za-z_0-9:]*) *\([^{};()]*\)\s*(?:const\s*)?(?:noexcept\s*)?\{)rx",
             QRegularExpression::MultilineOption);
         const auto path=QDir::cleanPath(file.absoluteFilePath());
         auto matches=helper.globalMatch(source);
@@ -127,6 +131,38 @@ struct RuntimeSources {
                 anchor(path,"krnln."+name,line,source.mid(start,end<0?-1:end-start));
             }
         }
+        // Text, date, math and desktop commands share lowering code. Match
+        // a constant table only if its very next statement dispatches on it.
+        static const QRegularExpression tables(
+            R"rx(^    static const (?:QMap<Str,int>|QStringList) (\w+)\{([^;]+)\};\s*(if\((?:int op=)?\1\.(?:contains|value)\(name\)\) *\{))rx",
+            QRegularExpression::MultilineOption);
+        matches=tables.globalMatch(source,first);
+        while(matches.hasNext()) {
+            const auto match=matches.next();
+            auto start=match.capturedStart(3);
+            auto names=literal.globalMatch(match.captured(2));
+            auto number=source.leftRef(start).count('\n')+1;
+            while(names.hasNext())
+                anchor(path,"krnln."+names.next().captured(1),number,match.captured(3));
+        }
+    }
+    void indexFlow(const Str &path,const Str &source) {
+        // Only accept branches in the two LLVM emitters. In particular,
+        // ignore the earlier walk that skips disabled control structures.
+        static const QRegularExpression branch(
+            R"rx(^    (?:\} else )?if\((?:tag==|x\.kind==Expr::Call && x\.args\[0\]\.empty\(\) && \(?x\.text==)([^;{}]+)\) \{)rx",
+            QRegularExpression::MultilineOption);
+        static const QRegularExpression literal(R"rx("([^"]+)")rx");
+        auto matches=branch.globalMatch(source);
+        while(matches.hasNext()) {
+            const auto match=matches.next();
+            int line=source.leftRef(match.capturedStart()).count('\n')+1;
+            auto names=literal.globalMatch(match.captured(1));
+            while(names.hasNext()) {
+                auto word=names.next().captured(1);
+                if(word!="判断开始") anchor(path,"krnln."+word,line,match.captured());
+            }
+        }
     }
     // Qt components route many methods through one switch. Index its actual
     // branches by the original command number. Only runtime units that use
@@ -139,15 +175,19 @@ struct RuntimeSources {
             {"jedi","jedi"},{"vclbase","vclbase"},{"htmlview","HtmlView"},
             {"logo","ELogoPanel"},{"vectorframe","EVectorAFrame"},{"oa","eOALib"},
             {"capture","twain"},{"extmenu","ExtMenu"},{"script","script"},
-            {"endpoints","krnln"},{"datasource","krnln"},{"lists","krnln"},{"files","krnln"},{"printer","krnln"}
+            {"endpoints","krnln"},{"datasource","krnln"},{"lists","krnln"},{"files","krnln"},
+            {"canvas","krnln"},{"printer","krnln"},{"drawing","iext2"}
         };
         const auto lib=units.value(file.baseName());
         if(lib.isEmpty() || file.suffix()!="cpp") return;
         // Ignore comments, strings, nested switches on other values, and
         // cases belonging to unrelated functions in the same source file.
         static const QRegularExpression tokens(
-            R"rx(//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\bswitch\s*\(\s*(op)\s*\)\s*\{|[{}]|\bcase\s+(\d+)\s*:|^[ \t]*(?:else\s+)?if\s*\(\s*op\s*==\s*(\d+)\s*\))rx",
+            R"rx(//[^\n]*|/\*[\s\S]*?\*/|R"(?<raw>[\w]{0,16})\([\s\S]*?\)\k<raw>"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|)rx"
+            R"rx(\bswitch\s*\(\s*(?<selector>op)\s*\)\s*\{|[{}]|\bcase\s+(?<ordinal>\d+)\s*:|)rx"
+            R"rx(^[ \t]*(?:else\s+)?if\s*\(\s*(?:type\s*==\s*\d+\s*&&\s*)?(?<test>op\s*==\s*\d+(?:\s*\|\|\s*op\s*==\s*\d+)*)\s*\))rx",
             QRegularExpression::MultilineOption);
+        static const QRegularExpression number(R"(\d+)");
         auto matches=tokens.globalMatch(source);
         const auto path=QDir::cleanPath(file.absoluteFilePath());
         int offset=0,line=1,depth=0;
@@ -155,7 +195,7 @@ struct RuntimeSources {
         QHash<int,int> guards,cases;
         while(matches.hasNext()) {
             auto token=matches.next();
-            if(token.capturedStart(1)>=0) {switches.append(++depth);continue;}
+            if(token.capturedStart("selector")>=0) {switches.append(++depth);continue;}
             if(token.capturedLength()==1) {
                 if(source.at(token.capturedStart())=='{') ++depth;
                 else {
@@ -164,15 +204,18 @@ struct RuntimeSources {
                 }
                 continue;
             }
-            bool label=token.capturedStart(2)>=0;
+            bool label=token.capturedStart("ordinal")>=0;
             if(label?(switches.isEmpty() || switches.last()!=depth):
-                     (token.capturedStart(3)<0 || !switches.isEmpty())) continue;
+                     (token.capturedStart("test")<0 || !switches.isEmpty())) continue;
             const int start=token.capturedStart();
             line+=source.midRef(offset,start-offset).count('\n');
             offset=start;
-            int ordinal=token.captured(label?2:3).toInt();
             auto &table=label?cases:guards;
-            table[ordinal]=table.contains(ordinal)?0:line;
+            auto ordinals=number.globalMatch(token.captured(label?"ordinal":"test"));
+            while(ordinals.hasNext()) {
+                auto ordinal=ordinals.next().captured().toInt();
+                table[ordinal]=table.contains(ordinal)?0:line;
+            }
         }
         for(auto it=cases.cbegin();it!=cases.cend();++it) guards[it.key()]=it.value();
         if(guards.isEmpty()) return;
@@ -198,6 +241,7 @@ struct RuntimeSources {
             const auto text=Str::fromUtf8(input.readAll());
             indexHeaders(file,path,key,text);
             if(key=="expressions.cpp") indexBuiltins(file,text);
+            if(key=="flow.cpp") indexFlow(path,text);
             indexHelpers(file,text);
             indexDispatch(file,text);
             auto matches=definitionPattern().globalMatch(text);
@@ -220,6 +264,32 @@ const RuntimeSources &sources() {
     static const RuntimeSources index;
     return index;
 }
+// A few SDKs give multiple ordinals to the same implementation. The aliases
+// refer to entry points (or source-qualified methods), never line numbers.
+Str sharedHandler(const Str &name,int op) {
+    if(name=="CnCalendar") {
+        if((op>=30 && op<=34) || (op>=50 && op<=52)) return "e_calendar_cmd";
+    } else if(name=="EChartBar") {
+        if(op<=2) return "libs/chart.cpp::chartCommand";
+    } else if(name=="iext2") {
+        if(op==33 || op==34) return "libs/animation.cpp::animationCommand";
+        if(op>=110 && op<=114) return "libs/drawing.cpp::Drawing::paint";
+    } else if(name=="krnln") {
+        if((op>=15 && op<=20) || (op>=38 && op<=46)) return "expressions.cpp::Generator::binary";
+        if(op==21) return "expressions.cpp::Generator::operation";
+        if((op>=216 && op<=228) || op==230 || op==232 || op==432) return "e_widget";
+        if(op>=281 && op<=305) return "libs/canvas.cpp::Canvas::invoke";
+        if(op>=312 && op<=329) return "libs/printer.cpp::Printer::invoke";
+        // A combo box, a list box and a check list share the list dispatcher.
+        if(op==234 || op==235) op+=12;
+        else if(op>=248 && op<=252) op-=12;
+        else if(op>=259 && op<=262) op-=18;
+        else if(op==264 || op==265) op-=18;
+        else if(op>=266 && op<=274) op-=30;
+        if(op>=236 && op<=247) return op==239?"e_list_text":"krnln ["+Str::number(op)+"]";
+    }
+    return {};
+}
 }
 NativeDefinition nativeDefinition(const Library &lib,int ordinal) {
     if(!lib.sourceProject.isEmpty() || lib.name.isEmpty() || ordinal<0) return {};
@@ -240,11 +310,17 @@ NativeDefinition nativeDefinition(const Library &lib,int ordinal) {
     auto symbol=(core?database:port).nativeSymbols.value(ordinal);
     if(core && symbol.isEmpty()) {
         static const QHash<int,Str> handlers{
+            {134,"e_file_action"},{135,"e_file_action"},{136,"e_volume"},{148,"e_find_file"},
+            {149,"e_file_time"},{153,"e_temp_name"},
             {156,"e_open"},{157,"e_open"},{165,"e_stream_read"},{166,"e_stream_write"},{167,"e_stream_read"},
             {168,"e_stream_write"},{169,"e_stream_read"},{170,"e_stream_write"},
             {171,"e_stream_value"},{172,"e_stream_value"},
+            {215,"e_control_handle"},{229,"e_popup"},{231,"e_tab_text"},{233,"e_dialog"},
+            {332,"e_command"},{333,"e_window_message"},{334,"e_window_message"},
             {418,"e_stream_insert"},{419,"e_stream_insert"},{420,"e_stream_insert"},{421,"e_stream_remove"},
-            {450,"e_tray_icon"},{451,"e_popup"},{565,"e_platform_version"},{674,"e_platform_version"}
+            {428,"e_find_widget"},{429,"e_visit"},{430,"e_window_shape"},
+            {450,"e_tray_icon"},{451,"e_popup"},{565,"e_platform_version"},
+            {623,"e_feedback"},{674,"e_platform_version"}
         };
         symbol=handlers.value(ordinal);
     }
@@ -252,9 +328,10 @@ NativeDefinition nativeDefinition(const Library &lib,int ordinal) {
         const auto direct=sources().symbols.value("krnln."+port.commands.value(ordinal));
         if(!direct.file.isEmpty()) return direct;
     }
-    if(symbol.isEmpty()) symbol=port.name+" ["+Str::number(ordinal)+"]";
-    else if(!symbol.startsWith("e_")) return {};
-    return sources().symbols.value(symbol);
+    if(!symbol.isEmpty()) return symbol.startsWith("e_")?sources().symbols.value(symbol):NativeDefinition{};
+    auto direct=sources().symbols.value(port.name+" ["+Str::number(ordinal)+"]");
+    if(!direct.file.isEmpty()) return direct;
+    return sources().symbols.value(sharedHandler(port.name,ordinal));
 }
 NativeDefinition nativeReference(const Str &file,const Str &text,int column) {
     if(!nativeSourceFile(file) || column<0 || column>text.size()) return {};
@@ -274,7 +351,7 @@ NativeDefinition nativeReference(const Str &file,const Str &text,int column) {
         if(token.capturedStart(group)<0 || column<token.capturedStart(group) || column>token.capturedEnd(group)) continue;
         auto name=token.captured(group);
         if(name.startsWith("e_")) {
-            if(group==1 && !file.endsWith("/expressions.cpp")) return {};
+            if(group==1 && !file.endsWith("/expressions.cpp") && !file.endsWith("/flow.cpp")) return {};
             return sources().symbols.value(name);
         }
         return sources().helper(file,name);

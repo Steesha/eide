@@ -378,7 +378,7 @@ void Workbench::createActions() {
     createCMakeMenu(build);
     add(options,"支持库浏览...",-1,{},[this]{leftPane->show();showLeft->setChecked(true);left->setCurrentIndex(0);});
     auto prefs=add(options,"系统配置...",-1,{},[this]{editorSettings();});
-    add(options,"刷新支持库和程序树",-1,{},[this]{sync();fillLibrary();refreshIndex();});
+    add(options,"刷新支持库和程序树",-1,{},[this]{refreshSupport();})->setObjectName("refreshSupport");
     add(windows,"下一个窗口",-1,QKeySequence::NextChild,[this]{
         if(docs->count()) docs->setCurrentIndex((docs->currentIndex()+1)%docs->count());
     });
@@ -484,6 +484,9 @@ Str Workbench::currentFile() const {
 // Only this page owns its private declarations and their completion index.
 struct Workbench::LibraryPage final:Editor {
     std::unique_ptr<CompletionIndex> names;
+    QLabel *banner=nullptr;
+    QToolButton *refresh=nullptr;
+    Str status,error;
     LibraryPage(const Str &file,const Str &text,const Str &origin,std::unique_ptr<CompletionIndex> index)
         :Editor(file,text,index.get()),names(std::move(index)) {
         auto edit=textEdit();
@@ -491,17 +494,62 @@ struct Workbench::LibraryPage final:Editor {
         edit->setUndoRedoEnabled(false);
         edit->setTextInteractionFlags(Qt::TextSelectableByMouse|Qt::TextSelectableByKeyboard);
         edit->setAcceptDrops(false);
-        auto banner=new QLabel(this);
+        banner=new QLabel(this);
         banner->setObjectName("librarySource");
         banner->setTextFormat(Qt::PlainText);
         auto category=nativeSourceFile(file)?Str("原生实现    "):Str("外部支持库    ");
-        banner->setText(category+origin+"    "+QFileInfo(file).fileName()+"    只读    Ctrl+J 跳回先前位置");
+        status=category+origin+"    "+QFileInfo(file).fileName()+"    只读    Ctrl+J 跳回先前位置";
+        banner->setText(status);
         banner->setToolTip(QDir::toNativeSeparators(file));
         banner->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
         banner->setStyleSheet("background:#fffadc;color:#3b3315;padding:3px 7px;border-bottom:1px solid #d7cb9c;");
         auto box=static_cast<QVBoxLayout*>(layout());
         box->setSpacing(0);
-        box->insertWidget(0,banner);
+        if(nativeSourceFile(file)) box->insertWidget(0,banner);
+        else {
+            auto header=new QHBoxLayout;
+            header->setSpacing(0);
+            header->addWidget(banner,1);
+            refresh=new QToolButton(this);
+            refresh->setObjectName("reloadLibrarySource");
+            refresh->setFocusPolicy(Qt::NoFocus);
+            refresh->setText("刷新支持库");
+            refresh->setToolTip("重新读取支持库源码、更新命令和程序树");
+            header->addWidget(refresh);
+            box->insertLayout(0,header);
+        }
+    }
+    void setUnavailable(const Str &reason) {
+        error=reason;
+        banner->setText(error.isEmpty()?status:"当前显示上次读取的版本    "+error);
+        banner->setToolTip(error.isEmpty()?QDir::toNativeSeparators(property("path").toString()):error);
+    }
+    void replaceSource(Str next) {
+        next.replace("\r\n","\n").replace('\r','\n');
+        const auto before=source();
+        if(before==next) return;
+        // Preserve QTextCursor positions in the unchanged prefix and suffix,
+        // including Ctrl+J history and any expanded arguments on other lines.
+        int first=0,last=before.size(),end=next.size();
+        while(first<last && first<end && before[first]==next[first]) ++first;
+        while(last>first && end>first && before[last-1]==next[end-1]) {--last;--end;}
+        if(first>0 && before.at(first-1).isHighSurrogate()) --first;
+        if(end<next.size() && next.at(end).isLowSurrogate()) {++last;++end;}
+        auto edit=textEdit();
+        QSignalBlocker blockSignals(edit);
+        auto saved=edit->textCursor();
+        auto pos=saved.position();
+        auto offset=saved.positionInBlock();
+        QTextCursor change(edit->document());
+        change.setPosition(first);
+        change.setPosition(last,QTextCursor::KeepAnchor);
+        change.insertText(next.mid(first,end-first));
+        if(pos>=first && pos<last) {
+            auto block=edit->document()->findBlock(qMin(first,edit->document()->characterCount()-1));
+            saved.setPosition(block.position()+qMin(offset,block.length()-1));
+        }
+        edit->setTextCursor(saved);
+        edit->document()->setModified(false);
     }
 };
 Editor *Workbench::editorFor(const Str &file) const {
@@ -524,6 +572,7 @@ CompletionIndex Workbench::librarySymbols(const Str &file,const Str &library,con
     require(info.isAbsolute() && info.suffix().compare("ecc",Qt::CaseInsensitive)==0 &&
             info.isFile() && info.isReadable(),"无法读取支持库源码 "+file);
     if(entry.isEmpty()) {
+        require(!info.isSymLink(),"无法读取支持库源码 "+file);
         if(text.isNull()) text=utf8(readFile(file));
         return symbols.forLibrary(file,text);
     }
@@ -551,16 +600,28 @@ CompletionIndex Workbench::librarySymbols(const Str &file,const Str &library,con
     for(const auto &module:refs.modules) result.addModule(module.project,QFileInfo(module.path).fileName());
     return result;
 }
-void Workbench::refreshLibraryPages() {
+void Workbench::refreshSupport() {
+    sync();
+    fillLibrary();
+    refreshIndex();
+}
+void Workbench::refreshLibraryPages(bool reload) {
     for(auto it=libraryPages.cbegin();it!=libraryPages.cend();++it) {
         auto page=it.value();
-        auto text=page->source();
+        const bool readSource=reload && page->refresh;
+        Str text;
+        if(!readSource) text=page->source();
         try {
             *page->names=librarySymbols(it.key(),libraryOrigins.value(it.key()),libraryProjects.value(it.key()),text);
-        } catch(const Error &) {
+            if(readSource) {
+                page->replaceSource(text);
+                page->setUnavailable({});
+            }
+        } catch(const Error &problem) {
             // Moving a library must not break the editable project. Keep the
             // displayed snapshot and validate all subsequent jumps anew.
             page->names->settings=symbols.settings;
+            if(readSource) page->setUnavailable(problem.message);
         }
         page->refreshColors();
     }
@@ -581,7 +642,10 @@ void Workbench::openImplementation(const Str &file,const Str &library,int line,c
     std::unique_ptr<CompletionIndex> names;
     Str source;
     if(!page) names=std::make_unique<CompletionIndex>(librarySymbols(file,library,entry,source));
-    else require(entry==libraryProjects.value(file),"此文件正在另一个支持库中显示，请先关闭该页。");
+    else {
+        require(entry==libraryProjects.value(file),"此文件正在另一个支持库中显示，请先关闭该页。");
+        if(target) require(page->error.isEmpty(),page->error);
+    }
     if(target && !target->nativeName.isEmpty()) {
         require(nativeDefinitionMatches(file,page?page->source():source,target->nativeName,line),
                 "原生实现与已载入的版本不符，无法定位 "+target->nativeName);
@@ -603,6 +667,7 @@ void Workbench::openImplementation(const Str &file,const Str &library,int line,c
     }
     if(!page) {
         page=new LibraryPage(file,source,library,std::move(names));
+        if(page->refresh) connect(page->refresh,&QToolButton::clicked,this,[this]{guarded([this]{refreshSupport();});});
         linkEditor(page);
         libraryPages.insert(file,page);
         libraryOrigins.insert(file,library);

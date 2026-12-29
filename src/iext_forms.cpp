@@ -44,7 +44,7 @@ const Format *format(const Str &type) {
         {1,0,0xffffff,0xffffff,0,0,1,1,0,1,0,0,0,0,1,1,1,0,0,0,0,1,0xffffffff,0},
         {"字体","表头图片组","图片组","报表列","状态图片组","表项"}};
     static const Format status{
-        Str("背景颜色 位置 +尺寸调节器").split(' '),{0xff000000,0,1},{"字体","图片组","状态栏数据"}};
+        Str("背景颜色 位置 +尺寸调节器").split(' '),{0xff000000,0,0},{"字体","图片组","状态栏数据"}};
     static const Format graphic{
         Str("类型值 +选中 透明颜色").split(' '),{0,0,0xff000000},{"正常图片","点燃图片","按下图片","禁止图片"}};
     if(type=="图形按钮") return &graphic;

@@ -455,6 +455,23 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
         s.english=name=="真"?"true":"false";
         sdk<<s;
     }
+    // Keep the import order used by Generator::addLibrary. A short record
+    // name binds to its first provider, even if a later record has extra fields.
+    QHash<Str,QStringList> typeSources,constantSources,commandSources;
+    for(const auto &lib:libs) {
+        if(lib.name.isEmpty()) continue;
+        for(int i=0;i<lib.types.size();++i)
+            if(!lib.types[i].isEmpty() && !lib.enums.contains(i+1))
+                typeSources[lib.types[i].toCaseFolded()]<<lib.name;
+        for(const auto &name:lib.constants)
+            if(!name.isEmpty()) constantSources[name.toCaseFolded()]<<lib.name;
+        for(auto it=lib.nativeSymbols.cbegin();it!=lib.nativeSymbols.cend();++it) {
+            const auto name=lib.commands.value(it.key());
+            if(!name.isEmpty() && !it->isEmpty() && lib.group.value(it.key())>0)
+                commandSources[name.toCaseFolded()]<<lib.name;
+        }
+    }
+    byOwner.clear();
     for(auto &lib:libs) {
         bool coreLibrary=isCore(lib) || eq(lib.name,"krnln");
         auto addSymbol=[&](Symbol s) {
@@ -469,7 +486,16 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
             const auto &sig=lib.signatures.value(id);
             if(sig.abi && (sig.abi->flags&12)) return;
             libraryCommands.insert(name.toCaseFolded());
-            addSymbol(Symbol::command(lib,id,owner));
+            auto entry=Symbol::command(lib,id,owner);
+            const auto providers=commandSources.value(name.toCaseFolded());
+            if(owner.isEmpty() && providers.size()>1 && providers.contains(lib.name)) {
+                // Expected argument types affect suggestions, never which
+                // global command is called. The compiler binds the first.
+                if(providers.first()!=lib.name) return;
+                entry.help+=(entry.help.isEmpty()?"":"\n")+Str("同名命令来自 ")+providers.join("、")+
+                    "。按引用顺序使用 "+lib.name+" 中的定义。";
+            }
+            addSymbol(entry);
         };
         for(auto &name:lib.completions) {
             auto s=make(name.name,name.owner.isEmpty()?"数据类型":"COM 成员",{},name.owner);
@@ -494,13 +520,26 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
                 continue;
             }
             auto dataType=Symbol::record(lib,i+1);
-            sdk<<dataType;
+            const auto key=type.toCaseFolded();
+            const auto qualified=(lib.name+"."+type).toCaseFolded();
+            const auto providers=typeSources.value(key);
+            if(providers.size()<2) sdk<<dataType;
+            else if(providers.first()==lib.name) {
+                auto shortName=dataType;
+                shortName.help+=(shortName.help.isEmpty()?"":"\n")+Str("同名类型来自 ")+providers.join("、")+
+                    "。未限定时使用 "+lib.name+"."+type+"。可用支持库名限定类型。";
+                sdk<<shortName;
+            }
             if(!lib.name.isEmpty()) {
                 dataType.owner="."+lib.name.toCaseFolded();
                 sdk<<dataType;
+                byOwner.insert(qualified,{}); // An empty record still owns its type.
             }
             auto props=lib.props.value(i+1);
-            if(props.contains("左边") && props.contains("顶边")) windowTypes.insert(type.toCaseFolded());
+            if(props.contains("左边") && props.contains("顶边")) {
+                windowTypes.insert(key);
+                windowTypes.insert(qualified);
+            }
             for(int j=0;j<props.size();++j) {
                 auto name=props[j];
                 if(name.isEmpty()) continue;
@@ -513,13 +552,22 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
         for(int i=0;i<lib.commands.size();++i)
             if(lib.group.value(i,1)>0 && !members.contains(i) && !controlFlow.contains(lib.commands[i])) command(i);
         for(int i=0;i<lib.constants.size();++i) if(!lib.constants[i].isEmpty()) {
-            sdk<<Symbol::constant(lib,i);
+            auto item=Symbol::constant(lib,i);
+            const auto providers=constantSources.value(item.name.toCaseFolded());
+            if(providers.size()>1) {
+                item.library=lib.name;
+                item.help+=(item.help.isEmpty()?"":"\n")+Str("同名常量来自 ")+providers.join("、")+
+                    "。当前使用 "+lib.name+" 中的定义。";
+            }
+            sdk<<item;
         }
     }
-    byOwner.clear();
     for(int i=0;i<sdk.size();++i) {
         auto &s=sdk.at(i);
-        byOwner[s.owner.toCaseFolded()].append(i);
+        auto owner=s.owner.toCaseFolded();
+        const auto providers=typeSources.value(owner);
+        if(providers.size()<2 || s.qualifiedOwner.isEmpty() ||
+           s.qualifiedOwner==providers.first().toCaseFolded()+"."+owner) byOwner[owner].append(i);
         if(!s.qualifiedOwner.isEmpty()) byOwner[s.qualifiedOwner].append(i);
     }
 }
@@ -604,7 +652,10 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
             }
         }
     }
-    for(auto &t:Lexer(text).all()) {
+    const auto tokens=Lexer(text).all();
+    bool explicitCall=false;
+    for(int i=0;i<tokens.size();++i) {
+        const auto &t=tokens[i];
         if(t.kind==K::End || t.offset>column) break;
         int last=t.offset+t.length;
         if((t.kind==K::Comment || t.kind==K::Invalid) && column>t.offset) return out;
@@ -615,6 +666,9 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
             out.directive=t.kind==K::Directive;
             out.start=t.offset+int(out.directive);out.end=last;
             out.prefix=text.mid(out.start,(definition?last:column)-out.start);
+            int next=i+1;
+            while(next<tokens.size() && tokens[next].kind==K::Space) ++next;
+            explicitCall=next<tokens.size() && tokens[next].kind==K::LeftParen;
             break;
         }
         if(t.offset>=column) break;
@@ -752,7 +806,7 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
         }
         if(s.category=="类变量" || s.category=="程序集变量") return eq(s.unit,unit)?1:100;
         if(s.category=="窗口" && !s.visible && !eq(s.unit,unit)) return 100;
-        if(!unit.isEmpty() && eq(s.unit,unit)) return 2;
+        if(s.library.isEmpty() && !unit.isEmpty() && eq(s.unit,unit)) return 2;
         if(s.library.isEmpty() && s.file==file) return 3;
         if(s.library.isEmpty() && !s.file.isEmpty()) return 4;
         return 5;
@@ -808,8 +862,15 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
             }
             if(!found || found->type.isEmpty()) return QStringList{};
             auto type=found->type;
-            if(!found->qualifiedOwner.isEmpty() && (eq(type,found->owner) || eq(type,found->owner+"[]")))
-                type=found->qualifiedOwner;
+            // A field or result can be another type from the same SDK.
+            // Resolve it there before considering any caller-visible names.
+            auto library=found->library;
+            if(library.isEmpty()) library=found->qualifiedOwner.section('.',0,-2);
+            if(!library.isEmpty()) {
+                if(type.endsWith("[]")) type.chop(2);
+                auto qualified=(library+"."+type).toCaseFolded();
+                if(byOwner.contains(qualified)) type=qualified;
+            }
             chain=derive(type);
         }
         return chain;
@@ -850,6 +911,10 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
     QVector<Match> sorted;
     auto collect=[&](const Symbol &s) {
         if(s.name.isEmpty()) return;
+        // A variable and a command can have the same spelling on either side
+        // of an assignment. Filter before merging names, but keep ordinary
+        // value completion and bare identifiers in their lexical scope.
+        if(explicitCall && !s.callable) return;
         if(out.directive && s.category!="声明" && s.category!="流程控制") return;
         if(!out.directive && s.category=="声明") return;
         if(!out.directive && s.category=="流程控制" && (!before.isEmpty() || s.name.endsWith("结束"))) return;
@@ -869,7 +934,15 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
         if(!prefix.isEmpty()) score+=qMin(50,s.name.size());
         if(member && s.category=="属性") score-=20;
         if(!matches.contains(name)) {matches.insert(name,sorted.size());sorted.append({score,s});}
-        else if(sorted[matches[name]].score>score) sorted[matches[name]]={score,s};
+        else {
+            auto &chosen=sorted[matches[name]];
+            // SDK constants prefer the exact spelling, then the last import.
+            // Local definitions and built-in constants keep their precedence.
+            bool prefer=constant && chosen.score==score && s.category=="常量" && chosen.s.category=="常量" &&
+                !s.library.isEmpty() && !chosen.s.library.isEmpty() && !eq(chosen.s.library,"krnln") &&
+                (eq(s.library,"krnln") || s.name==out.prefix || chosen.s.name!=out.prefix);
+            if(chosen.score>score || prefer) chosen={score,s};
+        }
     };
     if(!flags && !member && !constant && !pointer && !out.directive && !typed) {
         auto it=fileMacros.constFind(out.prefix);
