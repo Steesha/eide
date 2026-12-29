@@ -80,6 +80,7 @@ Str Symbol::parameter(int index) const {
 }
 Str Symbol::description() const {
     auto where=owner.isEmpty()?unit:owner;
+    if(imported && !owner.isEmpty()) where+="    "+unit;
     auto desc=category+"    "+signature(*this);
     if(!english.isEmpty()) desc+="    "+english;
     if(!where.isEmpty()) desc+="    "+where;
@@ -167,6 +168,7 @@ QVector<Symbol> CompletionIndex::addModule(const Project &p,const Str &module,bo
             if(s.category=="类" || s.category=="数据类型") types.insert(s.name);
             if(!s.owner.isEmpty() && !types.contains(s.owner)) continue;
             s.unit=module;
+            s.imported=true;
             s.file.clear();s.line=0;
             exports<<s;
         }

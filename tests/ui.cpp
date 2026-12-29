@@ -1037,6 +1037,44 @@ public:
               "未定位的易模块接口仅在模块引用表和支持库中出现");
         check(contains(queries("lzmk"),"来自模块") && queries("来自模块 (").signature.contains("测试参数") &&
               !w.modified && encodeLegacy(w.project,{})==originalClient,"缺失模块仍提供首拼补全和签名，原程序保持不变");
+        auto declaration=[&](bool cached) {
+            auto edit=w.editor()->textEdit();
+            auto command=edit->document()->find("来自模块");
+            check(!command.isNull(),"找到模块调用位置");
+            edit->setTextCursor(command);
+            w.leftPane->hide();w.showLeft->setChecked(false);
+            auto pages=w.docs->count();
+            w.editor()->definition();flush();
+            auto selected=w.libraries->currentItem();
+            check(w.leftPane->isVisible() && w.left->currentWidget()==w.libraries && selected &&
+                  selected->text(0)=="来自模块" && w.hint->toPlainText().contains("测试参数") &&
+                  w.hint->toPlainText().contains("已保存的模块接口")==cached &&
+                  pages==w.docs->count() && edit->textCursor().position()==command.position(),
+                  "查看模块定义应显示对应签名，并保留调用方 "+w.hint->toPlainText());
+        };
+        declaration(true);
+        auto two=w.project;
+        auto refs=two.index.value("模块").toArray();
+        refs.append("第二个.ec");two.index["模块"]=refs;
+        w.setProject(two,{});flush();
+        auto rows=w.program->findItems("第二个 （未定位）",match);
+        check(rows.size()==1,"第二个模块出现在模块引用表");
+        auto locateFromTree=[&](QTreeWidget *tree,QTreeWidgetItem *row,const Str &filename) {
+            bool selected=false;
+            QTimer::singleShot(0,&w,[&] {
+                auto dlg=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!dlg) return;
+                auto table=dlg->findChild<QTreeWidget*>("references");
+                selected=table && table->currentItem() && table->currentItem()->text(3).contains(filename);
+                dlg->reject();
+            });
+            tree->itemActivated(row,0);
+            check(selected,"定位指定模块 "+filename);
+        };
+        locateFromTree(w.program,rows.first(),"第二个.ec");
+        auto cached=w.libraries->findItems("缺失.ec （已保存接口）",match);
+        check(cached.size()==1,"支持库页保留第一个模块");
+        locateFromTree(w.libraries,cached.first(),"缺失.ec");
         bool shown=false,chooser=false;
         QTimer watchdog;
         watchdog.setInterval(2500);
@@ -1074,6 +1112,7 @@ public:
         check(contains(queries("来自"),"来自模块") && w.libraries->findItems("来自模块",match).size()==1 &&
               w.libraries->findItems("缺失.ec （已保存接口）",match).isEmpty(),
               "已定位的模块替换接口缓存，只提供一次补全");
+        declaration(false);
         check(w.save(false),"保存模块路径");
         w.open(testPath);flush();
         check(!w.modified && w.dependencies.problems().isEmpty(),"重新打开后记住模块位置");

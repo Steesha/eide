@@ -16,7 +16,7 @@ struct EditorSettings {
 struct Symbol {
     Str name,category,type,owner,scope,unit,file,help,initials,english,qualifiedOwner;
     int line=0;
-    bool callable=false,visible=true,variadic=false;
+    bool callable=false,visible=true,variadic=false,imported=false;
     QStringList args,notes;
     QMap<int,Str> defaults;
     Str parameter(int index) const;

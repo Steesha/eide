@@ -2169,7 +2169,7 @@ public:
         if(owner->describe) owner->describe(first.description());
         if(!first.file.isEmpty() && owner->beforeNavigate) owner->beforeNavigate();
         if(first.file==owner->file) go(first.line);
-        else if(!first.file.isEmpty() && owner->navigate) owner->navigate(first);
+        else if((first.imported || !first.file.isEmpty()) && owner->navigate) owner->navigate(first);
     }
 };
 Editor::Editor(const Str &path,const Str &text,CompletionIndex *index):file(path) {

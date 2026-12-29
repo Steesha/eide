@@ -91,7 +91,7 @@ class Workbench:public QMainWindow {
     void chooseFont();
     void addLibrary();
     void addModule();
-    bool manageDependencies(bool missingOnly=false);
+    bool manageDependencies(bool missingOnly=false,const Str &moduleKey={});
     void refreshPlatforms();
     void newProcedure();
     void findText(bool all,bool replace=false);

@@ -76,7 +76,9 @@ void Workbench::createPanes() {
     setupProperties();
     connect(program,&QTreeWidget::itemActivated,this,[this](QTreeWidgetItem *item,int){
         guarded([&]{
-            if(item->data(0,Qt::UserRole+4).toBool()) {manageDependencies();return;}
+            if(item->data(0,Qt::UserRole+4).toBool()) {
+                manageDependencies(false,item->data(0,Qt::UserRole+5).toString());return;
+            }
             activate(item->data(0,Qt::UserRole).toString(),item->data(0,Qt::UserRole+1).toInt());
             auto index=item->data(0,Qt::UserRole+3);
             if(index.isValid() && designer()) designer()->select(index.toInt());
@@ -88,6 +90,8 @@ void Workbench::createPanes() {
         if(!doc.isEmpty()) showInfo(item->text(0)+"\n"+doc);
     });
     connect(libraries,&QTreeWidget::itemActivated,this,[this](QTreeWidgetItem *item,int){
+        auto key=item->data(0,Qt::UserRole+5).toString();
+        if(!key.isEmpty()) {guarded([&]{manageDependencies(false,key);});return;}
         auto insert=item->data(0,Qt::UserRole+2).toString();
         if(!insert.isEmpty() && editor()) editor()->insertText(insert);
     });
@@ -475,9 +479,12 @@ void Workbench::fillLibrary() {
             auto doc=s.description();
             if(cached) doc+="\n已保存的模块接口，定位 .ec 后可使用模块实现。";
             auto item=node(parent,s.name,s.callable?3:6,doc);
+            item->setData(0,Qt::UserRole+3,s.unit);
+            item->setData(0,Qt::UserRole+4,s.owner);
             if(s.category=="类" || s.category=="数据类型") types[s.name]=item;
             if(s.owner.isEmpty() && s.callable) item->setData(0,Qt::UserRole+2,s.name+" ()");
         }
+        return root;
     };
     for(const auto &m:dependencies.modules) addModule(m.project,QFileInfo(m.path).fileName(),m.path,false);
     for(const auto &d:dependencies.items) {
@@ -485,7 +492,9 @@ void Workbench::fillLibrary() {
         auto ref=project.index.value("模块").toArray().at(d.key.toInt()).toObject();
         if(ref["接口"].toObject().isEmpty()) continue;
         auto name=QFileInfo(d.requested).fileName();
-        addModule(moduleInterface(ref),name,d.problem,true);
+        auto root=addModule(moduleInterface(ref),name,d.problem,true);
+        root->setData(0,Qt::UserRole+5,d.key);
+        root->setToolTip(0,d.problem+"\n双击定位此模块");
     }
 }
 void Workbench::refreshIndex() {
@@ -509,6 +518,7 @@ void Workbench::refreshIndex() {
         auto child=node(modules,d.name+(d.missing()?" （未定位）":""),d.missing()?8:2);
         child->setToolTip(0,d.missing()?d.problem:d.path);
         child->setData(0,Qt::UserRole+4,true);
+        child->setData(0,Qt::UserRole+5,d.key);
         if(d.missing()) child->setForeground(0,Qt::darkRed);
     }
     int position=0;

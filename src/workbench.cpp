@@ -380,6 +380,20 @@ void Workbench::activate(const Str &file,int line) {
             e->breakpointsChanged=[this]{updateBreakpoints();};
             e->describe=[this](const Str &s){hint->setPlainText(s);};
             e->navigate=[this](const Symbol &s) {
+                if(s.imported) {
+                    auto items=libraries->findItems(s.name,Qt::MatchExactly|Qt::MatchRecursive);
+                    for(auto item:items) {
+                        if(item->data(0,Qt::UserRole+3)!=s.unit || item->data(0,Qt::UserRole+4)!=s.owner) continue;
+                        showLeft->setChecked(true);
+                        leftPane->show();left->setCurrentWidget(libraries);
+                        for(auto p=item->parent();p;p=p->parent()) p->setExpanded(true);
+                        libraries->setCurrentItem(item);
+                        libraries->scrollToItem(item,QAbstractItemView::PositionAtCenter);
+                        showInfo(item->data(0,Qt::UserRole).toString());
+                        break;
+                    }
+                    return;
+                }
                 activate(s.file,s.line);
                 if(auto d=designer()) {
                     int index=-1;

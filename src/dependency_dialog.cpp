@@ -44,7 +44,7 @@ void Workbench::addModule() {
     if(!dependencies.problems().isEmpty()) manageDependencies(true);
     showInfo(dependencies.summary());
 }
-bool Workbench::manageDependencies(bool missingOnly) {
+bool Workbench::manageDependencies(bool missingOnly,const Str &moduleKey) {
     sync();
     Project draft=project;
     auto deps=Dependencies::inspect(draft);
@@ -114,12 +114,14 @@ bool Workbench::manageDependencies(bool missingOnly) {
     };
     auto refresh=[&] {
         table->clear();
-        int firstMissing=-1;
+        int firstMissing=-1,requested=-1;
         auto errors=deps.problems();
         int row=0;
         for(int i=0;i<deps.items.size();++i) {
             auto &d=deps.items[i];
             if(!d.owner.isEmpty() && d.builtin && d.nativeIssue.isEmpty() && d.restrictions.isEmpty()) continue;
+            if(!moduleKey.isEmpty() && d.kind==DependencyKind::Module && d.owner.isEmpty() && d.key==moduleKey)
+                requested=row;
             auto location=d.implementation();
             auto item=new QTreeWidgetItem(table,{d.name,d.label(),d.platforms.join("、"),location});
             item->setData(0,Qt::UserRole,i);item->setToolTip(3,location);
@@ -132,7 +134,7 @@ bool Workbench::manageDependencies(bool missingOnly) {
             if(!d.nativeIssue.isEmpty()) item->setForeground(3,Qt::darkRed);
             ++row;
         }
-        table->setCurrentItem(table->topLevelItem(qMax(0,firstMissing)));
+        table->setCurrentItem(table->topLevelItem(requested>=0?requested:qMax(0,firstMissing)));
         auto targets=deps.nativeTargets();
         auto info=Str("本机    ")+hostPlatform()+"      64 位原生目标    "+(targets.isEmpty()?"暂无":targets.join("、"));
         if(!errors.isEmpty()) info+=Str("\n有 %1 项依赖尚未定位。双击红色项目选择文件，也可以先编辑源码。").arg(errors.size());
