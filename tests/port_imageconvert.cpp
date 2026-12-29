@@ -2,6 +2,30 @@
 
 namespace e::test {
 void imageconvertTests() {
+    const auto api=nativeLibrary("eImgConverter");
+    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==10 && api.commands.size()==10,
+            "图像格式转换支持库的十个源码命令");
+    const Str sdkFile="installed/e/lib/eImgConverter.fne";
+    if(QFileInfo::exists(sdkFile)) {
+        const auto sdk=Library::fromFile(sdkFile);
+        require(api.guid==sdk.guid && api.major==sdk.major && api.minor==sdk.minor &&
+                api.commands==sdk.commands && api.group==sdk.group,"图像格式转换原版命令顺序与库版本");
+        for(int i=0;i<sdk.commands.size();++i) {
+            const auto a=api.signatures.value(i),b=sdk.signatures.value(i);
+            const auto name=sdk.commands[i];
+            require(a.result==b.result && a.args==b.args && a.english==b.english &&
+                    a.defaults==b.defaults && a.variadic==b.variadic && api.nativeSymbols.contains(i) &&
+                    api.implementations.value(i).line>0 && a.abi && b.abi && a.abi->result==b.abi->result &&
+                    a.abi->parameters.size()==b.abi->parameters.size(),"图像转换 SDK 原型 "+name);
+            for(int j=0;j<a.abi->parameters.size();++j) {
+                const auto x=a.abi->parameters[j],y=b.abi->parameters[j];
+                // The SDK stores defaults as flag 1. Source libraries use
+                // optional arguments (flag 2) and the separate defaults map.
+                require(x.type==y.type && (x.flags&~Id(3))==(y.flags&~Id(3)) &&
+                        bool(x.flags&3)==bool(y.flags&3),"图像转换 SDK 参数 "+name+" "+a.args.value(j));
+            }
+        }
+    }
     expectRun("eImgConverter BmpOperate",R"ecc(.局部变量 图, 位图
 .局部变量 数据, 字节集
 .局部变量 点阵, 字节集
@@ -29,6 +53,16 @@ void imageconvertTests() {
 调试输出 (转换到JPG (“原图.bmp”, “目标.jpg”, , 101), 转换到JPG (“原图.bmp”, “目标.jpg”, , 75, , -1), 转换到PNG (“原图.bmp”, “空目录/无.png”))
 写到文件 (“错误.pcx”, {10,5,1,8})
 调试输出 (转换到BMP (“错误.pcx”, “结果.png”), 数据 ＝ 读入文件 (“结果.png”))
+调试输出 (转换到JPG (“原图.bmp”, “结果.png”, , 0), 转换到JPG (“原图.bmp”, “结果.png”, , , 假, 101), 转换到PNG (“原图.bmp”, “结果.png”, 0), 数据 ＝ 读入文件 (“结果.png”))
+调试输出 (转换到JPG (“不存在.bmp”, “目标.jpg”, 假, 1, 假, 0), 转换到JPG (“不存在.bmp”, “目标.jpg”, 真, 100, 真, 100), 转换到PNG (“不存在.bmp”, “目标.png”, 24))
+状态 ＝ 转换到JPG (“原图.bmp”, “默认.jpg”)
+调试输出 (状态 ＝ 1 或 状态 ＝ -4, 状态 ＝ 转换到JPG (“原图.bmp”, “显式.jpg”, 假, 75, 真, 0), 读入文件 (“默认.jpg”) ＝ 读入文件 (“显式.jpg”))
+状态 ＝ 转换到TIF (“原图.bmp”, “默认.tif”)
+.如果 (状态 ＝ 1)
+    调试输出 (转换到BMP (“默认.tif”, “默认.bmp”) ＝ 1 且 图.载入文件 (“默认.bmp”), 图.取某点颜色 (0, 0) ＝ 255)
+.否则
+    调试输出 (状态 ＝ -4, 取字节集长度 (读入文件 (“默认.tif”)) ＝ 0)
+.如果结束
 状态 ＝ 转换到JPG (“原图.bmp”, “结果.jpg”, 真, 90, 真, 30)
 .如果 (状态 ＝ 1)
     调试输出 (取字节集左边 (读入文件 (“结果.jpg”), 2) ＝ {255,216}, 转换到BMP (“结果.jpg”, “还原.bmp”) ＝ 1)
@@ -58,7 +92,28 @@ void imageconvertTests() {
 调试输出 (转换到BMP (“相片.pcd”, “相片.bmp”), 图.载入文件 (“相片.bmp”), 图.取宽度 (), 图.取高度 (), 图.取某点颜色 (767, 511))
 返回 (0))ecc",
         "真 1\n真 真\n1 1 1 1\n真 真\n真 真\n真 真\n真 24 255 16711680 16777215\n"
-        "1 1 1\n真\n真\n真\n1 1\n真 真\n-7 真 -1\n-7 -7 -4\n-3 真\n真 真\n真 真\n"
+        "1 1 1\n真\n真\n真\n1 1\n真 真\n-7 真 -1\n-7 -7 -4\n-3 真\n-7 -7 -7 真\n-1 -1 -1\n真 真 真\n真 真\n真 真\n真 真\n"
         "1 真 3 65280\n1 真 255 65280\n1 真 255 16711680\n1 真 768 512 8947848\n");
+    // Exercise the shared primitive directly. The legacy library exposes only
+    // the ten converters and must never need an ePlatform reference to run.
+    auto p=Project::create("图像转码参数",false);
+    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+.支持库 BmpOperate
+.支持库 ePlatform
+.程序集 主程序
+.子程序 _启动子程序, 整数型
+.局部变量 图, 位图
+.局部变量 原图, 字节集
+图.创建 (3, 2, 24, 0)
+图.置某点颜色 (0, 0, 255)
+原图 ＝ 图.取位图数据 ()
+写到文件 (“测试.bmp”, 原图)
+调试输出 (平台图像文件转码 (“测试.bmp”, “测试.bmp”, “P6”, 真, 0, 假, 0), 平台图像文件转码 (“测试.bmp”, “测试.bmp”, “P4”, 假, 0, 假, 0))
+调试输出 (平台图像文件转码 (“测试.bmp”, “测试.bmp”, “JPEG”, 假, 0, 假, 0), 平台图像文件转码 (“测试.bmp”, “测试.bmp”, “JPEG”, 假, 75, 真, 101))
+调试输出 (平台图像文件转码 (“测试.bmp”, “测试.bmp”, “PCX”, 假, 0, 真, 0), 平台图像文件转码 (“测试.bmp”, “测试.bmp”, “TIFF”, 真, 0, 假, 1), 读入文件 (“测试.bmp”) ＝ 原图)
+调试输出 (平台图像文件转码 (“测试.bmp”, “测试.bmp”, “P6”, 假, 0, 假, 0), 取字节集左边 (读入文件 (“测试.bmp”), 14) ＝ {80,54,10,51,32,50,10,50,53,53,10,255,0,0})
+返回 (0)
+)ecc";
+    expectNative(p,"-7 -7\n-7 -7\n-7 -7 真\n1 真\n");
 }
 } // namespace e::test

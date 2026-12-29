@@ -74,7 +74,7 @@ Library commobjLibrary();
 Library bitmapLibrary();
 void addZipPlatform(Catalog &c);
 Library consoleLibrary();
-Library imageconvertLibrary();
+void addImageConvertPlatform(Catalog &c);
 Library platformLibrary();
 Library edbLibrary();
 Library ipcLibrary();

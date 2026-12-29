@@ -10,16 +10,16 @@
 
 using namespace e::rt;
 namespace {
-enum class Format {Jpg,Bmp,Tif,Png,Ppm,Pgm,Pbm,Pcx,Pic,Sgi};
+enum class Format {Jpg,Bmp,Tif,Png,Pnm,Pcx,Pic,Sgi};
 enum Status : i32 {
     Ok=1,Unknown=0,Missing=-1,ReadMemory=-2,Unsupported=-3,WriteError=-4,WriteMemory=-6,Invalid=-7
 };
 struct Options {
     Format format;
+    int pnm=0;
     bool gray=false;
-    bool binary=true;
-    int quality=75;
-    bool optimize=true;
+    int quality=0;
+    bool optimize=false;
     int smooth=0;
 };
 
@@ -270,9 +270,8 @@ QImage soften(const QImage &image,int amount) {
 }
 bool write(QIODevice &device,const QByteArray &data) {return device.write(data)==data.size();}
 
-bool writePnm(QIODevice &device,const QImage &image,Options options) {
-    bool color=options.format==Format::Ppm,mono=options.format==Format::Pbm;
-    int variant=mono?1:(color?3:2)+(options.binary?3:0);
+bool writePnm(QIODevice &device,const QImage &image,int variant) {
+    bool color=variant==3 || variant==6,mono=variant==1;
     int w=image.width(),h=image.height();
     if (!write(device,"P"+QByteArray::number(variant)+"\n"+QByteArray::number(w)+" "+
                QByteArray::number(h)+(mono?"\n":"\n255\n"))) return false;
@@ -391,8 +390,8 @@ Status convert(Object *source,Object *destination,Options options) {
         if (!output.open(QIODevice::WriteOnly)) return WriteError;
         bool ok=false;
         switch (options.format) {
-        case Format::Ppm: case Format::Pgm: case Format::Pbm:
-            ok=writePnm(output,image,options);
+        case Format::Pnm:
+            ok=writePnm(output,image,options.pnm);
             break;
         case Format::Pcx: ok=writePcx(output,image);break;
         case Format::Pic: ok=writePic(output,image);break;
@@ -416,25 +415,25 @@ Status convert(Object *source,Object *destination,Options options) {
 }
 } // namespace
 
-extern "C" {
-i32 e_image_jpg(Object *source,Object *target,i32 gray,i32 quality,i32 optimize,i32 smooth) {
-    if (quality<1 || quality>100 || smooth<0 || smooth>100) return Invalid;
-    return convert(source,target,{Format::Jpg,bool(gray),true,quality,bool(optimize),smooth});
+extern "C" i32 e_image_convert(Object *source,Object *target,Object *format,i32 gray,i32 quality,
+                                i32 optimize,i32 smooth) {
+    // ePlatform can be called directly. In particular RGB encoders must never
+    // receive a one-byte-per-pixel scanline via an invalid gray flag.
+    if (bytes(format).size()>4) return Invalid;
+    const auto name=str(format);
+    if (name=="JPEG") {
+        if (quality<1 || quality>100 || smooth<0 || smooth>100) return Invalid;
+        return convert(source,target,{Format::Jpg,0,bool(gray),quality,bool(optimize),smooth});
+    }
+    if (quality || optimize || smooth) return Invalid;
+    if (name=="TIFF") return convert(source,target,{Format::Tif,0,bool(gray)});
+    if (gray) return Invalid;
+    if (name=="BMP") return convert(source,target,{Format::Bmp});
+    if (name=="PNG") return convert(source,target,{Format::Png});
+    if (name=="PCX") return convert(source,target,{Format::Pcx});
+    if (name=="PIC") return convert(source,target,{Format::Pic});
+    if (name=="SGI") return convert(source,target,{Format::Sgi});
+    if (name=="P1" || name=="P2" || name=="P3" || name=="P5" || name=="P6")
+        return convert(source,target,{Format::Pnm,name.at(1).digitValue()});
+    return Invalid;
 }
-i32 e_image_bmp(Object *source,Object *target) {return convert(source,target,{Format::Bmp});}
-i32 e_image_tif(Object *source,Object *target,i32 gray) {return convert(source,target,{Format::Tif,bool(gray)});}
-i32 e_image_png(Object *source,Object *target,i32 bits) {
-    if (bits!=24) return Invalid;
-    return convert(source,target,{Format::Png});
-}
-i32 e_image_ppm(Object *source,Object *target,i32 binary) {
-    return convert(source,target,{Format::Ppm,false,bool(binary)});
-}
-i32 e_image_pgm(Object *source,Object *target,i32 binary) {
-    return convert(source,target,{Format::Pgm,false,bool(binary)});
-}
-i32 e_image_pbm(Object *source,Object *target) {return convert(source,target,{Format::Pbm});}
-i32 e_image_pcx(Object *source,Object *target) {return convert(source,target,{Format::Pcx});}
-i32 e_image_pic(Object *source,Object *target) {return convert(source,target,{Format::Pic});}
-i32 e_image_sgi(Object *source,Object *target) {return convert(source,target,{Format::Sgi});}
-} // extern "C"

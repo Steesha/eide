@@ -264,7 +264,7 @@ target_compile_definitions(efront PRIVATE
 # Build support libraries from their public Easy Language sources. This
 # compiler emits an object without needing a runtime archive to link it.
 set(ecc_source_ports
-    btdownload cncnv downlib eAPI eCompress EdirectX edroptarget eExcel2000 eMMedia ePPT2000 ESpeechEngine ewizard
+    btdownload cncnv downlib eAPI eCompress EdirectX edroptarget eExcel2000 eImgConverter eMMedia ePPT2000 ESpeechEngine ewizard
     eWord2000 Exmlrpc iconv internet isapi Javalib ogrelib OPenGL PhoneCortrol pop3 shellEx sock WNet
     xplib
 )

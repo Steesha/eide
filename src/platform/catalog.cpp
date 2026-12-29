@@ -61,6 +61,7 @@ Library platformLibrary() {
     addMidiPlatform(c);
     addMixerPlatform(c);
     addZipPlatform(c);
+    addImageConvertPlatform(c);
     return c;
 }
 } // namespace e::catalog
