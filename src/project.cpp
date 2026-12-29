@@ -209,6 +209,12 @@ Project Project::create(const Str &name, bool window) {
     p.add("支持库","支持库/krnln.elib",dump({{"名称","krnln"},{"说明","系统核心支持库"},{"标识","d09f2340818511d396f6aaf844c7e325"},{"版本","5.7"}}));
     return p;
 }
+Project Project::createModule(const Str &name) {
+    auto p=create(name,false);
+    p.index["类型"]="易模块";
+    p.files[p.paths("源码").first()]=".版本 2\n.程序集 程序集1\n.子程序 示例命令, 整数型, 公开\n返回 (1)\n";
+    return p;
+}
 Str Stats::summary() const {
     auto result=Str("%1 个程序集，%2 个子程序，%3 个窗口，%4 个组件，%5 项资源，%6 行，%7 行未解码，%8 个子程序含兼容数据")
         .arg(units-interfaceUnits).arg(methods-interfaceMethods).arg(windows).arg(controls).arg(resources)

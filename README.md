@@ -49,12 +49,15 @@ macOS 的菜单快捷键以界面显示的 ⌘ 为准。工具菜单里的系统
 
 ```sh
 build/ecc new 我的程序/我的程序.eproj
+build/ecc new 计算/计算.eproj --module
+build/ecc export 计算/计算.eproj 我的程序/计算.ec
+build/ecc add 我的程序/我的程序.eproj 我的程序/计算.ec
 build/ecc import installed/e/lib/krnln/samples/第一个程序.e 导入/第一个程序.eproj
 build/ecc export 导入/第一个程序.eproj 还原.e
 build/ecc verify installed/e --disk
 ```
 
-导出易模块时使用 `.ec` 扩展名。命令行默认保护已有输出文件。转换旧工程时请保留整个工程目录。旧文件中已有的对象编号、窗口私有属性、编辑器段、空白备注位置和不规则指令编码需要工程中的还原信息。导入器保留未知数据，导出器对源码变动重新编码。编译模块若已丢失私有名称，源码用 `_符号_编号` 表示这些引用。仅支持未加密的 CNWTEPRG 容器。
+新建易模块可在 IDE 中选择“易模块”，也可用 `ecc new` 加 `--module`。独立的单份源码可以用 `build/ecc export 计算.ecc 计算.ec` 导出易模块。已有工程按工程类型导出。命令行默认保护已有输出文件。转换旧工程时请保留整个工程目录。旧文件中已有的对象编号、窗口私有属性、编辑器段、空白备注位置和不规则指令编码需要工程中的还原信息。导入器保留未知数据，导出器对源码变动重新编码。编译模块若已丢失私有名称，源码用 `_符号_编号` 表示这些引用。仅支持未加密的 CNWTEPRG 容器。
 
 `verify --disk` 在临时目录写入每个工程，从磁盘重新加载，再脱离原支持库写出二进制并逐字节比较。原安装目录可放在 `installed/e`，也可设置 `ECC_LIB` 指向含 `krnln.fne` 的支持库目录。解析器静态读取 FNE 的 SDK 表，不加载其中的 DLL 代码。安装包、图标和原版示例均不随源码分发。
 

@@ -732,14 +732,11 @@ void Workbench::newProject() {
     layout->addWidget(buttons);
     if(!dialog.exec() || !canClose()) return;
     int type=choices->currentRow();
-    auto p=Project::create(name->text(),type==0);
+    auto p=type==2?Project::createModule(name->text()):Project::create(name->text(),type==0);
     if(type==0) {
         auto f=p.paths("窗口").first();
         auto form=json(p.files[f]);form["组件"]=List{};p.files[f]=dump(form);
         p.files[p.paths("源码").first()]=".版本 2\n.程序集 窗口程序集1\n";
-    } else if(type==2) {
-        p.index["类型"]="易模块";
-        p.files[p.paths("源码").first()]=".版本 2\n.程序集 程序集1\n.子程序 示例命令, 整数型, 公开\n返回 (1)\n";
     }
     setProject(std::move(p),{});
     if(type==0) formView();

@@ -85,6 +85,11 @@ void testProject() {
     p.write(file);
     auto q=Project::read(file);
     test(p.files==q.files && p.index==q.index,"工程读写");
+    auto module=Project::createModule("数学");
+    auto exported=decodeLegacy(encodeLegacy(module,{}),{});
+    test(exported.index["类型"]=="易模块" && exported.paths("窗口").isEmpty() &&
+         Source::parse(exported).units.first().methods.first().head.fields.value(2)=="公开",
+         "新建易模块工程应有可直接导出的公开命令");
     reject([&]{p.write(file);},"工程已存在");
     auto f=p.paths("源码").first();
     p.files[f]+="' 修改\n";

@@ -80,7 +80,7 @@ int verify(const Str &path,bool disk) {
 }
 void usage() {
     out<<Str("易语言工具链 · ECC\n")
-       <<Str("  ecc new     <工程.eproj> [--console]\n")
+       <<Str("  ecc new     <工程.eproj> [--console|--module]\n")
        <<Str("  ecc import  <程序.e|模块.ec> <工程.eproj>\n")
        <<Str("  ecc export  <工程.eproj|源码.ecc> <程序.e|模块.ec>\n")
        <<Str("  ecc inspect <工程或源码>\n")
@@ -138,7 +138,10 @@ int run(QStringList args) {
         return 0;
     }
     if(cmd=="new") {
-        auto p=Project::create(QFileInfo(path).completeBaseName(),dest!="--console");
+        require(args.size()<=4 && (dest.isEmpty() || dest=="--console" || dest=="--module"),
+                "新建工程可选择 --console 或 --module");
+        auto name=QFileInfo(path).completeBaseName();
+        auto p=dest=="--module"?Project::createModule(name):Project::create(name,dest!="--console");
         p.write(path);
         out<<Str("已创建 ")<<path<<Qt::endl;
         return 0;
@@ -240,6 +243,8 @@ int run(QStringList args) {
         p.write(dest);
         out<<stats.summary()<<Str("\n已生成 ")<<dest<<Qt::endl;
     } else if(cmd=="export") {
+        if(path.endsWith(".ecc",Qt::CaseInsensitive) && dest.endsWith(".ec",Qt::CaseInsensitive))
+            p.index["类型"]="易模块";
         auto ext=p.index["类型"]=="易模块"?".ec":".e";
         require(dest.endsWith(ext,Qt::CaseInsensitive),Str("目标文件扩展名必须为 ")+ext);
         require(!QFileInfo::exists(dest),"输出文件已存在 "+dest);
