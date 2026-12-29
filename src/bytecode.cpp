@@ -1,4 +1,5 @@
 #include "bytecode.hpp"
+#include "preprocessor.hpp"
 #include <QDateTime>
 #include <QRegularExpression>
 #include <charconv>
@@ -672,6 +673,7 @@ struct Encoder {
     Bytes &b=code.data;
     struct Block { int type,offset,cmd; bool mid=false; };
     QVector<Block> stack;
+    const Line *current=nullptr;
     explicit Encoder(const Symbols &symbols):s(symbols){}
     int padding=0;
     Bytes noteBytes(const Str &note) const {
@@ -817,6 +819,18 @@ struct Encoder {
                     fail("不能访问未公开的方法 "+x.text);
             }
         }
+        if(op==0x21 && lib==0 && index==685 && object.empty() && s.conditionalProject) {
+            // Resolve the command first: an identically named user method
+            // must remain a call. The Windows IDE does not know our #defines.
+            require(current && x.args.size()==2,"条件宏是否存在需要一个文本常量");
+            const auto &arg=x.args.at(1);
+            auto id=arg.kind==Expr::Constant?constantId(arg.text):0;
+            require(arg.kind==Expr::String || s.textConstants.contains(id),"条件宏是否存在需要文本常量");
+            auto name=id?s.textConstants.value(id):arg.text;
+            auto value=macroDefined(*s.conditionalProject,current->file,current->number,name,MacroTarget::legacy());
+            b+=encodeLiteral({Expr::Boolean,value?"真":"假"});
+            return;
+        }
         if(lib==-2 || lib==-3) mark(code.methods);
         if(!object.empty()) mark(code.vars);
         b+=char(op)+dword(index)+word(quint16(lib))+word(flags)+dword(0)+(op==0x21?comment(note):noteBytes(note));
@@ -926,6 +940,7 @@ Code Code::encode(const QVector<Line> &lines,const Symbols &symbols,const List &
             require(enc.padding>=0 && total<=64*1024*1024,"原备注占位长度无效");
         }
         const int offset=enc.code.data.size();
+        enc.current=&line;
         try {enc.statement(line,flags);}
         catch(const Error &err) {
             if(err.message.startsWith(line.location()+" ")) throw;

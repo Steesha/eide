@@ -111,6 +111,10 @@ struct Generator {
     QStringList sourceLibraries;
     QMap<Str,Str> linkedPorts;
     QMap<T,NativeType> nativeTypes;
+    // SDK library 1 is always krnln. Other IDs belong to this linked program.
+    Id nextLibraryId=2;
+    QMap<T,Id> runtimeTypes;
+    QMap<Str,Id> runtimeWidgets;
     QMap<Str,QJsonValue> libraryConstants,exactConstants;
     void importEnums(const Library &lib);
     QMap<Str,Str> unported;
@@ -145,6 +149,8 @@ struct Generator {
     explicit Generator(const Project &p):project(p),source(Source::parse(p)){}
     T resolve(const Str &name,bool result=false) const;
     Str typeName(T t) const;
+    V dataType(V value);
+    Str programName(int kind) const;
     Type *type(T t);
     Constant *zero(T t);
     Value *str(const Str &s);

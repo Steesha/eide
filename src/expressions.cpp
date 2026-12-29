@@ -1,5 +1,7 @@
 #include "frontend.hpp"
 #include "libs/dates.hpp"
+#include "preprocessor.hpp"
+#include <llvm/IR/Intrinsics.h>
 #include <QDateTime>
 #include <cmath>
 #include <limits>
@@ -287,6 +289,62 @@ V Generator::readBinary(const QVector<Expr> &args) {
     }
     return {result,b.CreateTruncOrBitCast(raw,type(result))};
 }
+V Generator::dataType(V value) {
+    require(value.t!=Void && value.t!=Array,"取运行时数据类型需要一个值或数组成员");
+    if(value.t==Dynamic) {
+        auto tag=runtime("e_value_kind",type(Int),{value.v});
+        Value *result=zero(Int);
+        for(unsigned t=Byte;t<=Binary;++t)
+            result=b.CreateSelect(b.CreateICmpEQ(tag,b.getInt32(t)),b.getInt32(basicId(typeName(T(t)))),result);
+        return {Int,result};
+    }
+    if(value.t==Widget) {
+        static const auto core=Library::load({},"krnln");
+        auto id=runtimeWidgets.value(value.widget);
+        auto i=core.types.indexOf(value.widget);
+        if(i>=0) id=0x10001+Id(i);
+        require(id,"缺少组件类型号 "+value.widget);
+        return {Int,b.getInt32(id)};
+    }
+    if(value.t<Native) return {Int,b.getInt32(basicId(typeName(value.t)))};
+    if(!runtimeTypes.contains(value.t)) {
+        auto &item=aggregates[value.t];
+        auto layout=project.index.value("原格式").toObject();
+        auto key=item.isClass?"程序集":"数据类型";
+        const Id kind=item.isClass?0x49000000:0x41000000;
+        // Reserve the original record numbers before assigning IDs to
+        // declarations added after import, even if their use comes first.
+        QSet<Id> taken;
+        Id found=0;
+        for(auto entry:layout.value(key).toArray()) {
+            auto info=entry.toObject();
+            auto raw=info.value("编号").toDouble();
+            if(raw<kind || raw>=kind+0x1000000u) continue;
+            auto id=Id(raw);
+            taken.insert(id);
+            if(info.value("名称").toString().compare(item.name,Qt::CaseInsensitive)==0) found=id;
+        }
+        if(!found || runtimeTypes.values().contains(found)) {
+            found=kind|0x10001;
+            while(taken.contains(found) || runtimeTypes.values().contains(found)) ++found;
+        }
+        runtimeTypes[value.t]=found;
+    }
+    return {Int,b.getInt32(runtimeTypes.value(value.t))};
+}
+Str Generator::programName(int kind) const {
+    switch(kind) {
+    case 1:return proc && proc->method?proc->method->name():Str{};
+    case 2:
+        if(proc) for(const auto &unit:source.units)
+            if(key(unit.name())==proc->unit) return unit.name();
+        return {};
+    case 3:return QDir::toNativeSeparators(project.entryPath);
+    case 4:return project.entryPath.isEmpty()?project.index.value("名称").toString():QFileInfo(project.entryPath).completeBaseName();
+    case 6:return project.index.value("名称").toString();
+    default:return {};
+    }
+}
 V Generator::builtin(const Expr &call) {
     Str name=call.text;
     auto args=call.args.mid(1);
@@ -330,6 +388,23 @@ V Generator::builtin(const Expr &call) {
     auto n=[&](int i,int def=0){return exists(i)?convert(arg(i),Int).v:integer(def).v;};
     auto s=[&](int i)->Value* {return exists(i)?toText(arg(i)).v:zero(Text);};
     auto real=[&](int i){return convert(arg(i),Real).v;};
+    auto constantText=[&](int i) {
+        QSet<Str> seen;
+        auto value=args.value(i);
+        while(value.kind==Expr::Constant) {
+            auto id=key(value.text);
+            require(!seen.contains(id),"常量循环引用 "+value.text);
+            seen.insert(id);
+            if(!constants.contains(id)) {
+                auto data=exactConstants.value(value.text,libraryConstants.value(id));
+                if(data.isString()) return data.toString();
+                break;
+            }
+            value=constants.value(id);
+        }
+        require(value.kind==Expr::String && !project.paths("资源").contains(value.text),name+" 需要文本常量");
+        return value.text;
+    };
     if(name=="载入易包文件" || name=="载入易包数据" || name=="卸载易包" || name=="易包是否被载入")
         fail(name+" 不支持原版 .epk 易包，文件含 x86 机器码，请提供可重新编译的易语言源码");
     if(name=="复制易包常量") {
@@ -503,6 +578,32 @@ V Generator::builtin(const Expr &call) {
     if(name=="是否为调试版") {
         arity(0,0);
         return {Bool,b.getInt1(debug)};
+    }
+    if(name=="取系统语言") {
+        arity(0,0);
+        return {Int,runtime("e_system_language",type(Int))};
+    }
+    if(name=="取核心库版本") {
+        arity(0,0);
+        static const auto core=Library::load({},"krnln");
+        auto version=Str("%1.%2").arg(core.major).arg(core.minor).toDouble();
+        return {Real,ConstantFP::get(type(Real),version)};
+    }
+    if(name=="取运行时数据类型") {
+        arity(1,1);
+        return dataType(args[0].kind==Expr::Array?binaryLiteral(args[0]):arg(0));
+    }
+    if(name=="取程序名称") {
+        arity(1,1);
+        auto kind=dyn_cast<ConstantInt>(convert(arg(0),Int).v);
+        require(kind,"取程序名称需要整数常量");
+        return literal(programName(int(kind->getSExtValue())).toUtf8());
+    }
+    if(name=="条件宏是否存在") {
+        arity(1,1);
+        auto macro=constantText(0);
+        require(statement,"无法确定条件宏的位置");
+        return boolean(macroDefined(project,statement->file,statement->number,macro,MacroTarget::host()));
     }
     if(name=="取数据类型尺寸") {
         arity(1,1);
@@ -728,6 +829,35 @@ V Generator::builtin(const Expr &call) {
         return {};
     }
     if(name=="取反") {arity(1,1);return {Bool,b.CreateNot(convert(arg(0),Bool).v)};}
+    if(name=="左移" || name=="右移") {
+        arity(2,2);
+        auto value=convert(arg(0),Int).v;
+        // x86 的 32 位移位计数仅取低五位。LLVM 越界移位会得到 poison。
+        auto count=b.CreateAnd(convert(arg(1),Int).v,b.getInt32(31));
+        return {Int,name=="左移"?b.CreateShl(value,count):b.CreateAShr(value,count)};
+    }
+    if(name=="合并整数" || name=="合并短整数") {
+        arity(2,2);
+        auto width=name=="合并整数"?16:8;
+        auto low=b.CreateAnd(convert(arg(0),Int).v,b.getInt32((1<<width)-1));
+        auto high=b.CreateShl(convert(arg(1),Int).v,width);
+        return convert({Int,b.CreateOr(low,high)},width==16?Int:Short);
+    }
+    if(name=="反转整数字节序") {
+        arity(1,1);
+        return {Int,b.CreateUnaryIntrinsic(Intrinsic::bswap,convert(arg(0),Int).v)};
+    }
+    if(name=="二进制") {
+        arity(1,1);
+        auto bits=constantText(0);
+        require(!bits.isEmpty() && bits.size()<=32,"二进制文本常量需要 1 至 32 位");
+        quint32 value=0;
+        for(QChar bit:bits) {
+            require(bit=='0' || bit=='1',"二进制文本常量只能含 0 和 1");
+            value=(value<<1)|(bit=='1');
+        }
+        return {Int,b.getInt32(value)};
+    }
     if(name=="位取反") {arity(1,1);return {Int,b.CreateNot(n(0))};}
     if(name=="位与" || name=="位或" || name=="位异或") {
         arity(2,1024);
@@ -746,6 +876,20 @@ V Generator::builtin(const Expr &call) {
     if(name=="交换变量") {
         arity(2,2);auto x=arg(0),y=arg(1);
         store(args[0],y);store(args[1],x);
+        return {};
+    }
+    if(name=="强制交换变量") {
+        arity(2,2);
+        auto left=address(args[0]),right=address(args[1]);
+        bool same=left.t==right.t && left.elem==right.elem && left.widget==right.widget;
+        bool plain=storedWidth(left.t) && storedWidth(left.t)==storedWidth(right.t) &&
+                   left.t!=Bool && right.t!=Bool;
+        require(same || plain,"强制交换变量需要相同的对象类型或等宽的数值类型");
+        // 先读两个槽再整体交换所有权。这里不能通过通常的赋值路径复制记录。
+        auto a=b.CreateLoad(type(left.t),left.addr);
+        auto c=b.CreateLoad(type(right.t),right.addr);
+        b.CreateStore(b.CreateBitCast(c,type(left.t)),left.addr);
+        b.CreateStore(b.CreateBitCast(a,type(right.t)),right.addr);
         return {};
     }
     if(name=="到文本") {arity(1,1);return toText(arg(0));}
@@ -769,6 +913,34 @@ V Generator::builtin(const Expr &call) {
     if(name=="置随机数种子") {arity(0,1);runtime("e_seed",type(Void),{n(0)});return {};}
     if(name=="取随机数") {arity(0,2);return {Int,runtime("e_rand",type(Int),{n(0),n(1,INT32_MAX)})};}
     auto blob=[&](int i)->Value* {return exists(i)?binaryLiteral(args[i]).v:zero(Binary);};
+    if(name=="文本到UTF8" || name=="文本到UTF16" || name=="取统一文本") {
+        bool uniform=name=="取统一文本";
+        arity(1,uniform?3:1);
+        auto value=convert(arg(0),Text).v;
+        auto wide=uniform?n(1,1):b.getInt32(name=="文本到UTF16");
+        auto terminated=uniform?n(2,1):wide;
+        return managedCall("e_unicode_bytes",{value,wide,terminated},Binary);
+    }
+    if(name=="取统一文本长度") {
+        arity(1,2);
+        return {Int,runtime("e_unicode_length",type(Int),{convert(arg(0),Text).v,n(1,1)})};
+    }
+    if(name=="UTF8到文本" || name=="UTF16到文本") {
+        arity(1,1);
+        require(exists(0),name+" 需要字节集");
+        return managedCall("e_unicode_text",{blob(0),b.getInt32(name=="UTF16到文本")});
+    }
+    if(name=="取字节集内整数") {
+        arity(2,3);
+        require(exists(0) && exists(1),name+" 需要字节集和偏移");
+        return {Int,runtime("e_byte_integer",type(Int),{blob(0),n(1),n(2)})};
+    }
+    if(name=="置字节集内整数") {
+        arity(3,4);
+        require(exists(0) && exists(1) && exists(2),name+" 需要字节集、偏移和整数");
+        runtime("e_byte_set_integer",type(Void),{blob(0),n(1),n(2),n(3)});
+        return {};
+    }
     if(name=="到字节集") {arity(1,1);return toBinary(arg(0));}
     if(name=="取字节集数据") {arity(2,3);return readBinary(args);}
     if(name=="取字节集左边" || name=="取字节集右边" || name=="取字节集中间") {

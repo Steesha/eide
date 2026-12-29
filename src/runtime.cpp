@@ -277,6 +277,12 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
 } // namespace
 
 extern "C" {
+i32 e_system_language() {
+    const auto locale=QLocale::system();
+    if(locale.language()==QLocale::Japanese) return 4;
+    if(locale.language()!=QLocale::Chinese) return 2;
+    return locale.script()==QLocale::TraditionalChineseScript?3:1;
+}
 i32 e_platform_version(i32 detail) {
 #if defined(Q_OS_WIN)
     if(!detail) return 3;
@@ -1322,6 +1328,23 @@ Object *e_list_selection(const char *name) {
 }
 ComponentValue *e_box(const void *slot,i32 type) {
     return new ComponentValue(typedValue(slot,type));
+}
+i32 e_value_kind(const ComponentValue *value) {
+    namespace ir=e::ir;
+    if(!value) return ir::Void;
+    switch(value->value.userType()) {
+    case QMetaType::UChar:return ir::Byte;
+    case QMetaType::Short:return ir::Short;
+    case QMetaType::Int:case QMetaType::UInt:return ir::Int;
+    case QMetaType::LongLong:case QMetaType::ULongLong:return ir::Long;
+    case QMetaType::Float:return ir::Float;
+    case QMetaType::Double:return ir::Real;
+    case QMetaType::Bool:return ir::Bool;
+    case QMetaType::QDateTime:case QMetaType::QDate:return ir::Date;
+    case QMetaType::QString:return ir::Text;
+    case QMetaType::QByteArray:return ir::Binary;
+    default:return ir::Void;
+    }
 }
 ComponentValue *e_box_record(const Record *record,const char *layout) {
     if(!record || record->fields.size()!=std::strlen(layout)) error("组件参数的记录格式不匹配");

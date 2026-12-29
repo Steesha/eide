@@ -22,6 +22,10 @@ struct Symbols {
     Item retired(Id id,Id type=0) const;
     QVector<Library> libs;
     mutable QSet<Str> used;
+    // For folding source-level macro queries on Win32 export only. An
+    // untouched legacy project has no macro context and retains its calls.
+    const Project *conditionalProject=nullptr;
+    QMap<Id,Str> textConstants;
     Id unit=0, method=0;
 
     Str define(Id id, Str name, Id owner=0, Id type=0);

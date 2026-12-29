@@ -542,10 +542,12 @@ ExpandedSource expandSource(const Str &source,const Str &file,const Json &defini
                 if(command=="define") {
                     macros.define(args);
                     if(editing) output.changes.append({number,args[0].raw,render(args.mid(1)).trimmed(),false});
+                    else output.scope[args[0].raw][number]=true;
                 } else if(command=="undef") {
                     auto name=singleName(args);
                     macros.remove(name);
                     if(editing) output.changes.append({number,name,{},true});
+                    else output.scope[name][number]=false;
                 }
                 else if(command=="error" && !editing) fail("#error "+render(args));
             }
@@ -563,6 +565,13 @@ ExpandedSource expandSource(const Str &source,const Str &file,const Json &defini
     output.text=result.join('\n');
     return output;
 }
+bool macroDefined(const Project &p,const Str &file,int line,const Str &name,const MacroTarget &target) {
+    const auto scope=p.macroScopes.value(file);
+    const auto history=scope.value(name);
+    auto next=history.lowerBound(line);
+    if(next!=history.cbegin()) return (--next).value();
+    return target.builtins().contains(name);
+}
 Project preprocess(const Project &p,const MacroTarget &target,bool compact,QMap<Str,QVector<int>> *originalLines) {
     if(originalLines) originalLines->clear();
     if(!usesMacros(p)) return p;
@@ -572,10 +581,13 @@ Project preprocess(const Project &p,const MacroTarget &target,bool compact,QMap<
     const auto definitions=p.index.value("宏定义");
     result.index.remove("宏定义");
     require(definitions.isUndefined() || definitions.isObject(),"工程的宏定义必须是 JSON 对象");
+    const auto names=definitions.toObject().keys();
     for(const auto &file:p.editableSources()) {
         auto text=utf8(p.files.value(file));
-        if(definitions.toObject().isEmpty() && !hasDirectives(text)) continue;
+        if(names.isEmpty() && !hasDirectives(text)) continue;
         auto expanded=expandSource(text,file,definitions.toObject(),target,compact);
+        for(const auto &name:names) expanded.scope[name][0]=true;
+        result.macroScopes[file]=std::move(expanded.scope);
         result.files[file]=expanded.text.toUtf8();
         if(originalLines && compact) originalLines->insert(file,std::move(expanded.sourceLines));
     }

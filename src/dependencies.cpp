@@ -1444,7 +1444,9 @@ void merge(Project &dest,Project src,const Str &folder,const Str &prefix,List &i
             text+='\n';
         }
         text.chop(1);
-        dest.add("源码",folder+"/"+file,text.toUtf8());
+        auto path=folder+"/"+file;
+        dest.add("源码",path,text.toUtf8());
+        if(src.macroScopes.contains(file)) dest.macroScopes[path]=src.macroScopes.value(file);
     }
     for(auto &file:src.paths("窗口"))
         dest.add("窗口",folder+"/"+file,dump(renamed(json(src.files[file]),names,folder).toObject()));

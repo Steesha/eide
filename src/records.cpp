@@ -121,6 +121,7 @@ void Generator::declareTypes() {
         return t;
     };
     auto font=add(splitLine(".数据类型 字体",1,"系统核心支持库"),false);
+    runtimeTypes[font]=0x10004;
     for(int i=0;i<fontFields.size();++i)
         aggregates[font].members.append(splitLine(".成员 "+fontFields[i]+", "+fontTypes[i],i+2,"系统核心支持库"));
     T current=Void;

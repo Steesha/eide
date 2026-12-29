@@ -985,6 +985,7 @@ void Workbench::setProject(Project p,Str file) {
     p.validate();
     clearProject();
     project=std::move(p);path=std::move(file);projectOpen=true;
+    if(!path.isEmpty()) project.entryPath=QFileInfo(path).absoluteFilePath();
     resetCMake();
     projectActions->setEnabled(true);
     findChild<QAction*>("exportOriginal")->setEnabled(!isSupport(project));
@@ -1119,6 +1120,7 @@ bool Workbench::save(bool choose) {
         } else project.write(target,true);
         if(path!=target) {
             path=target;
+            project.entryPath=QFileInfo(path).absoluteFilePath();
             resetCMake();
             fillLibrary();refreshIndex();
         }

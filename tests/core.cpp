@@ -312,6 +312,113 @@ void testLongIntegers() {
     test(run(restored)==expected && encodeLegacy(restored,{})==raw,"导出 .e 时长整数不经过双精度舍入");
     reject([&]{encodeLiteral(expression("12345678901234567"));},"无法精确保存长整数");
 }
+void testCorePrimitives() {
+    auto p=console(R"ecc(.局部变量 数, 整数型
+.局部变量 浮, 小数型
+.局部变量 列, 字节集
+.局部变量 副, 字节集
+.局部变量 字, 文本型
+.局部变量 另, 文本型
+数 ＝ -8
+调试输出 (左移 (9, 2), 左移 (数, 31), 右移 (数, 1), 右移 (数, 31))
+调试输出 (左移 (1, 32), 左移 (1, 34), 右移 (数, 33), 左移 (1, -1), 右移 (数, -2))
+调试输出 (合并整数 (65537, 2), 合并短整数 (257, 130), 二进制 (“10000001”), 反转整数字节序 (16909060))
+调试输出 (二进制 (#位串), 合并短整数 (-1, -1), 反转整数字节序 (-2147483648))
+调试输出 (取核心库版本 (), 取系统语言 () ≥ 1 且 取系统语言 () ≤ 4)
+调试输出 (取运行时数据类型 (数), 取运行时数据类型 (列), 取运行时数据类型 (真), 取运行时数据类型 (1), 取运行时数据类型 (“文本”))
+调试输出 (取运行时数据类型 (到长整数 (2)), 取运行时数据类型 (到短整数 (2)), 取运行时数据类型 (浮), 取运行时数据类型 ({1, 2}))
+数 ＝ 1065353216
+浮 ＝ -2
+强制交换变量 (数, 浮)
+调试输出 (数, 浮)
+字 ＝ “甲”
+另 ＝ “乙”
+强制交换变量 (字, 另)
+强制交换变量 (另, 另)
+调试输出 (字, 另)
+调试输出 (文本到UTF8 (“中A”) ＝ {228,184,173,65}, 文本到UTF16 (“中A”) ＝ {45,78,65,0,0,0}, 取字节集长度 (文本到UTF8 (“”)), 文本到UTF16 (“”) ＝ {0,0})
+调试输出 (取统一文本 (“中A”) ＝ 文本到UTF16 (“中A”), 取统一文本 (“中A”, 真, 假) ＝ {45,78,65,0}, 取统一文本 (“中A”, 假) ＝ {228,184,173,65,0})
+调试输出 (取统一文本 (“中A”, 假, 假) ＝ 文本到UTF8 (“中A”), 取统一文本长度 (“中A”), 取统一文本长度 (“中A”, 真), 取统一文本长度 (“中A”, 假))
+调试输出 (UTF8到文本 ({228,184,173,65,0,66,0}), UTF16到文本 ({45,78,65,0,0,0,66,0}), UTF16到文本 ({45,78,65}), UTF16到文本 ({65}) ＝ “”)
+列 ＝ {1,2,3,4,5,6,7,8}
+副 ＝ 列
+调试输出 (取字节集内整数 (列, 0), 取字节集内整数 (列, 1), 取字节集内整数 (列, 4), 取字节集内整数 (列, 2, 真))
+置字节集内整数 (列, 2, 16909060, 真)
+置字节集内整数 (列, -1, -1)
+置字节集内整数 (列, 2147483647, -1)
+调试输出 (列 ＝ {1,2,1,2,3,4,7,8}, 副 ＝ {1,2,3,4,5,6,7,8}, 取字节集内整数 (列, -1), 取字节集内整数 (列, 5))
+置字节集内整数 (列, 1, -2147483648)
+强制交换变量 (列, 副)
+调试输出 (取字节集内整数 (副, 1), 取字节集内整数 (列, 1))
+返回 (0))ecc");
+    p.add("源码","源码/常量.ecc",".版本 2\n.常量 位串, “11111111111111111111111111111111”\n");
+    const Str expected="36 0 -4 -1\n1 4 -4 -2147483648 -1\n131073 -32255 129 67305985\n"
+        "-1 -1 128\n5.7 真\n-2147482879 -2147483643 -2147483646 -2147482879 -2147483644\n"
+        "-2147482623 -2147483135 -2147482367 -2147483643\n-1073741824 1\n乙 甲\n"
+        "真 真 0 真\n真 真 真\n真 2 2 4\n中A 中A 中 真\n67305985 84148994 134678021 50595078\n"
+        "真 真 0 0\n-2147483648 84148994\n";
+    auto actual=run(p);
+    test(actual==expected,"原版移位、类型、Unicode 和字节集偏移\n"+actual);
+    auto raw=encodeLegacy(p,{});
+    auto restored=decodeLegacy(raw,{});
+    test(run(restored)==expected && encodeLegacy(restored,{})==raw,"新增核心库命令无损往返");
+    auto extra=console(R"ecc(.局部变量 变值, 通用型
+变值 ＝ 到字节 (2)
+调试输出 (取运行时数据类型 (变值))
+变值 ＝ 到小数 (2)
+调试输出 (取运行时数据类型 (变值))
+变值 ＝ “示例”
+调试输出 (取运行时数据类型 (变值))
+调试输出 (取统一文本长度 (“𠀀”), 取统一文本长度 (“𠀀”, 假), 文本到UTF16 (“𠀀”) ＝ {64,216,0,220,0,0}, UTF16到文本 (文本到UTF16 (“𠀀”)) ＝ “𠀀”)
+返回 (0))ecc");
+    test(run(extra)=="-2147483391\n-2147482367\n-2147483644\n2 4 真 真\n","通用型保留装箱位宽，UTF-16 保留代理对");
+    for(auto bad:QStringList{"","111111111111111111111111111111111","1 01","2"})
+        reject([&]{compile(console("返回 (二进制 ("+quote(bad)+"))"),Output::Check);},"二进制文本常量");
+    reject([&]{compile(console(".局部变量 文, 文本型\n返回 (二进制 (文))"),Output::Check);},"需要文本常量");
+    reject([&]{compile(console(".局部变量 甲, 整数型\n.局部变量 乙, 长整数型\n强制交换变量 (甲, 乙)\n返回 (0)"),Output::Check);},"等宽");
+    reject([&]{compile(console(".局部变量 甲, 文本型\n.局部变量 乙, 长整数型\n强制交换变量 (甲, 乙)\n返回 (0)"),Output::Check);},"等宽");
+}
+void testCompileTimeValues() {
+    auto p=console(R"ecc(调试输出 (条件宏是否存在 (“工程宏”), 条件宏是否存在 (“本地”), 条件宏是否存在 (#平台名))
+#定义 本地 0
+#ifdef 未定义
+#undef 本地
+#endif
+调试输出 (条件宏是否存在 (“本地”), 条件宏是否存在 (“工程宏”))
+#undef 工程宏
+#undef 本地
+调试输出 (条件宏是否存在 (“本地”), 条件宏是否存在 (“工程宏”))
+辅助 ()
+返回 (0))ecc");
+    p.index["宏定义"]=Json{{"工程宏",false}};
+    p.add("源码","源码/辅助.ecc",R"ecc(.版本 2
+.程序集 辅助集
+.子程序 辅助
+调试输出 (条件宏是否存在 (“工程宏”), 条件宏是否存在 (“本地”))
+)ecc");
+    p.add("源码","源码/常量.ecc",".版本 2\n.常量 平台名, “WIN32”\n");
+    auto expected=Str("真 假 %1\n真 真\n假 假\n真 假\n");
+    test(run(p)==expected.arg(MacroTarget::host().builtins().contains("WIN32")?"真":"假"),"条件宏按当前文件和行查询");
+    auto raw=encodeLegacy(p,{});
+    auto restored=decodeLegacy(raw,{});
+    test(run(restored)==expected.arg("真") && encodeLegacy(restored,{})==raw,"导出时按 Windows x86 折叠条件宏查询");
+    auto names=console(R"ecc(.局部变量 记录, 资料
+调试输出 (取程序名称 (1), 取程序名称 (2), 取程序名称 (3), 取程序名称 (4), 取程序名称 (6))
+调试输出 (取运行时数据类型 (记录))
+返回 (0))ecc");
+    names.files[names.paths("源码").first()].replace("主程序","Main程序集");
+    names.add("源码","源码/记录.ecc",".版本 2\n.数据类型 资料\n.成员 号码, 整数型\n");
+    BuildDirectory dir;
+    auto file=dir.filePath("独立文件.eproj");
+    auto project=decodeLegacy(encodeLegacy(names,{}),{});
+    auto id=project.index.value("原格式").toObject().value("数据类型").toArray().first().toObject().value("编号").toDouble();
+    project.index["名称"]="程序标题";
+    project.write(file,true);
+    auto reopened=Project::read(file);
+    test(!readFile(file).contains(dir.path().toUtf8()) && run(reopened)==
+         "_启动子程序 Main程序集 "+QDir::toNativeSeparators(file)+" 独立文件 程序标题\n"+Str::number(Id(id))+"\n",
+         "取程序名称、导入的数据类型编号与路径不持久化");
+}
 void testCode() {
     auto p=console(R"ecc(.局部变量 计数，整数型
 .局部变量 文本, 文本型
@@ -2497,7 +2604,7 @@ int main(int argc,char **argv) {
     try {
         testEnglishNames();testWizardSdk();testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();testModuleInterfaces();testNewModuleExports();logOut<<Str("工程读写与校验通过")<<Qt::endl;
-        testMacros();testArchitectureGuards();testInheritedNames();testLongIntegers();testCode();testTypes();testBuildTypes();testPackageConstants();logOut<<Str("原生编译与运行通过")<<Qt::endl;
+        testMacros();testArchitectureGuards();testInheritedNames();testLongIntegers();testCorePrimitives();testCompileTimeValues();testCode();testTypes();testBuildTypes();testPackageConstants();logOut<<Str("原生编译与运行通过")<<Qt::endl;
         testEditBoxes();testPreferences();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testAdjacentLibrary();testDependencies();testLegacyLocations();testVariableExtensions();testResourceExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;

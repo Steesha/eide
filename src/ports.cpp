@@ -37,12 +37,15 @@ void Generator::addLibrary(const Library &lib) {
         }
         linkedPorts.insert(id,port.sourceProject);
     }
+    const Id libraryId=core?1:nextLibraryId++;
+    require(libraryId<0x4000,"引用的支持库过多");
     const bool sourcePort=!port.sourceProject.isEmpty();
     if(sourcePort && !sourceLibraries.contains(port.name)) sourceLibraries.append(port.name);
     for(const auto i:port.widgetTypes) {
         auto name=port.types.value(i-1);
         require(!name.isEmpty() && !widgetLibraries.contains(name),"支持库组件名重复 "+name);
         widgetLibraries.insert(name,port);
+        runtimeWidgets[name]=(libraryId<<16)|Id(i);
     }
     QMap<Id,T> types;
     for(auto it=port.nativeTypes.cbegin();it!=port.nativeTypes.cend();++it) {
@@ -51,6 +54,7 @@ void Generator::addLibrary(const Library &lib) {
         require(!name.isEmpty() && !userTypes.contains(qualified),"支持库类型名重复 "+qualified);
         T t=T(Native+nativeTypes.size());
         require(t<Named,"支持库类型数量超限");
+        runtimeTypes[t]=(libraryId<<16)|Id(it.key());
         auto &native=nativeTypes[t];
         native.name=name;
         native.events=port.events.value(it.key());
@@ -75,6 +79,7 @@ void Generator::addLibrary(const Library &lib) {
         require(!name.isEmpty() && !userTypes.contains(qualified) && fields.size()==kinds.size(),
                 "支持库数据类型定义错误 "+qualified);
         auto t=T(Named+aggregates.size());
+        runtimeTypes[t]=(libraryId<<16)|Id(index);
         auto &a=aggregates[t];
         a.name=name;
         a.head=splitLine(".数据类型 "+name,1,lib.name);

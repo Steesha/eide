@@ -23,11 +23,13 @@ struct ExpandedSource {
     QSet<int> inactive;
     QVector<int> sourceLines; // Original line for every emitted compact line.
     QVector<MacroChange> changes;
+    Project::MacroScope scope;
 };
 Str macroValueText(const QJsonValue &value);
 void defineMacro(Json &definitions,const Str &argument);
 bool hasDirectives(const Str &text);
 bool usesMacros(const Project &p);
+bool macroDefined(const Project &p,const Str &file,int line,const Str &name,const MacroTarget &target);
 const QSet<Str> &builtinMacros();
 ExpandedSource expandSource(const Str &source,const Str &file,const Json &definitions,
                             const MacroTarget &target,bool compact=false,bool editing=false);

@@ -51,6 +51,11 @@ struct Project {
     Json index{{"格式", "易工程"}, {"版本", 1}, {"类型", "程序"}};
     QMap<Str, Bytes> files;
     Str root; // Local base directory for external references, never serialized.
+    Str entryPath; // Open document path for 取程序名称 (3/4). Never written to the project.
+    // Active definitions by file, macro name and original line. Project
+    // definitions start at line zero. Like root, this is transient state.
+    using MacroScope=QMap<Str,QMap<int,bool>>;
+    QMap<Str,MacroScope> macroScopes;
 
     void add(const Str &kind, const Str &file, const Bytes &data);
     Str uniquePath(const Str &dir, const Str &stem, const Str &ext) const;

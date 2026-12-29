@@ -10,6 +10,54 @@ void nextIndex(i32 *out,qint64 next,int size) {
 }
 } // namespace
 extern "C" {
+// 原版的文本到 UTF8 没有结束零，文本到 UTF16 和取统一文本默认有。
+// 宽文本固定采用 UTF-16LE，不能取宿主 wchar_t 的宽度或字节序。
+Object *e_unicode_bytes(Object *source,i32 wide,i32 terminated) {
+    if(!wide) {
+        auto result=bytes(source);
+        if(terminated) result.append('\0');
+        return new Text(std::move(result));
+    }
+    auto value=str(source);
+    auto length=qint64(value.size())+(terminated!=0);
+    if(length>256*1024*1024) error("转换后的宽文本过长");
+    QByteArray result(int(length*2),Qt::Uninitialized);
+    if(value.size()) qToLittleEndian<quint16>(value.utf16(),value.size(),result.data());
+    if(terminated) qToLittleEndian<quint16>(0,result.data()+value.size()*2);
+    return new Text(std::move(result));
+}
+i32 e_unicode_length(Object *source,i32 wide) {
+    return wide?str(source).size():bytes(source).size();
+}
+Object *e_unicode_text(Object *source,i32 wide) {
+    auto data=bytes(source);
+    if(!wide) {
+        int end=data.indexOf('\0');
+        return text(QString::fromUtf8(data.constData(),end<0?data.size():end));
+    }
+    // 只读取完整的码元，结束符也必须对齐到两个字节。
+    int size=data.size()/2;
+    QString value(size,Qt::Uninitialized);
+    if(size) qFromLittleEndian<quint16>(data.constData(),size,value.data());
+    int end=value.indexOf(QChar::Null);
+    if(end>=0) value.truncate(end);
+    return text(value);
+}
+// 这两条命令的偏移从零开始，允许未对齐的访问。
+i32 e_byte_integer(Object *source,i32 offset,i32 reverse) {
+    auto data=bytes(source);
+    if(offset<0 || offset>data.size()-4) return 0;
+    auto p=data.constData()+offset;
+    return reverse?qFromBigEndian<i32>(p):qFromLittleEndian<i32>(p);
+}
+void e_byte_set_integer(Object *source,i32 offset,i32 value,i32 reverse) {
+    if(!source) return;
+    auto &data=static_cast<Text*>(source)->data;
+    if(offset<0 || offset>data.size()-4) return;
+    auto p=data.data()+offset;
+    if(reverse) qToBigEndian(value,p);
+    else qToLittleEndian(value,p);
+}
 char *e_byte_slot(Object *o,i32 pos) {
     if(!o || pos<1 || pos>static_cast<Text*>(o)->data.size())
         error(QString("字节集下标 %1 越界，有效范围 1 到 %2").arg(pos).arg(bytes(o).size()));

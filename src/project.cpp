@@ -156,6 +156,7 @@ Project Project::read(const Str &path) {
     p.index = json(readFile(path));
     auto root = QFileInfo(path).absolutePath();
     p.root=root;
+    p.entryPath=QFileInfo(path).absoluteFilePath();
     qint64 size = 0;
     for (auto &k : kinds) {
         for (auto &entry : p.paths(k)) {
@@ -277,6 +278,7 @@ Project open(const Str &path, Stats *stats) {
         Project p;
         p.index["名称"] = QFileInfo(path).completeBaseName();
         p.root=QFileInfo(path).absolutePath();
+        p.entryPath=QFileInfo(path).absoluteFilePath();
         p.add("源码", QFileInfo(path).fileName(), readFile(path));
         p.validate();
         return p;
@@ -284,6 +286,7 @@ Project open(const Str &path, Stats *stats) {
     require(ext=="e" || ext=="ec", "需要 .e、.ec、.eproj 或 .ecc");
     auto project = decodeLegacy(readFile(path),libraryPath(path),stats,{},QFileInfo(path).absolutePath());
     project.index["名称"] = QFileInfo(path).completeBaseName();
+    project.entryPath=QFileInfo(path).absoluteFilePath();
     return project;
 }
 } // namespace e

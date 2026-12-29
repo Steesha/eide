@@ -1150,6 +1150,15 @@ Bytes encodeLegacy(const Project &input,const Str &libDir) {
     Globals globals(src);
     auto header=writeLibraries(st,p,libDir);
     registerDecls(st,src,globals,p,imports);
+    if(!input.index.contains("原格式") || !p.macroScopes.isEmpty()) {
+        st.names.conditionalProject=&p;
+        for(const auto &line:globals.res) {
+            if(line.directive!="常量" || line.fields.value(1).isEmpty()) continue;
+            auto arg=expression(line.fields.at(1));
+            if(arg.kind==Expr::String)
+                st.names.textConstants[st.names.find(line.name(),0,0x18)]=arg.text;
+        }
+    }
     if(module && !st.layout.contains("程序配置")) {
         auto init=st.names.find(p.index["初始化子程序"].toString("_启动子程序"),0,4);
         if(init) header.replace(header.size()-12,4,dword(init));
