@@ -1,0 +1,83 @@
+.版本 2
+.支持库 ePlatform
+
+.程序集 本地MIDI控制
+
+.子程序 MIDI演奏_取设备数量, 整数型, 公开, 刷新本地 MIDI 硬件输出列表。排除网络和其它程序的虚拟设备，无可用设备时返回 0。
+.参数 实例, 平台本地MIDI输出
+返回 (平台MIDI设备数量 (实例))
+
+.子程序 MIDI演奏_取设备名, 文本型, 公开, 设备序号从 0 开始，序号无效时返回空文本。
+.参数 实例, 平台本地MIDI输出
+.参数 设备序号, 整数型
+返回 (平台MIDI设备名称 (实例, 设备序号))
+
+.子程序 MIDI演奏_打开, 逻辑型, 公开, 打开已列出的本地输出设备。设备变化后请重新取得设备数量。
+.参数 实例, 平台本地MIDI输出
+.参数 设备序号, 整数型
+返回 (平台MIDI打开设备 (实例, 设备序号))
+
+.子程序 MIDI演奏_是否打开, 逻辑型, 公开
+.参数 实例, 平台本地MIDI输出
+返回 (平台MIDI是否打开 (实例))
+
+.子程序 MIDI演奏_关闭, 逻辑型, 公开, 仅释放本实例打开的设备及尚未停奏的音符。
+.参数 实例, 平台本地MIDI输出
+返回 (平台MIDI关闭设备 (实例))
+
+.子程序 MIDI演奏_置乐器, 逻辑型, 公开, 乐器序号从 1 开始。通道为 0 到 15，省略时使用通道 0。
+.参数 实例, 平台本地MIDI输出
+.参数 乐器序号, 整数型
+.参数 通道, 整数型, 可空
+.如果真 (乐器序号 ＜ 1 或 乐器序号 ＞ 127)
+    返回 (假)
+.如果真结束
+返回 (平台MIDI选择音色 (实例, 通道, 乐器序号 － 1))
+
+.子程序 MIDI演奏_取乐器序号, 整数型, 公开, 取本实例为该通道设置的乐器序号，初始值为 1。通道无效时返回 0。
+.参数 实例, 平台本地MIDI输出
+.参数 通道, 整数型, 可空
+返回 (平台MIDI当前音色 (实例, 通道) ＋ 1)
+
+.子程序 MIDI演奏_取乐器数量, 整数型, 公开, 沿用原版的 127 项乐器表。
+.参数 实例, 平台本地MIDI输出
+返回 (127)
+
+.子程序 MIDI演奏_取乐器名, 文本型, 公开, 保留原版第 26 项合并的两种吉他名称及其后各项的编号。无效序号返回空文本。
+.参数 实例, 平台本地MIDI输出
+.参数 乐器序号, 整数型
+.局部变量 表, 文本型
+.局部变量 名称, 文本型, , "0"
+.如果真 (乐器序号 ＜ 1 或 乐器序号 ＞ 127)
+    返回 (“”)
+.如果真结束
+表 ＝ “Acoustic Grand Piano|Bright Acoustic Piano|Electric Grand Piano|Honky-tonk Piano|Electric Piano 1|Electric Piano 2|Harpsichord|Clavi”
+表 ＝ 表 ＋ “|Celesta|Glockenspiel|Music Box|Vibraphone|Marimba|Xylophone|Tubular Bells|Dulcimer”
+表 ＝ 表 ＋ “|Drawbar Organ|Percussive Organ|Rock Organ|Church Organ|Reed Organ|Accordion|Harmonica|Tango Accordion”
+表 ＝ 表 ＋ “|Acoustic Guitar (nylon)|Acoustic Guitar (steel)Electric Guitar (jazz)|Electric Guitar (clean)|Electric Guitar (muted)|Overdriven Guitar|Distortion Guitar|Guitar harmonics”
+表 ＝ 表 ＋ “|Acoustic Bass|Electric Bass (finger)|Electric Bass (pick)|Fretless Bass|Slap Bass 1|Slap Bass 2|Synth Bass 1|Synth Bass 2”
+表 ＝ 表 ＋ “|Violin|Viola|Cello|Contrabass|Tremolo Strings|Pizzicato Strings|Orchestral Harp|Timpani”
+表 ＝ 表 ＋ “|String Ensemble 1|String Ensemble 2|SynthStrings 1|SynthStrings 2|Choir Aahs|Voice Oohs|Synth Voice|Orchestra Hit”
+表 ＝ 表 ＋ “|Trumpet|Trombone|Tuba|Muted Trumpet|French Horn|Brass Section|SynthBrass 1|SynthBrass 2”
+表 ＝ 表 ＋ “|Soprano Sax|Alto Sax|Tenor Sax|Baritone Sax|Oboe|English Horn|Bassoon|Clarinet”
+表 ＝ 表 ＋ “|Piccolo|Flute|Recorder|Pan Flute|Blown Bottle|Shakuhachi|Whistle|Ocarina”
+表 ＝ 表 ＋ “|Lead 1 (square)|Lead 2 (sawtooth)|Lead 3 (calliope)|Lead 4 (chiff)|Lead 5 (charang)|Lead 6 (voice)|Lead 7 (fifths)|Lead 8 (bass + lead)”
+表 ＝ 表 ＋ “|Pad 1 (new age)|Pad 2 (warm)|Pad 3 (polysynth)|Pad 4 (choir)|Pad 5 (bowed)|Pad 6 (metallic)|Pad 7 (halo)|Pad 8 (sweep)”
+表 ＝ 表 ＋ “|FX 1 (rain)|FX 2 (soundtrack)|FX 3 (crystal)|FX 4 (atmosphere)|FX 5 (brightness)|FX 6 (goblins)|FX 7 (echoes)|FX 8 (sci-fi)”
+表 ＝ 表 ＋ “|Sitar|Banjo|Shamisen|Koto|Kalimba|Bag pipe|Fiddle|Shanai”
+表 ＝ 表 ＋ “|Tinkle Bell|Agogo|Steel Drums|Woodblock|Taiko Drum|Melodic Tom|Synth Drum|Reverse Cymbal”
+表 ＝ 表 ＋ “|Guitar Fret Noise|Breath Noise|Seashore|Bird Tweet|Telephone Ring|Helicopter|Applause|Gunshot”
+名称 ＝ 分割文本 (表, “|”, )
+返回 (名称 [乐器序号])
+
+.子程序 MIDI演奏_奏, 逻辑型, 公开, 向当前输出设备发送单个音符事件，音符范围为 0 到 127，通道为 0 到 15。
+.参数 实例, 平台本地MIDI输出
+.参数 音符, 字节型
+.参数 通道, 整数型, 可空
+返回 (平台MIDI音符事件 (实例, 通道, 音符, 真))
+
+.子程序 MIDI演奏_停奏, 逻辑型, 公开, 向当前输出设备发送单个停止事件，音符范围为 0 到 127，通道为 0 到 15。
+.参数 实例, 平台本地MIDI输出
+.参数 音符, 字节型
+.参数 通道, 整数型, 可空
+返回 (平台MIDI音符事件 (实例, 通道, 音符, 假))

@@ -1,17 +1,96 @@
 #include "port_test.hpp"
 #include "port_frames.hpp"
+#include "platform/midi.hpp"
 
 namespace e::test {
+namespace {
+void midiTests() {
+    using namespace rt::midi;
+    struct State {
+        QVector<Device> devices{{"本地甲","a",1,0},{"本地乙","b",2,0}};
+        QVector<Event> sent;
+        int closed=0;
+        bool busy=false;
+    } state;
+    struct MemoryPort final:Port {
+        State &state;
+        Device device;
+        MemoryPort(State &s,Device d):state(s),device(std::move(d)){}
+        bool connected() const override {return state.devices.contains(device);}
+        bool send(Event event) override {
+            if(state.busy) return false;
+            state.sent.append(event);
+            return true;
+        }
+        bool close() override {++state.closed;return true;}
+    };
+    {
+        Session session({[&]{return state.devices;},[&](const Device &d)->std::unique_ptr<Port> {
+            return state.devices.contains(d)?std::make_unique<MemoryPort>(state,d):nullptr;
+        }});
+        require(session.count()==2 && session.name(0)=="本地甲" && session.name(2).isEmpty() &&
+                !session.select(-1) && !session.select(2) && session.select(0),"MIDI 内存输出设备选择");
+        require(session.connected() && session.send({Event::Program,15,126}) &&
+                session.program(15)==126 && session.program(0)==0 && state.sent.last().status()==0xcf,
+                "MIDI 独立通道与音色");
+        state.busy=true;
+        require(!session.send({Event::Program,15,2}) && session.program(15)==126,"MIDI 写失败不得提交音色");
+        state.busy=false;
+        require(!session.send({Event::On,0,128}) && !session.send({Event::Off,16,0}) &&
+                !session.send({Event::Program,-1,0}) && state.sent.size()==1,"MIDI 通道和数据范围校验");
+        state.devices[1].key="c";
+        require(!session.select(1) && session.connected() && session.count()==2 && session.select(1) &&
+                session.program(15)==0 && state.closed==1,"MIDI 设备变化后须刷新快照");
+        require(session.send({Event::On,15,127}) && state.sent.last().status()==0x9f,
+                "MIDI 单个内存事件");
+    }
+    require(state.closed==2 && state.sent.size()==3 && state.sent.last().status()==0x8f &&
+            state.sent.last().value==127,"MIDI 析构仅清理本实例的未结束事件");
+    struct NoMidi {
+        QByteArray previous=qgetenv("ECC_DISABLE_MIDI");
+        NoMidi() {require(qputenv("ECC_DISABLE_MIDI","1"),"无法禁用系统 MIDI 输出");}
+        ~NoMidi() {
+            if(previous.isNull()) qunsetenv("ECC_DISABLE_MIDI");
+            else qputenv("ECC_DISABLE_MIDI",previous);
+        }
+    } disable;
+    auto p=Project::create("本地MIDI");
+    auto path=p.paths("窗口").first();
+    auto form=json(p.files[path]);
+    form["组件"]=List{Json{{"名称","输出1"},{"类型","MIDI演奏"},{"宽度",32},{"高度",32}}};
+    p.files[path]=dump(form);
+    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+.支持库 eMMedia
+.程序集 窗口程序集1
+.子程序 __启动窗口_创建完毕
+.局部变量 i, 整数型
+.局部变量 数量, 整数型
+调试输出 (输出1.取设备数量 (), 输出1.取设备名 (0) ＝ “”, 输出1.打开 (0), 输出1.是否打开 (), 输出1.关闭 ())
+调试输出 (输出1.取乐器数量 (), 输出1.取乐器序号 (), 输出1.取乐器序号 (15), 输出1.取乐器序号 (16))
+调试输出 (输出1.取乐器名 (0) ＝ “”, 输出1.取乐器名 (128) ＝ “”, 输出1.取乐器名 (26), 输出1.取乐器名 (127))
+.计次循环首 (输出1.取乐器数量 (), i)
+    .如果真 (输出1.取乐器名 (i) ≠ “”)
+        数量 ＝ 数量 ＋ 1
+    .如果真结束
+.计次循环尾 ()
+调试输出 (数量, 输出1.取乐器名 (1), 输出1.取乐器名 (40), 输出1.取乐器名 (117))
+调试输出 (输出1.置乐器 (0), 输出1.置乐器 (128), 输出1.置乐器 (1, 15), 输出1.奏 (255), 输出1.停奏 (128, 16))
+结束 ()
+)ecc";
+    expectProject(p,"0 真 假 假 真\n127 1 1 0\n真 真 Acoustic Guitar (steel)Electric Guitar (jazz) Gunshot\n"
+                    "127 Acoustic Grand Piano Violin Melodic Tom\n假 假 假 假 假\n");
+}
+} // namespace
 void mmediaTests() {
     const auto api=nativeLibrary("eMMedia");
-    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==24 &&
-            api.nativeTypes.size()==2,"多媒体支持库原生接口数量");
+    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==35 &&
+            api.nativeTypes.size()==3 && api.nativeComponents.contains(3),"多媒体支持库原生接口数量");
     const Str file="installed/e/lib/eMMedia.fne";
     if(QFileInfo::exists(file)) {
         auto sdk=Library::fromFile(file);
         require(api.guid==sdk.guid && api.major==sdk.major && api.minor==sdk.minor &&
                 api.enumOrder==sdk.enumOrder && api.enums==sdk.enums,"多媒体支持库枚举与版本");
-        for(int n:{6,7,8}) require(api.types.value(n-1)==sdk.types.value(n-1) &&
+        for(int n:{3,6,7,8}) require(api.types.value(n-1)==sdk.types.value(n-1) &&
                 api.typeEnglish.value(n-1)==sdk.typeEnglish.value(n-1),"多媒体原版对象 "+sdk.types.value(n-1));
         for(int i:api.nativeSymbols.keys()) {
             auto a=api.signatures.value(i),b=sdk.signatures.value(i);
@@ -21,6 +100,7 @@ void mmediaTests() {
                     "多媒体原版接口 "+sdk.commands.value(i));
         }
     }
+    midiTests();
     auto p=Project::create("eMMedia");
     p.files[p.paths("源码").first()]=Str(R"ecc(.版本 2
 .支持库 eMMedia

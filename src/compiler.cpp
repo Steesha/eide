@@ -670,7 +670,7 @@ Toolchain toolchain(bool debug) {
     kit.libraries<<Str(ECC_QT_NETWORK);
 #ifdef Q_OS_MACOS
     kit.libraries<<"-Wl,-framework,CoreFoundation"<<"-Wl,-framework,Foundation"
-                 <<"-Wl,-framework,AVFoundation"<<"-lobjc";
+                 <<"-Wl,-framework,AVFoundation"<<"-Wl,-framework,CoreMIDI"<<"-lobjc";
 #elif defined(ECC_ICU_I18N)
     kit.libraries<<Str(ECC_ICU_I18N)<<Str(ECC_ICU_CORE);
 #endif
@@ -680,6 +680,9 @@ Toolchain toolchain(bool debug) {
 #ifdef ECC_ESPEAK
     kit.libraries<<Str(ECC_ESPEAK);
 #endif
+#ifdef ECC_ALSA
+    kit.libraries<<Str(ECC_ALSA);
+#endif
 #ifdef ECC_QT_GAMEPAD
     kit.libraries<<Str(ECC_QT_GAMEPAD);
 #endif
@@ -688,7 +691,7 @@ Toolchain toolchain(bool debug) {
 #endif
     kit.libraries<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE);
 #ifdef Q_OS_WIN
-    kit.libraries<<"user32.lib"<<"shell32.lib"<<"ole32.lib"<<"uuid.lib"<<"advapi32.lib"<<"sapi.lib"<<"mpr.lib";
+    kit.libraries<<"user32.lib"<<"shell32.lib"<<"ole32.lib"<<"uuid.lib"<<"advapi32.lib"<<"sapi.lib"<<"mpr.lib"<<"winmm.lib"<<"setupapi.lib";
 #else
     QDir folder=QFileInfo(ECC_QT_CORE).absoluteDir();
 #ifdef Q_OS_MACOS

@@ -76,7 +76,7 @@ add_library(ert STATIC
 # implementation. Extra translation units share the same catalog.
 set(ecc_platform_ports
     geometry desktop xmlrpc graphics surfaces drop capture playback office scene speech mail download
-    transport wizard webform internet torrent phone wnet ui
+    transport wizard webform internet torrent phone wnet ui midi
 )
 foreach(port IN LISTS ecc_platform_ports)
     target_sources(eproject PRIVATE src/platform/${port}_catalog.cpp)
@@ -96,7 +96,7 @@ target_sources(ert PRIVATE
 target_sources(ert PRIVATE src/libs/calc.cpp src/libs/matrix.cpp src/libs/fourier.cpp src/libs/fitting.cpp
                            src/libs/calculus.cpp src/libs/special_math.cpp src/libs/desktop.cpp)
 if(WIN32)
-    target_link_libraries(ert PRIVATE shell32 ole32 uuid advapi32 sapi mpr)
+    target_link_libraries(ert PRIVATE shell32 ole32 uuid advapi32 sapi mpr winmm setupapi)
 endif()
 # Keep the SDK metadata, runtime implementation and integration test for
 # each port together. The runtime alone links to toolkit-specific backends.
@@ -155,7 +155,7 @@ if(APPLE)
     set_property(TARGET ert PROPERTY OBJCXX_STANDARD 17)
     target_sources(ert PRIVATE src/platform/speech_mac.mm)
     set_source_files_properties(src/platform/speech_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    target_link_libraries(ert PRIVATE "-framework CoreFoundation" "-framework Foundation" "-framework AVFoundation" objc)
+    target_link_libraries(ert PRIVATE "-framework CoreFoundation" "-framework Foundation" "-framework AVFoundation" "-framework CoreMIDI" objc)
 elseif(NOT WIN32)
     find_package(Qt5TextToSpeech 5.15 QUIET HINTS "${Qt5_DIR}/../Qt5TextToSpeech")
     if(TARGET Qt5::TextToSpeech)
@@ -170,6 +170,12 @@ elseif(NOT WIN32)
         target_link_libraries(ert PRIVATE "${ECC_ESPEAK_LIBRARY}")
         target_compile_definitions(ert PRIVATE ECC_HAS_ESPEAK=1)
         target_compile_definitions(efront PRIVATE ECC_ESPEAK="${ECC_ESPEAK_LIBRARY}")
+    endif()
+    find_package(ALSA QUIET)
+    if(TARGET ALSA::ALSA)
+        target_link_libraries(ert PRIVATE ALSA::ALSA)
+        target_compile_definitions(ert PRIVATE ECC_HAS_ALSA=1)
+        target_compile_definitions(efront PRIVATE ECC_ALSA="$<TARGET_FILE:ALSA::ALSA>")
     endif()
     find_package(ICU REQUIRED COMPONENTS i18n uc)
     target_link_libraries(ert PRIVATE ICU::i18n ICU::uc)
