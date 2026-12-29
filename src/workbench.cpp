@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "cmake_paths.hpp"
 #include "preprocessor.hpp"
 
 namespace e::ide {
@@ -1048,6 +1049,14 @@ void Workbench::step(bool compileAndRun,bool checkOnly) {
 void Workbench::processOutput() {
     auto bytes=process.readAllStandardOutput();
     auto text=outputDecoder?outputDecoder->toUnicode(bytes):Str::fromUtf8(bytes);
+#ifdef Q_OS_WIN
+    if(!cmake.pendingConfigure.isEmpty()) {
+        cmake.pendingOutput+=text;
+        return;
+    }
+    if(cmake.task!=CMakeTask::Idle && !cmake.configuring)
+        text=cmakeBuildMessages(cmake.pendingOutput,text,process.state()==QProcess::NotRunning);
+#endif
     if(!text.isEmpty()) {
         auto c=log->textCursor();c.movePosition(QTextCursor::End);
         c.insertText(text);

@@ -29,6 +29,8 @@ cmake -S 计算程序 -B build/计算程序 -DEasyLanguage_DIR="$PWD/build" -DCM
 cmake --build build/计算程序 --config Debug --target app
 ```
 
+Windows 使用 Visual Studio 生成器时，应选和 `ecc` 一致的工具链。可以通过 `ecc toolchain --json` 查看 `architecture`。例如在 ARM64 Windows 上使用 x64 版工具，配置新构建目录时加 `-G "Visual Studio 17 2022" -A x64 -T host=x64`。IDE 首次配置时会识别默认生成器。使用 Visual Studio 时，新构建目录按 `ecc` 架构选择平台，已有缓存和用户设定的 `CMAKE_GENERATOR_PLATFORM` 优先。把工程、构建目录和 `ecc` 放在常规开发目录中。Windows 临时目录下的文件可能导致 MSBuild 重复执行自定义编译命令。
+
 在现有 CMake 3.20+ 工程中启用 CXX，设置 `EasyLanguage_DIR` 指向含 `ecc`、运行库和 `EasyLanguageConfig.cmake` 的目录。可按下面的写法直接加入已有工程。单独构建程序时省略模块行和 `MODULES` 即可。
 
 ```cmake

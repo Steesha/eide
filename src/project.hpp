@@ -22,6 +22,7 @@ using Id = quint32;
 
 class BuildDirectory : public QTemporaryDir {
 public:
+    using QTemporaryDir::QTemporaryDir;
     ~BuildDirectory();
 };
 

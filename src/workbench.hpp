@@ -83,6 +83,8 @@ class Workbench:public QMainWindow {
         CMakeTask task=CMakeTask::Idle;
         bool configured=false,configuring=false,explicitTarget=false;
         int outputStart=0;
+        Str pendingOutput;
+        QStringList pendingConfigure;
     } cmake;
     QMenu *cmakeMenu=nullptr;
     QAction *useCMake=nullptr;

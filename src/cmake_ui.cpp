@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "cmake_paths.hpp"
 
 namespace e::ide {
 namespace {
@@ -154,6 +155,20 @@ void Workbench::cmakeStart(CMakeTask task) {
     if(!cmake.generator.isEmpty()) args<<"-G"<<cmake.generator;
     showInfo("正在配置 CMake    "+cmake.source+"\n构建目录    "+cmake.build,true);
     cmake.outputStart=log->document()->characterCount()-1;
+#ifdef Q_OS_WIN
+    if(!QFileInfo::exists(cmake.build+"/CMakeCache.txt") && qEnvironmentVariableIsEmpty("CMAKE_GENERATOR_PLATFORM")) {
+        auto generator=cmake.generator.isEmpty()?qEnvironmentVariable("CMAKE_GENERATOR"):cmake.generator;
+        if(generator.isEmpty()) {
+            // Only probe after the user has requested configuration. Don't
+            // block the UI, run a helper on project open, or pass -A to Ninja.
+            cmake.pendingConfigure=args;
+            cmake.pendingOutput.clear();
+            process.start(cmake.tool,QStringList{"--help"});
+            return;
+        }
+        args<<visualStudioOptions(generator);
+    }
+#endif
     process.start(cmake.tool,args);
 }
 void Workbench::cmakeBuild() {
@@ -177,12 +192,29 @@ void Workbench::cmakeBuild() {
         else if(kind!="module") return reject("只能检查当前工程的易语言目标。");
     }
     QStringList args{"--build",cmake.build,"--config",cmake.config,"--target",target};
+    cmake.pendingOutput.clear();
+#ifdef Q_OS_WIN
+    auto env=QProcessEnvironment::systemEnvironment();
+    env.insert("ECC_IDE_BUILD_MESSAGES","utf8-hex");
+    process.setProcessEnvironment(env);
+#endif
     showInfo(Str(cmake.task==CMakeTask::Check?"正在检查    ":"正在构建    ")+target+"    "+cmake.config,true);
     cmake.outputStart=log->document()->characterCount()-1;
     process.start(cmake.tool,args);
 }
 bool Workbench::cmakeFinished(int result,QProcess::ExitStatus status) {
     auto task=cmake.task;
+    if(!cmake.pendingConfigure.isEmpty()) {
+        auto args=cmake.pendingConfigure;
+        cmake.pendingConfigure.clear();
+        if(!result) args<<visualStudioOptions(cmakeDefaultGenerator(cmake.pendingOutput));
+        cmake.pendingOutput.clear();
+        if(!stopping && status==QProcess::NormalExit) {
+            process.start(cmake.tool,args);
+            return true;
+        }
+    }
+    if(!cmake.configuring) process.setProcessEnvironment(QProcessEnvironment::systemEnvironment());
     bool success=!stopping && !result && status==QProcess::NormalExit;
     if(success && cmake.configuring) {
         auto lines=log->toPlainText().mid(cmake.outputStart).split('\n');
@@ -234,9 +266,9 @@ bool Workbench::cmakeFinished(int result,QProcess::ExitStatus status) {
         for(auto &raw:log->toPlainText().mid(cmake.outputStart).split('\n')) {
             auto line=raw.trimmed();
             if(line.startsWith("ECC_TARGET="))
-                selected=line.startsWith(expected) && QFileInfo(line.mid(expected.size()))==QFileInfo(path);
+                selected=line.startsWith(expected) && QFileInfo(cmakeReportedPath(line.mid(expected.size())))==QFileInfo(path);
             else if(selected && line.startsWith("ECC_RUN=")) {
-                output=line.mid(8);selected=false;
+                output=cmakeReportedPath(line.mid(8));selected=false;
             }
         }
         if(!QFileInfo(output).isFile() || !QFileInfo(output).isExecutable()) {

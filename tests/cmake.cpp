@@ -1,4 +1,4 @@
-#include "project.hpp"
+#include "cmake_paths.hpp"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDirIterator>
@@ -13,7 +13,22 @@ const Str exe=".exe";
 const Str exe;
 #endif
 void integration(const QStringList &args) {
-    BuildDirectory temp;
+    require(cmakeDefaultGenerator("  Ninja = build\r\n* Visual Studio 17 2022 = build\r\n")=="Visual Studio 17 2022" &&
+            visualStudioOptions(cmakeDefaultGenerator("  Visual Studio 17 2022 = build\n* Ninja = build")).isEmpty() &&
+            visualStudioOptions(cmakeDefaultGenerator("unknown")).isEmpty(),"默认生成器只向 Visual Studio 传递平台参数");
+    const Str diagnostic="源码/程序集1.ecc:7  未声明的变量 测试值";
+    auto frame="  ECC_LOG=hex:"+Str::fromLatin1(diagnostic.toUtf8().toHex())+"\r\n";
+    for(int i=0;i<=frame.size();++i) {
+        Str pending;
+        auto result=cmakeBuildMessages(pending,"start\n"+frame.left(i),false);
+        result+=cmakeBuildMessages(pending,frame.mid(i)+"end",true);
+        require(result=="start\n"+diagnostic+"\nend" && pending.isEmpty(),"分块接收中文构建消息");
+    }
+    require(cmakeReportedPath("hex:ef").isEmpty() && cmakeReportedPath("hex:00").isEmpty() &&
+            cmakeReportedPath("hex:61g").isEmpty(),"非法的路径编码");
+    // MSBuild excludes temporary paths from dependency tracking (MSB8029).
+    auto base=args.at(2).startsWith("Visual Studio")?QCoreApplication::applicationDirPath():QDir::tempPath();
+    BuildDirectory temp(QDir(base).filePath("e_cmake_tests-XXXXXX"));
     require(temp.isValid(),"无法创建测试目录");
     auto root=temp.filePath("易语言 CMake");
     auto project=root+"/示例 程序.eproj";
@@ -73,14 +88,16 @@ void integration(const QStringList &args) {
     run(ecc,{"cmake",project},false);
     require(initial==readFile(lists) && !initial.contains(kit.toUtf8()),"CMakeLists.txt 需可移植且不能覆盖");
     auto configure=[&] {
-        run(cmake,{"-S",root,"-B","out","-G",generator,"-DEasyLanguage_DIR="+kit,"-DCMAKE_BUILD_TYPE=Release"});
+        QStringList args{"-S",root,"-B","out","-G",generator,"-DEasyLanguage_DIR="+kit,"-DCMAKE_BUILD_TYPE=Release"};
+        args<<visualStudioOptions(generator);
+        run(cmake,args);
     };
     auto build=[&](Str target="app_ecc_path",Str config="Release",bool success=true) {
         return run(cmake,{"--build","out","--config",config,"--target",target},success);
     };
     auto program=[&](const Str &output,Str name="示例 程序") {
         for(auto &line:output.split('\n')) if(line.trimmed().startsWith("ECC_RUN=")) {
-            auto path=line.trimmed().mid(8);
+            auto path=cmakeReportedPath(line.trimmed().mid(8));
             if(QFileInfo(path).isFile() && QFileInfo(path).fileName()==name+exe) return path;
         }
         fail("无法取得 CMake 产物\n"+output);

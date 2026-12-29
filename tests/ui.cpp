@@ -1417,7 +1417,8 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
     }
 public:
     static void cmakeProject(const Str &generator) {
-        BuildDirectory folder;
+        auto base=(generator.isEmpty() || generator.startsWith("Visual Studio"))?QCoreApplication::applicationDirPath():QDir::tempPath();
+        BuildDirectory folder(QDir(base).filePath("e_ui_tests-XXXXXX"));
         check(folder.isValid(),"CMake 临时目录");
         auto path=folder.filePath("示例 项目/循环求和.eproj");
         auto p=Project::read("examples/循环求和/循环求和.eproj");
@@ -1463,7 +1464,9 @@ public:
         check(w.editor()->textEdit()->textCursor().blockNumber()==5 && w.debugSocket,"CMake Debug 产物命中源文件断点");
         w.runAction->trigger();
         log=finish();
-        check(log.contains("合计为 28") && log.contains("退出码 0"),"从 CMake 启动并继续执行\n"+log);
+        check(log.contains("合计为 28") && log.contains("退出码 0") && !log.contains("ECC_RUN=hex:") &&
+              !log.contains("ECC_LOG=hex:") && log.contains("循环求和.eproj"),
+              "从 CMake 启动并继续执行，输出中显示中文路径而非编码内容\n"+log);
         w.editor()->toggleBreakpoint();
         auto c=w.editor()->textEdit()->document()->find("合计为");
         c.insertText("和是");
@@ -1475,6 +1478,15 @@ public:
         w.checkAction->trigger();log=finish();
         check(log.contains("app_ecc_check") && log.contains("退出码 0") && !log.contains("正在运行") && !w.modified,
               "勾选 CMake 后检查程序应使用目标宏且不启动程序\n"+log);
+
+        c=w.editor()->textEdit()->document()->find("CMAKE_STATUS");
+        c.insertText("未声明的测试值");
+        click("cmakeCheck");log=finish();
+        check(log.contains("CMake 检查失败") && log.contains("程序集1.ecc:") &&
+              log.contains("未声明的变量 未声明的测试值") && !log.contains("正在运行"),
+              "构建失败时保留中文位置和诊断\n"+log);
+        c=w.editor()->textEdit()->document()->find("未声明的测试值");
+        c.insertText("CMAKE_STATUS");
 
         saveFile(file,text+R"cmake(
 easy_add_executable(other PROJECT "循环求和.eproj")

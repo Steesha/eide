@@ -15,6 +15,15 @@ namespace {
 using namespace e;
 QTextStream out(stdout);
 QTextStream err(stderr);
+// A Visual Studio custom build can transcode UTF-8 as the OEM code page
+// before the IDE ever sees it. Only frame messages during an IDE build.
+// In particular the machine-readable inputs and toolchain JSON stay UTF-8.
+bool framedMessages=false;
+void buildMessage(QTextStream &stream,const Str &message) {
+    if(framedMessages) stream<<"ECC_LOG=hex:"<<message.toUtf8().toHex();
+    else stream<<message;
+    stream<<Qt::endl;
+}
 int verify(const Str &path,bool disk) {
     QStringList inputs;
     if(QFileInfo(path).isDir()) {
@@ -250,7 +259,7 @@ int run(const QStringList &args) {
     if(QStringList{"build","run","object","check","ir"}.contains(cmd) &&
        (legacyX86Blocks(p) || !p.index.value("模块").toArray().isEmpty())) {
         auto deps=Dependencies::inspect(p);
-        if(deps.x86Blocks) err<<Str("提醒  ")<<deps.architectureNotice()<<Qt::endl;
+        if(deps.x86Blocks) buildMessage(err,"提醒  "+deps.architectureNotice());
     }
     if(cmd=="preprocess") {
         auto selected=preprocess(p,opt.target,true);
@@ -324,7 +333,7 @@ int run(const QStringList &args) {
         return invalid?1:0;
     } else if(cmd=="check") {
         compile(p,Output::Check);
-        out<<Str("LLVM 校验通过")<<Qt::endl;
+        buildMessage(out,"LLVM 校验通过");
     } else if(cmd=="ir" || cmd=="object" || cmd=="build") {
         if(cmd=="ir" && dest.isEmpty()) out<<Str::fromUtf8(compile(p,Output::IR,opt.debug));
         else {
@@ -332,7 +341,7 @@ int run(const QStringList &args) {
             checkOutput(cmd=="object" && (ext=="o" || ext=="obj"));
             if(cmd=="build") build(p,dest,opt.debug);
             else saveFile(dest,compile(p,cmd=="ir"?Output::IR:Output::Object,opt.debug));
-            out<<Str("已生成 ")<<dest<<Qt::endl;
+            buildMessage(out,"已生成 "+dest);
         }
     } else if(cmd=="run") {
         BuildDirectory temp;
@@ -381,7 +390,7 @@ int run(const QStringList &args) {
         checkOutput(ext==Str(".ec"));
         auto data=encodeLegacy(p,libraryPath(path));
         saveFile(dest,data);
-        out<<Str("已导出 ")<<dest<<Qt::endl;
+        buildMessage(out,"已导出 "+dest);
     } else {usage();return 2;}
     return 0;
 }
@@ -389,6 +398,10 @@ int run(const QStringList &args) {
 int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);
     out.setCodec("UTF-8");err.setCodec("UTF-8");
-    try {return run(app.arguments());}
-    catch(const std::exception &x) {err<<QString::fromUtf8(x.what())<<Qt::endl;return 1;}
+    auto args=app.arguments();
+    auto cmd=args.value(1);
+    framedMessages=(cmd=="check" || cmd=="object" || cmd=="export") &&
+                   qgetenv("ECC_IDE_BUILD_MESSAGES")=="utf8-hex";
+    try {return run(args);}
+    catch(const std::exception &x) {buildMessage(err,QString::fromUtf8(x.what()));return 1;}
 }
