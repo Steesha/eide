@@ -223,12 +223,22 @@ Json ensure(State &st,Json m,int kind) {
 }
 List readVars(State &st,Reader &r,Id owner,const Str &kind) {
     List result;
-    readTable(r,kind,[&](Id identifier,Reader &x){
+    readRecords(r,kind,[&](Id identifier,Reader &x){
+        // Some writers count the length word itself, even for just one
+        // variable in an otherwise regular table. Never read across the
+        // next indexed offset, and preserve this choice per declaration.
+        auto size=x.u32();
+        bool inclusive=size==Id(x.left())+4u;
+        if(!inclusive) {
+            x.check(size);
+            require(size==Id(x.left()),Str("变量长度与索引不符，位置 %1").arg(x.offset()-4));
+        }
         auto tp=x.u32();
         int flags=x.u16(),dims=x.u8();
         QStringList dimensions;
         for(int i=0;i<dims;++i) dimensions<<Str::number(x.u32());
         Json v{{"编号",double(identifier)},{"标志",flags},{"类型",double(tp)}};
+        if(inclusive) v["长度含头"]=true;
         auto name=readName(st,v,x.zero(),owner,tp);
         v["名称"]=name;
         v["数组"]=dimensions.join(",");
@@ -401,10 +411,9 @@ void readResources(State &st,Project &p,Reader &r,Declarations &d) {
         v["名称"]=readName(st,v,x.zero());
         v["备注"]=note(v,x.zero());
         if((n>>24)==0x18) {
-            auto c=x.sub(x.left());
-            const auto &raw=c.data;
-            auto text=literal(c,c.u8());
-            c.done();
+            int start=x.pos;
+            auto text=literal(x,x.u8());
+            auto raw=x.data.mid(start,x.pos-start);
             v["值"]=text;
             try {
                 auto encoded=text.isEmpty()?Bytes("\x16"):encodeLiteral(expression(text));
@@ -415,6 +424,9 @@ void readResources(State &st,Project &p,Reader &r,Declarations &d) {
             v["值"]=quote(path);
             ++st.stats.resources;
         }
+        // An optional trailing word belongs to the record, not to the
+        // literal or asset. Do not leak it into the extracted resource.
+        if(x.left()==4) v["附加数据"]=bin(x.take(4));
         d.resources.append(v);
     });
     st.layout["资源保留"]=bin(r.take(r.left()));
@@ -645,7 +657,7 @@ Bytes writeVars(const QVector<Line> &lines,const List &layout,const State &st) {
         }
         data+=encodedName(j,f.value(0))+'\0'+writeNote(j,f.value(doc))+'\0';
         if(j.contains("附加数据")) data+=bytes(j["附加数据"]);
-        out.append({get(j),data});
+        out.append({get(j),data,j["长度含头"].toBool()});
     }
     return table(out);
 }
@@ -772,6 +784,11 @@ Bytes emitResources(const State &st,const Project &p,const Globals &g) {
             auto path=unfield(f.value(1));
             if(!p.paths("资源").contains(path)) l.error("缺少资源 "+path);
             b+=blob(p.files[path]);
+        }
+        if(j.contains("附加数据")) {
+            auto tail=bytes(j["附加数据"]);
+            require(tail.size()==4,"常量或资源附加字段长度错误");
+            b+=tail;
         }
         records.append({get(j),b});
     }

@@ -593,6 +593,18 @@ public:
         check(!w.modified && w.docs->count()>0,"载入后应有打开的文档");
         auto files=w.project.editableSources();
         if(!files.isEmpty()) check(w.editor()!=nullptr,"程序应在编辑器中打开");
+        auto entry=w.currentFile();
+        for(auto &file:files) {
+            w.activate(file);
+            flush();
+            check(w.editor() && w.currentFile()==file,"切换源码页失败");
+            auto edit=w.editor()->textEdit();
+            edit->moveCursor(QTextCursor::End);
+            edit->ensureCursorVisible();
+            flush();
+            check(!w.modified,"浏览源码不应产生修改");
+        }
+        if(!entry.isEmpty()) w.activate(entry);
         w.sync();
         check(!w.modified,"打开原程序不应产生修改");
         if(path.endsWith(".e",Qt::CaseInsensitive) || path.endsWith(".ec",Qt::CaseInsensitive))

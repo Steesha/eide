@@ -130,9 +130,14 @@ struct Directory {
 
 // Packed tables are used by variables, controls, constants and resources.
 // The second array here contains byte offsets instead of native addresses.
-using Table = QVector<QPair<Id,Bytes>>;
+struct TableEntry {
+    Id id;
+    Bytes payload;
+    bool sizeIncludesHeader=false;
+};
+using Table = QVector<TableEntry>;
 template<class Read>
-void readTable(Reader &r,const Str &kind,Read read) {
+void readRecords(Reader &r,const Str &kind,Read read) {
     auto start=r.offset();
     auto n=r.u32();
     auto data=r.block();
@@ -147,10 +152,8 @@ void readTable(Reader &r,const Str &kind,Read read) {
         try {
             require(offsets[i+1]>=offsets[i] && offsets[i+1]<=offsets.last(),"对象表偏移越界");
             auto rec=data.sub(offsets[i+1]-offsets[i]);
-            auto payload=rec.block();
+            read(ids[i],rec);
             rec.done();
-            read(ids[i],payload);
-            payload.done();
         } catch(const Error &e) {
             fail(Str("%1 第 %2 条（编号 0x%3，记录起点 %4）  %5")
                 .arg(kind).arg(i+1).arg(hex(ids[i])).arg(here).arg(e.message));
@@ -158,12 +161,22 @@ void readTable(Reader &r,const Str &kind,Read read) {
     }
     data.done();
 }
+template<class Read>
+void readTable(Reader &r,const Str &kind,Read read) {
+    readRecords(r,kind,[&](Id id,Reader &rec){
+        auto payload=rec.block();
+        rec.done();
+        read(id,payload);
+        payload.done();
+    });
+}
 inline Bytes table(const Table &items) {
     Bytes ids, offsets, data;
     for(auto &it:items) {
-        ids += dword(it.first);
+        ids += dword(it.id);
         offsets += dword(data.size());
-        data += blob(it.second);
+        data += dword(Id(it.payload.size())+(it.sizeIncludesHeader?4u:0u));
+        data += it.payload;
     }
     return dword(items.size())+blob(ids + offsets + data);
 }

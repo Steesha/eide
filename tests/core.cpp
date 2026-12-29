@@ -1878,6 +1878,7 @@ void testVariableExtensions() {
     auto proc=procs.last().toObject();
     auto params=args(p);
     auto first=params.at(0).toObject(),second=params.at(1).toObject();
+    first["长度含头"]=true;
     first["附加数据"]="00000000";
     second["附加数据"]="0a00bcff00";
     proc["参数"]=List{first,second};
@@ -1888,13 +1889,41 @@ void testVariableExtensions() {
     p.index["原格式"]=layout;
     auto raw=encodeLegacy(p,{});
     auto decoded=decodeLegacy(raw,{});
-    test(args(decoded)==args(p) && encodeLegacy(decoded,{})==raw,"保留原版参数记录尾部扩展");
+    test(args(decoded)==args(p) && encodeLegacy(decoded,{})==raw,"允许同表内记录长度混用含头和不含头两种写法");
+    auto entry=wire::dword(0x80000301)+Bytes(3,0)+wire::zstr("值")+Bytes(5,0);
+    test(raw.contains(wire::dword(entry.size()+4)+entry),"参数长度应包含长度字段自身");
     auto file=decoded.paths("源码").first();
     decoded.files[file].replace(".参数 值, 整数型\n.参数 备注, 文本型",
                                 ".参数 新增, 整数型\n.参数 备注, 文本型\n.参数 值, 整数型");
     auto moved=args(decodeLegacy(encodeLegacy(decoded,{}),{}));
     test(moved.size()==3 && !moved.at(0).toObject().contains("附加数据") &&
          moved.at(1).toObject()==second && moved.at(2).toObject()==first,"调换参数位置时扩展随原声明移动");
+}
+void testResourceExtensions() {
+    auto project=console("返回 (0)");
+    project.add("源码","源码/常量资源.ecc",".版本 2\n.常量 原值, 123\n.图片 色块, “资源/色块.bin”\n.常量 后续, 9\n");
+    project.add("资源","资源/色块.bin",Bytes("a\0bc",4));
+    auto initial=decodeLegacy(encodeLegacy(project,{}),{});
+    auto layout=initial.index["原格式"].toObject();
+    auto records=layout["常量资源"].toArray();
+    auto number=records[0].toObject(),picture=records[1].toObject();
+    number["附加数据"]="11223344";
+    picture["附加数据"]="28000000";
+    layout["常量资源"]=List{number,picture,records.at(2)};
+    initial.index["原格式"]=layout;
+    auto raw=encodeLegacy(initial,{});
+    test(raw.contains(wire::blob(Bytes("a\0bc",4))+wire::dword(40)),"附加字不属于图片数据");
+    auto loaded=decodeLegacy(raw,{});
+    auto image=loaded.paths("资源").first();
+    test(loaded.files[image]==Bytes("a\0bc",4) && encodeLegacy(loaded,{})==raw,"还原常量和资源尾部附加字");
+    loaded.files["源码/常量资源.ecc"]=".版本 2\n.常量 后续, 9\n.常量 原值, 456\n.图片 色块, “资源/色块.bin”\n";
+    loaded.files[image]="new image";
+    auto edited=decodeLegacy(encodeLegacy(loaded,{}),{});
+    auto moved=edited.index["原格式"].toObject()["常量资源"].toArray();
+    test(moved.size()==3 && !moved.at(0).toObject().contains("附加数据") &&
+         moved.at(1).toObject()["附加数据"]=="11223344" && moved.at(2).toObject()["附加数据"]=="28000000" &&
+         edited.files.value(image)=="new image" && edited.files.value("源码/常量资源.ecc").contains("原值, 456"),
+         "修改和重排后常量及图片的附加字仍随原记录移动");
 }
 void testEditIds() {
     auto source=Project::read("examples/窗口问候/窗口问候.eproj");
@@ -2092,7 +2121,7 @@ int main(int argc,char **argv) {
         testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();testModuleInterfaces();testNewModuleExports();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
-        testEditBoxes();testPreferences();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testLegacyLocations();testVariableExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
+        testEditBoxes();testPreferences();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testLegacyLocations();testVariableExtensions();testResourceExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;
     } catch(const std::exception &ex) {logOut<<Str::fromUtf8(ex.what())<<Qt::endl;return 1;}
