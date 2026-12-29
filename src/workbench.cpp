@@ -560,9 +560,28 @@ void Workbench::open(const Str &file,bool prompt) {
 bool Workbench::canClose() {
     sync();
     if(modified) {
-        auto action=QMessageBox::question(this,"易语言","是否保存对“"+project.index["名称"].toString()+"”的修改？",
-                                         QMessageBox::Save|QMessageBox::Discard|QMessageBox::Cancel);
-        if(action==QMessageBox::Cancel || (action==QMessageBox::Save && !save(false))) return false;
+        QDialog dialog(this);
+        dialog.setObjectName("saveChanges");
+        dialog.setWindowTitle("易语言");
+        auto layout=new QVBoxLayout(&dialog);
+        auto prompt=new QLabel("是否保存对“"+project.index.value("名称").toString()+"”的修改？");
+        prompt->setTextFormat(Qt::PlainText);
+        prompt->setWordWrap(true);
+        prompt->setMinimumWidth(315);
+        prompt->setMargin(8);
+        layout->addWidget(prompt);
+        using Buttons=QDialogButtonBox;
+        auto buttons=new Buttons(Buttons::Save|Buttons::Discard|Buttons::Cancel);
+        layout->addWidget(buttons);
+        buttons->button(Buttons::Save)->setText("保存(&S)");
+        buttons->button(Buttons::Save)->setDefault(true);
+        buttons->button(Buttons::Discard)->setText("不保存(&N)");
+        buttons->button(Buttons::Cancel)->setText("取消");
+        connect(buttons,&Buttons::clicked,&dialog,[&](QAbstractButton *button) {
+            dialog.done(buttons->standardButton(button));
+        });
+        auto action=dialog.exec();
+        if(action!=Buttons::Discard && (action!=Buttons::Save || !save(false))) return false;
     }
     if(process.state()!=QProcess::NotRunning) {
         if(QMessageBox::question(this,"易语言","程序仍在运行，是否停止运行？")!=QMessageBox::Yes) return false;

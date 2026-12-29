@@ -505,21 +505,24 @@ public:
         request(path);
         check(w.editor()==before && w.editor()->source().contains("未保存的修改"),"重复文件通知应保留编辑内容");
         bool asked=false;
-        auto answer=[&](QMessageBox::StandardButton value){
+        auto answer=[&](QDialogButtonBox::StandardButton value){
             QTimer::singleShot(0,&w,[&,value]{
-                if(auto box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!dialog) return;
+                auto buttons=dialog->findChild<QDialogButtonBox*>();
+                if(dialog->objectName()=="saveChanges" && buttons && buttons->button(value)) {
                     asked=true;
-                    box->button(value)->click();
-                }
+                    buttons->button(value)->click();
+                } else dialog->reject();
             });
         };
         auto alternate=temp.filePath("新程序.e");
         saveFile(alternate,encodeLegacy(Project::create("新程序",true),libraryPath()));
-        answer(QMessageBox::Cancel);
+        answer(QDialogButtonBox::Cancel);
         request(alternate);
         check(asked && w.path==path && w.modified && w.editor()==before,"新文件请求可以取消");
         asked=false;
-        answer(QMessageBox::Discard);
+        answer(QDialogButtonBox::Discard);
         request(alternate);
         check(asked && w.path==alternate && !w.modified && w.editor(),"接收已运行时的易程序文件请求");
         request(path);
@@ -903,6 +906,7 @@ public:
 };
 }
 int main(int argc,char **argv) {
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     e::ide::Application app(argc,argv);
     e::ide::classicStyle(app);
     try {
