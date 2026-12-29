@@ -48,19 +48,24 @@ Bytes section(Json record,int order,const Bytes &data) {
     require(header.size()==92,"段头长度无效");
     return dword(0x15117319)+dword(checksum(header))+header+data;
 }
-QMap<int,Bytes> sections(const Bytes &b,Json &layout) {
+Str segmentLabel(int tag) {
+    auto s=tags.value(tag);
+    return s.isEmpty()?Str("第 %1 号段").arg(tag):s;
+}
+QMap<int,Bytes> sections(const Bytes &b,Json &layout,QMap<int,int> &starts) {
     Reader r(b);
     require(r.take(8)=="CNWTEPRG","不支持的易程序格式，需要未加密的 .e 或 .ec");
     List order;
     QMap<int,Bytes> result;
     while(r.left()) {
-        require(r.u32()==0x15117319,"段起始标志无效");
+        auto start=r.offset();
+        if(r.u32()!=0x15117319) fail(Str("段起始标志无效，文件位置 %1").arg(start));
         auto sum=r.u32();
-        Reader h(r.take(92));
-        require(checksum(h.data)==sum,"段头校验失败");
+        auto h=r.sub(92);
+        if(checksum(h.data)!=sum) fail(Str("段头校验失败，文件位置 %1").arg(start));
         auto n=h.u32();
         int tag=n>>24;
-        require((n&0xffffff)==0x7319 && !result.contains(tag),"段编号无效或重复");
+        if((n&0xffffff)!=0x7319 || result.contains(tag)) fail(Str("段编号无效或重复，文件位置 %1").arg(start));
         Json entry{{"段",tag}};
         auto name=h.take(30);
         if(name!=sectionName(tag)) entry["段名"]=bin(name);
@@ -69,8 +74,12 @@ QMap<int,Bytes> sections(const Bytes &b,Json &layout) {
         if(int(index)!=order.size()+1) entry["顺序"]=int(index);
         entry["可选"]=int(h.u32());
         auto want=h.u32();
-        auto data=r.take(h.u32());
-        require(checksum(data)==want,"数据校验失败 "+tags.value(tag));
+        starts[tag]=r.offset();
+        auto length=h.u32();
+        if(length>Id(r.left())) fail(Str("%1越界，文件位置 %2，需要 %3 字节，剩余 %4 字节")
+            .arg(segmentLabel(tag)).arg(r.offset()).arg(length).arg(r.left()));
+        auto data=r.take(length);
+        if(checksum(data)!=want) fail(Str("数据校验失败 %1，文件位置 %2").arg(segmentLabel(tag)).arg(starts[tag]));
         auto tail=h.take(40);
         if(tail!=Bytes(40,0)) entry["保留"]=bin(tail);
         result[tag]=data;
@@ -199,15 +208,14 @@ Json ensure(State &st,Json m,int kind) {
     if(!m.contains("编号")) m["编号"]=double(st.allocate(kind));
     return m;
 }
-List readVars(State &st,Reader &r,Id owner) {
+List readVars(State &st,Reader &r,Id owner,const Str &kind) {
     List result;
-    for(auto &it:table(r)) {
-        Reader x(it.second);
+    readTable(r,kind,[&](Id identifier,Reader &x){
         auto tp=x.u32();
         int flags=x.u16(),dims=x.u8();
         QStringList dimensions;
         for(int i=0;i<dims;++i) dimensions<<Str::number(x.u32());
-        Json v{{"编号",double(it.first)},{"标志",flags},{"类型",double(tp)}};
+        Json v{{"编号",double(identifier)},{"标志",flags},{"类型",double(tp)}};
         auto name=readName(st,v,x.zero(),owner,tp);
         v["名称"]=name;
         v["数组"]=dimensions.join(",");
@@ -218,7 +226,7 @@ List readVars(State &st,Reader &r,Id owner) {
         // attached to its declaration, including when declarations move.
         if(x.left()) v["附加数据"]=bin(x.take(x.left()));
         result.append(v);
-    }
+    });
     return result;
 }
 Str varText(const State &st,const Json &v,const Str &tag) {
@@ -329,7 +337,7 @@ void readCode(State &st,Reader &r,QVector<Module> &mods,QVector<Procedure> &subs
         auto doc=note(v,r.blob());
         auto order=r.blob();
         v["方法顺序"]=bin(order);
-        auto variables=readVars(st,r,n);
+        auto variables=readVars(st,r,n,"程序集变量");
         mods.append({v,name,doc,variables});
     }
     Directory methods(r);
@@ -340,17 +348,17 @@ void readCode(State &st,Reader &r,QVector<Module> &mods,QVector<Procedure> &subs
         Json v{{"编号",double(n)},{"所属",double(owner)},{"标志",double(flags)}};
         auto name=readName(st,v,r.blob(),owner,ret);
         auto doc=note(v,r.blob());
-        auto locals=readVars(st,r,n),params=readVars(st,r,n);
+        auto locals=readVars(st,r,n,"局部变量"),params=readVars(st,r,n,"参数");
         subs.append({v,name,doc,ret,locals,params,Code::read(r)});
     }
-    decl.globals=readVars(st,r,0);
+    decl.globals=readVars(st,r,0,"全局变量");
     Directory types(r);
     st.layout["类型指针"]=bin(types.pointers);
     for(auto n:types.ids) {
         Json t{{"编号",double(n)},{"标志",double(r.u32())}};
         t["名称"]=readName(st,t,r.blob());
         t["备注"]=note(t,r.blob());
-        t["成员"]=readVars(st,r,n);
+        t["成员"]=readVars(st,r,n,"数据类型成员");
         decl.types.append(t);
     }
     Directory dlls(r);
@@ -364,7 +372,7 @@ void readCode(State &st,Reader &r,QVector<Module> &mods,QVector<Procedure> &subs
         t["库"]=quote(gb(lib));t["入口"]=quote(gb(entry));
         if(toGb(gb(lib))!=lib) t["原库"]=bin(lib);
         if(toGb(gb(entry))!=entry) t["原入口"]=bin(entry);
-        t["参数"]=readVars(st,r,n);
+        t["参数"]=readVars(st,r,n,"DLL 命令参数");
         decl.dlls.append(t);
     }
     st.layout["程序保留"]=bin(r.take(r.left()));
@@ -375,15 +383,13 @@ void readCode(State &st,Reader &r,QVector<Module> &mods,QVector<Procedure> &subs
 
 namespace {
 void readResources(State &st,Project &p,Reader &r,Declarations &d) {
-    for(auto &pair:table(r)) {
-        Reader x(pair.second);
-        auto n=pair.first;
+    readTable(r,"常量或资源",[&](Id n,Reader &x){
         Json v{{"编号",double(n)},{"标志",x.u16()}};
         v["名称"]=readName(st,v,x.zero());
         v["备注"]=note(v,x.zero());
         if((n>>24)==0x18) {
-            auto raw=x.take(x.left());
-            Reader c(raw);
+            auto c=x.sub(x.left());
+            const auto &raw=c.data;
             auto text=literal(c,c.u8());
             c.done();
             v["值"]=text;
@@ -396,9 +402,8 @@ void readResources(State &st,Project &p,Reader &r,Declarations &d) {
             v["值"]=quote(path);
             ++st.stats.resources;
         }
-        x.done();
         d.resources.append(v);
-    }
+    });
     st.layout["资源保留"]=bin(r.take(r.left()));
 }
 void globalText(State &st,Project &p,const Declarations &d) {
@@ -923,24 +928,37 @@ using namespace legacy;
 Project decodeLegacy(const Bytes &data,const Str &libDir,Stats *stats,const QMap<Str,Library> &resolved) {
     State st;
     Project p;
-    auto parts=sections(data,st.layout);
-    Reader sys(parts[2]);
-    sys.skip(16);
-    p.index["类型"]=sys.u32()==3?"易模块":"程序";
+    QMap<int,int> starts;
+    auto parts=sections(data,st.layout,starts);
+    auto readPart=[&](int tag,auto parse) {
+        Reader r(parts.value(tag),starts.value(tag));
+        try {
+            parse(r);
+        } catch(const Error &e) {
+            fail(Str("%1（文件起点 %2）  %3").arg(segmentLabel(tag)).arg(r.origin).arg(e.message));
+        }
+    };
+    readPart(2,[&](Reader &sys){
+        sys.skip(16);
+        p.index["类型"]=sys.u32()==3?"易模块":"程序";
+    });
     if(p.index["类型"]=="易模块" && parts.value(1).size()>=4) {
-        Reader info(parts.value(1));
-        auto title=info.text();
-        if(!title.isEmpty()) p.index["模块名称"]=title;
+        readPart(1,[&](Reader &info){
+            auto title=info.text();
+            if(!title.isEmpty()) p.index["模块名称"]=title;
+        });
     }
-    Reader r(parts[3]);
-    readLibraries(st,p,r,libDir,resolved);
     QVector<Module> mods;
     QVector<Procedure> subs;
     Declarations decl;
-    readCode(st,r,mods,subs,decl);
-    Reader forms(parts[4]);
-    readForms(st,p,forms);
-    readResources(st,p,forms,decl);
+    readPart(3,[&](Reader &r){
+        readLibraries(st,p,r,libDir,resolved);
+        readCode(st,r,mods,subs,decl);
+    });
+    readPart(4,[&](Reader &forms){
+        readForms(st,p,forms);
+        readResources(st,p,forms,decl);
+    });
     readRetiredLocals(st,parts.value(5));
     globalText(st,p,decl);
     sourceText(st,p,mods,subs);

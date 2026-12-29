@@ -43,11 +43,18 @@ inline Id id(const QJsonValue &field) {
 struct Reader {
     Bytes data;
     int pos = 0;
-    explicit Reader(Bytes b) : data(std::move(b)) {}
+    int origin = 0;
+    explicit Reader(Bytes b,int base=0) : data(std::move(b)),origin(base) {}
+    int offset() const {return origin+pos;}
+    Reader sub(quint32 forBytes) {
+        auto start=offset();
+        return Reader(take(forBytes),start);
+    }
+    Reader block() {return sub(u32());}
     int left() const { return data.size()-pos; }
     void check(quint64 n) const {
         if (n > quint64(left())) fail(Str("二进制数据越界，位置 %1，需要 %2 字节，剩余 %3 字节")
-                                     .arg(pos).arg(n).arg(left()));
+                                     .arg(offset()).arg(n).arg(left()));
     }
     Bytes take(quint32 n) {
         check(n);
@@ -82,13 +89,13 @@ struct Reader {
     Str text() { return gb(blob()); }
     Bytes zero() {
         int end = data.indexOf('\0',pos);
-        require(end>=0, "缺少字符串结尾");
+        if(end<0) fail(Str("缺少字符串结尾，位置 %1").arg(offset()));
         auto b=take(end-pos);
         ++pos;
         return b;
     }
     Str zstr() { return gb(zero()); }
-    void done() const { if (left()) fail(Str("多余的二进制数据 %1 字节").arg(left())); }
+    void done() const { if (left()) fail(Str("多余的二进制数据 %1 字节，位置 %2").arg(left()).arg(offset())); }
 };
 inline QVector<Id> numbers(const Bytes &data) {
     require(data.size()%4 == 0, "无效的整数表");
@@ -124,23 +131,32 @@ struct Directory {
 // Packed tables are used by variables, controls, constants and resources.
 // The second array here contains byte offsets instead of native addresses.
 using Table = QVector<QPair<Id,Bytes>>;
-inline Table table(Reader &r) {
-    auto n = r.u32();
-    Reader data(r.blob());
-    data.check(quint64(n)*8);
-    auto ids = numbers(data.take(n*4));
-    auto offsets = numbers(data.take(n*4));
+template<class Read>
+void readTable(Reader &r,const Str &kind,Read read) {
+    auto start=r.offset();
+    auto n=r.u32();
+    auto data=r.block();
+    if(quint64(n)*8>quint64(data.left()))
+        fail(Str("%1表目录越界，位置 %2，共 %3 条").arg(kind).arg(start).arg(n));
+    auto ids=numbers(data.take(n*4));
+    auto offsets=numbers(data.take(n*4));
     offsets.append(data.left());
-    require(offsets.first() == 0,"对象表起点无效");
-    Table items;
+    if(offsets.first()!=0) fail(Str("%1表起点无效，位置 %2").arg(kind).arg(start));
     for(int i=0;i<ids.size();++i) {
-        Reader rec(data.take(offsets[i+1]-offsets[i]));
-        auto payload = rec.blob();
-        rec.done();
-        items.append({ids[i],payload});
+        auto here=data.offset();
+        try {
+            require(offsets[i+1]>=offsets[i] && offsets[i+1]<=offsets.last(),"对象表偏移越界");
+            auto rec=data.sub(offsets[i+1]-offsets[i]);
+            auto payload=rec.block();
+            rec.done();
+            read(ids[i],payload);
+            payload.done();
+        } catch(const Error &e) {
+            fail(Str("%1 第 %2 条（编号 0x%3，记录起点 %4）  %5")
+                .arg(kind).arg(i+1).arg(hex(ids[i])).arg(here).arg(e.message));
+        }
     }
     data.done();
-    return items;
 }
 inline Bytes table(const Table &items) {
     Bytes ids, offsets, data;

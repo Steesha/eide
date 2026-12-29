@@ -472,8 +472,7 @@ int dateOffset(const Str &kind) {
     return -1;
 }
 
-Json control(State &st, Project &p, Id id, const Bytes &payload, const Str &window, Id unit) {
-    Reader r(payload);
+Json control(State &st, Project &p, Id id, Reader &r, const Str &window, Id unit) {
     auto type=r.u32();
     auto header=r.take(20);
     auto rawName=r.zero(), rawDoc=r.zero();
@@ -669,11 +668,11 @@ void readForms(State &st,Project &p,Reader &r) {
         auto name=st.names.define(wid,n,unit,0x10001);
         List controls;
         Json form;
-        for(auto &item:table(r)) {
-            auto c=control(st,p,item.first,item.second,name,unit?unit:wid);
-            if(item.first>>24==6 && form.isEmpty()) form=c;
+        readTable(r,"窗口组件",[&](Id item,Reader &payload){
+            auto c=control(st,p,item,payload,name,unit?unit:wid);
+            if(item>>24==6 && form.isEmpty()) form=c;
             else {controls.append(c);++st.stats.controls;}
-        }
+        });
         if(form.isEmpty()) form["无窗体"]=true;
         else {
             auto ctrl=id(form["编号"]);

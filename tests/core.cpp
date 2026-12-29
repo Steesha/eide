@@ -1542,6 +1542,45 @@ void testDependencies() {
         reject([&]{report.locate(example,report.items.size()-1,libDir+"/krnln.fne");},"标识不匹配");
     }
 }
+void testLegacyLocations() {
+    // Start away from zero so an offset relative to a temporary buffer
+    // cannot pass this check. The second record starts at 700+8+16+4+3.
+    const auto raw=wire::table(wire::Table{{0x25000001,"abc"},{0x25000002,"d"}});
+    auto error=[&](const Bytes &contents) {
+        wire::Reader reader(contents,700);
+        try {
+            wire::readTable(reader,"参数",[](Id id,wire::Reader &r){
+                if(id==0x25000001) r.skip(3);
+                else r.u32();
+            });
+        } catch(const Error &e) {return e.message;}
+        return Str();
+    };
+    auto missing=error(raw);
+    test(missing.contains("参数 第 2 条") && missing.contains("0x25000002") &&
+         missing.contains("记录起点 731") && missing.contains("位置 735") && missing.contains("剩余 1 字节"),
+         "原文件记录位置 "+missing);
+    auto broken=raw;
+    broken.replace(20,4,wire::dword(99));
+    auto invalid=error(broken);
+    test(invalid.contains("参数 第 1 条") && invalid.contains("对象表偏移越界"),"损坏的索引需要指明记录 "+invalid);
+    auto encoded=encodeLegacy(Project::create("长度",true),{});
+    wire::Reader r(encoded);
+    r.skip(8);
+    while(r.left()) {
+        auto h=r.sub(100);
+        h.skip(8);
+        auto tag=h.u32()>>24;
+        h.skip(44);
+        auto length=h.u32();
+        if(tag==3) {
+            reject([&]{decodeLegacy(encoded.left(r.pos+1),{});},Str("程序段越界，文件位置 %1").arg(r.pos));
+            return;
+        }
+        r.skip(length);
+    }
+    fail("测试程序缺少程序段");
+}
 void testVariableExtensions() {
     auto p=decodeLegacy(encodeLegacy(console(
         "返回 (0)\n.子程序 处理\n.参数 值, 整数型\n.参数 备注, 文本型"),{}),{});
@@ -1730,7 +1769,7 @@ int main(int argc,char **argv) {
         testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testCode();testTypes();logOut<<Str("原生编译与运行通过")<<Qt::endl;
-        testEditBoxes();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testVariableExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
+        testEditBoxes();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testDependencies();testLegacyLocations();testVariableExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;
     } catch(const std::exception &ex) {logOut<<Str::fromUtf8(ex.what())<<Qt::endl;return 1;}
