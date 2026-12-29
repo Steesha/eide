@@ -189,6 +189,9 @@ V Generator::command(const Expr &call) {
         bool supported=false;
         if(code) switch(code->getSExtValue()) {
         case 0:case 7:case 10:case 14:case 15:case 16:case 24:case 245:supported=true;break;
+        case 177:case 183:case 184:case 185:case 198:case 199:
+        case 768:case 769:case 770:case 771:case 772:
+            supported=kind=="编辑框";break;
         case 161:supported=isa<ConstantInt>(first) && cast<ConstantInt>(first)->getSExtValue()==2;break;
         }
 #ifndef Q_OS_WIN

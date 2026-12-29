@@ -843,6 +843,7 @@ i32 e_window_message(const char *name,i32 message,i32 first,i32 second,i32 post)
     auto widget=qobject_cast<QWidget*>(ui.get(QString::fromUtf8(name)));
     if(!widget) return 0;
     auto handle=[=]()->i32 {
+        if(auto result=editMessage(widget,message,first,second)) return *result;
         switch(message) {
         case 0:return 0;
         case 7:widget->setFocus();return 0;

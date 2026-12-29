@@ -349,6 +349,63 @@ bool writeEditBox(QObject *object,const QString &key,const QString &value) {
     }
     return false;
 }
+std::optional<int> editMessage(QWidget *widget,int message,int first,int second) {
+    auto line=dynamic_cast<Line*>(widget);
+    auto multi=dynamic_cast<Multi*>(widget);
+    if(!line && !multi) return {};
+    bool locked=line?line->isReadOnly():multi->isReadOnly();
+    auto canUndo=[&]{return line?line->isUndoAvailable():multi->document()->isUndoAvailable();};
+    switch(message) {
+    case 177:{ // EM_SETSEL takes an end offset, not a character count.
+        Selection sel(widget);
+        if(first<0) {
+            if(line) line->setCursorPosition(sel.last);
+            else {
+                auto cursor=multi->textCursor();
+                cursor.clearSelection();
+                multi->setTextCursor(cursor);
+            }
+        } else {
+            int start=qMin(first,sel.value.size());
+            int end=second<0?sel.value.size():qMin(second,sel.value.size());
+            sel.select(qMin(start,end),qAbs(start-end));
+            if(multi && start>end) {
+                auto cursor=multi->textCursor();
+                int pos=cursor.selectionStart();
+                cursor.setPosition(cursor.selectionEnd());
+                cursor.setPosition(pos,QTextCursor::KeepAnchor);
+                multi->setTextCursor(cursor);
+            }
+        }
+        return 1;
+    }
+    case 183:if(multi) multi->ensureCursorVisible();return 1;
+    case 184:return line?line->isModified():multi->document()->isModified();
+    case 185:
+        if(line) line->setModified(first!=0);
+        else multi->document()->setModified(first!=0);
+        return 1;
+    case 198:return canUndo();
+    case 199:case 772:
+        if(locked || !canUndo()) return 0;
+        if(line) line->undo();else multi->undo();
+        return 1;
+    case 768:
+        if(!locked) {if(line) line->cut();else multi->cut();}
+        return 0;
+    case 769:if(line) line->copy();else multi->copy();return 0;
+    case 770:
+        if(!locked) {if(line) line->paste();else multi->paste();}
+        return 0;
+    case 771:
+        if(!locked) {
+            Selection selected(widget);
+            if(selected.first!=selected.last) selected.replace({});
+        }
+        return 0;
+    }
+    return {};
+}
 bool bindEditBox(QObject *object,const QString &event,EventHandler handler) {
     auto s=dynamic_cast<Settings*>(object);
     if(!s) return false;
