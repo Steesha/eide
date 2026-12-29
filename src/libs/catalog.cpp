@@ -234,6 +234,70 @@ Catalog regularExpressions(bool deelx) {
     lib.method(expression,41,"取所有匹配文本W","e_deelx_strings_w",binary,{{"用来匹配的文本",binary},limit},true);
     return lib;
 }
+Catalog calculation() {
+    Catalog c("eCalc","306AA9E31B5940399723021A0D782077","数值计算支持库",2,3,112);
+    c.types=Str("复数运算 矩阵运算 傅立叶变换 微积分 概要统计 联立方程 多重回归 曲线拟合 其他计算 大数 算式解析").split(' ');
+    constexpr Id complexType=1,big=10,real=0x80000601;
+    c.nativeTypes[complexType]="e_complex_new";
+    Parameter left{"复数数据1",complexType},right{"复数数据2",complexType},arg{"复数数据",complexType};
+    c.method(1,2,"复数相加","e_complex_add",complexType,{left,right});
+    c.method(1,3,"复数相减","e_complex_sub",complexType,{left,right});
+    c.method(1,4,"复数相乘","e_complex_mul",complexType,{left,right});
+    c.method(1,5,"复数相除","e_complex_div",complexType,{left,right});
+    c.method(1,6,"求复数指数","e_complex_exp",complexType,{arg});
+    c.method(1,7,"求复数长度","e_complex_abs",real,{arg});
+    c.method(1,8,"求复数极角","e_complex_arg",real,{arg});
+    c.method(1,9,"取实数","e_complex_real",real);
+    c.method(1,10,"取虚数","e_complex_imag",real);
+    c.method(1,11,"置实数","e_complex_set_real",boolean,{{"要设置的数据",real}});
+    c.method(1,12,"置虚数","e_complex_set_imag",boolean,{{"要设置的数据",real}});
+
+    c.nativeTypes[big]="e_big_new";
+    Parameter other{"计算数据",big},compare{"比较数据",big},precision{"计算精度",integer,1,3};
+    c.method(big,64,"销毁","e_big_clear",boolean);
+    c.method(big,65,"导入文本文件","e_big_load",boolean,{{"文本文件名",string},{"忽略非法字符",boolean,1,1}});
+    c.method(big,66,"导出文本文件","e_big_save",boolean,{{"文本文件名",string},{"覆盖现有",boolean,1,1}});
+    c.method(big,67,"导入文本","e_big_read",boolean,{{"数字文本",string}});
+    c.method(big,68,"导出文本","e_big_text",string);
+    c.method(big,69,"导入数字","e_calc_number",boolean,{{"数字",0x80000000}});
+    c.method(big,70,"取类型","e_big_type",integer);
+    c.method(big,71,"取长度","e_big_length",integer);
+    c.method(big,72,"取整数长度","e_big_integral_length",integer);
+    c.method(big,73,"取小数长度","e_big_fraction_length",integer);
+    c.method(big,74,"取字符","e_big_char",0x80000101,{{"字符位置序号",integer}});
+    c.method(big,75,"导出字节","e_big_byte",0x80000101);
+    c.method(big,76,"导出短整数","e_big_short",0x80000201);
+    c.method(big,77,"导出整数","e_big_int",integer);
+    c.method(big,78,"导出长整数","e_big_long",0x80000401);
+    c.method(big,81,"复制到","e_big_copy",boolean,{{"目标大数",big}});
+    c.method(big,82,"取符号","e_big_positive",boolean);
+    c.method(big,83,"是否有小数","e_big_has_fraction",boolean);
+    c.method(big,84,"是否为零","e_big_is_zero",boolean);
+    c.method(big,85,"等于","e_big_eq",boolean,{compare});
+    c.method(big,86,"大于","e_big_gt",boolean,{compare});
+    c.method(big,87,"小于","e_big_lt",boolean,{compare});
+    c.method(big,88,"大于等于","e_big_ge",boolean,{compare});
+    c.method(big,89,"小于等于","e_big_le",boolean,{compare});
+    c.method(big,90,"取整数","e_big_trunc",big);
+    c.method(big,91,"取小数","e_big_fraction",big,{},false,"含有小数时，原对象也保留小数部分。");
+    c.method(big,92,"加","e_big_add",big,{other});
+    c.method(big,93,"减","e_big_sub",big,{other});
+    c.method(big,94,"乘","e_big_mul",big,{other});
+    c.method(big,95,"除","e_big_div",big,{other,{"除法精度",integer,1,1}});
+    c.method(big,96,"整除","e_big_quotient",big,{other});
+    c.method(big,97,"求余","e_big_mod",big,{other});
+    c.method(big,99,"取绝对值","e_big_abs",big);
+    c.method(big,100,"负","e_big_flip",boolean);
+    c.method(big,101,"四舍五入","e_big_round",big,{{"舍入位置",integer,1,0}});
+    c.method(big,102,"清除小数","e_big_drop_fraction",boolean);
+    c.method(big,103,"清除整数","e_big_drop_integral",boolean);
+    c.method(big,104,"清除尾导零","e_big_trim",boolean);
+    c.method(big,105,"求正弦","e_big_sin",big,{precision});
+    c.method(big,106,"求余弦","e_big_cos",big,{precision});
+    c.method(big,107,"求正切","e_big_tan",big,{precision});
+    c.method(big,108,"求余切","e_big_cot",big,{precision});
+    return c;
+}
 Catalog special() {
     Catalog c("spec","A512548E76954B6E92C21055517615B0","特殊功能支持库",3,1,16);
     constexpr Id any=0x80000000;
@@ -272,7 +336,7 @@ const QSet<Str> &nativeWidgets() {
 
 static const QVector<Library> &ports() {
     static const QVector<Library> catalog{calendar(),widgets(1),widgets(2),widgets(3),encodings(),dataProcessing(),
-                                          regularExpressions(false),regularExpressions(true),special()};
+                                          regularExpressions(false),regularExpressions(true),special(),calculation()};
     return catalog;
 }
 QStringList nativeLibraryNames() {

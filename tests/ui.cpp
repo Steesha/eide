@@ -653,11 +653,21 @@ public:
                 items->setPlainText("苹果\n梨子\n西瓜");
                 edited=true;
             }
-            dialog->accept();
+            dialog->findChild<QDialogButtonBox*>()->buttons().first()->click();
         });
         listButton->click();flush();
         check(edited && w.designer()->selected()["列表项目"].toArray().size()==3,"属性表编辑列表项目");
-        w.designer()->undo();w.designer()->undo();
+        auto valuesButton=w.props->findChild<QPushButton*>("edit_项目数值");
+        check(valuesButton,"列表项目数值按钮");
+        QTimer::singleShot(0,&w,[&]{
+            auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dialog) return;
+            if(auto items=dialog->findChild<QPlainTextEdit*>("listEditor")) items->setPlainText("-1\n\n234");
+            dialog->findChild<QDialogButtonBox*>()->buttons().first()->click();
+        });
+        valuesButton->click();flush();
+        check(w.designer()->selected()["项目数值"].toArray()==List{-1,0,234},"列表数值按整数保存");
+        w.designer()->undo();w.designer()->undo();w.designer()->undo();
         w.designer()->select(count);
         w.goToEvent("鼠标左键被按下");flush();
         check(w.editor()->source().contains("_按钮2_鼠标左键被按下, 逻辑型\n.参数 横向位置, 整数型\n.参数 纵向位置, 整数型\n.参数 功能键状态, 整数型"),

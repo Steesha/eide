@@ -68,9 +68,14 @@ Bytes common(const Bytes &q,Json &c,Json &layout) {
     auto mouse=r.blob();
     auto tag=r.zero();
     auto reserved2=r.u32(),flags=r.u32(),order=r.u32();
-    auto extra=r.take(24);
-    if(reserved || reserved2 || extra!=Bytes(24,0) || mouse.size()<4)
+    // Older projects can keep their event table inline. Its length moves
+    // the control-specific payload, including list data and captions.
+    auto eventCount=r.u32();
+    if(reserved || reserved2 || mouse.size()<4 || r.left()<20 || eventCount>Id((r.left()-20)/8))
         return q.mid(20);
+    auto events=r.take(int(eventCount)*8);
+    if(r.take(20)!=Bytes(20,0)) return q.mid(20);
+    if(eventCount) layout["内嵌事件"]=bin(events);
     layout["通用属性"]=true;
     if(parent) c["父组件编号"]=double(parent);
     if(!children.isEmpty()) {
@@ -103,7 +108,10 @@ Bytes emitCommon(const Json &c,const Json &layout,Id type) {
     if(c["可视"].toBool(true)) flags|=1;
     if(c["禁止"].toBool()) flags|=2;
     if(c["可停留焦点"].toBool(type==0x1000b || type==0x10005 || type==0x1000c || type==0x1000d)) flags|=4;
-    return data+dword(0)+dword(flags)+dword(c["停留次序"].toInt())+Bytes(24,0);
+    auto events=bytes(layout["内嵌事件"]);
+    require(events.size()%8==0,"组件内嵌事件长度无效");
+    return data+dword(0)+dword(flags)+dword(c["停留次序"].toInt())+
+            dword(events.size()/8)+events+Bytes(20,0);
 }
 struct Property {
     const char *name;
@@ -262,7 +270,7 @@ struct Appearance {
         case 0x1000a:offset=68;keys<<"字体"<<"底图";break;
         case 0x1000b:offset=16;keys<<"图片"<<"字体";break;
         case 0x1000c:case 0x1000d:offset=36;keys<<"图片"<<"字体";break;
-        case 0x1000e:offset=44;keys<<"字体";break;
+        case 0x1000e:offset=40;keys<<"字体";break;
         case 0x1000f:offset=36;keys<<"字体";break;
         case 0x10010:offset=28;keys<<"字体";break;
         default:return false;
@@ -367,7 +375,8 @@ struct FileOptions {
 };
 struct Collection {
     int start=0,end=0;
-    List items;
+    List items,values;
+    Bytes rawValues;
     Str content;
     bool parse(const Bytes &data,const Str &type) {
         try {
@@ -386,9 +395,12 @@ struct Collection {
             } else if(type=="组合框" || type=="列表框" || type=="选择列表框") {
                 auto version=r.u32();
                 if(!version || version>(type=="选择列表框"?1u:3u)) return false;
-                r.skip(type=="组合框"?40:type=="列表框"?32:24);r.blob();
+                r.skip(type=="组合框"?36:type=="列表框"?32:24);
+                r.blob(); // LOGFONTA
                 start=r.pos;
-                content=r.text();
+                rawValues=r.blob();
+                if(rawValues.size()%4==0) for(auto n:numbers(rawValues)) values.append(qint32(n));
+                if(type=="组合框") content=r.text();
                 int count=r.u16();
                 if(count>r.left()/4) return false;
                 for(int i=0;i<count;++i) items.append(r.text());
@@ -401,7 +413,8 @@ struct Collection {
         bool status=c["类型"]=="状态条";
         auto next=c[status?"栏目":"列表项目"].toArray();
         auto text=c["类型"]=="组合框"?c["内容"].toString():content;
-        if(next==items && text==content) return;
+        auto payload=c.contains("项目数值")?c["项目数值"].toArray():values;
+        if(next==items && text==content && payload==values) return;
         require(next.size()<=65535,"栏目或项目过多");
         Bytes output;
         if(status) {
@@ -413,7 +426,14 @@ struct Collection {
             }
             output=blob(output);
         } else {
-            output=string(text)+word(next.size());
+            if(payload==values) output=blob(rawValues);
+            else {
+                Bytes raw;
+                for(auto n:payload) raw+=dword(n.toInt());
+                output=blob(raw);
+            }
+            if(c["类型"]=="组合框") output+=string(text);
+            output+=word(next.size());
             for(auto v:next) output+=string(v.toString());
         }
         data.replace(start,end-start,output);
@@ -485,6 +505,7 @@ Json control(State &st, Project &p, Id id, const Bytes &payload, const Str &wind
         if(list.parse(q,kind)) {
             c[kind=="状态条"?"栏目":"列表项目"]=list.items;
             if(kind=="组合框") c["内容"]=list.content;
+            if(!list.values.isEmpty()) c["项目数值"]=list.values;
         }
         int i=caption(q,type,kind);
         auto textKey=textField(kind);
@@ -578,7 +599,7 @@ Bytes emitControl(const State &st,const Project &p,const Json &c,bool main) {
         props=writeExtended(c,p,props);
         FileOptions().write(c,props,type);
         Appearance().write(type,props,c,p);
-        if(c.contains("栏目") || c.contains("列表项目") || (kind=="组合框" && c.contains("内容"))) {
+        if(c.contains("栏目") || c.contains("列表项目") || c.contains("项目数值") || (kind=="组合框" && c.contains("内容"))) {
             Collection items;
             if(items.parse(props,kind)) items.put(props,c);
         }

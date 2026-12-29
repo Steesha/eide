@@ -209,7 +209,9 @@ void testExamples() {
     auto form=json(list.files[window]);
     auto items=form["组件"].toArray();
     for(auto kind:QStringList{"组合框","列表框","选择列表框"})
-        items.append(Json{{"类型",kind},{"名称",kind+"1"},{"宽度",100},{"高度",75},{"列表项目",List{"苹果","梨子","西瓜"}}});
+        items.append(Json{{"类型",kind},{"名称",kind+"1"},{"宽度",100},{"高度",75},
+                          {"列表项目",List{"苹果","梨子","西瓜"}},{"项目数值",List{47,-23,88}},
+                          {"字体数据",Str("f0ffffff")+Str(112,'0')}});
     form["组件"]=items;list.files[window]=dump(form);
     list.files[list.paths("源码").first()]=R"ecc(.版本 2
 .程序集 窗口程序集1
@@ -221,8 +223,17 @@ void testExamples() {
 )ecc";
     auto sample=encodeLegacy(list,{});
     auto decoded=decodeLegacy(sample,{});
+    auto widgets=json(decoded.files.value(decoded.paths("窗口").first()))["组件"].toArray();
+    for(auto widget:widgets) {
+        auto item=widget.toObject();
+        auto kind=item["类型"].toString();
+        if(kind!="组合框" && kind!="列表框" && kind!="选择列表框") continue;
+        test(item["字体数据"].toString().startsWith("f0ffffff") &&
+             item["项目数值"].toArray()==List{47,-23,88},"列表字体与项目数值 "+kind);
+    }
     test(encodeLegacy(decoded,{})==sample &&
-         run(decoded,{"--ecc-test","--click=按钮1","--read=标签1.标题"})=="梨子/4/易语言/35/真\n","原版列表和组合框");
+         run(decoded,{"--ecc-test","--item=组合框1,2","--click=按钮1","--read=标签1.标题"})==
+             "西瓜\n梨子/4/易语言/35/真\n","原版列表和组合框");
     auto files=Project::create("文件选择",true);
     auto path=files.paths("窗口").first();
     auto shell=json(files.files[path]);
@@ -949,12 +960,81 @@ void testRegularExpressions() {
         test(actual.contains("【匹配到文本】1：AB1") && actual.contains("【匹配到子文本】2：22"),"原版 DEELX 例程 "+actual);
     }
 }
+void testCalc() {
+    auto p=console(R"ecc(.局部变量 甲, 大数
+.局部变量 乙, 大数
+.局部变量 丙, 大数
+.局部变量 丁, 大数, , "2"
+.局部变量 路径, 文本型
+.局部变量 实, 复数运算
+.局部变量 虚, 复数运算
+.局部变量 复, 复数运算
+.局部变量 项, 整数型
+调试输出 (甲.导出文本 (), 甲.取类型 (), 甲.是否为零 (), 甲.是否有小数 (), 甲.取符号 ())
+甲.导入文本 (“-123.45000”)
+乙.导入数字 (2)
+调试输出 (甲.导出文本 (), 甲.取类型 (), 甲.取长度 (), 甲.取整数长度 (), 甲.取小数长度 (), 甲.取字符 (1), 甲.取字符 (5))
+丙 ＝ 甲.取小数 ()
+调试输出 (丙.导出文本 (), 甲.取整数 ().导出文本 (), 甲.四舍五入 (1).导出文本 (), 甲.四舍五入 (-1).导出文本 ())
+调试输出 (甲.加 (乙).导出文本 (), 甲.减 (乙).导出文本 (), 甲.乘 (乙).导出文本 (), 甲.除 (乙, ).导出文本 (), 甲.整除 (乙).导出文本 (), 甲.求余 (乙).导出文本 ())
+丙 ＝ 甲
+丙.负 ()
+甲.复制到 (丁 [1])
+调试输出 (丙.导出文本 (), 甲.导出文本 (), 丁 [1].等于 (甲), 甲.小于 (丙), 丙.大于等于 (甲))
+甲.导入数字 (2)
+乙.导入数字 (3)
+调试输出 (甲.除 (乙, 0).导出文本 (), 甲.除 (乙, 1).导出文本 (), 甲.除 (乙, 5).导出文本 ())
+甲.导入文本 (“1.00”)
+调试输出 (甲.导出文本 (), 甲.是否有小数 (), 甲.导出字节 ())
+甲.清除尾导零 ()
+调试输出 (甲.是否有小数 (), 甲.导出字节 (), 甲.导出短整数 (), 甲.导出整数 (), 甲.导出长整数 ())
+甲.导入数字 (5000000000)
+调试输出 (甲.取类型 (), 甲.导出长整数 (), 甲.导出整数 ())
+甲.导入数字 (1.123456789123456)
+调试输出 (甲.导出文本 (), 甲.取小数长度 ())
+甲.导入文本 (“123456789012345678901234567890”)
+调试输出 (甲.取类型 (), 甲.导出文本 (), 甲.乘 (乙).导出文本 ())
+乙.导入数字 (30)
+调试输出 (乙.求正弦 ().导出文本 (), 乙.求余弦 (5).导出文本 (), 乙.求正切 (3).导出文本 (), 乙.求余切 (3).导出文本 ())
+甲.导入数字 (1)
+.计次循环首 (50, 项)
+    乙.导入数字 (项)
+    甲 ＝ 甲.乘 (乙)
+.计次循环尾 ()
+调试输出 (甲.导出文本 ())
+路径 ＝ “@path@”
+调试输出 (甲.导出文本文件 (路径, 假), 乙.导出文本文件 (路径, 假), 丙.导入文本文件 (路径, 假), 丙.等于 (甲))
+调试输出 (乙.导出文本文件 (路径, ), 丙.导入文本文件 (路径, ), 丙.导出文本 ())
+调试输出 (丙.导入文本 (“1234.5.6”), 丙.是否为零 (), 丙.导入文本 (“-01”))
+实.置实数 (3)
+实.置虚数 (4)
+虚.置实数 (-1)
+虚.置虚数 (2)
+复 ＝ 实.复数相乘 (实, 虚)
+调试输出 (复.取实数 (), 复.取虚数 (), 复.求复数长度 (实))
+复 ＝ 复.复数相除 (实, 虚)
+调试输出 (复.取实数 (), 复.取虚数 (), 实.取实数 (), 实.取虚数 ())
+返回 (0))ecc");
+    QTemporaryDir dir;
+    test(dir.isValid(),"大数文件测试目录");
+    auto &source=p.files[p.paths("源码").first()];
+    source.prepend(".支持库 eCalc\n");
+    source.replace("@path@",dir.filePath("大数.txt").toUtf8());
+    test(Dependencies::inspect(p).nativeTargets()==allPlatforms(),"数值计算支持库为各平台原生实现");
+    auto actual=run(p);
+    test(actual==Str("0 1 真 假 真\n-123.45 5 7 3 2 45 46\n-0.45 -0 -0.5 -0.45\n"
+        "1.55 -2.45 -0.9 -0.225 -0 -0.45\n0.45 -0.45 真 真 真\n0 0.6 0.66666\n"
+        "1 真 0\n假 1 1 1 1\n4 5000000000 0\n1.123456789123 12\n"
+        "5 123456789012345678901234567890 370370367037037036703703703670\n0.5 0.8660254 0.577 1.732\n"
+        "30414093201713378043612608166064768844377641568960512000000000000\n"
+        "真 假 真 真\n真 真 50\n假 真 假\n-11 2 5\n1 -2 3 4\n"),"原生大数和复数运算\n"+actual);
+}
 void testNativeLibraries() {
     QTemporaryDir empty;
     test(empty.isValid(),"空库目录");
     auto previous=qgetenv("ECC_LIB");
     qputenv("ECC_LIB",empty.path().toUtf8());
-    testRegularExpressions();testSpecial();
+    testRegularExpressions();testSpecial();testCalc();
     auto binary=console(R"ecc(.局部变量 数据, 字节集
 .局部变量 另存, 字节集
 .局部变量 下标, 整数型

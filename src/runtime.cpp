@@ -1289,6 +1289,19 @@ i32 e_ui_run() {
                 std::puts((mask.isEmpty()?obj->window()->rect().contains(p):mask.contains(p))?"真":"假");
             } else if(arg.startsWith("--tick=")) {
                 advanceAnimation(ui.get(target.section(',',0,0)),target.section(',',1,1).toInt());
+            } else if(arg.startsWith("--item=")) {
+                auto object=ui.get(target.section(',',0,0));
+                auto view=qobject_cast<QAbstractItemView*>(object);
+                auto combo=qobject_cast<QComboBox*>(object);
+                auto model=combo?combo->model():view?view->model():nullptr;
+                if(!model) error("读取表项需要列表或组合框");
+                bool ok=false;
+                auto row=target.section(',',1,1).toInt(&ok);
+                if(!ok) error("请指定表项索引");
+                auto col=target.count(',')>=2?target.section(',',2,2).toInt(&ok):0;
+                auto index=model->index(row,col);
+                if(!ok || !index.isValid()) error("表项或列索引越界");
+                std::puts(index.data().toString().toUtf8().constData());
             } else if(arg.startsWith("--read=")) {
                 auto s=ui.read(target.section('.',0,-2),target.section('.',-1));
                 std::puts(s.toUtf8().constData());

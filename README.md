@@ -4,7 +4,7 @@
 
 ## 构建与运行
 
-使用 C++17、CMake 3.20 以上、Qt 5.15（Widgets 和 Test）以及带开发头文件和 CMake 配置的 LLVM。已用 macOS arm64 上的 LLVM 23 和 Debian arm64 上的 LLVM 19 构建。Homebrew 安装的 `qt@5` 和 `llvm` 会自动被查找，其他路径可以用 `CMAKE_PREFIX_PATH`、`LLVM_DIR` 指定。
+使用 C++17、CMake 3.20 以上、Qt 5.15（Widgets、Network 和 Test）、Boost 头文件（Multiprecision 和 Math）以及带开发头文件和 CMake 配置的 LLVM。已用 macOS arm64 上的 LLVM 23、Debian arm64 和 Windows x64 上的 LLVM 19 构建。Boost 安装在其他位置时可传入 `-DECC_BOOST_INCLUDE_DIR=包含boost目录的路径`。Homebrew 安装的 `qt@5` 和 `llvm` 会自动被查找，其他路径可以用 `CMAKE_PREFIX_PATH`、`LLVM_DIR` 指定。
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release

@@ -272,6 +272,8 @@ void Workbench::refreshProps() {
         if(!k.isEmpty() && k!="类型" && !keys.contains(k)) keys<<k;
     }
     for(auto k:{"列表项目","页标题"}) if(c.contains(k) && !keys.contains(k)) keys<<k;
+    if((type=="组合框" || type=="列表框" || type=="选择列表框") && !keys.contains("项目数值"))
+        keys<<"项目数值";
     for(auto k:{"标题","内容","时钟周期"}) if(c.contains(k) && !keys.contains(k)) keys<<k;
     props->setRowCount(0);props->setRowCount(keys.size());
     for(int i=0;i<keys.size();++i) {
@@ -313,7 +315,8 @@ void Workbench::refreshProps() {
             props->setCellWidget(i,1,button);
             continue;
         }
-        if(keys[i]=="列表项目" || keys[i]=="页标题") {
+        if(keys[i]=="列表项目" || keys[i]=="页标题" || (keys[i]=="项目数值" &&
+            (type=="组合框" || type=="列表框" || type=="选择列表框"))) {
             auto button=new QPushButton(Str("(%1 项) ...").arg(v.toArray().size()));
             button->setObjectName("edit_"+keys[i]);
             auto key=keys[i];
@@ -321,12 +324,14 @@ void Workbench::refreshProps() {
                 auto d=designer();
                 if(!d) return;
                 QStringList lines;
-                for(auto item:d->selected()[key].toArray()) lines<<item.toString();
+                bool numeric=key=="项目数值";
+                for(auto item:d->selected()[key].toArray()) lines<<(numeric?Str::number(item.toInt()):item.toString());
                 QDialog dialog(this);
                 dialog.setWindowTitle("编辑"+key);
                 dialog.resize(364,300);
                 auto layout=new QVBoxLayout(&dialog);
-                layout->addWidget(new QLabel("每行输入一个"+Str(key=="页标题"?"子夹标题":"项目")));
+                layout->addWidget(new QLabel(numeric?Str("按项目顺序每行输入一个整数，空行按 0 处理"):
+                    "每行输入一个"+Str(key=="页标题"?"子夹标题":"项目")));
                 auto edit=new QPlainTextEdit(lines.join('\n'));
                 edit->setObjectName("listEditor");
                 edit->setLineWrapMode(QPlainTextEdit::NoWrap);
@@ -336,17 +341,31 @@ void Workbench::refreshProps() {
                 accept->setDefault(true);
                 buttons->addButton("取消",QDialogButtonBox::RejectRole);
                 layout->addWidget(buttons);
-                connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+                List values;
+                connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{
+                    auto contents=edit->toPlainText();
+                    auto lines=contents.isEmpty()?QStringList{}:contents.split('\n');
+                    auto invalid=[&](const Str &message,int line) {
+                        QMessageBox::warning(&dialog,"编辑"+key,message);
+                        edit->setTextCursor(QTextCursor(edit->document()->findBlockByNumber(line)));
+                        edit->setFocus();
+                    };
+                    if(lines.size()>65535) return invalid("项目过多",65535);
+                    if(key=="页标题" && lines.isEmpty()) return invalid("选择夹至少需要一页",0);
+                    values={};
+                    for(int n=0;n<lines.size();++n) {
+                        if(!numeric) {values.append(lines[n]);continue;}
+                        auto text=lines[n].trimmed();
+                        bool ok=true;
+                        int value=text.isEmpty()?0:text.toInt(&ok);
+                        if(!ok) return invalid(Str("第 %1 行需要 32 位有符号整数。").arg(n+1),n);
+                        values.append(value);
+                    }
+                    dialog.accept();
+                });
                 connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
                 edit->setFocus();
-                if(!dialog.exec()) return;
-                guarded([&]{
-                    Str contents=edit->toPlainText();
-                    auto list=contents.isEmpty()?QStringList{}:contents.split('\n');
-                    require(list.size()<=65535,"项目过多");
-                    require(key!="页标题" || !list.isEmpty(),"选择夹至少需要一页");
-                    d->setPropertyValue(key,List::fromStringList(list));
-                });
+                if(dialog.exec()) guarded([&]{d->setPropertyValue(key,values);});
             });
             props->setCellWidget(i,1,button);
             continue;

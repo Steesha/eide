@@ -20,14 +20,14 @@ void Generator::addLibrary(const Library &lib) {
         types[it.key()]=t;
     }
     for(auto it=types.cbegin();it!=types.cend();++it) {
-        auto &methods=nativeTypes[it.value()].methods;
+        auto &members=nativeTypes[it.value()].methods;
         for(auto i:port.members.value(it.key())) {
             auto symbol=port.nativeSymbols.value(i);
             if(symbol.isEmpty()) continue;
             auto name=port.commands.value(i);
             auto sig=port.signatures.value(i);
             require(sig.abi.has_value(),"支持库方法缺少命令原型 "+name);
-            methods.insert(key(name),{symbol,port.name,name,*sig.abi,types});
+            members.insert(key(name),{symbol,port.name,name,*sig.abi,types});
         }
     }
     for(int i=0;i<lib.commands.size();++i) {
@@ -121,8 +121,16 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
             values.push_back(dst.addr);
         } else if(selector) {
             auto v=expr(args.at(i));
-            require(v.t==Text || numeric(v.t),message+" 需要索引或名称");
-            values.push_back(toText(v).v);
+            if(cmd.symbol=="e_calc_number") {
+                // The SDK's numeric import distinguishes integers (all 64 bits)
+                // from floating point inputs (13 significant decimal digits).
+                values.push_back(numeric(v.t) && !fp(v.t)?convert(v,Long).v:zero(Long));
+                values.push_back(fp(v.t)?convert(v,Real).v:zero(Real));
+                values.push_back(b.getInt32(!numeric(v.t)?0:fp(v.t)?2:1));
+            } else {
+                require(v.t==Text || numeric(v.t),message+" 需要索引或名称");
+                values.push_back(toText(v).v);
+            }
         } else {
             auto v=convert(expr(args.at(i)),t);
             values.push_back(t==Bool?convert(v,Int).v:v.v);

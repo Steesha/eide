@@ -144,7 +144,7 @@ void Designer::add(const Str &type,QRect r) {
     while(names.contains(type+Str::number(index))) ++index;
     Json c{{"名称",type+Str::number(index)},{"类型",type},{"备注",""}};
     if(type=="列表框" || type=="选择列表框" || type=="组合框") {
-        c["列表项目"]=List{};
+        c["列表项目"]=List{};c["项目数值"]=List{};
         c["现行选中项"]=-1;
         if(type=="组合框") {c["内容"]="";c["类型值"]=1;}
         else if(r.width()<5 || r.height()<5) r.setSize({120,96});
