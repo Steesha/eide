@@ -1184,12 +1184,61 @@ void testCurveFitting() {
     test(actual=="真 1 2 5 0 1 1 0\n真 1.1 2.1 5.3 -0.7 0.59161 0\n假 1\n真 1.3125 真 2.2421875 假\n"
                  "真 1 4 3 10 2.5 1.6667 0 0.6455 3.5\n","统计、回归和样条\n"+actual);
 }
+void testDesktopLibrary() {
+    auto desktop=[](const Str &body) {
+        auto p=console(body);
+        p.files[p.paths("源码").first()].prepend(".支持库 shell\n");
+        return p;
+    };
+    QTemporaryDir temp;
+    test(temp.isValid(),"操作系统界面支持库临时目录");
+    QDir base(temp.path());
+    for(auto name:{"输入","复制","移动","输入/子目录"}) test(base.mkpath(name),"创建文件操作测试目录");
+    saveFile(base.filePath("输入/甲.txt"),"abc");
+    saveFile(base.filePath("输入/乙.txt"),"def");
+    saveFile(base.filePath("输入/子目录/丙.bin"),Bytes("0\0a",3));
+    auto p=desktop(Str(R"ecc(.局部变量 源, 文本型, , "2"
+.局部变量 临时, 文本型
+临时 ＝ 取特定目录 (#临时文件目录)
+调试输出 (取文本长度 (临时) ＞ 0, 取文本右边 (临时, 1), 取特定目录 (200) ＝ “”)
+调试输出 (进度复制文件 (“@root@/复制”, “@root@/输入/*.txt”), 进度复制文件 (“@root@/复制”, “@root@/输入/甲.txt”))
+源 [1] ＝ “@root@/复制/甲.txt”
+源 [2] ＝ “@root@/复制/乙.txt”
+调试输出 (进度移动文件 (“@root@/移动”, 源), 进度复制文件 (“@root@/复制”, “@root@/输入/子目录”))
+调试输出 (进度复制文件 (“@root@/输入/子目录”, “@root@/输入”), 浏览文件夹 (“测试”) ＝ “”)
+执行 (, “@root@/输入/甲.txt”, , )
+返回 (0))ecc").replace("@root@",temp.path()));
+    test(Dependencies::inspect(p).nativeTargets()==allPlatforms(),"跨平台的文件和目录命令");
+    auto actual=run(p,{"--ecc-test"});
+    test(actual=="真 "+Str(QDir::separator())+" 真\n真 假\n真 真\n假 真\n" &&
+         !QFileInfo::exists(base.filePath("复制/甲.txt")) &&
+         readFile(base.filePath("移动/甲.txt"))=="abc" && readFile(base.filePath("移动/乙.txt"))=="def" &&
+         readFile(base.filePath("复制/子目录/丙.bin"))==Bytes("0\0a",3),"文件名、通配符、文本数组和目录操作\n"+actual);
+    auto shortcut=desktop(Str("调试输出 (创建快捷方式 (“%1/快捷”, “%1/输入/甲.txt”))\n"
+        "调试输出 (查询快捷方式 (“%1/快捷”))\n返回 (0)").arg(temp.path()));
+    auto allowed=Dependencies::inspect(shortcut);
+    test(allowed.nativeTargets()==QStringList{"Windows"} && allowed.summary().contains("查询快捷方式 需要 Windows") &&
+         allowed.problems("Linux").join(" ").contains("创建快捷方式"),"按实际使用的命令限制平台");
+#ifdef Q_OS_WIN
+    auto linked=run(shortcut,{"--ecc-test"});
+    test(linked.startsWith("真\n") && QFileInfo(linked.section('\n',1,1))==QFileInfo(base.filePath("输入/甲.txt")),
+         "Windows 快捷方式往返 "+linked);
+#endif
+    auto win=desktop("调试输出 (取特定目录 (#Windows系统目录))");
+    test(Dependencies::inspect(win).nativeTargets()==QStringList{"Windows"},"Windows 专用目录");
+    auto idle=desktop("' 查询快捷方式 (“无效”)\n.禁用 删除到回收站 (#不显示进度, “无效”)\n"
+                      ".禁用 查询快捷方式 (“无效”)\n调试输出 (“#Windows系统目录”)");
+    test(Dependencies::inspect(idle).nativeTargets()==allPlatforms(),"注释、禁用语句和文本不约束平台");
+    auto missing=desktop("关闭系统 (#关机, 假)");
+    test(Dependencies::inspect(missing).nativeTargets().isEmpty(),"未移植的命令应在编译前报告");
+    reject([&]{compile(desktop("进度复制文件 (“目录”, 123)"),Output::Check);},"需要文本或文本数组");
+}
 void testNativeLibraries() {
     QTemporaryDir empty;
     test(empty.isValid(),"空库目录");
     auto previous=qgetenv("ECC_LIB");
     qputenv("ECC_LIB",empty.path().toUtf8());
-    testRegularExpressions();testSpecial();testCalc();testMatrixAndFourier();testCalculus();testCurveFitting();
+    testRegularExpressions();testSpecial();testCalc();testMatrixAndFourier();testCalculus();testCurveFitting();testDesktopLibrary();
     auto binary=console(R"ecc(.局部变量 数据, 字节集
 .局部变量 另存, 字节集
 .局部变量 下标, 整数型

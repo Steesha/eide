@@ -321,6 +321,11 @@ static void ensureGui() {
     ui.app=std::make_unique<QApplication>(count,argv);
     std::atexit([]{ui.finish();});
 }
+i32 e_desktop_ui() {
+    if(arguments.contains("--ecc-test") || ui.options.contains("--ecc-test")) return 0;
+    ensureGui();
+    return 1;
+}
 i32 e_feedback(const char *target,i32 first,i32 second,i32 synchronous) {
     auto name=QString::fromUtf8(target);
     if(!ui.items.contains(name) || !ui.dispatch.has(name,"反馈事件")) return 0;

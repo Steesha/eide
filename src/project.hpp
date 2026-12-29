@@ -93,6 +93,9 @@ struct Library {
     };
     QMap<int, Signature> signatures;
     QMap<int,Str> nativeSymbols;
+    // Native restrictions apply only when the corresponding SDK command
+    // or constant is actually referenced by an active statement.
+    QMap<int,QStringList> commandPlatforms,constantPlatforms;
     // One-based SDK type ordinal -> trusted, zero-argument native constructor.
     QMap<int,Str> nativeTypes;
     QMap<Str,QJsonValue> constantValues;

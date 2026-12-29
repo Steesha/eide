@@ -115,9 +115,20 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
         auto ref=p.flags&4;
         if(i>=args.size() || args.at(i).empty()) {
             require(p.flags&3,message+" 不可省略");
-            if(p.flags&32) values.push_back(zero(Pointer));
+            if(p.flags&64) {
+                values.push_back(zero(Pointer));
+                values.push_back(b.getInt32(0));
+            } else if(p.flags&32) values.push_back(zero(Pointer));
             else if(!ref && (t==Int || t==Bool)) values.push_back(b.getInt32(p.initial));
             else values.push_back(zero(ref?Pointer:t));
+        } else if(p.flags&64) {
+            // AS_RECEIVE_ALL_TYPE_DATA can supply either text or an entire
+            // array. Keep the same pointer + tag ABI for every call site.
+            auto v=expr(args.at(i));
+            require(t==Text && (v.t==Text || (v.t==Array && v.elem==Text)),
+                    message+" 需要文本或文本数组");
+            values.push_back(v.v);
+            values.push_back(b.getInt32(v.t==Array));
         } else if(p.flags&32) {
             // The SDK passes array storage directly. A native routine may
             // update elements, but cannot replace the caller's array handle.

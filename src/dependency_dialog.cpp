@@ -101,6 +101,7 @@ bool Workbench::manageDependencies(bool missingOnly) {
         QStringList lines;
         if(!d.problem.isEmpty()) lines<<d.problem;
         if(!d.nativeIssue.isEmpty()) lines<<d.nativeIssue;
+        lines<<d.restrictions;
         if(!d.description.isEmpty()) lines<<d.description;
         if(!d.owner.isEmpty()) lines<<"引用位置    "+d.owner;
         if(!d.requested.isEmpty()) lines<<"所需文件    "+d.requested;
@@ -118,7 +119,7 @@ bool Workbench::manageDependencies(bool missingOnly) {
         int row=0;
         for(int i=0;i<deps.items.size();++i) {
             auto &d=deps.items[i];
-            if(!d.owner.isEmpty() && d.builtin && d.nativeIssue.isEmpty()) continue;
+            if(!d.owner.isEmpty() && d.builtin && d.nativeIssue.isEmpty() && d.restrictions.isEmpty()) continue;
             auto location=d.implementation();
             auto item=new QTreeWidgetItem(table,{d.name,d.label(),d.platforms.join("、"),location});
             item->setData(0,Qt::UserRole,i);item->setToolTip(3,location);

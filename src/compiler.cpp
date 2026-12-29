@@ -490,7 +490,8 @@ void build(const Project &project,const Str &output,bool debug) {
     args<<Str(ECC_QT_MEDIA);
 #endif
 #ifdef Q_OS_WIN
-    args<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE)<<"user32.lib"<<"/Fe:"+dest;
+    args<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE)<<"user32.lib"
+        <<"shell32.lib"<<"ole32.lib"<<"uuid.lib"<<"/Fe:"+dest;
 #else
     args<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE);
 #ifdef Q_OS_MACOS

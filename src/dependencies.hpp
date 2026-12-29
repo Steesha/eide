@@ -6,7 +6,7 @@ enum class DependencyKind { Library, Module, External };
 struct Dependency {
     DependencyKind kind=DependencyKind::Library;
     Str name,owner,path,requested,key,problem,description,nativeIssue;
-    QStringList platforms;
+    QStringList platforms,restrictions;
     Library library;
     bool builtin=false;
     bool missing() const {return !problem.isEmpty();}

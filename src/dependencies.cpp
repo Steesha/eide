@@ -106,7 +106,7 @@ bool builtin(const Json &ref) {
 // .elib contains an interface snapshot, often of the *entire* library.
 // Only declared types, controls and actual calls constrain a partial port.
 struct LibraryUse {
-    QSet<Str> types,calls;
+    QSet<Str> types,calls,constants;
     explicit LibraryUse(const Project &p) {
         for(const auto &file:p.paths("窗口"))
             for(auto item:json(p.files.value(file))["组件"].toArray())
@@ -114,16 +114,21 @@ struct LibraryUse {
         for(const auto &file:p.editableSources()) {
             Lexer lexer(utf8(p.files.value(file)));
             Token previous,before;
-            bool declaration=false;
+            bool declaration=false,disabled=false;
             int field=0;
             for(;;) {
                 auto token=lexer.next();
                 if(token.kind==TokenKind::End) break;
                 if(token.kind==TokenKind::Newline) {
-                    previous=before={};field=0;declaration=false;
+                    previous=before={};field=0;declaration=false;disabled=false;
                 }
-                if(token.trivia()) continue;
-                if(token.kind==TokenKind::Directive) declaration=true;
+                if(token.trivia() || disabled) continue;
+                if(token.kind==TokenKind::Directive) {
+                    if(token.spelling==".禁用") {disabled=true;continue;}
+                    declaration=true;
+                }
+                if(token.kind==TokenKind::Identifier && previous.kind==TokenKind::Hash)
+                    constants.insert(token.spelling.toCaseFolded());
                 if(token.kind==TokenKind::Comma) ++field;
                 if(declaration && field==1 && token.kind==TokenKind::Identifier)
                     types.insert(token.spelling.toCaseFolded());
@@ -132,6 +137,19 @@ struct LibraryUse {
                 before=previous;previous=token;
             }
         }
+    }
+    void restrictTargets(Dependency &dependency,const Library &port) const {
+        auto apply=[&](const QMap<int,QStringList> &rules,const QStringList &names,
+                       const QSet<Str> &used,const Str &prefix) {
+            for(auto it=rules.cbegin();it!=rules.cend();++it) {
+                auto name=names.value(it.key());
+                if(!used.contains(name.toCaseFolded())) continue;
+                intersect(dependency.platforms,*it);
+                dependency.restrictions<<prefix+name+" 需要 "+it->join("、");
+            }
+        };
+        apply(port.commandPlatforms,port.commands,calls,{});
+        apply(port.constantPlatforms,port.constants,constants,"#");
     }
     Str unsupported(const Library &lib,const Library &port) const {
         QStringList missing;
@@ -378,7 +396,9 @@ Dependencies Dependencies::inspect(const Project &p) {
             d.library.applyReferences(ref["引用"].toObject());
             if(d.builtin && !core(ref)) {
                 if(!use) use.emplace(project);
-                d.nativeIssue=use->unsupported(d.library,nativeLibrary(d.name,d.library.guid));
+                const auto port=nativeLibrary(d.name,d.library.guid);
+                d.nativeIssue=use->unsupported(d.library,port);
+                use->restrictTargets(d,port);
             } else if(!d.builtin && !d.missing()) {
                 d.nativeIssue=d.name.endsWith(".npk",Qt::CaseInsensitive)
                     ?"仅可读取 COM 包接口，缺少 64 位原生实现"
@@ -436,9 +456,10 @@ QStringList Dependencies::problems(const Str &target) const {
         auto label=where+d.label()+" "+d.name;
         if(d.missing()) result<<label+"  "+d.problem;
         if(!target.isEmpty() && !d.nativeIssue.isEmpty()) result<<label+"  "+d.nativeIssue;
-        if(!target.isEmpty() && !d.platforms.isEmpty() && !d.platforms.contains(target)) {
+        if(!target.isEmpty() && !d.platforms.contains(target) && (!d.platforms.isEmpty() || !d.restrictions.isEmpty())) {
             auto location=d.kind==DependencyKind::External?"  "+d.key+"  "+d.description:Str{};
-            result<<label+"  仅支持 "+d.platforms.join("、")+"，当前目标为 "+target+location;
+            if(!d.restrictions.isEmpty()) location+="  "+d.restrictions.join("，");
+            result<<label+(d.platforms.isEmpty()?Str("  缺少共同平台"):"  仅支持 "+d.platforms.join("、"))+"，当前目标为 "+target+location;
         }
     }
     result.removeDuplicates();
@@ -451,7 +472,7 @@ QStringList Dependencies::nativeTargets() const {
 Str Dependency::implementation() const {
     if(missing()) return problem;
     if(!nativeIssue.isEmpty()) return nativeIssue;
-    if(builtin) return "内置原生实现";
+    if(builtin) return restrictions.isEmpty()?Str("内置原生实现"):"内置原生实现    "+restrictions.join("，");
     return path.isEmpty()?description:QDir::toNativeSeparators(path);
 }
 void Dependencies::check(const Str &target) const {
