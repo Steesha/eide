@@ -785,6 +785,42 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         bottom(last,"修改行距");
         check(page.source()==source && !doc->isModified() && !doc->isUndoAvailable(),
               "折叠和滚动不改变源码、撤销栈或保存状态");
+        // A restored procedure may fit entirely in the window until its
+        // first expansion. Drag the actual thumb without moving the caret.
+        Editor shortPage(file,".版本 2\n.程序集 程序集1\n.子程序 入口\n"+
+                         Str("调试输出 (1)\n").repeated(80)+"返回 ()",&symbols);
+        shortPage.restoreFolds({{3,0}});
+        shortPage.resize(760,385);shortPage.show();flush();
+        edit=shortPage.textEdit();
+        bar=edit->verticalScrollBar();
+        gutter=shortPage.findChild<QWidget*>("lineNumbers");
+        auto entry=edit->document()->findBlockByNumber(2);
+        auto tail=edit->document()->lastBlock();
+        check(!tail.isVisible() && bar->maximum()==0,"折叠后的短文档应整页可见");
+        toggle(entry);
+        check(bar->maximum()>60 && bar->isEnabled(),"从无滚动范围展开到多页");
+        QStyleOptionSlider opt;
+        opt.initFrom(bar);
+        opt.orientation=Qt::Vertical;
+        opt.minimum=bar->minimum();
+        opt.maximum=bar->maximum();
+        opt.pageStep=bar->pageStep();
+        opt.sliderPosition=opt.sliderValue=bar->value();
+        auto thumb=bar->style()->subControlRect(QStyle::CC_ScrollBar,&opt,QStyle::SC_ScrollBarSlider,bar);
+        auto end=QPoint(thumb.center().x(),bar->height()-2);
+        QTest::mousePress(bar,Qt::LeftButton,Qt::NoModifier,thumb.center());
+        QMouseEvent drag(QEvent::MouseMove,end,Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(bar,&drag);
+        QTest::mouseRelease(bar,Qt::LeftButton,Qt::NoModifier,end);flush();
+        check(bar->value()==bar->maximum() && rect(tail).top()>=0 &&
+              rect(tail).bottom()<edit->viewport()->height(),"第一次展开即可把右侧滑块拖到最后一行");
+        bar->setValue(0);flush();
+        toggle(entry);
+        check(bar->maximum()==0 && !tail.isVisible(),"收起唯一子程序后恢复为单页");
+        shortPage.hide();
+        shortPage.unfoldAll();
+        shortPage.resize(760,255);shortPage.show();flush();
+        bottom(tail,"在后台页展开再切回");
         // Table headers have no corresponding text line. Check different
         // partial rows at the top, including a last block with no newline.
         Str tables=".版本 2\n";
