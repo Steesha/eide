@@ -2120,16 +2120,35 @@ void testNativeLibraries() {
     auto deps=Dependencies::inspect(p);
     test(deps.targets==allPlatforms() && deps.problems().isEmpty() && deps.items.last().builtin,
          "无原版 FNE 时解析原生支持库");
+    const auto calendar=nativeLibrary("CnCalendar");
+    const auto lunar=calendar.nativeSymbols.value(0).toLatin1();
+    test(!calendar.sourceProject.isEmpty() && !lunar.isEmpty() && calendar.implementations.size()==15 &&
+         calendar.nativeWidgetCommands==QSet<int>{30,31,32,33,34,50,51,52},"农历支持库同时保留源码命令与日期控件");
+    if(QFileInfo::exists("installed/e/lib/CnCalendar.fne")) {
+        auto original=Library::fromFile("installed/e/lib/CnCalendar.fne");
+        test(calendar.guid==original.guid && calendar.types==original.types &&
+             calendar.typeEnglish==original.typeEnglish && calendar.enums==original.enums &&
+             calendar.enumOrder==original.enumOrder && calendar.constantEnglish==original.constantEnglish &&
+             calendar.memberEnglish==original.memberEnglish,"农历支持库的类型、枚举和英文别名");
+        test(calendar.events==original.events && calendar.members==original.members,"农历控件的成员与事件顺序");
+        for(int i=0;i<original.commands.size();++i) {
+            if(original.commands[i].isEmpty() || original.commands[i]=="???") continue;
+            auto local=calendar.signatures.value(i),sdk=original.signatures.value(i);
+            test(calendar.commands.value(i)==original.commands[i] && local.result==sdk.result &&
+                 local.args==sdk.args && local.defaults==sdk.defaults && local.english==sdk.english,
+                 "农历支持库原版原型 "+Str::number(i));
+        }
+    }
     auto ir=compile(p,Output::IR);
-    test(ir.contains("@e_lunar_to_solar(") && !ir.contains("@e_native_symbol(") && !ir.contains(".fne"),
-         "LLVM 直接调用本机支持库");
+    test(ir.contains("@"+lunar+"(") && !ir.contains("@e_native_symbol(") && !ir.contains(".fne"),
+         "LLVM 直接调用编译后的农历支持库");
     auto original=encodeLegacy(p,{});
     auto standalone=empty.filePath("春节.ecc");
     saveFile(standalone,p.files.value(p.paths("源码").first()));
     auto standaloneFile=encodeLegacy(e::open(standalone),{});
     auto explicitRefs=decodeLegacy(standaloneFile,{});
     test(explicitRefs.paths("支持库").size()==2 && json(explicitRefs.files[explicitRefs.paths("支持库").at(1)])["名称"]=="CnCalendar" &&
-         compile(explicitRefs,Output::IR).contains("@e_lunar_to_solar(") && encodeLegacy(explicitRefs,{})==standaloneFile,
+         compile(explicitRefs,Output::IR).contains("@"+lunar+"(") && encodeLegacy(explicitRefs,{})==standaloneFile,
          "独立 .ecc 的支持库声明编入旧格式");
     auto q=decodeLegacy(original,{});
     test(encodeLegacy(q,{})==original,"无原版库时重新读取及写出农历工程");
@@ -2154,6 +2173,13 @@ void testNativeLibraries() {
     a.add("源码","库.ecc",".支持库 CnCalendar\n");
     test(run(a)=="2023 2 1 真 2 29\n354 384 -1\n兔 龙 5\n雨水 2 兔\n乙卯 癸亥 海中金\n假 真 闰二月初一\n41 3 42 13\n",
         "命令返回值、可选参数、参考参数、闰月、立春和子时");
+    auto partial=console(R"ecc(.局部变量 文字, 文本型
+调试输出 (取四柱 ([2024年2月10日], , , 文字, ), 文字, 取四柱 ([2024年2月10日]))
+调试输出 (取四柱 ([1880年1月1日], 文字), 文字, 取农历年总天数 (2100))
+调试输出 (取六十甲子 (0) ＝ “”, 取六十甲子 (61) ＝ “”, 取六十甲子 (11), 取六十甲子 (13))
+返回 (0))ecc");
+    partial.add("源码","日期库.ecc",".支持库 CnCalendar\n");
+    test(run(partial)=="真 甲辰 真\n假 甲辰 0\n真 真 甲戌 丙子\n","农历库可选输出、失败时保留值、干支循环边界");
     auto invalid=console("取年属相 (2024, 1)");
     invalid.add("源码","库.ecc",".支持库 CnCalendar\n");
     reject([&]{compile(invalid,Output::Check);},"不可赋值");

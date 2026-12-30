@@ -1380,6 +1380,15 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
                    !lib.unavailableCommands.contains(op))
                     verify(lib,op);
         }
+        auto lunar=nativeLibrary("CnCalendar");
+        check(verify(lunar,31).symbol=="e_calendar_cmd" && nativeDefinition(lunar,3).file.isEmpty(),
+              "日期控件仍指向原生实现，日期算法使用易语言源码");
+        auto altered=lunar;
+        altered.signatures[31].args[0]="错误参数 文本型";
+        check(nativeDefinition(altered,31).file.isEmpty(),"参数不符时不能冒用同编号的控件实现");
+        altered=lunar;
+        altered.sourceProject+=".other";
+        check(nativeDefinition(altered,31).file.isEmpty(),"外部同名工程不能冒用内置控件实现");
         auto core=Library::load({},"krnln");
         for(int op=0;op<=13;++op)
             check(verify(core,op).file.endsWith("/flow.cpp"),"控制语句应定位到 LLVM 控制流实现");
@@ -1733,6 +1742,21 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "跳转到线程注册与自动回收实现");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && !w.modified,"从线程实现返回调用处");
+        saveFile(app,".版本 2\n.支持库 CnCalendar\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     "返回 (取农历年总天数 (2024))\n");
+        w.open(app,false);caller=w.editor();
+        locate(5,"取农历年总天数");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("CnCalendar/农历换算.ecc") && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 取农历年总天数,"),
+              "从混合控件库跳转到农历年天数的计算");
+        librarySource=w.editor()->source();
+        locate(lineOf("闰月 ＝ 取农历闰月"),"取农历闰月");ctrl(Qt::Key_B);
+        locate(lineOf("返回 (平台取农历闰月"),"平台取农历闰月");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("libs/calendar.cpp") &&
+              w.editor()->textEdit()->textCursor().block().text().contains("e_lunar_leap("),
+              "通过农历库内部方法定位到平台历表");
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        check(w.editor()==caller && !w.modified,"从农历库返回调用处");
         saveFile(app,".版本 2\n.支持库 mysql\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      "到尾行 (0)\n返回 (0)\n");
         w.open(app,false);caller=w.editor();

@@ -123,6 +123,9 @@ struct Library {
     QSet<int> nativeRecords,nativeComponents;
     // Qt controls with an SDK-driven command table and native widget factory.
     QSet<int> widgetTypes;
+    // Only trusted compiled control declarations can populate these slots
+    // alongside the .ecc commands of a bundled library.
+    QSet<int> nativeWidgetCommands;
     // Resolved from an actual source library, never copied from an .elib snapshot.
     struct Implementation { Str file; int line=0; Str note{}; };
     QMap<int,Implementation> implementations;

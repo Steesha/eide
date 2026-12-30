@@ -408,6 +408,14 @@ void widgetInterface(Library &lib) {
         declare(50,"置农历日期","逻辑型",{"农历年 整数型","农历月 整数型","农历日 整数型","[是否闰月 逻辑型]"});
         declare(51,"置公历日期","逻辑型",{"公历年 整数型","公历月 整数型","公历日 整数型"});
         declare(52,"增减日期","逻辑型",{"[要增减的天数 整数型]"});
+        for(auto i:{30,50}) lib.signatures[i].english="SetLunarDate";
+        for(auto i:{34,51}) lib.signatures[i].english="SetDate";
+        for(auto i:{31,52}) {
+            lib.signatures[i].english="IncreaseDate";
+            lib.signatures[i].defaults[0]=1;
+        }
+        lib.signatures[32].english="OpenWindow";
+        lib.signatures[33].english="CloseWindow";
         return;
     }
 }

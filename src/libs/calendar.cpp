@@ -88,7 +88,6 @@ Pillars pillars(double serial) {
 
 extern "C" {
 i32 e_lunar_month_days(i32 y,i32 m,i32 extra) {return monthDays(y,m,extra);}
-i32 e_lunar_year_days(i32 y) {return yearDays(y);}
 i32 e_lunar_leap(i32 y) {return leap(y);}
 i32 e_lunar_to_solar(i32 y,i32 m,i32 d,i32 extra,double *dest) {
     int result=solarDate(y,m,d,extra);
@@ -103,7 +102,6 @@ i32 e_solar_to_lunar(double serial,i32 *y,i32 *m,i32 *d,bool *extra) {
     return 1;
 }
 Object *e_stem_branch(i32 a,i32 b) {return text(stem(a)+branch(b));}
-Object *e_cycle_name(i32 i) {return text(cycle(i));}
 Object *e_year_animal(i32 y,i32 *index) {return text(animal(y,index));}
 Object *e_solar_animal(double serial,i32 *index) {
     int y=pillars(serial).year;
@@ -116,12 +114,6 @@ Object *e_cycle_element(Object *value) {
     auto name=str(value);
     for(int i=1;i<=60;++i) if(cycle(i)==name) return text(names.at((i-1)/2));
     return text("");
-}
-i32 e_pillars(double serial,Object **y,Object **m,Object **d,Object **h) {
-    auto p=pillars(serial);
-    if(!p.year) return 0;
-    replace(y,cycle(p.year));replace(m,cycle(p.month));replace(d,cycle(p.day));replace(h,cycle(p.hour));
-    return 1;
 }
 i32 e_pillar_numbers(double serial,i32 *y,i32 *m,i32 *d,i32 *h) {
     auto p=pillars(serial);

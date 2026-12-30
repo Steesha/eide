@@ -71,11 +71,21 @@ void supportIdentity(Library &lib,const Json &spec) {
 }
 }
 
-Library sourceInterface(const Project &p,const Str &entry) {
+static Library buildSourceInterface(const Project &p,const Str &entry,Library lib) {
     require(isSupport(p),"需要支持库工程 "+entry);
     require(p.paths("窗口").isEmpty(),"支持库工程不支持启动窗口");
-    Library lib;
     lib.sourceProject=entry;
+    if(!lib.name.isEmpty()) {
+        // A compiled companion supplies only the Qt commands and properties.
+        // No project can register its own widget dispatcher or C symbol.
+        Library identity;
+        supportIdentity(identity,p.index);
+        require(lib.name==identity.name && lib.guid==identity.guid && lib.major==identity.major &&
+                lib.minor==identity.minor && lib.nativeSymbols.isEmpty() && lib.nativeTypes.isEmpty(),
+                "组件接口与内置支持库不一致 "+entry);
+        for(auto it=lib.members.cbegin();it!=lib.members.cend();++it)
+            for(int i:*it) if(!lib.commands.value(i).isEmpty()) lib.nativeWidgetCommands.insert(i);
+    }
     supportIdentity(lib,p.index);
     const auto ordinals=p.index["命令编号"].toObject();
     const auto aliases=p.index["英文名"].toObject();
@@ -125,7 +135,7 @@ Library sourceInterface(const Project &p,const Str &entry) {
     auto variadic=readList(p.index,"可变参数");
     auto hiddenMethods=readList(p.index,"隐藏成员命令");
     auto extensions=readList(p.index,"扩展命令");
-    QSet<int> reserved;
+    QSet<int> reserved=lib.nativeWidgetCommands;
     for(auto it=ordinals.constBegin();it!=ordinals.constEnd();++it) {
         int ordinal=it.value().toInt(-1);
         require(ordinal>=0 && ordinal<65536 && !reserved.contains(ordinal),"命令编号无效或重复 "+it.key());
@@ -159,6 +169,14 @@ Library sourceInterface(const Project &p,const Str &entry) {
     const auto typeAliases=p.index["类型英文名"].toObject();
     const auto memberAliases=p.index["成员英文名"].toObject();
     const auto constantAliases=p.index["常量英文名"].toObject();
+    for(int i=0;i<lib.types.size();++i) {
+        const auto &name=lib.types.at(i);
+        if(name.isEmpty()) continue;
+        if(typeAliases.contains(name)) lib.typeEnglish[i]=typeAliases.value(name).toString();
+        auto properties=memberAliases.value(name).toObject();
+        for(auto it=properties.begin();it!=properties.end();++it)
+            if(lib.props.value(i+1).contains(it.key())) lib.memberEnglish[i+1][it.key()]=it->toString();
+    }
     require(!p.index.contains("不可用类型") || p.index["不可用类型"].isObject(),"不可用类型必须是名称和声明的映射");
     const auto missingTypes=p.index["不可用类型"].toObject();
     for(auto it=missingTypes.constBegin();it!=missingTypes.constEnd();++it) {
@@ -615,6 +633,23 @@ Library sourceInterface(const Project &p,const Str &entry) {
     return lib;
 }
 
+static QStringList bundledPaths(const Str &name) {
+    const auto relative="/"+name+"/"+name+".eproj";
+    return {QCoreApplication::applicationDirPath()+"/support"+relative,Str(ECC_SUPPORT_ROOT)+relative};
+}
+
+Library sourceInterface(const Project &p,const Str &entry) {
+    // Direct inspection of a packaged .eproj must show the same controls as
+    // importing its SDK. A copy elsewhere remains a standalone source library.
+    const auto name=p.index.value("名称").toString();
+    if(!entry.isEmpty() && Str(ECC_SUPPORT_NAMES).split(',').contains(name)) {
+        const QFileInfo file(entry);
+        for(const auto &path:bundledPaths(name))
+            if(file==QFileInfo(path)) return buildSourceInterface(p,entry,catalog::bundledWidgets(name));
+    }
+    return buildSourceInterface(p,entry,{});
+}
+
 Library loadSupport(const Str &entry,const MacroTarget &target) {
     auto file=QFileInfo(entry);
     require(file.isFile() && entry.endsWith(".eproj",Qt::CaseInsensitive),"找不到源码支持库工程 "+entry);
@@ -663,16 +698,16 @@ void addSupport(Project &p,const Str &path) {
 void addBundledSupport(QVector<Library> &ports) {
     // Resolve only the source projects packaged by this build, never an
     // arbitrary project or .fne in the working directory.
-    const auto base=QCoreApplication::applicationDirPath();
     for(const auto &name:Str(ECC_SUPPORT_NAMES).split(',',Qt::SkipEmptyParts)) {
-        auto relative=name+"/"+name+".eproj";
-        auto file=QDir(base+"/support").absoluteFilePath(relative);
-        if(!QFileInfo::exists(file)) file=QDir(ECC_SUPPORT_ROOT).absoluteFilePath(relative);
-        if(!QFileInfo::exists(file)) continue;
-        const auto path=QFileInfo(file).canonicalFilePath();
+        Str path;
+        for(const auto &file:bundledPaths(name)) {
+            path=QFileInfo(file).canonicalFilePath();
+            if(!path.isEmpty()) break;
+        }
+        if(path.isEmpty()) continue;
         const auto project=preprocess(Project::read(path),MacroTarget::host());
-        auto lib=sourceInterface(project,path);
-        require(lib.name==name,"内置支持库名称不匹配 "+file);
+        auto lib=buildSourceInterface(project,path,catalog::bundledWidgets(name));
+        require(lib.name==name,"内置支持库名称不匹配 "+path);
         // Only bundled projects can register additional SDK identities.
         // Keep their GUIDs and versions distinct for lossless legacy export,
         // while sharing the one compiled object and read-only source tree.
@@ -684,7 +719,7 @@ void addBundledSupport(QVector<Library> &ports) {
         };
         add(lib);
         const auto others=project.index.value("兼容支持库");
-        require(others.isUndefined() || others.isArray(),"兼容支持库必须是数组 "+file);
+        require(others.isUndefined() || others.isArray(),"兼容支持库必须是数组 "+path);
         for(auto entry:others.toArray()) {
             auto other=lib;
             other.sourceModule=lib.name;

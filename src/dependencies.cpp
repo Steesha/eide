@@ -324,9 +324,13 @@ Json describeLibrary(const Library &lib,const Str &path) {
 bool matchesNativeCommand(const Library &lib,const Library &port,int id,const Str &owner) {
     if(id<0 || lib.guid.isEmpty() || port.guid.isEmpty() || lib.name.isEmpty() ||
        lib.name.compare(port.name,Qt::CaseInsensitive) || lib.major>port.major ||
-       (lib.major==port.major && lib.minor>port.minor) || !lib.sourceProject.isEmpty() ||
-       !lib.sourceCommands.isEmpty() || !lib.sourceOwners.isEmpty() || !lib.implementations.isEmpty() ||
-       !port.sourceProject.isEmpty()) return false;
+       (lib.major==port.major && lib.minor>port.minor)) return false;
+    if(port.nativeWidgetCommands.contains(id)) {
+        if((!lib.sourceProject.isEmpty() && lib.sourceProject!=port.sourceProject) ||
+           lib.implementations.contains(id) || lib.sourceOwners.contains(id) ||
+           port.implementations.contains(id) || port.nativeSymbols.contains(id)) return false;
+    } else if(!lib.sourceProject.isEmpty() || !lib.sourceCommands.isEmpty() || !lib.sourceOwners.isEmpty() ||
+              !lib.implementations.isEmpty() || !port.sourceProject.isEmpty()) return false;
     // SDKs use both 32-digit and braced GUIDs. Avoid parsing identical IDs
     // when completion builds hundreds of symbols from the same library.
     if(port.guid.compare(lib.guid,Qt::CaseInsensitive)) {

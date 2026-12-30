@@ -294,14 +294,15 @@ Str sharedHandler(const Str &name,int op) {
 }
 }
 NativeDefinition nativeDefinition(const Library &lib,int ordinal) {
-    if(!lib.sourceProject.isEmpty() || lib.name.isEmpty() || ordinal<0) return {};
+    if(lib.name.isEmpty() || ordinal<0 || lib.implementations.contains(ordinal)) return {};
     // Only the compiled-in ABI catalog is trusted. In particular an .elib
     // with the correct ordinal but a different command name cannot redirect.
     static const auto database=catalog::wedbLibrary();
     bool core=!lib.name.compare("krnln",Qt::CaseInsensitive) && !lib.guid.compare(database.guid,Qt::CaseInsensitive);
     static const auto sdk=Library::load({},"krnln");
     const auto port=core?sdk:nativeLibrary(lib.name,lib.guid);
-    if(!port.sourceProject.isEmpty() || port.unavailableCommands.contains(ordinal) ||
+    if((!port.sourceProject.isEmpty() && !port.nativeWidgetCommands.contains(ordinal)) ||
+       port.unavailableCommands.contains(ordinal) ||
        port.commands.value(ordinal)!=lib.commands.value(ordinal)) return {};
     if(port.commands.value(ordinal).isEmpty()) return {};
     // SDK snapshots can have the same spelling at the same index but a

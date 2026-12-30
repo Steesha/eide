@@ -177,6 +177,20 @@ void shellPathTests() {
 void supportTests() {
     commandHelpTests();
     shellPathTests();
+    auto calendar=nativeLibrary("CnCalendar");
+    auto direct=loadSupport(calendar.sourceProject,MacroTarget::host());
+    require(direct.nativeWidgetCommands==calendar.nativeWidgetCommands && direct.nativeWidgetCommands.contains(50) &&
+            direct.members==calendar.members && direct.events==calendar.events,"检查源码库和通过 SDK 引用时的日期控件应相同");
+    auto standalone=Project::read(calendar.sourceProject);
+    require(sourceInterface(standalone,"其他目录/CnCalendar.eproj").nativeWidgetCommands.isEmpty(),
+            "同名外部工程不能借用内置控件接口");
+    auto collisions=standalone.index.value("命令编号").toObject();
+    collisions["取农历年总天数"]=30;
+    standalone.index["命令编号"]=collisions;
+    bool conflict=false;
+    try {sourceInterface(standalone,calendar.sourceProject);}
+    catch(const Error &e) {conflict=e.message.contains("编号无效或重复");}
+    require(conflict,"易语言子程序不能占用日期控件的原版命令编号");
     BuildDirectory dir;
     require(dir.isValid(),"创建源码支持库测试目录失败");
     auto lib=Project::createSupport("文本处理");
