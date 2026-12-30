@@ -38,7 +38,7 @@ struct Parameter {
     bool indirect=false; // Explicit references, arrays and user-defined types.
     bool flexible=false; // Public SDK argument accepts one value or an array.
     bool flatten=false;  // Collect repeated values and arrays in argument order.
-    bool integerCallback=false,selector=false;
+    bool integerCallback=false,selector=false,threadEntry=false;
     QVector<T> acceptedObjects{};
     Str widget{};
 };
@@ -191,6 +191,7 @@ struct Generator {
     V invokeExternal(const Foreign &target,const QVector<Expr> &args);
     void addLibrary(const Library &lib);
     V special(const Str &name,const QVector<Expr> &args);
+    Value *checkedThreadEntry(const Expr &arg,bool hasValue);
     Value *checkedCallback(const Expr &arg,bool withInteger);
     V invokeSource(const NativeCommand &cmd,const QVector<Expr> &args,Value *object);
     void supportLifetime();

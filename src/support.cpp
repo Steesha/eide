@@ -85,6 +85,8 @@ Library sourceInterface(const Project &p,const Str &entry) {
     const auto implicitRefs=p.index["隐式参考"].toObject();
     require(!p.index.contains("隐式参考") || p.index["隐式参考"].isObject(),"隐式参考必须是命令名和参数下标的映射");
     const auto intCallbacks=p.index["整数回调"].toObject();
+    require(!p.index.contains("线程入口") || p.index["线程入口"].isObject(),"线程入口必须是命令名和参数下标的映射");
+    auto threadEntries=p.index["线程入口"].toObject();
     const auto selectors=p.index["名称或索引"].toObject();
     require(!p.index.contains("通用对象") || p.index["通用对象"].isObject(),"通用对象必须是命令名和参数的映射");
     auto acceptedObjects=p.index["通用对象"].toObject();
@@ -377,6 +379,9 @@ Library sourceInterface(const Project &p,const Str &entry) {
             auto wrapped=slotsFor(flexible,"值或数组");
             auto implicit=slotsFor(implicitRefs,"隐式参考");
             auto callbacks=slotsFor(intCallbacks,"整数回调");
+            auto entries=slotsFor(threadEntries,"线程入口");
+            if(threadEntries.contains(name) && entries.size()!=1) head.error("每个线程启动命令只能指定一个线程入口");
+            threadEntries.remove(name);
             auto choices=slotsFor(selectors,"名称或索引");
             const auto rule=acceptedObjects.take(acceptedObjects.contains(name)?name:exposed);
             auto objectArgs=rule.toObject();
@@ -399,6 +404,10 @@ Library sourceInterface(const Project &p,const Str &entry) {
                 if(callbacks.contains(n)) {
                     if(t!=0x80000006) param.error("整数回调需要子程序指针参数");
                     flags|=catalog::integerCallback;
+                }
+                if(entries.contains(n)) {
+                    if(t!=0x80000006 || flags) param.error("线程入口需要独立的必选子程序指针值参数");
+                    flags|=catalog::integerCallback|catalog::threadEntry;
                 }
                 if(choices.contains(n)) {
                     if(t!=catalog::string || (flags&~catalog::optional)) param.error("名称或索引需要文本型值参数");
@@ -427,6 +436,12 @@ Library sourceInterface(const Project &p,const Str &entry) {
                 if((flags&32) && !(flags&64) && !(sig.variadic && n==method.params.size()-skip-1)) text+=" 数组";
                 if(flags&2) text="["+text+"]";
                 sig.args.append(text);
+            }
+            if(!entries.isEmpty()) {
+                const auto &args=sig.abi->parameters;
+                const int data=entries.first().toInt()+1;
+                if(data>=args.size() || args.at(data).type!=catalog::integer || args.at(data).flags!=catalog::optional)
+                    head.error("线程入口后必须紧跟一个可空整数型值参数");
             }
             if(!objectArgs.isEmpty()) head.error("通用对象参数下标无效 "+objectArgs.keys().join("、"));
             for(auto it=initial.begin();it!=initial.end();++it) {
@@ -590,6 +605,7 @@ Library sourceInterface(const Project &p,const Str &entry) {
     }
     for(auto it=implicitRefs.constBegin();it!=implicitRefs.constEnd();++it)
         require(lib.sourceCommands.contains(it.key()),"隐式参考找不到公开命令 "+it.key());
+    require(threadEntries.isEmpty(),"线程入口找不到公开命令 "+threadEntries.keys().join("、"));
     require(acceptedObjects.isEmpty(),"通用对象找不到公开命令 "+acceptedObjects.keys().join("、"));
     require(sharedMethods.isEmpty(),"共享成员命令找不到原方法 "+sharedMethods.keys().join("、"));
     require(methods.isEmpty(),"找不到成员命令 "+methods.keys().join("、"));

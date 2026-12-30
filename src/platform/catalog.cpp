@@ -75,6 +75,7 @@ Library platformLibrary() {
     addSqlitePlatform(c);
     addEdbPlatform(c);
     addIpcPlatform(c);
+    addThreadsPlatform(c);
     return c;
 }
 } // namespace e::catalog

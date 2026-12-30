@@ -449,6 +449,25 @@ void supportTests() {
     auto wrongList=lib;
     wrongList.index["可变参数"]=List{"向量累加"};
     invalid([&]{sourceInterface(wrongList,file);},"值或数组只适用于通用型和文本型可变参数");
+    auto thread=lib;
+    thread.index["线程入口"]=Json{{"未知入口",List{0}}};
+    invalid([&]{sourceInterface(thread,file);},"线程入口找不到公开命令");
+    thread.index["线程入口"]=Json{{"接收通知",List{0,0}}};
+    invalid([&]{sourceInterface(thread,file);},"只能指定一个线程入口");
+    thread.index["线程入口"]=Json{{"生成名单",List{0}}};
+    invalid([&]{sourceInterface(thread,file);},"必选子程序指针");
+    thread.index["线程入口"]=Json{{"接收通知",List{0}}};
+    invalid([&]{sourceInterface(thread,file);},"可空整数型值参数");
+    auto &entry=thread.files[thread.paths("源码").first()];
+    entry.replace(".参数 通知, 子程序指针",".参数 通知, 子程序指针\n.参数 值, 整数型, 可空");
+    auto threadApi=sourceInterface(thread,file);
+    thread.index["整数回调"]=thread.index.value("线程入口");
+    invalid([&]{sourceInterface(thread,file);},"必选子程序指针");
+    thread.index.remove("线程入口");
+    auto callbackApi=sourceInterface(thread,file);
+    auto callback=threadApi.commands.indexOf("接收通知");
+    require(callback>=0 && threadApi.nativeSymbols.value(callback)!=callbackApi.nativeSymbols.value(callback),
+            "切换线程入口与整数回调后必须重新构建支持库");
     auto wrongRef=lib;
     wrongRef.index["隐式参考"]=Json{{"生成名单",List{0}}};
     invalid([&]{sourceInterface(wrongRef,file);},"隐式参考需要声明参考参数");

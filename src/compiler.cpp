@@ -313,6 +313,7 @@ void Generator::declarations() {
                     auto &param=f.params[i+int(receiver!=0)];
                     auto arg=signature.abi->parameters.at(i);
                     param.integerCallback=arg.flags&catalog::integerCallback;
+                    param.threadEntry=arg.flags&catalog::threadEntry;
                     param.selector=arg.flags&catalog::sourceSelector;
                 }
             }
@@ -362,7 +363,8 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
                 if(managed(p.t)) omitted.push_back(slot.addr);
             } else values.push_back(zero(p.t));
         } else if(p.t==Pointer && !p.indirect && target.fn->hasExternalLinkage()) {
-            values.push_back(checkedCallback(x,p.integerCallback));
+            values.push_back(p.threadEntry?checkedThreadEntry(x,!args.value(i+1).empty()):
+                                           checkedCallback(x,p.integerCallback));
         } else if(p.t==Widget && (!p.indirect ||
                   ((x.kind==Expr::Name || x.kind==Expr::Member) && isControl(x) &&
                    !(x.kind==Expr::Name && lookup(x.text).addr)))) {

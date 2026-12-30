@@ -149,7 +149,6 @@ static const QVector<Library> &ports() {
         QVector<Library> entries{calendar(),widgets(1),widgets(2),widgets(3),dataProcessing(),
                                           special(),
                                           catalog::platformLibrary(),
-                                          catalog::threadsLibrary(),
                                           catalog::mysqlLibrary(),
                                           catalog::gridLibrary(),
                                           catalog::chartLibrary(),

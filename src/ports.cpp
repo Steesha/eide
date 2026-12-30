@@ -43,6 +43,13 @@ void Generator::addLibrary(const Library &lib) {
     if(sourcePort) {
         const auto &module=port.sourceModule.isEmpty()?port.name:port.sourceModule;
         if(!sourceLibraries.contains(module)) sourceLibraries.append(module);
+        // The entry may be called through a member or an imported module.
+        // Compile cancellation points and shut down workers before globals.
+        if(!isSupport(project)) for(const auto &sig:port.signatures) {
+            if(!sig.abi) continue;
+            for(const auto &arg:sig.abi->parameters)
+                if(arg.flags&catalog::threadEntry) threads=true;
+        }
     }
     for(const auto i:port.widgetTypes) {
         auto name=port.types.value(i-1);
@@ -124,7 +131,7 @@ void Generator::addLibrary(const Library &lib) {
             auto sig=port.signatures.value(i);
             require(sig.abi.has_value(),"支持库缺少命令原型 "+name);
             nativeCommands.insert(key(name),{symbol,lib.name,name,*sig.abi,types,sourcePort,i});
-            if(symbol=="e_thread_start") threads=true;
+            if(!isSupport(project) && symbol=="e_thread_start") threads=true;
         } else if(lib.name.compare("krnln",Qt::CaseInsensitive)) unported.insert(key(name),lib.name);
     }
     for(auto it=port.constantValues.cbegin();it!=port.constantValues.cend();++it) {
@@ -201,6 +208,30 @@ V Generator::special(const Str &name,const QVector<Expr> &args) {
     runtime("e_print",type(Void),{result.v,b.getInt32(1)});
     return {};
 }
+Value *Generator::checkedThreadEntry(const Expr &arg,bool hasValue) {
+    // Always cross the native boundary with void(i32). A literal source
+    // procedure reference lets us check the signature before LLVM IR is
+    // emitted, even if the procedure does not take an argument.
+    require(arg.kind==Expr::Pointer,"启动线程需要 &子程序名");
+    auto target=function(arg.text);
+    require(target && !target->owner,"启动线程需要普通子程序");
+    require(target->params.size()==int(hasValue) && (!hasValue ||
+            (target->params[0].t==Int && !target->params[0].indirect && !target->params[0].optional)),
+            "线程子程序应当无参数或接收一个整数型参数，且与启动线程的第二个参数一致");
+    if(proc) instanceUses.append({b.GetInsertBlock(),target->fn});
+    auto outer=b.saveIP();
+    auto signature=FunctionType::get(type(Void),{type(Int)},false);
+    auto entry=Function::Create(signature,Function::InternalLinkage,"thread.entry",module);
+    b.SetInsertPoint(BasicBlock::Create(ctx,"entry",entry));
+    SmallVector<Value*,1> pass;
+    if(hasValue) pass.push_back(entry->getArg(0));
+    auto result=b.CreateCall(target->fn,pass);
+    if(managed(target->ret)) runtime("e_release",type(Void),{result});
+    b.CreateRetVoid();
+    b.restoreIP(outer);
+    return entry;
+}
+
 Value *Generator::checkedCallback(const Expr &arg,bool withInteger) {
     if(arg.kind==Expr::Pointer) {
         const auto callback=function(arg.text);
@@ -293,6 +324,7 @@ V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args,Val
         p.flatten=p.flexible && (cmd.abi.flags&32) && (p.elem==Dynamic || p.elem==Text) &&
                   target.params.size()+1==cmd.abi.parameters.size();
         p.integerCallback=arg.flags&catalog::integerCallback;
+        p.threadEntry=arg.flags&catalog::threadEntry;
         if(arg.type==0x1000a) p.widget="标签";
         p.selector=arg.flags&catalog::sourceSelector;
         for(auto accepted:arg.acceptedObjects) p.acceptedObjects<<typeOf(accepted);
@@ -365,37 +397,6 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
     const bool variadic=repeated && (params.last().flags&catalog::tagged);
     const bool textList=repeated && params.last().flags==64 && params.last().type==catalog::string;
     require(args.size()<=((variadic || textList)?512:params.size()),location+" 参数过多");
-    if(cmd.symbol=="e_thread_start") {
-        // Always cross the native boundary with void(i32). A literal source
-        // procedure reference lets us check the signature before LLVM IR is
-        // emitted, even if the procedure does not take an argument.
-        require(!args.isEmpty() && args[0].kind==Expr::Pointer,"启动线程需要 &子程序名");
-        auto target=function(args[0].text);
-        require(target && !target->owner,"启动线程需要普通子程序");
-        bool hasValue=args.size()>1 && !args[1].empty();
-        require(target->params.size()==int(hasValue) && (!hasValue ||
-                (target->params[0].t==Int && !target->params[0].indirect && !target->params[0].optional)),
-                "线程子程序应当无参数或接收一个整数型参数，且与启动线程的第二个参数一致");
-        if(proc) instanceUses.append({b.GetInsertBlock(),target->fn});
-        auto outer=b.saveIP();
-        auto signature=FunctionType::get(type(Void),{type(Int)},false);
-        auto entry=Function::Create(signature,Function::InternalLinkage,"thread.entry",module);
-        b.SetInsertPoint(BasicBlock::Create(ctx,"entry",entry));
-        SmallVector<Value*,1> pass;
-        if(hasValue) pass.push_back(entry->getArg(0));
-        auto result=b.CreateCall(target->fn,pass);
-        if(managed(target->ret)) runtime("e_release",type(Void),{result});
-        b.CreateRetVoid();
-        b.restoreIP(outer);
-        auto input=hasValue?convert(expr(args[1]),Int).v:zero(Int);
-        Value *handle=zero(Pointer);
-        if(args.size()>2 && !args[2].empty()) {
-            auto output=address(args[2]);
-            require(output.t==Int,"线程句柄必须为整数型变量");
-            handle=output.addr;
-        }
-        return convert({Int,runtime("e_thread_start",type(Int),{entry,input,handle})},Bool);
-    }
     SmallVector<Value*,8> values;
     if(object) values.push_back(object);
     auto nativeType=[&](Id id) {

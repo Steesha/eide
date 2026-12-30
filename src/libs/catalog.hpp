@@ -17,6 +17,8 @@ constexpr Id sourceSelector=0x4000000;
 // Pass a managed 通用型 (or its slot for reference parameters), retaining
 // the original scalar type across the .ecc / platform boundary.
 constexpr Id boxed=0x8000000;
+// The caller adapts a checked zero/one-argument procedure to void(i32).
+constexpr Id threadEntry=0x10000000;
 struct Parameter {const char *name; Id type; Id flags=0; int initial=0;};
 struct Catalog : Library {
     Catalog(Str name,Str guid,Str caption,int major,int minor,int count) {
@@ -74,6 +76,7 @@ void addXmlPlatform(Catalog &c);
 void addSqlitePlatform(Catalog &c);
 void addEdbPlatform(Catalog &c);
 void addIpcPlatform(Catalog &c);
+void addThreadsPlatform(Catalog &c);
 void addStructuresPlatform(Catalog &c);
 void addCalculationPlatform(Catalog &c);
 void addCommobjPlatform(Catalog &c);
@@ -82,7 +85,6 @@ void addZipPlatform(Catalog &c);
 void addConsolePlatform(Catalog &c);
 void addImageConvertPlatform(Catalog &c);
 Library platformLibrary();
-Library threadsLibrary();
 Library mysqlLibrary();
 Library gridLibrary();
 Library chartLibrary();

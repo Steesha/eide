@@ -3,7 +3,8 @@
 namespace e::test {
 void threadsTests() {
     auto lib=nativeLibrary("EThread");
-    require(lib.nativeSymbols.size()==8,"多线程支持库的公开方法数量");
+    require(!lib.sourceProject.isEmpty() && lib.nativeSymbols.size()==8 && lib.implementations.size()==8,
+            "多线程支持库的公开方法和源码跳转");
     const auto file=Str("installed/e/lib/EThread.fne");
     if(QFileInfo::exists(file)) {
         auto sdk=Library::fromFile(file);
@@ -76,9 +77,28 @@ void threadsTests() {
 延时 (60000)
 )ecc";
     expectProject(project,"真 真 假 假\n假 真\n真 真 1000\n真 真 真 假\n假 假 假\n真 真 真 真\n真 假 真\n真 真 假 真\n");
-    for(const auto &arg:QStringList{"123","＆后台, 1","＆累加","＆错误入口, 1"}) {
+    source=R"ecc(.版本 2
+.支持库 EThread
+.程序集 主程序
+.程序集变量 值, 整数型
+.子程序 _启动子程序, 整数型
+.局部变量 句柄, 整数型
+调试输出 (启动线程 (＆无参, , 句柄), 等待线程 (句柄), 值, 关闭线程句柄 (句柄))
+调试输出 (启动线程 (＆有参, 0, 句柄), 等待线程 (句柄), 值, 关闭线程句柄 (句柄))
+返回 (0)
+.子程序 无参, 文本型
+值 ＝ 7
+返回 (到文本 (值))
+.子程序 有参, 字节集
+.参数 数, 整数型
+值 ＝ 数
+返回 (到字节集 (值))
+)ecc";
+    expectProject(project,"真 真 7 真\n真 真 0 真\n");
+    for(const auto &arg:QStringList{"123","＆后台, 1","＆累加","＆错误入口, 1","＆参考入口, 0","＆可空入口, 0"}) {
         source=(".版本 2\n.支持库 EThread\n.程序集 主程序\n.子程序 _启动子程序, 整数型\n启动线程 ("+arg+
-                ")\n返回 (0)\n.子程序 后台\n.子程序 累加\n.参数 数量, 整数型\n.子程序 错误入口\n.参数 文, 文本型\n").toUtf8();
+                ")\n返回 (0)\n.子程序 后台\n.子程序 累加\n.参数 数量, 整数型\n.子程序 错误入口\n.参数 文, 文本型\n"
+                ".子程序 参考入口\n.参数 量, 整数型, 参考\n.子程序 可空入口\n.参数 量, 整数型, 可空\n").toUtf8();
         try {compile(project,Output::Check);}
         catch(const Error &e) {
             require(e.message.contains("线程"),"错误的线程入口诊断 "+e.message);

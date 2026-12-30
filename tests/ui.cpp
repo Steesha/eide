@@ -1719,6 +1719,20 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
             ctrl(Qt::Key_J);
             check(w.editor()==caller && !w.modified,"从邮槽方法返回调用处");
         }
+        saveFile(app,".版本 2\n.支持库 EThread\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     "启动线程 (＆工作)\n返回 (0)\n.子程序 工作\n");
+        w.open(app,false);caller=w.editor();
+        locate(5,"启动线程");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("EThread/线程与许可.ecc") && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 启动线程,"),
+              "跳转到启动线程的源码");
+        librarySource=w.editor()->source();
+        locate(lineOf("返回 (平台启动线程 (欲执行的子程序, 参数数据, ))"),"平台启动线程");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("libs/threads.cpp") &&
+              w.editor()->textEdit()->textCursor().block().text().contains("e_thread_start("),
+              "跳转到线程注册与自动回收实现");
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        check(w.editor()==caller && !w.modified,"从线程实现返回调用处");
         for(const auto &name:{Str("sqlite3"),Str("SqliteDB")}) {
             saveFile(app,(".版本 2\n.支持库 "+name+"\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                          ".局部变量 结果, Sqlite记录集\n返回 (结果.读字段整数值 (2))\n").toUtf8());
