@@ -1000,7 +1000,10 @@ V Generator::builtin(const Expr &call) {
         b.CreateStore(b.CreateBitCast(a,type(right.t)),right.addr);
         return {};
     }
-    if(name=="到文本") {arity(1,1);return toText(arg(0));}
+    if(name=="到文本") {
+        arity(1,1);
+        return toText(args[0].kind==Expr::Array?binaryLiteral(args[0]):arg(0));
+    }
     if(name=="到字节" || name=="到短整数" || name=="到数值" || name=="到整数" || name=="到长整数" || name=="到小数" || name=="到双精度小数") {
         arity(1,1);
         V x=args[0].kind==Expr::Array?binaryLiteral(args[0]):arg(0);

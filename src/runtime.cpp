@@ -655,10 +655,18 @@ Object *e_slice(Object *s,i32 pos,i32 length,i32 op) {
     if(length<=0 || pos<=0) return text("");
     return fromAnsi(x.mid(pos-1,length));
 }
+// Legacy 到文本 reads a zero-terminated byte string, even for a boxed
+// byte set. Keep the original bytes up to that point for split GBK pairs.
+static Object *binaryAsText(const QByteArray &data) {
+    int end=data.indexOf('\0');
+    return fromAnsi(end<0?data:data.left(end));
+}
 Object *e_string(i32 op,Object *s,i32 count) {
+    if(op==90) return binaryAsText(bytes(s));
+    if(op==102) return new Text(ansiBytes(s));
     auto x=str(s);
     switch(op) {
-    case 80: return fromAnsi(QByteArray(1,char(count)));
+    case 80: return fromAnsi(QByteArray(quint8(count)?1:0,char(count)));
     case 84: return text(x.toUpper());
     case 85: return text(x.toLower());
     case 86:case 87:
@@ -678,8 +686,6 @@ Object *e_string(i32 op,Object *s,i32 count) {
         if(op==97) x=" ";
         if(qint64(x.size())*count>100000000) error("重复文本过长");
         return text(x.repeated(qMax(0,count)));
-    case 102: return new Text(ansiBytes(s));
-    case 90: return fromAnsi(bytes(s));
     default:error("未知文本命令");
     }
 }
@@ -1487,9 +1493,9 @@ void e_unbox_record(const ComponentValue *value,Record *record,const char *layou
 }
 void e_unbox(const ComponentValue *value,void *slot,i32 type) {
     if(value && value->kind()>=e::ir::Native) error("通用型中的对象不能转换为基本类型");
-    if(value && type==e::ir::Text && !value->originalText.isNull()) {
+    if(value && type==e::ir::Text && (value->kind()==e::ir::Binary || !value->originalText.isNull())) {
         auto old=loadValue<Object*>(slot);
-        storeValue(slot,fromAnsi(value->originalText));
+        storeValue(slot,value->kind()==e::ir::Binary?binaryAsText(value->value.toByteArray()):fromAnsi(value->originalText));
         release(old);
         return;
     }
