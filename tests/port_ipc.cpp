@@ -1,4 +1,5 @@
 #include "port_test.hpp"
+#include "support.hpp"
 
 namespace e::test {
 void ipcTests() {
@@ -10,6 +11,25 @@ void ipcTests() {
                 !lib.nativeSymbols.contains(i) && !lib.implementations.contains(i) &&
                 lib.group[i+2]<0 && lib.nativeSymbols.contains(i+2) && lib.implementations.contains(i+2),
                 "隐藏构造函数和公开创建方法同名时只显示后者");
+    }
+    for(bool hidden:{false,true}) {
+        auto project=Project::read(lib.sourceProject);
+        auto slotsList=project.index.value("不可用命令").toArray();
+        auto item=slotsList.first().toObject();
+        if(hidden) {
+            item["编号"]=26;
+            slotsList.append(item);
+        } else {
+            item["隐藏"]=false;
+            slotsList[0]=item;
+        }
+        project.index["不可用命令"]=slotsList;
+        try {sourceInterface(project,lib.sourceProject);}
+        catch(const Error &e) {
+            require(e.message.contains("名称无效或重复 邮槽服务器.创建"),"重名方法诊断 "+e.message);
+            continue;
+        }
+        fail("只允许一个隐藏构造函数与同类型公开方法同名");
     }
     const auto file=Str("installed/e/lib/EInterProcess.fne");
     if(QFileInfo::exists(file)) {
