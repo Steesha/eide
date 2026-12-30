@@ -354,6 +354,11 @@ void supportTests() {
     auto cycle=lib;
     cycle.files[cycle.paths("源码").first()].replace(".成员 资料, 定长参数",".成员 资料, 组合参数");
     invalid([&]{sourceInterface(cycle,file);},"公开数据类型循环引用");
+    auto hidden=lib;
+    hidden.index["隐藏成员命令"]=List{"生成名单"};
+    invalid([&]{sourceInterface(hidden,file);},"隐藏成员命令必须对应一个成员方法");
+    hidden.index["隐藏成员命令"]=List{"缺失命令"};
+    invalid([&]{sourceInterface(hidden,file);},"找不到隐藏成员命令");
     auto wrongRef=lib;
     wrongRef.index["隐式参考"]=Json{{"生成名单",List{0}}};
     invalid([&]{sourceInterface(wrongRef,file);},"隐式参考需要声明参考参数");

@@ -117,6 +117,7 @@ Library sourceInterface(const Project &p,const Str &entry) {
         } else require(!lib.enums.value(id).isEmpty(),"枚举缺少成员 "+name);
     }
     auto variadic=readList(p.index,"可变参数");
+    auto hiddenMethods=readList(p.index,"隐藏成员命令");
     auto extensions=readList(p.index,"扩展命令");
     QSet<int> reserved;
     for(auto it=ordinals.constBegin();it!=ordinals.constEnd();++it) {
@@ -317,11 +318,14 @@ Library sourceInterface(const Project &p,const Str &entry) {
                 }
             }
             lib.commands[i]=mapped?exposed.section('.',1):exposed;
-            lib.group[i]=mapped?-1:1;
+            const bool hidden=hiddenMethods.removeAll(name)>0;
+            if(hidden && !mapped) head.error("隐藏成员命令必须对应一个成员方法 "+name);
+            lib.group[i]=hidden?0:mapped?-1:1;
             lib.help[i]=head.fields.value(3);
             if(extensions.removeAll(name)) lib.extensionCommands.insert(exposed.toCaseFolded());
             Library::Signature sig;
             sig.abi.emplace();
+            if(hidden) sig.abi->flags|=4; // Preserve SDK-only methods for legacy calls.
             sig.abi->result=publicType(lib,receivers,head,true);
             sig.result=head.fields.value(1);
             if(sig.result.endsWith("[]")) sig.abi->flags|=64;
@@ -500,6 +504,7 @@ Library sourceInterface(const Project &p,const Str &entry) {
     require(acceptedObjects.isEmpty(),"通用对象找不到公开命令 "+acceptedObjects.keys().join("、"));
     require(sharedMethods.isEmpty(),"共享成员命令找不到原方法 "+sharedMethods.keys().join("、"));
     require(methods.isEmpty(),"找不到成员命令 "+methods.keys().join("、"));
+    require(hiddenMethods.isEmpty(),"找不到隐藏成员命令 "+hiddenMethods.join("、"));
     require(variadic.isEmpty() && extensions.isEmpty(),"找不到公开命令 "+(variadic+extensions).join("、"));
     require(!names.isEmpty() || !lib.constants.isEmpty(),"支持库没有公开命令或常量 "+lib.name);
     return lib;

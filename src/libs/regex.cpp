@@ -113,12 +113,9 @@ struct Regex: NativeObject {
         return true;
     }
     Regex *clone() const override {return new Regex(*this);}
-    bool create(QString source,int flags,bool legacy,bool escapes=false) {
+    bool create(QString source,int flags,bool legacy) {
         valid=false;original.clear();subject.clear();cursor={};groups={};
         if(source.isEmpty()) return false;
-        if(escapes) {
-            source.replace("#换行符","\r\n").replace("#引号","\"").replace("#左引号","“").replace("#右引号","”");
-        }
         QRegularExpression::PatternOptions options;
         if(flags&1) options|=QRegularExpression::DotMatchesEverythingOption;
         if(flags&2) options|=QRegularExpression::MultilineOption;
@@ -181,8 +178,8 @@ struct Regex: NativeObject {
         return new Match(groups,full(subject),subject);
     }
     QString slice(int begin,int end) const {
-        if(begin<0 || end<=begin) return {};
-        return subject.mid(begin,end-begin);
+        if(begin<0 || begin>=subject.size()) return {};
+        return end<begin?subject.mid(begin):subject.mid(begin,end-begin);
     }
 };
 
@@ -273,12 +270,12 @@ QString substitute(Regex *expr,const QString &s,const QString &replacement,int s
     if(keep) out+=s.mid(position);
     return out;
 }
-Object *pieces(Regex *expr,const QString &s,int limit,bool split,bool wide) {
+Object *pieces(Regex *expr,const QString &s,int limit,bool split) {
     Results result;
     if(!expr->valid) return result.take();
     auto append=[&](const QString &data) {
         if(split && data.isEmpty()) return;
-        result.append(wide?toWide(data):text(data));
+        result.append(toWide(data));
     };
     auto it=expr->pattern.globalMatch(s);
     int offset=0;
@@ -312,7 +309,6 @@ i32 e_regex_create(Regex *r,Object *s,i32 sensitive) {
     return true;
 }
 i32 e_regex_empty(Regex *r) {return !r->valid;}
-Object *e_regex_pattern(Regex *r) {return text(r->original);}
 Object *e_legacy_regex_pattern(Regex *r) {return toAnsi(r->original);}
 i32 e_regex_groups(Regex *r) {return r->groups.size();}
 i32 e_regex_test(Regex *r,Object *s) {return r->full(narrow(s)).hasMatch();}
@@ -342,42 +338,24 @@ Object *e_regex_replace_slice(Regex *r,Object *s,Object *format,i32 count,i32 ke
     return toAnsi(substitute(r,narrow(s),narrow(format),0,count,true,keep));
 }
 
-i32 e_deelx_create(Regex *r,Object *s,i32 mode,i32 escapes) {return r->create(str(s),mode,false,escapes);}
 i32 e_deelx_create_w(Regex *r,Object *s,i32 mode) {return r->create(fromWide(s),mode,false);}
 Object *e_deelx_pattern_w(Regex *r) {return toWide(r->original);}
-Object *e_deelx_find(Regex *r,Object *s,i32 start) {return r->find(str(s),start);}
 Object *e_deelx_find_w(Regex *r,Object *s,i32 start) {return r->find(fromWide(s),start);}
-Object *e_deelx_all(Regex *r,Object *s,i32 start) {return r->all(str(s),start);}
 Object *e_deelx_all_w(Regex *r,Object *s,i32 start) {return r->all(fromWide(s),start);}
 Object *e_deelx_next(Regex *r) {return r->next();}
-Object *e_deelx_full(Regex *r,Object *s) {return r->absolute(str(s));}
 Object *e_deelx_full_w(Regex *r,Object *s) {return r->absolute(fromWide(s));}
-i32 e_deelx_test(Regex *r,Object *s) {return r->full(str(s)).hasMatch();}
 i32 e_deelx_test_w(Regex *r,Object *s) {return r->full(fromWide(s)).hasMatch();}
 i32 e_deelx_id(Regex *r,Object *name) {return r->groups.names.value(str(name),-3);}
-Object *e_deelx_slice(Regex *r,i32 start,i32 end) {return text(r->slice(start,end));}
 Object *e_deelx_slice_w(Regex *r,i32 start,i32 end) {return toWide(r->slice(start,end));}
-Object *e_deelx_replace(Regex *r,Object *s,Object *format,i32 start,i32 count) {
-    return text(substitute(r,str(s),str(format),start,count));
-}
-Object *e_deelx_replace_w(Regex *r,Object *s,Object *format,i32 start,i32 count) {
-    return toWide(substitute(r,fromWide(s),fromWide(format),start,count));
-}
-// Native return values use the normal string lifetime, including after a
-// "释放字符串" call from old source. There is no second raw allocation to free.
-i32 e_deelx_free(Regex *,Object *s) {return s!=nullptr;}
-Object *e_deelx_split(Regex *r,Object *s,i32 limit) {return pieces(r,str(s),limit,true,false);}
-Object *e_deelx_split_w(Regex *r,Object *s,i32 limit) {return pieces(r,fromWide(s),limit,true,true);}
-Object *e_deelx_strings(Regex *r,Object *s,i32 limit) {return pieces(r,str(s),limit,false,false);}
-Object *e_deelx_strings_w(Regex *r,Object *s,i32 limit) {return pieces(r,fromWide(s),limit,false,true);}
 i32 e_deelx_ok(Match *m) {return m->valid;}
-i32 e_deelx_begin(Match *m) {return m->begin(0);}
-i32 e_deelx_end(Match *m) {return m->end(0);}
 i32 e_deelx_group_begin(Match *m,i32 n) {return m->begin(n);}
 i32 e_deelx_group_end(Match *m,i32 n) {return m->end(n);}
 i32 e_deelx_groups(Match *m) {return m->groups.size();}
-Object *e_deelx_text(Match *m) {return text(m->part(0));}
-Object *e_deelx_text_w(Match *m) {return toWide(m->part(0));}
-Object *e_deelx_capture(Match *m,Object *name) {return text(m->part(m->groups.number(str(name))));}
 Object *e_deelx_capture_w(Match *m,Object *name) {return toWide(m->part(m->groups.number(str(name))));}
+Object *e_deelx_replace_w(Regex *r,Object *s,Object *format,i32 start,i32 count) {
+    return toWide(substitute(r,fromWide(s),fromWide(format),start,count));
+}
+Object *e_deelx_pieces_w(Regex *r,Object *s,i32 limit,i32 split) {
+    return pieces(r,fromWide(s),limit,split);
+}
 } // extern "C"

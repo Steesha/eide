@@ -2958,6 +2958,8 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         check(regexQuery("正则.搜索 (文本, ").signature.contains("起始搜索位置 整数型 ＝ 1"),
               "按原版支持库显示非空默认值");
         check(contains(regexQuery("模式.创建 (文本, #正则常量.hl"),"忽略大小写"),"非连续枚举值补全");
+        check(!contains(regexQuery("模式."),"对象匹配") && !contains(regexQuery("模式."),"释放字符串") &&
+              contains(regexQuery("模式."),"搜索全部"),"源码支持库隐藏旧接口仍保留公开成员");
         index.reset(saved,{nativeLibrary("eCalc")});
         index.update("查找.ecc",".程序集 使用\n.子程序 运行\n.局部变量 本地, 傅立叶变换\n"
             ".局部变量 来自库, eCalc.傅立叶变换\n\n.类 傅立叶变换\n.子程序 包装方法, , 公开\n");

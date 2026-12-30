@@ -94,62 +94,6 @@ Catalog dataProcessing() {
                                             {"签署者公钥文本",string},{"签署者公共模数",string}});
     return lib;
 }
-Catalog regularExpressions() {
-    constexpr Id expression=1,match=2;
-    Parameter pattern{"正则表达式文本",string};
-    Catalog lib("DeelxRegEx","6CE139EAF3484af3AE10E402BB263AB8","正则表达式支持库(Deelx版)",2,3,44);
-    lib.types=Str("正则表达式DEELX 搜索结果DEELX    正则常量").split(' ');
-    lib.nativeTypes={{expression,"e_regex_new"},{match,"e_deelx_match_new"}};
-    lib.enumOrder[6]=Str("单行模式 多行模式 全局模式 忽略大小写 从右向左 扩展模式").split(' ');
-    for(int i=0;i<6;++i) lib.enums[6][lib.enumOrder[6].at(i)]=1<<i;
-    Parameter mode{"匹配模式",integer,optional},find{"用来匹配的文本",string,optional};
-    Parameter wide{"用来匹配的文本",binary,optional},start{"开始查找匹配的位置",integer,optional,-1};
-    Parameter group{"分组编号",integer},selector{"子表达式索引或名称",0x80000000};
-    Parameter offset{"起始替换位置",integer,optional,-1},times{"替换进行的次数",integer,optional,-1};
-    Parameter first{"搜索结果起始位置",integer,1},end{"搜索结果结束位置",integer,1};
-    Parameter count{"要返回的子文本数目",integer,optional},limit{"要返回的匹配文本数目",integer,optional};
-    lib.method(expression,2,"创建","e_deelx_create",boolean,{pattern,mode,{"支持转义符",boolean,optional}});
-    lib.method(expression,5,"查找匹配","e_deelx_find",match,{find,start});
-    lib.method(match,6,"是否为空","e_regex_match_empty",boolean);
-    lib.method(match,7,"获取开始位置","e_deelx_begin",integer,{},false,"返回从 0 起算的 UTF-16 位置。未匹配时返回 -1。");
-    lib.method(match,8,"获取结束位置","e_deelx_end",integer,{},false,"返回匹配末尾的下一位置。未匹配时返回 -1。");
-    lib.method(match,9,"获取分组开始位置","e_deelx_group_begin",integer,{group});
-    lib.method(match,10,"获取分组结束位置","e_deelx_group_end",integer,{group});
-    lib.method(match,11,"取最大分组编号","e_deelx_groups",integer);
-    lib.method(expression,12,"绝对匹配","e_deelx_full",match,{find});
-    lib.method(expression,13,"获取命名分组编号","e_deelx_id",integer,{{"命名分组名",string}});
-    lib.method(expression,14,"对象匹配","e_deelx_find",match,{find,start});
-    lib.method(expression,15,"替换","e_deelx_replace",string,
-        {{"欲被替换的文本",string},{"用作替换的文本",string,optional},offset,times});
-    lib.method(expression,16,"释放字符串","e_deelx_free",boolean,{{"由(替换)返回的字符串",string,optional}});
-    lib.method(expression,17,"取表达式文本","e_regex_pattern",string);
-    lib.method(expression,18,"取结果文本","e_deelx_slice",string,{first,end});
-    lib.method(match,19,"取子表达式个数","e_deelx_groups",integer);
-    lib.method(match,20,"取匹配文本","e_deelx_text",string);
-    lib.method(match,21,"取子匹配文本","e_deelx_capture",string,{selector});
-    lib.method(match,22,"是否匹配","e_deelx_ok",integer);
-    lib.method(expression,23,"搜索","e_deelx_find",match,{find,start});
-    lib.method(expression,24,"搜索下一个","e_deelx_next",match);
-    lib.method(expression,25,"搜索全部","e_deelx_all",match,{find,start},true);
-    lib.method(expression,26,"创建W","e_deelx_create_w",boolean,{{"正则表达式文本",binary},mode});
-    lib.method(expression,27,"查找匹配W","e_deelx_find_w",match,{wide,start});
-    lib.method(expression,28,"搜索W","e_deelx_find_w",match,{wide,start});
-    lib.method(expression,29,"搜索全部W","e_deelx_all_w",match,{wide,start},true);
-    lib.method(expression,30,"替换W","e_deelx_replace_w",binary,
-        {{"欲被替换的文本",binary},{"用作替换的文本",binary,optional},offset,times});
-    lib.method(expression,31,"取表达式文本W","e_deelx_pattern_w",binary);
-    lib.method(expression,32,"取结果文本W","e_deelx_slice_w",binary,{first,end});
-    lib.method(match,33,"取匹配文本W","e_deelx_text_w",binary);
-    lib.method(match,34,"取子匹配文本W","e_deelx_capture_w",binary,{selector});
-    lib.method(expression,35,"绝对匹配W","e_deelx_full_w",match,{wide});
-    lib.method(expression,36,"测试匹配","e_deelx_test",boolean,{find});
-    lib.method(expression,37,"测试匹配W","e_deelx_test_w",boolean,{wide});
-    lib.method(expression,38,"分割","e_deelx_split",string,{{"待分割文本",string},count},true);
-    lib.method(expression,39,"分割W","e_deelx_split_w",binary,{{"待分割文本",binary},count},true);
-    lib.method(expression,40,"取所有匹配文本","e_deelx_strings",string,{{"用来匹配的文本",string},limit},true);
-    lib.method(expression,41,"取所有匹配文本W","e_deelx_strings_w",binary,{{"用来匹配的文本",binary},limit},true);
-    return lib;
-}
 Catalog calculation() {
     Catalog c("eCalc","306AA9E31B5940399723021A0D782077","数值计算支持库",2,3,112);
     c.types=Str("复数运算 矩阵运算 傅立叶变换 微积分 概要统计 联立方程 多重回归 曲线拟合 其他计算 大数 算式解析").split(' ');
@@ -369,7 +313,7 @@ LocalCatalogScope::~LocalCatalogScope() {--localDepth;}
 static const QVector<Library> &ports() {
     static const auto compiled=[] {
         QVector<Library> entries{calendar(),widgets(1),widgets(2),widgets(3),dataProcessing(),
-                                          regularExpressions(),special(),calculation(),desktop(),
+                                          special(),calculation(),desktop(),
                                           catalog::sqliteLibrary(true),catalog::sqliteLibrary(false),
                                           catalog::structuresLibrary(),
                                           catalog::commobjLibrary(),

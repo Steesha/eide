@@ -135,7 +135,7 @@ void mmediaTests() {
         for(int i:api.nativeSymbols.keys()) {
             auto a=api.signatures.value(i),b=sdk.signatures.value(i);
             require(sdk.members.value(api.sourceOwners.value(i)).contains(i) &&
-                    api.commands.value(i)==sdk.commands.value(i) && a.args==b.args &&
+                    api.commands.value(i)==sdk.commands.value(i) && api.group.value(i)==sdk.group.value(i) && a.args==b.args &&
                     a.result==b.result && a.defaults==b.defaults && a.english==b.english,
                     "多媒体原版接口 "+sdk.commands.value(i));
         }
