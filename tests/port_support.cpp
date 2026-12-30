@@ -440,7 +440,17 @@ void supportTests() {
     require(table.commands[0]=="???" && table.commands[1]=="???" && !table.signatures.contains(0) &&
             table.commands[3]!="???" && table.commands.size()==43 && table.commands.last()=="???" &&
             table.members.value(3)==QVector<int>{21,22,40,41,42},"预留全局、成员空槽并跳过自动编号");
-    for(auto range:{Json{{"起始编号",19},{"数量",1}},Json{{"起始编号",2},{"数量",1}},
+    sparse.index["保留命令区间"]=List{Json{{"起始编号",40},{"数量",3},{"所属类型",3},{"共享类型",List{6}},
+                                               {"名称","暂空"},{"返回","逻辑型"},{"英文名","IsValid"}}};
+    table=sourceInterface(sparse,file);
+    require(table.members.value(6)==QVector<int>{21,40,41,42} && table.members.value(3)==QVector<int>{21,22,40,41,42} &&
+            table.commands[41]=="暂空" && table.signatures.value(42).english=="IsValid" &&
+            table.signatures.value(40).result=="逻辑型" && !table.nativeSymbols.contains(41) &&
+            table.unavailableCommands.contains(41) && !table.group.at(41),"共享的同名预留方法只保留原型");
+    for(auto range:{Json{{"起始编号",40},{"数量",1},{"所属类型",3},{"名称","打开"}},
+                    Json{{"起始编号",40},{"数量",1},{"所属类型",3},{"共享类型",List{3}}},
+                    Json{{"起始编号",40},{"数量",1},{"共享类型",List{3}}},
+                    Json{{"起始编号",19},{"数量",1}},Json{{"起始编号",2},{"数量",1}},
                     Json{{"起始编号",65535},{"数量",2}},Json{{"起始编号",44},{"数量",0}},
                     Json{{"起始编号",43},{"数量",2},{"所属类型",33}}}) {
         sparse.index["保留命令区间"]=List{range};

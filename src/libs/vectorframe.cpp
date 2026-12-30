@@ -879,7 +879,6 @@ std::optional<QVariant> vectorframeCommand(QObject *object,int op,const QVariant
 using namespace e::rt;
 using namespace e::rt::vec;
 namespace {
-bool setting(i32 value,i32 present) {return !present || value;}
 void editFlag(Handle *h,int mask,bool value) {
     if(auto *field=h->edit()) {
         if(value) field->flags|=mask;
@@ -922,36 +921,36 @@ i32 e_vec_get_x(Handle *h) {return h->bounds().x();}
 i32 e_vec_get_y(Handle *h) {return h->bounds().y();}
 i32 e_vec_get_width(Handle *h) {return h->bounds().width();}
 i32 e_vec_get_height(Handle *h) {return h->bounds().height();}
-i32 e_vec_set_x(Handle *h,i32 n,i32 paint,i32 given) {return h->changeSize(0,n,setting(paint,given));}
-i32 e_vec_set_y(Handle *h,i32 n,i32 paint,i32 given) {return h->changeSize(1,n,setting(paint,given));}
-i32 e_vec_set_width(Handle *h,i32 n,i32 paint,i32 given) {return h->changeSize(2,n,setting(paint,given));}
-i32 e_vec_set_height(Handle *h,i32 n,i32 paint,i32 given) {return h->changeSize(3,n,setting(paint,given));}
+i32 e_vec_set_x(Handle *h,i32 n,i32 paint) {return h->changeSize(0,n,paint!=0);}
+i32 e_vec_set_y(Handle *h,i32 n,i32 paint) {return h->changeSize(1,n,paint!=0);}
+i32 e_vec_set_width(Handle *h,i32 n,i32 paint) {return h->changeSize(2,n,paint!=0);}
+i32 e_vec_set_height(Handle *h,i32 n,i32 paint) {return h->changeSize(3,n,paint!=0);}
 i32 e_vec_get_visible(Handle *h) {auto *e=h->get();return e && e->visible;}
-i32 e_vec_set_visible(Handle *h,i32 n,i32 present,i32 paint,i32 given) {
+i32 e_vec_set_visible(Handle *h,i32 n,i32 paint) {
     auto *e=h->get();
     if(!e) return false;
-    e->visible=setting(n,present);
-    h->refresh(setting(paint,given));
+    e->visible=n!=0;
+    h->refresh(paint!=0);
     return true;
 }
 i32 e_vec_get_x_scale(Handle *h) {auto *e=h->get();return e?e->scaleX:-1;}
 i32 e_vec_get_y_scale(Handle *h) {auto *e=h->get();return e?e->scaleY:-1;}
-i32 e_vec_set_x_scale(Handle *h,i32 n,i32 paint,i32 given) {return h->scale(true,n,setting(paint,given));}
-i32 e_vec_set_y_scale(Handle *h,i32 n,i32 paint,i32 given) {return h->scale(false,n,setting(paint,given));}
+i32 e_vec_set_x_scale(Handle *h,i32 n,i32 paint) {return h->scale(true,n,paint!=0);}
+i32 e_vec_set_y_scale(Handle *h,i32 n,i32 paint) {return h->scale(false,n,paint!=0);}
 float e_vec_get_rotate(Handle *h) {auto *e=h->get();return e?e->angle:0;}
-i32 e_vec_set_rotate(Handle *h,float n,i32 paint,i32 given) {
+i32 e_vec_set_rotate(Handle *h,float n,i32 paint) {
     auto *e=h->get();
     if(!e || e->kind()!=Shape || !std::isfinite(n)) return false;
     e->angle=n;
-    h->refresh(setting(paint,given));
+    h->refresh(paint!=0);
     return true;
 }
 i32 e_vec_get_alpha(Handle *h) {auto *e=h->get();return e?e->alpha:-1;}
-i32 e_vec_set_alpha(Handle *h,i32 n,i32 paint,i32 given) {
+i32 e_vec_set_alpha(Handle *h,i32 n,i32 paint) {
     auto *e=h->get();
     if(!e || e->kind()==Edit || n<0 || n>100) return false;
     e->alpha=n;
-    h->refresh(setting(paint,given));
+    h->refresh(paint!=0);
     return true;
 }
 i32 e_vec_get_frame_count(Handle *h) {auto *e=h->get();return e?e->frames.size():0;}
@@ -1003,25 +1002,25 @@ i32 e_vec_get_text_color(Handle *h) {auto *v=h->edit();return v?colorOf(v->ink):
 void e_vec_set_text_color(Handle *h,i32 n) {if(auto *v=h->edit()) {v->ink=rgbOf(n);h->refresh();}}
 i32 e_vec_get_back_color(Handle *h) {auto *v=h->edit();return v?colorOf(v->paper):-1;}
 void e_vec_set_back_color(Handle *h,i32 n) {if(auto *v=h->edit()) {v->paper=rgbOf(n);h->refresh();}}
-void e_vec_set_font(Handle *h,Object *family,i32 size,i32 flags,i32 supplied) {
+void e_vec_set_font(Handle *h,Object *family,i32 size,i32 flags) {
     auto *v=h->edit();
     if(!v || size<1 || size>65535) return;
     v->family=str(family);
     v->height=size*20;
-    v->attributes=supplied?(flags&15):0;
+    v->attributes=flags&15;
     h->refresh();
 }
 Object *e_vec_get_font_name(Handle *h) {auto *v=h->edit();return text(v?v->family:QString{});}
 i32 e_vec_get_font_size(Handle *h) {auto *v=h->edit();return v?v->height/20:-1;}
 i32 e_vec_get_font_attr(Handle *h) {auto *v=h->edit();return v?v->attributes:-1;}
 i32 e_vec_get_read_only(Handle *h) {auto *v=h->edit();return v && (v->flags&0x800);}
-void e_vec_set_read_only(Handle *h,i32 n,i32 given) {editFlag(h,0x800,setting(n,given));}
+void e_vec_set_read_only(Handle *h,i32 n) {editFlag(h,0x800,n!=0);}
 i32 e_vec_get_can_select(Handle *h) {auto *v=h->edit();return v && !(v->flags&16);}
-void e_vec_set_can_select(Handle *h,i32 n,i32 given) {editFlag(h,16,!setting(n,given));}
+void e_vec_set_can_select(Handle *h,i32 n) {editFlag(h,16,n==0);}
 i32 e_vec_get_word_wrap(Handle *h) {auto *v=h->edit();return v && (v->flags&0x4000);}
-void e_vec_set_word_wrap(Handle *h,i32 n,i32 given) {editFlag(h,0x4000,setting(n,given));}
+void e_vec_set_word_wrap(Handle *h,i32 n) {editFlag(h,0x4000,n!=0);}
 i32 e_vec_get_multiline(Handle *h) {auto *v=h->edit();return v && (v->flags&0x2000);}
-void e_vec_set_multiline(Handle *h,i32 n,i32 given) {editFlag(h,0x2000,setting(n,given));}
+void e_vec_set_multiline(Handle *h,i32 n) {editFlag(h,0x2000,n!=0);}
 i32 e_vec_get_text_align(Handle *h) {auto *v=h->edit();return v?v->align:-1;}
 void e_vec_set_text_align(Handle *h,i32 n) {
     auto *v=h->edit();
@@ -1054,8 +1053,8 @@ void e_vec_set_sound(Handle *h,Object *data,i32 rate,i32 bits,i32 stereo) {
     h->bits=bits;
     h->channels=stereo+1;
 }
-void e_vec_play_sound(Handle *h,i32 n,i32 present) {
-    if(h->pcm.isEmpty() || (present && n<=0)) return;
+void e_vec_play_sound(Handle *h,i32 n) {
+    if(h->pcm.isEmpty() || n<=0) return;
     Writer wave;
     int stride=h->channels*h->bits/8;
     wave.data="RIFF";
@@ -1072,6 +1071,6 @@ void e_vec_play_sound(Handle *h,i32 n,i32 present) {
     wave.number(h->pcm.size());
     wave.data+=h->pcm;
     if(h->pcm.size()&1) wave.byte(0);
-    playTracks(0,{{QString{},wave.data}},present?n:1);
+    playTracks(0,{{QString{},wave.data}},n);
 }
 } // extern "C"

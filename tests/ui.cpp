@@ -1784,6 +1784,23 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "图形操作接口继续跳转到绘制属性更新");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && !w.modified,"从图形实现返回调用处");
+        saveFile(app,".版本 2\n.支持库 EVectorAFrame\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 按钮图元, 矢量按钮\n.局部变量 图元, 矢量图形\n"
+                     "按钮图元.置可视 (假)\n图元.置可视 (, 假)\n返回 (0)\n");
+        w.open(app,false);caller=w.editor();
+        for(int line:{7,8}) {
+            locate(line,"置可视");ctrl(Qt::Key_B);
+            check(w.currentFile().endsWith("EVectorAFrame/元件属性.ecc") &&
+                  w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 精灵_置可视,"),
+                  "矢量按钮和图形按原版共享编号跳到相同的实现");
+            librarySource=w.editor()->source();
+            locate(lineOf("返回 (平台矢量元件置可视"),"平台矢量元件置可视");ctrl(Qt::Key_B);
+            check(w.currentFile().endsWith("libs/vectorframe.cpp") &&
+                  w.editor()->textEdit()->textCursor().block().text().contains("e_vec_set_visible("),
+                  "共享元件方法继续跳转到原生实现");
+            ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+            check(w.editor()==caller && !w.modified,"从矢量元件实现返回调用处");
+        }
         saveFile(app,".版本 2\n.支持库 iext2\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      ".局部变量 图片组, 字节集\n删除图片组图片 (图片组, 0)\n返回 (0)\n");
         w.open(app,false);caller=w.editor();

@@ -190,8 +190,8 @@ static Library buildSourceInterface(const Project &p,const Str &entry,Library li
     // A sparse SDK may include empty blocks between or after its named
     // commands. Keep those ordinals out of automatic method allocation.
     require(!p.index.contains("保留命令区间") || p.index["保留命令区间"].isArray(),"保留命令区间必须是数组");
-    QMap<int,int> holes;
-    for(auto range:p.index["保留命令区间"].toArray()) {
+    const auto holes=p.index["保留命令区间"].toArray();
+    for(auto range:holes) {
         const auto entry=range.toObject();
         const int start=entry["起始编号"].toInt(-1),count=entry["数量"].toInt();
         const int owner=entry["所属类型"].toInt();
@@ -200,7 +200,6 @@ static Library buildSourceInterface(const Project &p,const Str &entry,Library li
         for(int i=start;i<start+count;++i) {
             require(!reserved.contains(i),"保留命令区间与已有编号重叠 "+Str::number(i));
             reserved.insert(i);
-            holes[i]=owner;
         }
     }
     const auto source=Source::parse(p);
@@ -610,15 +609,44 @@ static Library buildSourceInterface(const Project &p,const Str &entry,Library li
         }
     }
     QSet<int> sparseOwners;
-    for(auto it=holes.cbegin();it!=holes.cend();++it) {
-        const int ordinal=it.key(),owner=it.value();
-        require(!owner || (receivers.contains(owner) || lib.nativeRecords.contains(owner) || lib.unavailableTypes.contains(owner)),
-                "保留命令区间所属类型不存在 "+Str::number(owner));
-        while(lib.commands.size()<=ordinal) {lib.commands<<Str{};lib.help<<Str{};lib.group<<0;}
-        lib.commands[ordinal]="???";
-        if(owner) {
-            lib.members[owner].append(ordinal);
-            sparseOwners.insert(owner);
+    for(const auto &value:holes) {
+        const auto entry=value.toObject();
+        const int start=entry["起始编号"].toInt(),count=entry["数量"].toInt();
+        const int owner=entry["所属类型"].toInt();
+        const auto label=entry["名称"].toString("???").trimmed();
+        const bool named=label!="???";
+        require(!label.isEmpty() && !label.contains('.') && (!entry.contains("名称") || entry["名称"].isString()) &&
+                (named || (!entry.contains("英文名") && !entry.contains("返回"))) &&
+                (!entry.contains("共享类型") || (owner && entry["共享类型"].isArray())),
+                "保留命令区间的名称、原型或共享类型无效");
+        QVector<int> owners;
+        auto reserveOwner=[&](int id) {
+            require((receivers.contains(id) || lib.nativeRecords.contains(id) || lib.unavailableTypes.contains(id)) &&
+                    !owners.contains(id),"保留命令区间所属类型不存在或重复 "+Str::number(id));
+            owners<<id;
+            sparseOwners.insert(id);
+        };
+        if(owner) reserveOwner(owner);
+        for(auto other:entry["共享类型"].toArray()) reserveOwner(other.toInt());
+        // Some SDKs give every reserved slot the same hidden prototype.
+        // Keep it for round trips, without exposing a callable command.
+        if(named) {
+            auto checkName=[&](const Str &prefix) {
+                require(!publicNames.contains((prefix+label).toCaseFolded()),"保留命令区间与已有命令重名 "+label);
+            };
+            if(!owner) checkName({});
+            for(int id:owners) checkName(lib.types.at(id-1)+".");
+        }
+        while(lib.commands.size()<start+count) {lib.commands<<Str{};lib.help<<Str{};lib.group<<0;}
+        for(int i=start;i<start+count;++i) {
+            lib.commands[i]=label;
+            if(named) {
+                auto &sig=lib.signatures[i];
+                sig.english=entry["英文名"].toString();
+                sig.result=entry["返回"].toString();
+                lib.unavailableCommands[i]="原版预留命令";
+            }
+            for(int id:owners) lib.members[id].append(i);
         }
     }
     // Default sparse tables to ordinal order, including any disabled methods.

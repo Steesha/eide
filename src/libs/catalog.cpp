@@ -78,6 +78,7 @@ Library catalog::bundledWidgets(const Str &name) {
     if(name=="CnCalendar") return calendarWidgets();
     if(name=="iext2") return widgets(2);
     if(name=="Figures") return figureWidgets();
+    if(name=="EVectorAFrame") return vectorframeWidgets();
     return {};
 }
 void catalog::addImageGroupPlatform(Catalog &c) {
@@ -146,7 +147,6 @@ static const QVector<Library> &ports() {
                                           catalog::iext6Library(),
                                           catalog::iext5Library(),
                                           catalog::codeeditLibrary(),
-                                          catalog::vectorframeLibrary(),
                                           catalog::htmlviewLibrary(),
                                           catalog::vclbaseLibrary(),
                                           catalog::jediLibrary(),
