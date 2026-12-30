@@ -574,11 +574,16 @@ Library codeeditLibrary() {
     method(122,"置指示器前景色","IndicSetFore",0,{{"指示器号",integer},{"颜色",integer}});
     method(123,"取指示器前景色","IndicGetFore",integer,{{"指示器号",integer}});
     method(124,"右键菜单","UsePopup",0,{{"右键菜单",boolean}});
-    method(125,"取文档指针","GetDocPointer",integer);
-    method(126,"置文档指针","SetDocPointer",0,{{"文档指针",integer}});
-    method(127,"创建文档","CreateDocument",integer);
-    method(128,"增加文档引用","AddrefDocument",integer,{{"文档指针",integer}});
-    method(129,"释放文档引用","ReleaseDocument",integer,{{"文档指针",integer}});
+    method(125,"取文档指针","GetDocPointer",integer,{},
+           "取得当前文档在本进程内的编号，不增加引用。需要在切换后保留文档时请先增加文档引用。");
+    method(126,"置文档指针","SetDocPointer",0,{{"文档指针",integer}},
+           "按本进程的文档编号切换。旧文档减少一次引用，新文档增加一次引用。0 新建空文档，无效编号不改变当前文档。");
+    method(127,"创建文档","CreateDocument",integer,{},
+           "新建空文档并返回编号，初始引用数为 1。使用完毕后需释放文档引用。");
+    method(128,"增加文档引用","AddrefDocument",integer,{{"文档指针",integer}},
+           "增加一次引用并返回总引用数。只接受当前程序创建的有效文档编号。");
+    method(129,"释放文档引用","ReleaseDocument",integer,{{"文档指针",integer}},
+           "释放一次显式引用并返回剩余引用数。正在显示文档的编辑框各自保留一次引用，归零后编号失效。");
     method(130,"显示自动完成","AutocShow",0,{{"已输长度",integer},{"列表",string}},"按分隔符拆分列表，并按已输入的字节数匹配候选文本。");
     method(131,"取消自动完成","AutocCancel");
     method(132,"自动完成活动","AutocActive",boolean);
@@ -635,8 +640,6 @@ Library codeeditLibrary() {
     method(183,"置行底线","SetLineUnderline",0,{{"线型",integer},{"颜色",integer}});
     c.signatures[86].args[1]="风格数组 字节型 参考 数组";
     c.group[109]=0;
-    for(int op=125;op<=129;++op)
-        c.unavailableCommands[op]="需要原版 Scintilla 文档指针，64 位目标无法通过整数型安全传递该地址";
     c.unavailableCommands[179]="依赖 Win32 Scintilla 子窗口句柄，原生代码编辑框没有该窗口";
     return c;
 }

@@ -260,7 +260,6 @@ bool Symbols::legacyX86Command(int lib,Id index) const {
         {"krnln","d09f2340818511d396f6aaf844c7e325",{207,579,580,581,625,656,663,664,665}},
         {"spec","a512548e76954b6e92c21055517615b0",{0,1,2,3,6,8,9,10,11,15}},
         {"BmpOperate","4230593206e647a5ac798bdcdc58df61",{23}},          // Bitmap pointers
-        {"CodeStyleEdit","e5e6a8e356a843bd94609ddd678bd6d8",{125,126,127,128,129}}, // Document pointers
         {"commobj","a068799b755146b98ca8eef8357afea4",{70,71,130,131}}, // Acquire/release a raw buffer
         {"shellEx","da19ac3add2f4121aad84ac5fbcafc71",{12}}              // Structure address
     };

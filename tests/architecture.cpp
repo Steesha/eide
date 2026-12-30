@@ -93,7 +93,8 @@ int main() {
         {"KrnLn","{D09F2340-8185-11D3-96F6-AAF844C7E325}",{207,579,580,581,625,656,663,664,665}},
         {"SPEC","A512548E76954B6E92C21055517615B0",{0,1,2,3,6,8,9,10,11,15}},
         {"bmpoperate","42305932-06E6-47A5-AC79-8BDCDC58DF61",{23}},
-        {"codestyleedit","{E5E6A8E356A843BD94609DDD678BD6D8}",{125,126,127,128,129}},
+        // The native code editor exchanges opaque document IDs between views.
+        {"codestyleedit","{E5E6A8E356A843BD94609DDD678BD6D8}",{}},
         {"CommObj","{A068799B-7551-46B9-8CA8-EEF8357AFEA4}",{70,71,130,131}},
         {"SHELLEX","DA19AC3ADD2F4121AAD84AC5FBCAFC71",{12}}
     };

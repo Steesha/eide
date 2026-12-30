@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <utility>
 
 namespace e::rt {
 namespace {
@@ -111,34 +112,73 @@ struct Style {
     bool eol=false;
 };
 class CodeEdit;
+class Highlight;
+// SDK "document pointers" are process-local IDs. The registry owns neither
+// windows nor their addresses. Each attached view and each explicit reference
+// keep the document alive independently, including between tab switches.
+class CodeDocument final:public QTextDocument {
+    static QHash<int,CodeDocument *> &documents() {
+        static QHash<int,CodeDocument *> live;
+        return live;
+    }
+    int extra=0;
+    void sync(int position,int removed,int added);
+    int retireIfUnused();
+    explicit CodeDocument(int number,bool owned);
+public:
+    const int id;
+    Positions index;
+    QByteArray styled,manual,lexical;
+    QString pending;
+    QHash<QString,QString> properties;
+    QMap<int,QSet<QString>> keywords;
+    int lexer=0,styleBits=5,styledEnd=0,stylePos=0,styleMask=255,lastHandle=0;
+    QList<CodeEdit *> views;
+    Highlight *highlighter=nullptr;
+    ~CodeDocument() override {documents().remove(id);}
+    static CodeDocument *create(bool owned);
+    static CodeDocument *find(int id) {return documents().value(id);}
+    static int reference(int id,bool add);
+    void detach(CodeEdit *view);
+    void activate(CodeEdit *view);
+};
+// Qt stores all line breaks as paragraph separators. Keep the spelling of a
+// multi-line replacement in the same undo block, so undo from a second view
+// restores byte positions even when the original mixed CR, LF and CRLF.
+class LineEndings final:public QAbstractUndoItem {
+    QString &pending;
+    QString before,after;
+public:
+    LineEndings(QString &pending,QString before,QString after)
+        :pending(pending),before(std::move(before)),after(std::move(after)) {}
+    void undo() override {pending=before;}
+    void redo() override {pending=after;}
+};
 class Highlight final: public QSyntaxHighlighter {
-    CodeEdit *owner;
+    CodeDocument *source;
     void highlightBlock(const QString &text) override;
 public:
-    Highlight(CodeEdit *e,QTextDocument *doc):QSyntaxHighlighter(doc),owner(e) {}
+    explicit Highlight(CodeDocument *doc):QSyntaxHighlighter(doc),source(doc) {}
 };
 class CodeEdit final: public QPlainTextEdit {
     friend class Highlight;
-    Positions index;
+    friend class CodeDocument;
+    QPointer<CodeDocument> doc;
+    QMetaObject::Connection modification;
     std::array<int,18> options{{0,0,0,0,0xffffff,0,0,0,0xffffff,0x800000,0,0,0xffffff,500,1,0,0,0}};
     std::array<Margin,3> margins;
     std::array<Mark,32> marks;
     std::array<Style,256> styles;
     std::array<Indicator,3> indicators;
-    QHash<QString,QString> properties;
-    QMap<int,QSet<QString>> keywords;
     QMap<int,int> switches{{90,8},{92,1},{94,0},{96,1},{98,0},{106,0},{140,1},{143,0},
                             {145,0},{147,1},{149,5},{151,0}};
     QTimer blink;
     QWidget *gutter;
     QLabel *tip;
     QListWidget *popup;
-    Highlight *highlighter=nullptr;
-    QByteArray styled,manual,lexical;
-    QString pending,tipText,stopChars,fillChars;
+    QString tipText,stopChars,fillChars;
     QChar separator=' ';
-    int lexer=0,styleBits=5,styledEnd=0,stylePos=0,styleMask=255;
-    int searchAt=0,leftPadding=1,rightPadding=1,foldFlags=0,lastHandle=0;
+    int searchAt=0,leftPadding=1,rightPadding=1,foldFlags=0;
     int foldColor=0xdedede,foldLight=0xf6f6f6;
     int underline=0,underlineColor=0;
     int callAt=-1,callStart=0,callEnd=0,callBack=0xe1ffff,callFore=0x808080,callHighlight=0x800000;
@@ -147,17 +187,17 @@ class CodeEdit final: public QPlainTextEdit {
     quint64 listRevision=0;
     QVector<QPair<int,int>> braceHighlights;
     bool notify(const QString &event,QVariantList args={});
-    void sync(int position,int removed,int added);
+    void switchDocument(CodeDocument *next);
     bool writable();
-    int position() const {return index.byte(textCursor().position());}
-    int selectionStart() const {return index.byte(textCursor().selectionStart());}
-    int selectionEnd() const {return index.byte(textCursor().selectionEnd());}
+    int position() const {return doc->index.byte(textCursor().position());}
+    int selectionStart() const {return doc->index.byte(textCursor().selectionStart());}
+    int selectionEnd() const {return doc->index.byte(textCursor().selectionEnd());}
     void select(int start,int end);
     void replaceRange(int start,int end,QString text,bool move=true);
     QTextBlock block(int row) const {return document()->findBlockByNumber(row);}
-    int startOf(QTextBlock line) const {return line.isValid()?index.byte(line.position()):-1;}
-    int endOf(QTextBlock line) const {return line.isValid()?index.byte(line.position()+line.length()-1):-1;}
-    int nextOf(QTextBlock line) const {return line.next().isValid()?startOf(line.next()):index.size();}
+    int startOf(QTextBlock line) const {return line.isValid()?doc->index.byte(line.position()):-1;}
+    int endOf(QTextBlock line) const {return line.isValid()?doc->index.byte(line.position()+line.length()-1):-1;}
+    int nextOf(QTextBlock line) const {return line.next().isValid()?startOf(line.next()):doc->index.size();}
     int column(int byte) const;
     int indentWidth() const {return switches[94]?switches[94]:switches[90];}
     void indent(QTextBlock line,int width);
@@ -196,10 +236,79 @@ class CodeEdit final: public QPlainTextEdit {
 public:
     QHash<QString,EventHandler> events;
     CodeEdit(const QJsonObject &settings,QWidget *parent);
+    ~CodeEdit() override;
     std::optional<QString> read(const QString &key) const;
     bool write(const QString &key,const QString &value);
     std::optional<QVariant> command(int op,const QVariantList &args);
 };
+
+CodeDocument::CodeDocument(int number,bool owned):QTextDocument(qApp),extra(owned?1:0),id(number) {
+    setDocumentLayout(new QPlainTextDocumentLayout(this));
+    connect(this,&QTextDocument::contentsChange,this,&CodeDocument::sync);
+    highlighter=new Highlight(this);
+}
+CodeDocument *CodeDocument::create(bool owned) {
+    // Never recycle a stale number. Bound detached documents which might
+    // otherwise accumulate if a caller forgets to release them.
+    static int serial=0;
+    if(serial==INT_MAX || (owned && documents().size()>=8192)) return nullptr;
+    auto doc=new CodeDocument(++serial,owned);
+    documents().insert(doc->id,doc);
+    return doc;
+}
+int CodeDocument::retireIfUnused() {
+    int count=extra+views.size();
+    if(!count) {
+        documents().remove(id);
+        // A save-point handler may detach the last view while the document
+        // is still emitting a Qt signal. The ID expires immediately.
+        deleteLater();
+    }
+    return count;
+}
+int CodeDocument::reference(int id,bool add) {
+    auto doc=find(id);
+    if(!doc) return 0;
+    if(add) {
+        if(doc->extra>=INT_MAX-doc->views.size()) return 0;
+        ++doc->extra;
+    } else if(doc->extra) {
+        --doc->extra;
+    }
+    return doc->retireIfUnused();
+}
+void CodeDocument::activate(CodeEdit *view) {
+    if(!views.isEmpty() && views.last()==view) return;
+    views.removeOne(view);
+    views.append(view);
+}
+void CodeDocument::detach(CodeEdit *view) {
+    views.removeOne(view);
+    retireIfUnused();
+}
+CodeEdit::~CodeEdit() {
+    disconnect(modification);
+    if(doc) doc->detach(this);
+}
+void CodeEdit::switchDocument(CodeDocument *next) {
+    if(!next || doc==next) return;
+    QSignalBlocker guard(this);
+    cancel();
+    dismissTip();
+    braceHighlights.clear();
+    searchAt=0;
+    disconnect(modification);
+    if(doc) doc->detach(this);
+    doc=next;
+    doc->activate(this);
+    setDocument(next);
+    modification=connect(next,&QTextDocument::modificationChanged,this,[this](bool modified) {
+        notify(modified?"保存点结束":"保存点开始");
+    });
+    updateSelection();
+    doc->highlighter->rehighlight();
+    gutter->update();
+}
 
 CodeEdit::CodeEdit(const QJsonObject &settings,QWidget *parent):QPlainTextEdit(parent) {
     auto raw=QByteArray::fromBase64(settings["原属性"].toString().toLatin1());
@@ -227,9 +336,7 @@ CodeEdit::CodeEdit(const QJsonObject &settings,QWidget *parent):QPlainTextEdit(p
     styles[styleMatch].format.setForeground(Qt::blue);
     styles[styleError].format.setForeground(Qt::red);
     styles[styleGuide].format.setForeground(QColor(190,190,190));
-    connect(document(),&QTextDocument::contentsChange,this,[this](int at,int gone,int added){sync(at,gone,added);});
-    highlighter=new Highlight(this,document());
-    connect(document(),&QTextDocument::modificationChanged,this,[this](bool modified){notify(modified?"保存点结束":"保存点开始");});
+    switchDocument(CodeDocument::create(false));
     connect(this,&QPlainTextEdit::updateRequest,gutter,[this](QRect,int){gutter->update();});
     connect(this,&QPlainTextEdit::cursorPositionChanged,this,[this] {
         caretOn=true;updateSelection();
@@ -303,7 +410,7 @@ void CodeEdit::setupVisuals() {
     viewport()->update();gutter->update();
 }
 
-void CodeEdit::sync(int at,int removed,int added) {
+void CodeDocument::sync(int at,int removed,int added) {
     if(!removed && !added) return;
     auto plain=toPlainText();
     if(plain==index.plain && pending.isNull()) return;
@@ -311,13 +418,15 @@ void CodeEdit::sync(int at,int removed,int added) {
     removed=qBound(0,removed,index.plain.size()-at);
     added=qBound(0,added,plain.size()-at);
     auto inserted=plain.mid(at,added);
-    auto raw=!pending.isNull() && normalized(pending)==inserted?pending:QString(inserted).replace("\n",lineBreak(options[6]));
+    auto mode=views.isEmpty()?0:views.last()->options[6];
+    auto supplied=std::exchange(pending,QString{});
+    auto raw=!supplied.isNull() && normalized(supplied)==inserted?supplied:QString(inserted).replace("\n",lineBreak(mode));
     int left=index.source(at),right=index.source(at+removed);
     int start=index.byte(at),count=index.byte(at+removed)-start;
     auto source=index.raw;
     source.replace(left,right-left,raw);
     if(normalized(source)!=plain) {
-        source=QString(plain).replace("\n",lineBreak(options[6]));
+        source=QString(plain).replace("\n",lineBreak(mode));
         start=0;count=index.size();
     }
     int before=index.size();
@@ -326,9 +435,12 @@ void CodeEdit::sync(int at,int removed,int added) {
     if(size<0 || size>index.size()) {start=0;count=before;size=index.size();}
     QByteArray blanks(size,0);
     for(auto bytes:{&styled,&manual,&lexical}) bytes->replace(start,count,blanks);
-    searchAt=qMin(searchAt,index.size());stylePos=qMin(stylePos,index.size());
+    stylePos=qMin(stylePos,index.size());
     styledEnd=qMin(styledEnd,start);
-    braceHighlights.clear();
+    for(auto view:views) {
+        view->searchAt=qMin(view->searchAt,index.size());
+        view->braceHighlights.clear();
+    }
 }
 bool CodeEdit::writable() {
     if(!isReadOnly()) return true;
@@ -337,30 +449,42 @@ bool CodeEdit::writable() {
 }
 void CodeEdit::select(int start,int end) {
     auto c=textCursor();
-    c.setPosition(index.qt(start));
-    c.setPosition(index.qt(end<0?index.size():end),QTextCursor::KeepAnchor);
+    c.setPosition(doc->index.qt(start));
+    c.setPosition(doc->index.qt(end<0?doc->index.size():end),QTextCursor::KeepAnchor);
     setTextCursor(c);
     ensureCursorVisible();
 }
 void CodeEdit::replaceRange(int start,int end,QString text,bool move) {
     if(!writable()) return;
+    QPointer<CodeEdit> self(this);
+    auto target=doc;
+    target->activate(this);
     auto c=textCursor();
-    c.setPosition(index.qt(start));
-    c.setPosition(index.qt(end),QTextCursor::KeepAnchor);
-    pending=text;
+    c.setPosition(doc->index.qt(start));
+    c.setPosition(doc->index.qt(end),QTextCursor::KeepAnchor);
+    auto inserted=normalized(text);
+    LineEndings *endings=nullptr;
+    if(target->isUndoRedoEnabled() && (inserted.contains('\n') ||
+       target->index.plain.midRef(c.selectionStart(),c.selectionEnd()-c.selectionStart()).contains('\n'))) {
+        auto begin=target->index.source(c.selectionStart());
+        auto old=target->index.raw.mid(begin,target->index.source(c.selectionEnd())-begin);
+        endings=new LineEndings(target->pending,std::move(old),text);
+    }
+    target->pending=text;
     c.beginEditBlock();
     if(text.isEmpty()) c.removeSelectedText();
-    else c.insertText(normalized(text));
+    else c.insertText(inserted);
+    if(endings) target->appendUndoItem(endings);
     c.endEditBlock();
-    pending.clear();
-    if(move) setTextCursor(c);
+    if(target) target->pending.clear();
+    if(move && self && target && self->doc==target) setTextCursor(c);
 }
 int CodeEdit::column(int pos) const {
-    int end=qBound(0,pos,index.size());
-    int at=startOf(document()->findBlock(index.qt(end)));
+    int end=qBound(0,pos,doc->index.size());
+    int at=startOf(document()->findBlock(doc->index.qt(end)));
     int width=0,tab=switches[90];
     for(int i=qMax(0,at);i<end;++i) {
-        char ch=index.bytes[i];
+        char ch=doc->index.bytes[i];
         if(ch=='\n' || ch=='\r') break;
         if(ch=='\t') width+=tab-width%tab;else ++width;
     }
@@ -371,31 +495,31 @@ void CodeEdit::indent(QTextBlock line,int width) {
     width=qBound(0,width,65536);
     auto at=firstNonSpace(line.text());
     auto tabs=switches[92]?width/switches[90]:0;
-    replaceRange(startOf(line),index.byte(line.position()+at),QString(tabs,'\t')+QString(width-tabs*switches[90],' '),false);
+    replaceRange(startOf(line),doc->index.byte(line.position()+at),QString(tabs,'\t')+QString(width-tabs*switches[90],' '),false);
 }
 int CodeEdit::matching(int start) const {
     auto pairs=QString("()[]{}<>（）【】〔〕｛｝");
-    if(start<0 || start>=index.size()) return -1;
-    auto at=index.qt(start);
-    int k=pairs.indexOf(index.plain.at(at));
+    if(start<0 || start>=doc->index.size()) return -1;
+    auto at=doc->index.qt(start);
+    int k=pairs.indexOf(doc->index.plain.at(at));
     if(k<0) return -1;
     auto from=pairs[k],to=pairs[k^1];
     int step=k%2?-1:1,depth=1;
     int style=styleAt(start);
-    for(int i=at+step;i>=0 && i<index.plain.size();i+=step) {
-        auto ch=index.plain.at(i);
-        if((ch!=from && ch!=to) || styleAt(index.byte(i))!=style) continue;
+    for(int i=at+step;i>=0 && i<doc->index.plain.size();i+=step) {
+        auto ch=doc->index.plain.at(i);
+        if((ch!=from && ch!=to) || styleAt(doc->index.byte(i))!=style) continue;
         if(ch==from) ++depth;
-        if(ch==to && !--depth) return index.byte(i);
+        if(ch==to && !--depth) return doc->index.byte(i);
     }
     return -1;
 }
 QPair<int,int> CodeEdit::findRange(int flags,int start,int end,const QString &query) const {
     if(query.isEmpty()) return {-1,-1};
-    start=qBound(0,start,index.size());
-    end=end<0?index.size():qMin(end,index.size());
+    start=qBound(0,start,doc->index.size());
+    end=end<0?doc->index.size():qMin(end,doc->index.size());
     bool reverse=start>end;
-    int first=index.qt(qMin(start,end)),last=index.qt(qMax(start,end));
+    int first=doc->index.qt(qMin(start,end)),last=doc->index.qt(qMax(start,end));
     auto pattern=normalized(query);
     if(!(flags&findRegex)) pattern=QRegularExpression::escape(pattern);
     if(flags&findWhole) pattern="(?<!\\w)(?:"+pattern+")(?!\\w)";
@@ -403,32 +527,32 @@ QPair<int,int> CodeEdit::findRange(int flags,int start,int end,const QString &qu
     if(!(flags&findCase)) regex.setPatternOptions(regex.patternOptions()|QRegularExpression::CaseInsensitiveOption);
     if(!regex.isValid()) return {-1,-1};
     QPair<int,int> result{-1,-1};
-    auto matches=regex.globalMatch(index.plain,first);
+    auto matches=regex.globalMatch(doc->index.plain,first);
     while(matches.hasNext()) {
         auto match=matches.next();
         if(match.capturedEnd()>last) break;
-        result={index.byte(match.capturedStart()),index.byte(match.capturedEnd())};
+        result={doc->index.byte(match.capturedStart()),doc->index.byte(match.capturedEnd())};
         if(!reverse) break;
     }
     return result;
 }
 int CodeEdit::styleAt(int byte) const {
-    if(byte<0 || byte>=index.size()) return 0;
-    int mask=quint8(manual.at(byte));
-    return (quint8(lexical.at(byte))&~mask)|(quint8(styled.at(byte))&mask);
+    if(byte<0 || byte>=doc->index.size()) return 0;
+    int mask=quint8(doc->manual.at(byte));
+    return (quint8(doc->lexical.at(byte))&~mask)|(quint8(doc->styled.at(byte))&mask);
 }
 void CodeEdit::paintStyles(int at,int length,const QByteArray &values,int mask) {
-    if(at<0 || at>=index.size() || length<=0 || values.isEmpty()) return;
-    int end=at+qMin(index.size()-at,length);
+    if(at<0 || at>=doc->index.size() || length<=0 || values.isEmpty()) return;
+    int end=at+qMin(doc->index.size()-at,length);
     for(int i=at;i<end;++i) {
         int value=quint8(values.at(values.size()==1?0:i-at));
-        styled[i]=char((quint8(styled[i])&~mask)|(value&mask));
-        manual[i]=char(quint8(manual[i])|mask);
+        doc->styled[i]=char((quint8(doc->styled[i])&~mask)|(value&mask));
+        doc->manual[i]=char(quint8(doc->manual[i])|mask);
     }
-    stylePos=end;styledEnd=qMax(styledEnd,end);
-    auto last=index.qt(end);
-    for(auto b=document()->findBlock(index.qt(at));b.isValid() && b.position()<=last;b=b.next())
-        highlighter->rehighlightBlock(b);
+    doc->stylePos=end;doc->styledEnd=qMax(doc->styledEnd,end);
+    auto last=doc->index.qt(end);
+    for(auto b=document()->findBlock(doc->index.qt(at));b.isValid() && b.position()<=last;b=b.next())
+        doc->highlighter->rehighlightBlock(b);
 }
 void CodeEdit::updateSelection() {
     QList<QTextEdit::ExtraSelection> selections;
@@ -440,10 +564,10 @@ void CodeEdit::updateSelection() {
         selections.append(line);
     }
     for(auto item:braceHighlights) {
-        if(item.first<0 || item.first>=index.size()) continue;
+        if(item.first<0 || item.first>=doc->index.size()) continue;
         QTextEdit::ExtraSelection brace;
         brace.cursor=textCursor();
-        brace.cursor.setPosition(index.qt(item.first));
+        brace.cursor.setPosition(doc->index.qt(item.first));
         brace.cursor.movePosition(QTextCursor::NextCharacter,QTextCursor::KeepAnchor);
         brace.format=styles[item.second].format;
         selections<<brace;
@@ -451,8 +575,9 @@ void CodeEdit::updateSelection() {
     setExtraSelections(selections);
 }
 void CodeEdit::recolor() {
-    highlighter->rehighlight();
-    if(lexer>1) styledEnd=index.size();
+    doc->activate(this);
+    doc->highlighter->rehighlight();
+    if(doc->lexer>1) doc->styledEnd=doc->index.size();
     updateSelection();
     gutter->update();
 }
@@ -484,17 +609,18 @@ LexStyle language(int lexer) {
 }
 
 void Highlight::highlightBlock(const QString &text) {
-    auto &e=*owner;
-    const auto &idx=e.index;
+    if(source->views.isEmpty()) return;
+    auto &e=*source->views.last();
+    const auto &idx=source->index;
     auto base=currentBlock().position();
     if(base<0 || base+text.size()>idx.plain.size()) return;
-    int lexer=e.lexer;
+    int lexer=source->lexer;
     auto token=language(lexer);
     int state=qMax(0,previousBlockState());
     setCurrentBlockState(0);
     auto set=[&](int a,int b,int style) {
         auto start=idx.byte(base+a),end=idx.byte(base+b);
-        if(end>start && end<=e.lexical.size()) std::fill(e.lexical.begin()+start,e.lexical.begin()+end,char(style));
+        if(end>start && end<=source->lexical.size()) std::fill(source->lexical.begin()+start,source->lexical.begin()+end,char(style));
     };
     set(0,text.size(),0);
     int first=firstNonSpace(text);
@@ -550,7 +676,7 @@ void Highlight::highlightBlock(const QString &text) {
             while(i<text.size() && (text[i].isLetterOrNumber() || text[i]=='_')) ++i;
             auto word=text.mid(start,i-start);
             int style=xml?3:token.name;
-            for(auto it=e.keywords.cbegin();it!=e.keywords.cend();++it)
+            for(auto it=source->keywords.cbegin();it!=source->keywords.cend();++it)
                 if(it->contains(word) || (insensitive && it->contains(word.toLower()))) {
                     style=it.key()==0?token.keyword:lexer==15?12+it.key():16;
                     break;
@@ -559,7 +685,7 @@ void Highlight::highlightBlock(const QString &text) {
         } else set(start,i,xml?8:token.op);
     }
     if(state) setCurrentBlockState(state);
-    auto mask=(1<<e.styleBits)-1;
+    auto mask=(1<<source->styleBits)-1;
     for(int i=0;i<text.size();) {
         auto style=e.styleAt(idx.byte(base+i));
         int start=i++;
@@ -700,7 +826,7 @@ void CodeEdit::paintEvent(QPaintEvent *ev) {
         auto text=block.text();
         auto indent=firstNonSpace(text);
         if(options[16]) {
-            auto col=column(index.byte(block.position()+indent));
+            auto col=column(doc->index.byte(block.position()+indent));
             int width=indentWidth();
             auto offset=origin.x()+document()->documentMargin();
             for(qint64 j=width;j<=col;j+=width) {
@@ -735,7 +861,7 @@ void CodeEdit::paintEvent(QPaintEvent *ev) {
                 }
             }
             if(options[7] && block.next().isValid() && i+1==layout->lineCount()) {
-                auto eol=index.range(endOf(block),nextOf(block));
+                auto eol=doc->index.range(endOf(block),nextOf(block));
                 p.setPen(rgbOf(options[3]));
                 p.drawText(QPointF(origin.x()+row.cursorToX(end),origin.y()+row.y()+row.ascent()),
                            eol=="\r\n"?"CRLF":eol=="\r"?"CR":"LF");
@@ -800,7 +926,7 @@ void CodeEdit::reveal(int line) {
 }
 
 void CodeEdit::positionPopup(QWidget *widget,int at) {
-    auto cursor=textCursor();cursor.setPosition(index.qt(at));
+    auto cursor=textCursor();cursor.setPosition(doc->index.qt(at));
     auto box=cursorRect(cursor);
     auto point=viewport()->mapToGlobal(box.bottomLeft()+QPoint(0,2));
     auto screen=QGuiApplication::screenAt(point);
@@ -846,7 +972,7 @@ void CodeEdit::updatePrefix() {
     if(autoAt<0) return;
     auto pos=position();
     if(pos<autoPrefix || (pos<autoAt && switches[140])) {cancel();return;}
-    pickPrefix(index.range(autoPrefix,pos));
+    pickPrefix(doc->index.range(autoPrefix,pos));
 }
 void CodeEdit::complete() {
     if(autoAt<0 || completing) return;
@@ -893,6 +1019,7 @@ void CodeEdit::focusOutEvent(QFocusEvent *ev) {
     QPlainTextEdit::focusOutEvent(ev);
 }
 void CodeEdit::focusInEvent(QFocusEvent *ev) {
+    if(doc) doc->activate(this);
     QPlainTextEdit::focusInEvent(ev);
     caretOn=true;
     if(options[13]>0) blink.start(qMax(50,options[13]));
@@ -939,7 +1066,7 @@ void CodeEdit::keyPressEvent(QKeyEvent *ev) {
             // The edit block commits the byte index only once. Editing from
             // the last line keeps the earlier offsets valid until then.
             for(auto line=end;line.isValid() && line.blockNumber()>=start.blockNumber();line=line.previous()) {
-                auto n=column(index.byte(line.position()+firstNonSpace(line.text())));
+                auto n=column(doc->index.byte(line.position()+firstNonSpace(line.text())));
                 indent(line,n+(key==Qt::Key_Backtab?-width:width));
             }
             c.endEditBlock();
@@ -975,6 +1102,7 @@ void CodeEdit::contextMenuEvent(QContextMenuEvent *ev) {
 }
 
 std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
+    if(!doc || thread()!=QThread::currentThread()) return std::nullopt;
     auto n=[&](int i,int fallback=0){return args.value(i).isValid()?args[i].toInt():fallback;};
     auto str=[&](int i){return args.value(i).toString();};
     auto out=[&](int i,int value) {
@@ -989,16 +1117,16 @@ std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
         return p.range(0,length);
     };
     switch(op) {
-    case 0:return index.range(0,a);
-    case 1:replaceRange(0,index.size(),str(0));if(!isReadOnly()) select(0,0);break;
-    case 2:return row.isValid()?index.range(startOf(row),nextOf(row)):QString{};
+    case 0:return doc->index.range(0,a);
+    case 1:replaceRange(0,doc->index.size(),str(0));if(!isReadOnly()) select(0,0);break;
+    case 2:return row.isValid()?doc->index.range(startOf(row),nextOf(row)):QString{};
     case 3:replaceRange(selectionStart(),selectionEnd(),str(0));break;
-    case 4:return index.range(a,b);
+    case 4:return doc->index.range(a,b);
     case 5: {
-        a=qBound(0,a,index.size());b=b<0?index.size():qBound(a,b,index.size());
+        a=qBound(0,a,doc->index.size());b=b<0?doc->index.size():qBound(a,b,doc->index.size());
         if(b-a>INT_MAX/2) return QByteArray{};
         QByteArray bytes(2*(b-a),Qt::Uninitialized);
-        for(int i=a;i<b;++i) {bytes[2*(i-a)]=index.bytes[i];bytes[2*(i-a)+1]=char(styleAt(i));}
+        for(int i=a;i<b;++i) {bytes[2*(i-a)]=doc->index.bytes[i];bytes[2*(i-a)+1]=char(styleAt(i));}
         return bytes;
     }
     case 6:document()->setModified(false);break;
@@ -1018,22 +1146,22 @@ std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
     case 9: {
         auto c=textCursor();
         int x=c.anchor(),y=c.position();
-        replaceRange(index.size(),index.size(),value(0,n(1,-1)),false);
+        replaceRange(doc->index.size(),doc->index.size(),value(0,n(1,-1)),false);
         c.setPosition(x);c.setPosition(y,QTextCursor::KeepAnchor);setTextCursor(c);
         break;
     }
     case 10:if(a==-1) a=position();replaceRange(a,a,str(1),false);break;
-    case 11:replaceRange(0,index.size(),{});break;
+    case 11:replaceRange(0,doc->index.size(),{});break;
     case 12:
-        styled.fill(0);lexical.fill(0);manual.fill(0);styledEnd=stylePos=0;
+        doc->styled.fill(0);doc->lexical.fill(0);doc->manual.fill(0);doc->styledEnd=doc->stylePos=0;
         for(auto line=document()->begin();line.isValid();line=line.next()) if(auto data=info(line)) {
             data->level=foldBase;data->expanded=true;
         }
         foldLines();recolor();break;
-    case 13:return a>=0 && a<index.size()?index.range(a,a+1):QString{};
+    case 13:return a>=0 && a<doc->index.size()?doc->index.range(a,a+1):QString{};
     case 14:return styleAt(a);
-    case 15:styleBits=qBound(1,a,8);recolor();break;
-    case 16:return styleBits;
+    case 15:doc->styleBits=qBound(1,a,8);recolor();break;
+    case 16:return doc->styleBits;
     case 17: {
         auto result=findRange(a,b,n(2),str(3));
         if(result.first<0) return false;
@@ -1041,7 +1169,7 @@ std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
     }
     case 18:searchAt=selectionStart();return true;
     case 19:case 20: {
-        auto result=findRange(a,searchAt,op==19?index.size():0,str(1));
+        auto result=findRange(a,searchAt,op==19?doc->index.size():0,str(1));
         if(result.first>=0) {
             select(result.first,result.second);
             searchAt=op==19?result.second:result.first;
@@ -1051,14 +1179,14 @@ std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
     case 21:case 22:
         if(textCursor().hasSelection() && (op==22 || writable())) {
             auto start=selectionStart(),end=selectionEnd();
-            QApplication::clipboard()->setText(index.range(start,end));
+            QApplication::clipboard()->setText(doc->index.range(start,end));
             if(op==21) replaceRange(start,end,{});
         }
         break;
     case 23:if(writable()) paste();break;
     case 24:if(writable()) {auto c=textCursor();if(c.hasSelection()) c.removeSelectedText();else c.deleteChar();}break;
     case 25:return canPaste() && !isReadOnly();
-    case 26:QApplication::clipboard()->setText(index.range(a,b));break;
+    case 26:QApplication::clipboard()->setText(doc->index.range(a,b));break;
     case 27:QApplication::clipboard()->setText(str(0));break;
     case 28:if(writable()) undo();break;
     case 29:if(writable()) redo();break;
@@ -1067,7 +1195,7 @@ std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
     case 32:document()->clearUndoRedoStacks();break;
     case 33:setUndoRedoEnabled(a!=0);break;
     case 34:return isUndoRedoEnabled();
-    case 35:return index.size();
+    case 35:return doc->index.size();
     case 36:return blockCount();
     case 37:return firstVisibleBlock().blockNumber();
     case 38:return viewport()->height()/qMax(1,fontMetrics().lineSpacing());
@@ -1078,7 +1206,7 @@ std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
     case 43:return position();
     case 44:out(0,selectionStart());out(1,selectionEnd());break;
     case 45:selectAll();break;
-    case 46:return document()->findBlock(index.qt(a)).blockNumber();
+    case 46:return document()->findBlock(doc->index.qt(a)).blockNumber();
     case 47:return startOf(a<0?textCursor().block():row);
     case 48:return endOf(row);
     case 49:return row.isValid()?nextOf(row)-startOf(row):0;
@@ -1093,7 +1221,7 @@ std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
         if(a>=0 && a<3) {
             auto c=textCursor();
             int x=c.anchor(),y=c.position();
-            replaceRange(0,index.size(),QString(index.plain).replace("\n",lineBreak(a)),false);
+            replaceRange(0,doc->index.size(),QString(doc->index.plain).replace("\n",lineBreak(a)),false);
             c.setPosition(x);c.setPosition(y,QTextCursor::KeepAnchor);setTextCursor(c);
         }
         break;
@@ -1136,25 +1264,25 @@ std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
     case 77:return column(a);
     case 78:return QFontMetrics(styles[qBound(0,a,255)].format.font().resolve(font())).horizontalAdvance(str(1));
     case 79:return row.isValid()?qRound(blockBoundingRect(row).height()):fontMetrics().height();
-    case 80:lexer=qMax(0,a);recolor();break;
-    case 81:return lexer;
+    case 80:doc->lexer=qMax(0,a);recolor();break;
+    case 81:return doc->lexer;
     case 82:
         if(a>=0 && a<256) {
             auto words=str(1).split(QRegularExpression("\\s+"),Qt::SkipEmptyParts);
-            auto &list=keywords[a];list.clear();
+            auto &list=doc->keywords[a];list.clear();
             for(auto &word:words) {
                 list.insert(word);
-                if(lexer==7 || lexer==8 || lexer==12 || lexer==34 || lexer==36 || lexer==55) list.insert(word.toLower());
+                if(doc->lexer==7 || doc->lexer==8 || doc->lexer==12 || doc->lexer==34 || doc->lexer==36 || doc->lexer==55) list.insert(word.toLower());
             }
             recolor();
         }
         break;
-    case 83:return styledEnd;
-    case 84:stylePos=qBound(0,a,index.size());styleMask=b&255;break;
-    case 85:paintStyles(stylePos,a,QByteArray(1,char(b)),styleMask);break;
+    case 83:return doc->styledEnd;
+    case 84:doc->stylePos=qBound(0,a,doc->index.size());doc->styleMask=b&255;break;
+    case 85:paintStyles(doc->stylePos,a,QByteArray(1,char(b)),doc->styleMask);break;
     case 86: {
         auto bytes=args.value(1).toByteArray();
-        paintStyles(stylePos,qMin(a,bytes.size()),bytes,styleMask);
+        paintStyles(doc->stylePos,qMin(a,bytes.size()),bytes,doc->styleMask);
         break;
     }
     case 87:if(auto data=info(row,true)) {data->state=b;data->hasState=true;}break;
@@ -1174,7 +1302,7 @@ std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
     case 100:indent(row,b);break;
     case 101:case 102: {
         if(!row.isValid()) return op==101?0:-1;
-        int pos=index.byte(row.position()+firstNonSpace(row.text()));
+        int pos=doc->index.byte(row.position()+firstNonSpace(row.text()));
         return op==101?column(pos):pos;
     }
     case 103:braceHighlights={{a,styleMatch},{b,styleMatch}};updateSelection();break;
@@ -1192,8 +1320,8 @@ std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
         }
         break;
     case 112: {
-        if(b<0 || b>=32 || !row.isValid() || lastHandle==INT_MAX) return -1;
-        auto tag=++lastHandle;
+        if(b<0 || b>=32 || !row.isValid() || doc->lastHandle==INT_MAX) return -1;
+        auto tag=++doc->lastHandle;
         info(row,true)->markers[tag]=b;
         gutter->update();viewport()->update();return tag;
     }
@@ -1227,6 +1355,16 @@ std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
         if(op==122) indicators[a].color=b;
         recolor();break;
     case 124:context=a!=0;break;
+    case 125:return doc->id;
+    case 126:
+        switchDocument(a?CodeDocument::find(a):CodeDocument::create(false));
+        break;
+    case 127: {
+        auto owned=CodeDocument::create(true);
+        return owned?owned->id:0;
+    }
+    case 128:return CodeDocument::reference(a,true);
+    case 129:return CodeDocument::reference(a,false);
     case 130:showList(a,str(1));break;
     case 131:cancel();break;
     case 132:return autoAt>=0;
@@ -1239,7 +1377,7 @@ std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
     case 139:return autoAt>=0?popup->currentRow():-1;
     case 142:fillChars=str(0);break;
     case 153:showList(0,str(1),a);break;
-    case 154:callAt=qBound(0,a,index.size());tipText=str(1);callStart=callEnd=0;showTip();break;
+    case 154:callAt=qBound(0,a,doc->index.size());tipText=str(1);callStart=callEnd=0;showTip();break;
     case 155:dismissTip();break;
     case 156:return callAt>=0;
     case 157:return callAt;
@@ -1275,20 +1413,20 @@ std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
     case 173:return expanded(row);
     case 174:reveal(a);break;
     case 175: {
-        auto start=qBound(0,a,index.size()),end=b<0?index.size():qBound(start,b,index.size());
-        auto from=document()->findBlock(index.qt(start));
-        auto to=document()->findBlock(index.qt(end));
+        auto start=qBound(0,a,doc->index.size()),end=b<0?doc->index.size():qBound(start,b,doc->index.size());
+        auto from=document()->findBlock(doc->index.qt(start));
+        auto to=document()->findBlock(doc->index.qt(end));
         for(auto line=from;line.isValid() && line.blockNumber()<=to.blockNumber();line=line.next())
-            highlighter->rehighlightBlock(line);
-        styledEnd=qMax(styledEnd,end);
-        if(properties.value("fold")=="1") {
+            doc->highlighter->rehighlightBlock(line);
+        doc->styledEnd=qMax(doc->styledEnd,end);
+        if(doc->properties.value("fold")=="1") {
             int next=0;
             for(auto line=document()->lastBlock();line.isValid();line=line.previous()) {
                 auto text=line.text();
                 auto spaces=firstNonSpace(text);
                 auto data=info(line,true);
                 if(spaces==text.size()) {data->level=foldBase|foldWhite;continue;}
-                int depth=qMin(foldMask-foldBase,column(index.byte(line.position()+spaces))/indentWidth());
+                int depth=qMin(foldMask-foldBase,column(doc->index.byte(line.position()+spaces))/indentWidth());
                 data->level=(foldBase+depth)|(depth<next?foldHeader:0);
                 next=depth;
             }
@@ -1296,13 +1434,13 @@ std::optional<QVariant> CodeEdit::command(int op,const QVariantList &args) {
         }
         break;
     }
-    case 176:properties[str(0)]=str(1);break;
-    case 177:return properties.value(str(0));
+    case 176:doc->properties[str(0)]=str(1);break;
+    case 177:return doc->properties.value(str(0));
     case 178:
         if(auto data=info(row);data && (data->level&foldHeader)) {data->expanded=!data->expanded;foldLines();}
         return QString();
-    case 180:return index.characterBytes.value(a,0);
-    case 181:return index.character(a);
+    case 180:return doc->index.characterBytes.value(a,0);
+    case 181:return doc->index.character(a);
     case 182: {
         // Original Windows component interprets the input byte sequence with
         // CP1252. E.g. GBK 81 40 (丂) yields 3, 81 84 (亜) yields 5.
