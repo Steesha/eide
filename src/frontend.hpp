@@ -16,9 +16,9 @@ struct V {
     T elem=Void;
     Str widget;
     Value *fontOwner=nullptr,*fontKey=nullptr;
-    // The destination of a direct string/binary load, used only when a
-    // legacy DLL writes into a by-value caller-owned buffer.
-    Value *bufferSlot=nullptr;
+    // A direct load can supply an optional output (binary cursor, DLL buffer)
+    // without evaluating a member receiver or array subscript twice.
+    Value *sourceSlot=nullptr;
     bool classTemporary=false;
     V()=default;
     V(T t,Value *v,T elem=Void,Str kind={}):t(t),v(v),elem(elem),widget(std::move(kind)){}

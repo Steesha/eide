@@ -264,18 +264,6 @@ bool Generator::fillIntegerTable(const Expr &x,V array) {
     at(done);
     return true;
 }
-namespace {
-// 易语言的数值宽度由数据类型决定，逻辑型的文件表示固定为四字节。
-int storedWidth(T t) {
-    switch(t) {
-    case Byte:return 1;
-    case Short:return 2;
-    case Int:case Float:case Bool:return 4;
-    case Long:case Real:case Date:return 8;
-    default:return 0;
-    }
-}
-}
 V Generator::binaryLiteral(const Expr &x) {
     // A brace literal can mean a byte string or a typed array. Preserve the
     // byte-string context through CloneConstData, unless a local procedure
@@ -313,18 +301,18 @@ V Generator::toBinary(V x) {
 }
 V Generator::readBinary(const QVector<Expr> &args) {
     auto data=binaryLiteral(args[0]);
-    auto code=dyn_cast<ConstantInt>(convert(expr(args[1]),Int).v);
-    require(code,"取字节集数据的类型需要常量，如 #整数型");
-    auto id=code->getSExtValue();
-    require((id>=1 && id<=8) || id==10,"不支持读取的字节集数据类型 "+args[1].format());
+    auto code=convert(expr(args[1]),Int).v;
     Value *index=zero(Pointer),*pos=b.getInt32(1);
     if(args.size()>2 && !args[2].empty()) {
         const auto &x=args[2];
-        if(x.kind==Expr::Name && lookup(x.text).t==Int) {
-            index=variable(x.text).addr;
-            pos=b.CreateLoad(type(Int),index);
-        } else pos=convert(expr(x),Int).v;
+        auto value=expr(x);
+        if(referenceable(x) && value.t==Int && value.sourceSlot) index=value.sourceSlot;
+        pos=convert(value,Int).v;
     }
+    auto known=dyn_cast<ConstantInt>(code);
+    if(!known) return managedCall("e_unpack_value",{data.v,code,pos,index},Dynamic);
+    auto id=known->getSExtValue();
+    require((id>=1 && id<=8) || id==10,"不支持读取的字节集数据类型 "+args[1].format());
     if(id==10) return managedCall("e_unpack_string",{data.v,pos,index});
     return unpackScalar(data.v,T(id),pos,index);
 }
@@ -454,6 +442,8 @@ V Generator::builtin(const Expr &call) {
     };
     if(name=="置入代码")
         fail("置入代码依赖原版编译器的调用约定，不能直接用于 LLVM。请在 __ECC_NATIVE__ 分支提供源码实现，或编译为原版 .ec。");
+    if(name=="压缩图片")
+        fail("原版核心库已停止支持压缩图片，请使用图片格式转换命令。");
     if(name=="载入易包文件" || name=="载入易包数据" || name=="卸载易包" || name=="易包是否被载入")
         fail(name+" 不支持原版 .epk 易包，文件含 x86 机器码，请提供可重新编译的易语言源码");
     if(name=="复制易包常量") {

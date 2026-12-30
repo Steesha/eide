@@ -206,7 +206,7 @@ V Generator::load(const Slot &a) {
     Value *v=b.CreateLoad(type(a.t),a.addr);
     if(managed(a.t)) v=managedCall("e_retain",{v},a.t,a.elem).v;
     V value{a.t,v,a.elem,a.widget};
-    if(a.t==Text || a.t==Binary) value.bufferSlot=a.addr;
+    if(a.t==Int || a.t==Text || a.t==Binary) value.sourceSlot=a.addr;
     return value;
 }
 void Generator::assign(const Slot &a,V x) {

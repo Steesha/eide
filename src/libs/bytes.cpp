@@ -113,6 +113,29 @@ Object *e_unpack_string(Object *data,i32 pos,i32 *index) {
     nextIndex(index,qint64(end)+2,raw.size());
     return fromAnsi(raw.mid(pos-1,end-pos+1));
 }
+ComponentValue *e_box(const void *slot,i32 type);
+ComponentValue *e_unpack_value(Object *data,i32 code,i32 pos,i32 *index) {
+    using namespace e::ir;
+    // Public type codes 1..8 match the scalar tags. Text is 10, not 9.
+    if(code==10) {
+        auto value=e_unpack_string(data,pos,index);
+        auto result=e_box(&value,e::ir::Text);
+        release(value);
+        return result;
+    }
+    int width=storedWidth(T(code));
+    if(!width) error(QString("不支持读取的字节集数据类型 %1").arg(code));
+    auto bits=e_unpack(data,width,pos,index);
+    if(code==Bool) {
+        quint8 flag=bits!=0;
+        return e_box(&flag,code);
+    }
+    // e_unpack returns host-order bits. Box only the low bytes of that
+    // word so floats, short integers and dates retain their original type.
+    auto start=reinterpret_cast<const char*>(&bits);
+    if(Q_BYTE_ORDER==Q_BIG_ENDIAN) start+=sizeof(bits)-width;
+    return e_box(start,code);
+}
 Object *e_byte_slice(Object *data,i32 pos,i32 length,i32 right) {
     auto raw=bytes(data);
     if(length<1) return nullptr;

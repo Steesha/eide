@@ -217,7 +217,7 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
                 // Win32 declarations often omit 参考 on LPSTR and BYTE*.
                 // Use the original slot without evaluating the expression
                 // twice. Non-variable arguments need only a writable copy.
-                if(ansi) values.push_back(buffer(t,referenceable(args.at(i))?value.bufferSlot:nullptr,value.v));
+                if(ansi) values.push_back(buffer(t,referenceable(args.at(i))?value.sourceSlot:nullptr,value.v));
                 else values.push_back(runtime("e_native_bytes",type(Pointer),{value.v}));
             } else if(t==Bool) values.push_back(convert(value,Int).v);
             else values.push_back(value.v);

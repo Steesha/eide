@@ -2260,11 +2260,67 @@ void testDesktopLibrary() {
     test(Dependencies::inspect(missing).nativeTargets().isEmpty(),"未移植的命令应在编译前报告");
     reject([&]{compile(desktop("进度复制文件 (“目录”, 123)"),Output::Check);},"需要文本或文本数组");
 }
+void testBinaryCursors() {
+    auto p=console(R"ecc(.局部变量 游标, 读入状态
+.局部变量 数据, 字节集
+.局部变量 编码, 整数型
+.局部变量 次数, 整数型
+.局部变量 位置, 整数型, , "2"
+.局部变量 小, 短整数型
+数据 ＝ 到字节集 (“中文”) ＋ {0, 1, 2, 3, 4, 5, 6, 7}
+游标.位置 ＝ 1
+编码 ＝ #文本型
+调试输出 (取字节集数据 (数据, 编码, 游标.位置), 游标.位置)
+调试输出 (取字节集数据 (数据, #整数型, 游标.位置), 游标.位置)
+编码 ＝ #整数型
+调试输出 (取字节集数据 (数据, 编码, 游标.位置), 游标.位置)
+位置[1] ＝ 6
+位置[2] ＝ 10
+调试输出 (取字节集数据 (数据, 编码, 位置[第一个 (次数)]), 位置[1], 位置[2], 次数)
+调试输出 (取字节集数据 (数据, #短整数型, 位置[2]), 位置[2])
+小 ＝ 1
+调试输出 (取字节集数据 (数据, #字节型, 小), 小, 取字节集数据 (数据, #字节型, 位置[1] ＋ 1), 位置[1])
+编码 ＝ #字节型
+调试输出 (到字节集 (取字节集数据 ({255}, 编码)) ＝ {255})
+编码 ＝ #短整数型
+调试输出 (到字节集 (取字节集数据 ({255, 255}, 编码)) ＝ {255, 255}, 取字节集数据 ({255, 255}, 编码) ＝ -1)
+编码 ＝ #长整数型
+调试输出 (到字节集 (取字节集数据 (到字节集 (130305048577611542), 编码)) ＝ 到字节集 (130305048577611542))
+编码 ＝ #小数型
+调试输出 (到字节集 (取字节集数据 (到字节集 (到小数 (-1.25)), 编码)) ＝ 到字节集 (到小数 (-1.25)))
+编码 ＝ #双精度小数型
+调试输出 (取字节集数据 (到字节集 (-2.75), 编码) ＝ -2.75)
+编码 ＝ #逻辑型
+调试输出 (取字节集数据 ({0, 0, 0, 128}, 编码) ＝ 真, 取字节集数据 ({0}, 编码) ＝ 假)
+编码 ＝ #日期时间型
+调试输出 (取字节集数据 (到字节集 ([2024年2月29日]), 编码) ＝ [2024年2月29日])
+编码 ＝ #文本型
+调试输出 (到字节集 (取字节集数据 ({214, 0}, 编码)) ＝ {214})
+返回 (0)
+
+.子程序 第一个, 整数型
+.参数 次数, 整数型, 参考
+次数 ＝ 次数 ＋ 1
+返回 (1)
+
+.数据类型 读入状态
+.成员 位置, 整数型)ecc");
+    const Str expected="中文 6\n67305985 10\n460293 -1\n67305985 10 10 1\n1541 12\n214 1 6 10\n"
+                       "真\n真 真\n真\n真\n真\n真 真\n真\n真\n";
+    auto output=run(p);
+    test(output==expected,"按运行时类型读字节集，更新结构和数组的索引且下标只求值一次 "+output);
+    auto raw=encodeLegacy(p,{});
+    auto restored=decodeLegacy(raw,{});
+    test(encodeLegacy(restored,{})==raw && run(restored)==expected,"读字节集的动态类型和可写索引经过 .e 往返");
+    reject([&]{compile(console("取字节集数据 ({1}, 99)"),Output::Check);},"不支持读取的字节集数据类型");
+    reject([&]{compile(console("压缩图片 ({}, 50)"),Output::Check);},"原版核心库已停止支持压缩图片");
+}
 void testNativeLibraries() {
     QTemporaryDir empty;
     test(empty.isValid(),"空库目录");
     auto previous=qgetenv("ECC_LIB");
     qputenv("ECC_LIB",empty.path().toUtf8());
+    testBinaryCursors();
     testRegularExpressions();testSpecial();testCalc();testMatrixAndFourier();testCalculus();testCurveFitting();testDesktopLibrary();
     auto binary=console(R"ecc(.局部变量 数据, 字节集
 .局部变量 另存, 字节集
