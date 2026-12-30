@@ -262,6 +262,8 @@ build/ecc verify installed/e --disk
 
 例如在 `树.取XML数据 ()` 上跳转，可以看到 [XML 树取值](support/EXMLParser/取值.ecc) 的易语言实现。从这里能继续打开 [文档导出](support/EXMLParser/文档.ecc) 里的私有子程序 `XML_生成文档`，再跟进平台层的 XML 序列化函数。导入仅接受文件名或 XML 字节集，拒绝含 DTD 的文档。和旧库一样，导出参数“字符集”只控制 XML 声明，输出字节仍用 GB18030。
 
+`EDataStructure` 的节点、链表、栈、队列、二叉树、树和表均通过 [易语言源工程](support/EDataStructure/EDataStructure.eproj) 提供。对 `堆.弹出 (数据)` 和 `队.弹出 (数据)` 按 Ctrl+B，会按变量的类型分别定位到 [栈和队列](support/EDataStructure/栈和队列.ecc) 中取栈顶、取队首的逻辑。[节点](support/EDataStructure/节点.ecc) 的 `取数值` 按传入变量的类型写回，属性不存在或类型不符时保留原值。
+
 内置命令可定位到编译器分支、运行库入口或控件的具体分派分支。在只读的原生源码中也可以查看随当前工具链提供的头文件和能够唯一定位的辅助函数。只有二进制接口、目标有歧义或实现与当前接口不符时，IDE 会保留接口和帮助。原版适用系统和当前移植的限制分开显示。
 
 ### 查看接入范围

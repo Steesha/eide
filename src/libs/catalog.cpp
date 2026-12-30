@@ -315,7 +315,6 @@ static const QVector<Library> &ports() {
         QVector<Library> entries{calendar(),widgets(1),widgets(2),widgets(3),dataProcessing(),
                                           special(),calculation(),desktop(),
                                           catalog::sqliteLibrary(true),catalog::sqliteLibrary(false),
-                                          catalog::structuresLibrary(),
                                           catalog::commobjLibrary(),
                                           catalog::bitmapLibrary(),
                                           catalog::consoleLibrary(),

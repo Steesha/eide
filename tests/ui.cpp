@@ -1605,6 +1605,20 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "从 XML 源码跳转到平台序列化函数");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && caller->currentWord()=="取XML数据" && !w.modified,"从 XML 库逐层返回原调用");
+        saveFile(app,".版本 2\n.支持库 EDataStructure\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 堆, 栈\n.局部变量 队, 队列\n.局部变量 数据, 节点\n"
+                     "堆.弹出 (数据)\n队.弹出 (数据)\n返回 (0)\n");
+        w.open(app,false);
+        caller=w.editor();
+        for(int line:{8,9}) {
+            locate(line,"弹出");ctrl(Qt::Key_B);
+            auto text=w.editor()->textEdit();
+            check(w.currentFile().endsWith("EDataStructure/栈和队列.ecc") && text->isReadOnly() &&
+                  text->textCursor().block().text().startsWith(line==8?".子程序 栈_弹出,":".子程序 队列_弹出,"),
+                  "栈和队列的同名成员命令应定位到各自的易语言实现");
+            ctrl(Qt::Key_J);
+            check(w.editor()==caller && caller->currentWord()=="弹出" && !w.modified,"从数据结构库返回原调用");
+        }
         saveFile(app,".版本 2\n.支持库 iext3\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      ".局部变量 菜, 卷帘式菜单\n.局部变量 页, 高级选择夹\n"
                      "菜.加入菜单 (“文件”)\n页.加入子夹 (“编辑”)\n返回 (0)\n");

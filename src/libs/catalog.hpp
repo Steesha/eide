@@ -14,6 +14,9 @@ constexpr Id recordArgument=0x2000000;
 // Some SDK selectors are exposed as 通用型 but the source declaration
 // deliberately accepts a normalized string. Keep the two ABIs distinct.
 constexpr Id sourceSelector=0x4000000;
+// Pass a managed 通用型 (or its slot for reference parameters), retaining
+// the original scalar type across the .ecc / platform boundary.
+constexpr Id boxed=0x8000000;
 struct Parameter {const char *name; Id type; Id flags=0; int initial=0;};
 struct Catalog : Library {
     Catalog(Str name,Str guid,Str caption,int major,int minor,int count) {
@@ -69,7 +72,7 @@ struct Catalog : Library {
 };
 void addXmlPlatform(Catalog &c);
 Library sqliteLibrary(bool modern);
-Library structuresLibrary();
+void addStructuresPlatform(Catalog &c);
 Library commobjLibrary();
 Library bitmapLibrary();
 void addZipPlatform(Catalog &c);

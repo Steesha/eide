@@ -31,22 +31,23 @@ struct Attributes {
 struct Node: NativeObject {
     Attributes fields;
     Node *clone() const override {return new Node(*this);}
-    i32 set(const QString &name,const void *slot,i32 t,bool change) {
+    i32 set(const QString &name,const ComponentValue *data,bool change) {
         if(fields.values.contains(name)!=change)
             return failure(change?"节点中不存在该名称的属性":"节点中已经存在同名的属性");
-        if(!slot) return failure("属性值无效");
+        if(!data) return failure("属性值无效");
+        const auto t=data->kind();
         Attribute attribute;
-        if(type::numeric(type::T(t))) attribute.kind=Number;
+        if(type::numeric(t)) attribute.kind=Number;
         else if(t==type::Bool) attribute.kind=Boolean;
         else if(t==type::Date) attribute.kind=DateTime;
         else if(t==type::Text) attribute.kind=String;
         else if(t==type::Binary) attribute.kind=Binary;
         else return failure("不支持该属性的数据类型");
+        attribute.value=data->value;
         if(t==type::Date) {
-            // A date slot is a fractional day count. Preserve all its bits,
-            // including values finer than the precision of QDateTime.
-            attribute.value=loadValue<double>(slot);
-        } else attribute.value=readValue(slot,t);
+            const auto dt=data->value.toDateTime();
+            attribute.value=data->originalDate.value_or(serial(dt.date(),dt.time()));
+        }
         if(!change) fields.names.append(name);
         fields.values.insert(name,attribute);
         return 1;
@@ -100,10 +101,8 @@ struct List: NativeObject {
 };
 struct Sequence: NativeObject {
     std::deque<Attributes> nodes;
-    bool stack;
-    explicit Sequence(bool stack):stack(stack){}
     Sequence *clone() const override {return new Sequence(*this);}
-    i32 read(Object **out,bool remove) {
+    i32 read(Object **out,bool stack,bool remove) {
         if(nodes.empty()) return failure(stack?"栈为空":"队列为空");
         if(!copyNode(out,stack?nodes.back():nodes.front())) return 0;
         if(remove) {
@@ -259,17 +258,15 @@ struct Table: NativeObject {
 extern "C" {
 Object *e_ds_last_error() {return text(lastError);}
 Object *e_ds_node_new() {return new Node;}
-i32 e_ds_node_add(Node *n,Object *name,const void *slot,i32 type) {
-    return n->set(str(name),slot,type,false);
+void e_ds_node_reset(Node *n,const Node *source) {n->fields=source?source->fields:Attributes{};}
+i32 e_ds_node_set(Node *n,Object *name,const ComponentValue *value,i32 change) {
+    return n->set(str(name),value,change);
 }
 i32 e_ds_node_remove(Node *n,Object *name) {
     auto key=str(name);
     if(!n->fields.values.remove(key)) return failure("节点中不存在该名称的属性");
     n->fields.names.removeOne(key);
     return 1;
-}
-i32 e_ds_node_change(Node *n,Object *name,const void *slot,i32 type) {
-    return n->set(str(name),slot,type,true);
 }
 i32 e_ds_node_names(Node *n,Array *out) {
     if(!out) return failure("属性名称数组无效");
@@ -285,9 +282,24 @@ i32 e_ds_node_kind(Node *n,Object *name,i32 *out) {
     *out=attr->kind;
     return 1;
 }
-i32 e_ds_node_number(Node *n,Object *name,void *out,i32 t) {
-    if(!type::numeric(type::T(t))) return failure("属性值必须为数值型变量");
-    return n->get(name,Number,out,t);
+i32 e_ds_node_number(Node *n,Object *name,ComponentValue **out) {
+    if(!out) return failure("输出变量无效");
+    if(!*out) {
+        const auto attr=n->find(name);
+        if(!attr) return 0;
+        if(attr->kind!=Number) return failure("属性的数据类型不匹配");
+        *out=new ComponentValue(attr->value);
+        return 1;
+    }
+    // Convert only on success, using the destination's original width.
+    const auto kind=(*out)->kind();
+    if(!type::numeric(kind)) return failure("属性值必须为数值型变量");
+    i64 slot=0;
+    if(!n->get(name,Number,&slot,kind)) return 0;
+    auto result=new ComponentValue(typedValue(&slot,kind));
+    release(*out);
+    *out=result;
+    return 1;
 }
 i32 e_ds_node_bool(Node *n,Object *name,quint8 *out) {return n->get(name,Boolean,out,type::Bool);}
 i32 e_ds_node_date(Node *n,Object *name,double *out) {return n->get(name,DateTime,out,type::Date);}
@@ -295,7 +307,10 @@ i32 e_ds_node_text(Node *n,Object *name,Object **out) {return n->get(name,String
 i32 e_ds_node_bytes(Node *n,Object *name,Object **out) {return n->get(name,Binary,out,type::Binary);}
 
 Object *e_ds_list_new() {return new List;}
-i32 e_ds_list_empty(List *l) {return l->nodes.empty();}
+void e_ds_list_reset(List *l,const List *source) {
+    if(!source) {l->nodes.clear();l->current=none;return;}
+    l->nodes=source->nodes;l->current=source->current;
+}
 i32 e_ds_list_size(List *l) {return i32(l->nodes.size());}
 i32 e_ds_list_add(List *l,Node *n,i32 key,i32 supplied) {
     if(!validKey(l->nodes,key,supplied,0)) return 0;
@@ -305,7 +320,6 @@ i32 e_ds_list_add(List *l,Node *n,i32 key,i32 supplied) {
 }
 i32 e_ds_list_remove_head(List *l) {return l->remove(l->first());}
 i32 e_ds_list_remove_tail(List *l) {return l->remove(l->last());}
-i32 e_ds_list_clear(List *l) {l->nodes.clear();l->current=none;return 1;}
 i32 e_ds_list_remove_current(List *l) {return l->remove(l->current);}
 i32 e_ds_list_remove(List *l,i32 key) {return l->remove(key);}
 i32 e_ds_list_update(List *l,Node *n,i32 key) {
@@ -346,20 +360,23 @@ i32 e_ds_list_get(List *l,Object **out,i32 key) {
 }
 i32 e_ds_list_current(List *l,Object **out) {return e_ds_list_get(l,out,l->current);}
 
-Object *e_ds_stack_new() {return new Sequence(true);}
-Object *e_ds_queue_new() {return new Sequence(false);}
-i32 e_ds_sequence_empty(Sequence *s) {return s->nodes.empty();}
+Object *e_ds_stack_new() {return new Sequence;}
+Object *e_ds_queue_new() {return new Sequence;}
+void e_ds_sequence_reset(Sequence *s,const Sequence *source) {
+    if(source) s->nodes=source->nodes;
+    else s->nodes.clear();
+}
 i32 e_ds_sequence_size(Sequence *s) {return i32(s->nodes.size());}
-void e_ds_sequence_clear(Sequence *s) {s->nodes.clear();}
-i32 e_ds_sequence_peek(Sequence *s,Object **out) {return s->read(out,false);}
+i32 e_ds_sequence_read(Sequence *s,Object **out,i32 last,i32 remove) {return s->read(out,last,remove);}
 i32 e_ds_sequence_push(Sequence *s,Node *n) {s->nodes.push_back(n->fields);return 1;}
-i32 e_ds_sequence_pop(Sequence *s,Object **out) {return s->read(out,true);}
 
 Object *e_ds_bst_new() {return new BinaryTree;}
-i32 e_ds_bst_empty(BinaryTree *b) {return b->nodes.empty();}
+void e_ds_bst_reset(BinaryTree *b,const BinaryTree *source) {
+    if(!source) {b->nodes.clear();b->root=b->current=none;return;}
+    b->nodes=source->nodes;b->root=source->root;b->current=source->current;
+}
 i32 e_ds_bst_size(BinaryTree *b) {return i32(b->nodes.size());}
 i32 e_ds_bst_depth(BinaryTree *b) {return b->depth();}
-void e_ds_bst_clear(BinaryTree *b) {b->nodes.clear();b->root=b->current=none;}
 i32 e_ds_bst_left(BinaryTree *b) {return b->move(&BinaryTree::Branch::left);}
 i32 e_ds_bst_right(BinaryTree *b) {return b->move(&BinaryTree::Branch::right);}
 i32 e_ds_bst_find(BinaryTree *b,i32 key) {
@@ -394,9 +411,11 @@ i32 e_ds_bst_remove(BinaryTree *b,i32 key,i32 subtree) {return b->remove(key,sub
 i32 e_ds_bst_remove_current(BinaryTree *b,i32 subtree) {return b->remove(b->current,subtree);}
 
 Object *e_ds_tree_new() {return new Tree;}
-i32 e_ds_tree_empty(Tree *t) {return t->nodes.empty();}
+void e_ds_tree_reset(Tree *t,const Tree *source) {
+    if(!source) {t->clear();return;}
+    t->nodes=source->nodes;t->root=source->root;t->current=source->current;t->serial=source->serial;
+}
 i32 e_ds_tree_size(Tree *t) {return i32(t->nodes.size());}
-void e_ds_tree_clear(Tree *t) {t->clear();}
 i32 e_ds_tree_child(Tree *t) {
     if(!t->current) return failure("树为空");
     const auto &children=t->nodes.at(t->current).children;
@@ -456,5 +475,8 @@ Object *e_ds_map_keys(Table *m) {
 i32 e_ds_map_remove(Table *m,Object *key) {
     return m->items.remove(bytes(key))?1:failure("表中不存在指定的键");
 }
-i32 e_ds_map_clear(Table *m) {m->items.clear();return 1;}
+void e_ds_map_reset(Table *m,const Table *source) {
+    if(source) m->items=source->items;
+    else m->items.clear();
+}
 } // extern "C"

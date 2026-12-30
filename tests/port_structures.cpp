@@ -4,19 +4,21 @@ namespace e::test {
 namespace {
 void checkStructuresSdk() {
     const auto lib=nativeLibrary("EDataStructure");
-    require(lib.nativeTypes.size()==7 && lib.nativeSymbols.size()==76,"数据结构支持库公开接口数量");
+    require(!lib.sourceProject.isEmpty() && lib.nativeTypes.size()==7 && lib.nativeSymbols.size()==97 &&
+            lib.group.count(0)==21 && lib.implementations.size()==97,"数据结构支持库 76 个公开接口及 21 个隐藏方法");
     const auto file=Str("installed/e/lib/EDataStructure.fne");
     if(!QFileInfo::exists(file)) return;
     const auto sdk=Library::fromFile(file);
     require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor && lib.types==sdk.types &&
-            lib.typeEnglish==sdk.typeEnglish && lib.commands.size()==sdk.commands.size(),"数据结构支持库原版类型编号");
+            lib.typeEnglish==sdk.typeEnglish && lib.members==sdk.members && lib.commands.size()==sdk.commands.size(),"数据结构支持库原版类型编号");
     for(int i=0;i<sdk.commands.size();++i) {
         auto original=sdk.signatures.value(i);
-        if(!original.abi || (original.abi->flags&12)) continue;
         auto port=lib.signatures.value(i);
         auto label=Str("数据结构支持库原版方法 %1 %2").arg(i).arg(sdk.commands[i]);
         require(lib.nativeSymbols.contains(i) && lib.commands[i]==sdk.commands[i] && lib.group[i]==sdk.group[i] &&
-                port.abi && port.result==original.result && port.args==original.args && port.english==original.english &&
+                lib.implementations.value(i).line>0 && port.abi && original.abi &&
+                !((port.abi->flags^original.abi->flags)&68) && port.abi->result==original.abi->result &&
+                port.result==original.result && port.args==original.args && port.english==original.english &&
                 port.defaults==original.defaults,label);
         for(auto it=sdk.members.cbegin();it!=sdk.members.cend();++it)
             require(it->contains(i)==lib.members.value(it.key()).contains(i),label+" 所属类型");
@@ -25,6 +27,25 @@ void checkStructuresSdk() {
 }
 void structuresTests() {
     checkStructuresSdk();
+    expectRun("EDataStructure",R"ecc(.局部变量 项, 节点
+.局部变量 字, 字节型
+.局部变量 短, 短整数型
+.局部变量 长, 长整数型
+.局部变量 单, 小数型
+.局部变量 日期, 日期时间型
+.局部变量 结果, 日期时间型
+.局部变量 文, 文本型
+.局部变量 数据, 字节集
+文 ＝ “不能写入”
+日期 ＝ 45290.123456789
+调试输出 (项.加入属性 (“数”, 258), 项.取数值 (“数”, 字), 字, 项.取数值 (“数”, 短), 短)
+调试输出 (项.修改属性 (“数”, 9007199254740993), 项.取数值 (“数”, 长), 长)
+调试输出 (项.修改属性 (“数”, 到小数 (0.125)), 项.取数值 (“数”, 单), 单)
+调试输出 (项.取数值 (“数”, 文), 文, 项.取数值 (“不存在”, 长), 长)
+调试输出 (项.加入属性 (“日期”, 日期), 项.取日期值 (“日期”, 结果), 结果 ＝ 日期)
+调试输出 (项.加入属性 (“数据”, {0, 255, 4}), 项.取字节集值 (“数据”, 数据), 数据 ＝ {0, 255, 4})
+返回 (0))ecc","真 真 2 真 258\n真 真 9007199254740993\n真 真 0.125\n"
+            "假 不能写入 假 9007199254740993\n真 真 真\n真 真 真\n");
     expectRun("EDataStructure",R"ecc(
 .局部变量 甲, 节点
 .局部变量 乙, 节点

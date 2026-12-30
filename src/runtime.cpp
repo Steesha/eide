@@ -1348,24 +1348,12 @@ Object *e_list_selection(const char *name) {
     return rowIndices(listCommand(ui.get(QString::fromUtf8(name)),254,0,{},0).toList());
 }
 ComponentValue *e_box(const void *slot,i32 type) {
-    return new ComponentValue(typedValue(slot,type));
+    auto result=new ComponentValue(typedValue(slot,type));
+    if(slot && type==e::ir::Date) result->originalDate=loadValue<double>(slot);
+    return result;
 }
 i32 e_value_kind(const ComponentValue *value) {
-    namespace ir=e::ir;
-    if(!value) return ir::Void;
-    switch(value->value.userType()) {
-    case QMetaType::UChar:return ir::Byte;
-    case QMetaType::Short:return ir::Short;
-    case QMetaType::Int:case QMetaType::UInt:return ir::Int;
-    case QMetaType::LongLong:case QMetaType::ULongLong:return ir::Long;
-    case QMetaType::Float:return ir::Float;
-    case QMetaType::Double:return ir::Real;
-    case QMetaType::Bool:return ir::Bool;
-    case QMetaType::QDateTime:case QMetaType::QDate:return ir::Date;
-    case QMetaType::QString:return ir::Text;
-    case QMetaType::QByteArray:return ir::Binary;
-    default:return ir::Void;
-    }
+    return value?value->kind():e::ir::Void;
 }
 ComponentValue *e_box_record(const Record *record,const char *layout) {
     if(!record || record->fields.size()!=std::strlen(layout)) error("组件参数的记录格式不匹配");
@@ -1382,6 +1370,10 @@ void e_unbox_record(const ComponentValue *value,Record *record,const char *layou
         if(!writeValue(&record->fields[size_t(i)],layout[i],fields.at(i))) error("组件返回的记录字段类型不符");
 }
 void e_unbox(const ComponentValue *value,void *slot,i32 type) {
+    if(value && value->originalDate && (type==e::ir::Date || type==e::ir::Real)) {
+        storeValue(slot,*value->originalDate);
+        return;
+    }
     if(!writeValue(slot,type,value?value->value:QVariant{})) error("通用型数据无法转换");
 }
 static QVariant callItem(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {

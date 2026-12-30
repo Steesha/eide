@@ -382,7 +382,7 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
             continue;
         }
         bool selector=p.type==0x80000000;
-        auto t=selector && !(p.flags&32)?Text:nativeType(p.type);
+        auto t=selector && !(p.flags&(32|catalog::boxed))?Text:nativeType(p.type);
         auto message=location+" 的第 "+Str::number(i+1)+" 个参数";
         auto ref=p.flags&4;
         bool absent=i>=args.size() || args.at(i).empty();
@@ -515,6 +515,9 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
             auto dst=address(args.at(i));
             require(dst.t==t,message+" 需要 "+typeName(t)+" 变量");
             values.push_back(dst.addr);
+        } else if(p.flags&catalog::boxed) {
+            auto value=args[i].kind==Expr::Array?binaryLiteral(args[i]):expr(args[i]);
+            values.push_back(convert(value,Dynamic).v);
         } else if(selector) {
             auto v=expr(args.at(i));
             if(cmd.symbol=="e_calc_number") {

@@ -67,6 +67,7 @@ Library platformLibrary() {
     addRecordingPlatform(c);
     addRegexPlatform(c);
     addXmlPlatform(c);
+    addStructuresPlatform(c);
     return c;
 }
 } // namespace e::catalog

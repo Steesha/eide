@@ -4,11 +4,30 @@
 #include "dates.hpp"
 #include <cstring>
 #include <limits>
+#include <optional>
 
 namespace e::rt {
 struct ComponentValue final: Object {
     QVariant value;
+    // QDateTime rounds fractional days to milliseconds. Keep the original
+    // number when a date passes through a source library and back unchanged.
+    std::optional<double> originalDate;
     explicit ComponentValue(QVariant v):value(std::move(v)){}
+    ir::T kind() const {
+        switch(value.userType()) {
+        case QMetaType::UChar:return ir::Byte;
+        case QMetaType::Short:return ir::Short;
+        case QMetaType::Int:case QMetaType::UInt:return ir::Int;
+        case QMetaType::LongLong:case QMetaType::ULongLong:return ir::Long;
+        case QMetaType::Float:return ir::Float;
+        case QMetaType::Double:return ir::Real;
+        case QMetaType::Bool:return ir::Bool;
+        case QMetaType::QDateTime:case QMetaType::QDate:return ir::Date;
+        case QMetaType::QString:return ir::Text;
+        case QMetaType::QByteArray:return ir::Binary;
+        default:return ir::Void;
+        }
+    }
 };
 // The frontend supplies either the address of a caller variable or a temporary
 // of exactly the LLVM type in the tag. Never store that borrowed address.
