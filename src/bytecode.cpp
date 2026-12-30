@@ -420,7 +420,8 @@ struct Decoder {
     const Symbols &symbols;
     bool x86Only=false;
     int depth=0;
-    explicit Decoder(const Bytes &data,const Symbols &s):r(data),symbols(s){}
+    QSet<Str> *outerNames;
+    Decoder(const Bytes &data,const Symbols &s,QSet<Str> *outer):r(data),symbols(s),outerNames(outer){}
     // A bare control in a method call has no property instruction carrying
     // its type. Only a unique SDK receiver is sufficient evidence. Inherited
     // window methods are shared by every kind of component.
@@ -449,6 +450,11 @@ struct Decoder {
         bool missing=!symbols.items.contains(id);
         Expr x{Expr::Name,missing?placeholder(id):symbols.name(id)};
         if(id && symbols.formOfUnit.value(symbols.unit)==id) x.text="本窗口";
+        // Track real references, including array indices, rather than
+        // scanning serialized data where strings can contain the same bytes.
+        if(outerNames && !missing && ((id>>24)==5 ||
+           ((id>>24)==0x15 && symbols.item(id).owner==symbols.unit)))
+            outerNames->insert(x.text.toCaseFolded());
         if(missing && r.peek()!=0x39 && (id>>24)!=4) {
             const Id type=(id>>24)==0x16 && r.peek()==0x37?controlType(library,command):0;
             if(auto current=symbols.retiredTarget(id,type)) x.text=symbols.name(current);
@@ -633,8 +639,9 @@ struct LegacyGuards {
 };
 } // namespace
 
-QVector<Str> Code::decode(const Symbols &symbols,Stats &stats,List &attributes,QSet<int> &x86Lines) const {
-    Decoder d(data,symbols);
+QVector<Str> Code::decode(const Symbols &symbols,Stats &stats,List &attributes,QSet<int> &x86Lines,
+                         QSet<Str> *outerNames) const {
+    Decoder d(data,symbols,outerNames);
     LegacyGuards guards;
     QMap<int,QVector<int>> folded;
     auto offsets=numbers(lines);

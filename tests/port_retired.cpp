@@ -13,6 +13,40 @@ Str decoded(const Code &code,const Symbols &symbols) {
     require(!stats.undecoded && lines.size()==1,"旧编号指令解码失败");
     return lines.first();
 }
+void shadowedOuterVariables() {
+    auto source=Project::create("同名变量",false);
+    source.files[source.paths("源码").first()]=R"ecc(.版本 2
+.程序集 程序集1
+.程序集变量 计数, 整数型
+.子程序 _启动子程序, 整数型
+.局部变量 计数, 整数型
+.局部变量 计数_局部, 整数型
+计数 ＝ 2
+计数_局部 ＝ 3
+调试输出 (计数, 计数_局部)
+返回 (0)
+)ecc";
+    auto setup=decodeLegacy(encodeLegacy(source,{}),{});
+    auto file=setup.paths("源码").first();
+    auto &body=setup.files[file];
+    require(body.contains(".局部变量 计数,") && !body.contains("计数_局部2"),"普通同名声明保留原名");
+    auto unit=setup.index["原格式"].toObject()["程序集"].toArray().first().toObject();
+    auto n=id(unit["变量"].toArray().first().toObject()["编号"]);
+    // Explicitly reference the outer slot in addition to both locals.
+    auto outer="_符号_"+hex(n).toUtf8();
+    body.replace("计数 ＝ 2",outer+" ＝ 1\n计数 ＝ 2");
+    body.replace("(计数, 计数_局部)","("+outer+", 计数, 计数_局部)");
+    auto original=encodeLegacy(setup,{});
+    auto p=decodeLegacy(original,{});
+    auto &code=p.files[file];
+    require(code.contains(".局部变量 计数_局部2,") && code.contains("计数_局部2 ＝ 2") &&
+            code.contains("(计数, 计数_局部2, 计数_局部)") && encodeLegacy(p,{})==original,
+            "同一方法使用被遮蔽的外层变量时生成不冲突的局部名，保留原始字节\n"+utf8(body)+"\n"+utf8(code));
+    expectNative(p,"1 2 3\n");
+    code.replace("计数_局部2","新计数");
+    auto renamed=decodeLegacy(encodeLegacy(p,{}),{});
+    require(renamed.files[file]==code,"显式改名应优先于导入时的重名处理");
+}
 void scopedReferences() {
     Symbols s;
     s.libs.append(Library::load({},"krnln"));
@@ -123,6 +157,16 @@ void scopedReferences() {
 
 void retiredTests() {
     scopedReferences();
+    shadowedOuterVariables();
+    const Str model="installed/e/lib/ogrelib/samples/DirectX3D例程6.e";
+    if(QFileInfo::exists(model)) {
+        auto raw=readFile(model);
+        auto p=decodeLegacy(raw,"installed/e/lib");
+        auto &code=p.files["源码/窗口程序集1.ecc"];
+        require(code.contains(".局部变量 材质_局部, 材质") && code.contains("材质[记数].环境光颜色") &&
+                encodeLegacy(p,{})==raw,"材质数组引用不能被同名的局部记录遮蔽");
+        compile(p,Output::Check);
+    }
     const Str vertices="installed/e/lib/ogrelib/samples/DirectX3D例程3.e";
     if(QFileInfo::exists(vertices)) {
         auto raw=readFile(vertices);

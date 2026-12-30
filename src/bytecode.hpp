@@ -48,7 +48,8 @@ struct Code {
     Bytes lines,blocks,methods,vars,constants,data;
     static Code read(wire::Reader &r);
     Bytes pack() const;
-    QVector<Str> decode(const Symbols &, Stats &, List &attributes,QSet<int> &x86Lines) const;
+    QVector<Str> decode(const Symbols &,Stats &,List &attributes,QSet<int> &x86Lines,
+                        QSet<Str> *outerNames=nullptr) const;
     static Code encode(const QVector<Line> &lines, const Symbols &,const List &attributes={});
 };
 Str literal(wire::Reader &r, int tag);

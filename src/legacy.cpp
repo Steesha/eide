@@ -181,6 +181,12 @@ Bytes encodedName(const Json &meta,const Str &s) {
     auto n=id(meta["编号"]);
     auto b=bytes(meta["原名"]);
     if(meta.contains("原名") && clean(gb(b),n)==s) return b;
+    // The outer variable was used by ID despite an identically named local.
+    // Preserve the local's original bytes only while its import alias remains.
+    if(((n>>24)==0x25 || (n>>24)==0x45) && meta["名称"]==s && meta.contains("同名原文")) {
+        auto original=bytes(meta["同名原文"]);
+        if(!original.contains('\0') && s.startsWith(gb(original)+"_")) return original;
+    }
     return toGb(physicalName(s,n));
 }
 Str note(Json &m,const Bytes &b) {
@@ -553,6 +559,31 @@ QStringList guardLegacyCode(const QVector<Str> &body,const QSet<int> &x86) {
     }
     return result;
 }
+// IDs in compiled instructions can distinguish two variables that bare
+// .ecc names cannot. Only disambiguate a local when the outer variable is
+// actually referenced in this method. Ordinary lexical shadowing stays as is.
+bool disambiguateLocals(Symbols &names,List &vars,const QSet<Str> &outer,const Str &suffix) {
+    bool changed=false;
+    for(int i=0;i<vars.size();++i) {
+        auto v=vars[i].toObject();
+        const auto name=v["名称"].toString(),key=name.toCaseFolded();
+        if(!outer.contains(key)) continue;
+        auto n=get(v);
+        if(names.item(n).owner!=names.method || names.scoped.contains({names.method,n}) ||
+           ((n>>24)!=0x25 && (n>>24)!=0x45)) continue;
+        const auto base=name+"_"+suffix;
+        auto alias=base;
+        for(int j=2;names.lookup.contains(alias.toCaseFolded());++j) alias=base+Str::number(j);
+        v["同名原文"]=bin(encodedName(v,name));
+        v["名称"]=alias;
+        vars[i]=v;
+        names.lookup.remove(key,n);
+        names.items[n].name=alias;
+        names.lookup.insert(alias.toCaseFolded(),n);
+        changed=true;
+    }
+    return changed;
+}
 void sourceText(State &st,Project &p,const QVector<Module> &mods,const QVector<Procedure> &subs) {
     List units;
     QMap<Id,const Procedure*> byId;
@@ -600,13 +631,27 @@ void sourceText(State &st,Project &p,const QVector<Module> &mods,const QVector<P
             st.names.method=get(m);
             m["名称"]=sub.name;
             lines<<declaration("子程序",{sub.name,st.names.type(sub.ret),m["标志"].toInt()&8?"公开":"",sub.doc});
-            for(auto item:sub.params) lines<<varText(st,item.toObject(),"参数");
-            for(auto item:sub.locals) lines<<varText(st,item.toObject(),"局部变量");
-            m["参数"]=identifiers(sub.params);
-            m["变量"]=identifiers(sub.locals);
+            auto params=sub.params,locals=sub.locals;
             List attributes;
             QSet<int> x86;
-            auto body=sub.body.decode(st.names,st.stats,attributes,x86);
+            QSet<Str> outer;
+            const auto before=st.stats;
+            auto body=sub.body.decode(st.names,st.stats,attributes,x86,
+                                      params.isEmpty() && locals.isEmpty()?nullptr:&outer);
+            if(!outer.isEmpty()) {
+                bool renamed=disambiguateLocals(st.names,locals,outer,"局部");
+                renamed|=disambiguateLocals(st.names,params,outer,"参数");
+                if(renamed) {
+                    st.stats=before;
+                    attributes={};
+                    x86.clear();
+                    body=sub.body.decode(st.names,st.stats,attributes,x86);
+                }
+            }
+            for(auto item:params) lines<<varText(st,item.toObject(),"参数");
+            for(auto item:locals) lines<<varText(st,item.toObject(),"局部变量");
+            m["参数"]=identifiers(params);
+            m["变量"]=identifiers(locals);
             if(!attributes.isEmpty()) m["行属性"]=attributes;
             // Keep malformed legacy source and comment bytes representable as
             // a single valid line; the original encoding remains reversible.
