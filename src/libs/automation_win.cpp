@@ -10,13 +10,60 @@ namespace e::rt::automation {
 using Microsoft::WRL::ComPtr;
 
 namespace {
+struct Apartment;
+thread_local Apartment *currentApartment=nullptr;
 struct Apartment {
     HRESULT status=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
-    ~Apartment() {if(SUCCEEDED(status)) CoUninitialize();}
+    // StdPicture can refuse GIT registration. An OLE picture and its GDI
+    // handle must remain alive in the apartment that supplied the handle.
+    struct LocalPicture {
+        QWeakPointer<DispatchRef> owner;
+        ComPtr<IDispatch> object;
+    };
+    QHash<const DispatchRef*,LocalPicture> pictures;
+    Apartment() {currentApartment=this;}
+    ~Apartment() {
+        currentApartment=nullptr;
+        pictures.clear();
+        if(SUCCEEDED(status)) CoUninitialize();
+    }
+    void remember(const DispatchPtr &ref,const ComPtr<IDispatch> &object) {
+        // A different apartment may have released the last language copy.
+        for(auto it=pictures.begin();it!=pictures.end();)
+            if(it->owner.isNull()) it=pictures.erase(it);
+            else ++it;
+        pictures.insert(ref.data(),{ref.toWeakRef(),object});
+    }
 };
 HRESULT initialize() {
-    thread_local const Apartment apartment;
+    thread_local Apartment apartment;
     return apartment.status==RPC_E_CHANGED_MODE?S_OK:apartment.status;
+}
+HRESULT loadPicture(const QByteArray &image,ComPtr<IPicture> &picture) {
+    if(image.isEmpty()) return E_INVALIDARG;
+    ComPtr<IStream> stream;
+    auto hr=CreateStreamOnHGlobal(nullptr,TRUE,&stream);
+    ULONG written=0;
+    if(SUCCEEDED(hr)) hr=stream->Write(image.constData(),ULONG(image.size()),&written);
+    if(SUCCEEDED(hr) && written!=ULONG(image.size())) hr=STG_E_WRITEFAULT;
+    if(SUCCEEDED(hr)) hr=stream->Seek({},STREAM_SEEK_SET,nullptr);
+    if(SUCCEEDED(hr)) hr=OleLoadPicture(stream.Get(),image.size(),FALSE,IID_PPV_ARGS(&picture));
+    return hr;
+}
+HRESULT savePicture(IPicture *picture,QByteArray &image) {
+    ComPtr<IStream> stream;
+    auto hr=CreateStreamOnHGlobal(nullptr,TRUE,&stream);
+    LONG size=0;
+    if(SUCCEEDED(hr)) hr=picture->SaveAsFile(stream.Get(),TRUE,&size);
+    if(SUCCEEDED(hr) && (size<0 || size>256*1024*1024)) hr=DISP_E_OVERFLOW;
+    if(SUCCEEDED(hr)) hr=stream->Seek({},STREAM_SEEK_SET,nullptr);
+    if(SUCCEEDED(hr)) {
+        image.resize(size);
+        ULONG readSize=0;
+        hr=stream->Read(image.data(),ULONG(size),&readSize);
+        if(SUCCEEDED(hr) && readSize!=ULONG(size)) hr=STG_E_READFAULT;
+    }
+    return hr;
 }
 QString asString(BSTR s) {
     return s?QString::fromWCharArray(s,int(SysStringLen(s))):QString{};
@@ -57,7 +104,9 @@ struct DispatchRef {
     ComPtr<IGlobalInterfaceTable> table;
     DWORD cookie=0;
     bool stream=false;
+    QByteArray pictureData;
     ~DispatchRef() {
+        if(!pictureData.isEmpty() && currentApartment) currentApartment->pictures.remove(this);
         if(cookie && SUCCEEDED(initialize())) table->RevokeInterfaceFromGlobal(cookie);
     }
     static HRESULT keep(IUnknown *object,DispatchPtr &out,bool allowStream=false) {
@@ -72,8 +121,21 @@ struct DispatchRef {
         ref->stream=stream.Get()!=nullptr;
         hr=CoCreateInstance(CLSID_StdGlobalInterfaceTable,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&ref->table));
         if(SUCCEEDED(hr)) {
-            if(ref->stream) hr=ref->table->RegisterInterfaceInGlobal(stream.Get(),IID_IStream,&ref->cookie);
-            else hr=ref->table->RegisterInterfaceInGlobal(disp.Get(),IID_IDispatch,&ref->cookie);
+            DWORD cookie=0;
+            if(ref->stream) hr=ref->table->RegisterInterfaceInGlobal(stream.Get(),IID_IStream,&cookie);
+            else hr=ref->table->RegisterInterfaceInGlobal(disp.Get(),IID_IDispatch,&cookie);
+            if(SUCCEEDED(hr)) ref->cookie=cookie;
+        }
+        if(FAILED(hr) && disp && currentApartment) {
+            // Only IPicture has a portable snapshot. Never pass a raw COM
+            // pointer between apartments when another registration fails.
+            ComPtr<IPicture> picture;
+            if(FAILED(disp.As(&picture))) return hr;
+            hr=savePicture(picture.Get(),ref->pictureData);
+            if(FAILED(hr)) return hr;
+            if(ref->pictureData.isEmpty()) return STG_E_READFAULT;
+            ref->table.Reset();
+            currentApartment->remember(ref,disp);
         }
         if(SUCCEEDED(hr)) out=std::move(ref);
         return hr;
@@ -85,6 +147,19 @@ HRESULT resolve(const DispatchPtr &ref,ComPtr<IDispatch> &result) {
     if(ref->stream) return E_NOINTERFACE;
     auto hr=initialize();
     if(FAILED(hr)) return hr;
+    if(!ref->pictureData.isEmpty()) {
+        auto &pictures=currentApartment->pictures;
+        auto it=pictures.constFind(ref.data());
+        if(it!=pictures.cend() && !it->owner.isNull()) {
+            result=it->object;
+            return S_OK;
+        }
+        ComPtr<IPicture> picture;
+        hr=loadPicture(ref->pictureData,picture);
+        if(SUCCEEDED(hr)) hr=picture.As(&result);
+        if(SUCCEEDED(hr)) currentApartment->remember(ref,result);
+        return hr;
+    }
     return ref->table->GetInterfaceFromGlobal(ref->cookie,IID_PPV_ARGS(&result));
 }
 // A stream returned by ole32 is not an IDispatch. Fetch the registered
@@ -92,6 +167,12 @@ HRESULT resolve(const DispatchPtr &ref,ComPtr<IDispatch> &result) {
 HRESULT resolveNative(const DispatchPtr &ref,ComPtr<IUnknown> &result) {
     auto hr=initialize();
     if(FAILED(hr) || !ref) return hr;
+    if(!ref->pictureData.isEmpty()) {
+        ComPtr<IDispatch> disp;
+        hr=resolve(ref,disp);
+        if(SUCCEEDED(hr)) result=disp;
+        return hr;
+    }
     return ref->table->GetInterfaceFromGlobal(ref->cookie,ref->stream?IID_IStream:IID_IDispatch,
                                              reinterpret_cast<void**>(result.GetAddressOf()));
 }
@@ -436,37 +517,18 @@ Object *e_com_dispatch(COM_ARGS) {return new Automation(COM_CALL.dispatch);}
 #undef COM_ARGS
 
 i32 e_com_picture(Automation *self,Object *data) {
-    const auto image=bytes(data);
-    if(image.isEmpty()) {failed(self,E_INVALIDARG);return false;}
-    ComPtr<IStream> stream;
     ComPtr<IPicture> picture;
     auto hr=initialize();
-    if(SUCCEEDED(hr)) hr=CreateStreamOnHGlobal(nullptr,TRUE,&stream);
-    ULONG written=0;
-    if(SUCCEEDED(hr)) hr=stream->Write(image.constData(),ULONG(image.size()),&written);
-    if(SUCCEEDED(hr) && written!=ULONG(image.size())) hr=STG_E_WRITEFAULT;
-    if(SUCCEEDED(hr)) hr=stream->Seek({},STREAM_SEEK_SET,nullptr);
-    if(SUCCEEDED(hr)) hr=OleLoadPicture(stream.Get(),image.size(),FALSE,IID_PPV_ARGS(&picture));
+    if(SUCCEEDED(hr)) hr=loadPicture(bytes(data),picture);
     if(SUCCEEDED(hr)) hr=DispatchRef::keep(picture.Get(),self->ref);
-    return !failed(self,hr);
+    return !failed(self,hr,"创建图片对象");
 }
 Object *e_com_get_picture(Automation *self) {
     ComPtr<IPicture> picture;
-    ComPtr<IStream> stream;
     auto hr=dispatchInterface(self,IID_PPV_ARGS(&picture));
-    if(SUCCEEDED(hr)) hr=CreateStreamOnHGlobal(nullptr,TRUE,&stream);
-    LONG size=0;
-    if(SUCCEEDED(hr)) hr=picture->SaveAsFile(stream.Get(),TRUE,&size);
-    if(SUCCEEDED(hr) && (size<0 || size>256*1024*1024)) hr=DISP_E_OVERFLOW;
-    if(SUCCEEDED(hr)) hr=stream->Seek({},STREAM_SEEK_SET,nullptr);
     QByteArray image;
-    if(SUCCEEDED(hr)) {
-        image.resize(size);
-        ULONG readSize=0;
-        hr=stream->Read(image.data(),ULONG(size),&readSize);
-        if(SUCCEEDED(hr) && readSize!=ULONG(size)) hr=STG_E_READFAULT;
-    }
-    return new Text(failed(self,hr)?QByteArray():image);
+    if(SUCCEEDED(hr)) hr=savePicture(picture.Get(),image);
+    return new Text(failed(self,hr,"取回图片")?QByteArray():image);
 }
 i32 e_com_font(Automation *self,Record *font) {
     auto &f=font->fields;
