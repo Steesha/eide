@@ -1863,13 +1863,18 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
                      ".局部变量 数据, 记录集\n数据.保存到ADTG (“示例.adtg”)\n返回 (0)\n");
         w.open(app,false);caller=w.editor();
         locate(6,"保存到ADTG");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("eDB/记录集.ecc") && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 记录集_保存到ADTG"),
+              "数据库先打开同版本易语言实现 "+w.hint->toPlainText());
+        librarySource=w.editor()->source();
+        locate(lineOf("平台记录集保存到ADTG"),"平台记录集保存到ADTG");ctrl(Qt::Key_B);
         check(w.currentFile().endsWith("libs/edb.cpp"),"从数据库命令跳转到实际原生入口 "+w.hint->toPlainText());
         librarySource=w.editor()->source();
         locate(lineOf("adtg::save("),"save(");ctrl(Qt::Key_B);
         check(w.currentFile().endsWith("libs/edb_adtg.hpp") && w.editor()->textEdit()->isReadOnly() &&
               w.editor()->textEdit()->textCursor().block().text().startsWith("bool save("),
               "从数据库入口继续查看行集编码实现");
-        ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && caller->currentWord()=="保存到ADTG" && !w.modified,"从行集编码实现返回工程");
         saveFile(app,".版本 2\n.支持库 eAPI\n.程序集 主程序\n.子程序 _启动子程序, 整数型\n"
                      ".局部变量 格式化文本, 文本型\n.局部变量 取显示模式列表, 整数型\n"

@@ -7,48 +7,56 @@
 namespace e::test {
 namespace {
 void commandHelpTests() {
-    auto sdk=nativeLibrary("eDB");
-    sdk.help[0]="SDK 原始说明";
-    sdk.signatures[0].notes=QStringList{"SDK 参数说明"};
-    const auto snapshot=sdk.references({"连接","数据库连接"});
+    // Use a compiled core member for ABI matching. Source libraries such as
+    // eDB attach their own declaration notes through dependency resolution.
+    static constexpr int openDatabase=539;
+    const auto port=catalog::wedbLibrary();
+    auto sdk=port;
+    sdk.help[openDatabase]="SDK 原始说明";
+    sdk.signatures[openDatabase].notes=QStringList{"SDK 参数说明"};
+    const auto snapshot=sdk.references({"打开","外部数据库"});
     Str extra;
-    auto description=libraryCommandHelp(sdk,0,"数据库连接",&extra);
+    auto description=libraryCommandHelp(sdk,openDatabase,"外部数据库",&extra);
     require(description=="SDK 原始说明\n"+extra && extra.startsWith("当前实现") && extra.contains("QSQLITE") &&
-            extra.contains("QODBC") && sdk.help[0]=="SDK 原始说明" && sdk.signatures[0].notes.first()=="SDK 参数说明" &&
-            sdk.references({"连接","数据库连接"})==snapshot,"命令文档应保留 SDK 说明与原始接口");
-    auto port=nativeLibrary("eDB");
-    require(matchesNativeCommand(sdk,port,0) && matchesNativeCommand(sdk,port,0,"数据库连接") &&
-            !matchesNativeCommand(sdk,port,0,Str("")) && !matchesNativeCommand(sdk,port,0,"记录集") &&
+            extra.contains("QODBC") && sdk.help[openDatabase]=="SDK 原始说明" && sdk.signatures[openDatabase].notes.first()=="SDK 参数说明" &&
+            sdk.references({"打开","外部数据库"})==snapshot,"命令文档应保留 SDK 说明与原始接口");
+    require(matchesNativeCommand(sdk,port,openDatabase) && matchesNativeCommand(sdk,port,openDatabase,"外部数据库") &&
+            !matchesNativeCommand(sdk,port,openDatabase,Str("")) && !matchesNativeCommand(sdk,port,openDatabase,"记录集") &&
             !matchesNativeCommand(sdk,port,-1) && !matchesNativeCommand(sdk,port,port.commands.size()),
             "成员命令需按所属类型及编号匹配");
     auto merged=sdk;
-    merged.help[0]=description;
-    require(libraryCommandHelp(merged,0,"数据库连接",&extra)==description && extra.isEmpty(),"避免重复附加原生说明");
-    require(libraryCommandHelp(sdk,0,"记录集")==sdk.help[0],"同名成员所属类型必须匹配");
+    merged.help[openDatabase]=description;
+    require(libraryCommandHelp(merged,openDatabase,"外部数据库",&extra)==description && extra.isEmpty(),"避免重复附加原生说明");
+    require(libraryCommandHelp(sdk,openDatabase,"记录集")==sdk.help[openDatabase],"同名成员所属类型必须匹配");
     auto different=[&](auto change) {
         auto copy=sdk;
         change(copy);
-        require(!matchesNativeCommand(copy,port,0) &&
-                libraryCommandHelp(copy,0,"数据库连接",&extra)==sdk.help[0] && extra.isEmpty(),
+        require(!matchesNativeCommand(copy,port,openDatabase) &&
+                libraryCommandHelp(copy,openDatabase,"外部数据库",&extra)==sdk.help[openDatabase] && extra.isEmpty(),
                 "不匹配的接口不能借用原生说明");
     };
     auto dashed=sdk;
-    dashed.guid="{46e94341-933a-4623-83a4-de26b146322c}";
-    require(libraryCommandHelp(dashed,0,"数据库连接")==description,"SDK 标识允许大写或带连字符");
+    dashed.guid="{D09F2340-8185-11D3-96F6-AAF844C7E325}";
+    require(libraryCommandHelp(dashed,openDatabase,"外部数据库")==description,"SDK 标识允许大写或带连字符");
     different([](Library &x){x.guid.clear();});
     different([](Library &x){x.guid.insert(1,'-');});
     different([](Library &x){x.guid="00000000000000000000000000000000";});
     different([](Library &x){x.name="其它库";});
     different([](Library &x){++x.major;});
-    different([](Library &x){x.signatures[0].variadic=true;});
-    different([](Library &x){x.commands[0]="其它命令";});
-    different([](Library &x){x.types[0]="其它连接";});
-    different([](Library &x){x.members[1].removeAll(0);});
-    different([](Library &x){x.signatures[0].abi->result=0;});
-    different([](Library &x){x.signatures[0].abi->parameters[0].type=0;});
-    different([](Library &x){x.signatures[0].abi->parameters[0].flags|=4;});
-    different([](Library &x){x.signatures[0].args[0]="连接文本 整数型";});
-    different([](Library &x){x.signatures[0].abi.reset();});
+    different([](Library &x){x.signatures[openDatabase].variadic=true;});
+    different([](Library &x){x.commands[openDatabase]="其它命令";});
+    different([](Library &x){x.types[45]="其它连接";});
+    different([](Library &x){x.members[46].removeAll(openDatabase);});
+    different([](Library &x){x.signatures[openDatabase].abi->result=0;});
+    different([](Library &x){x.signatures[openDatabase].abi->parameters[0].type=0;});
+    different([](Library &x){x.signatures[openDatabase].abi->parameters[0].flags|=4;});
+    different([](Library &x){x.signatures[openDatabase].args[0]="ODBC数据源连接文本 整数型";});
+    auto textOnly=sdk;
+    textOnly.signatures[openDatabase].abi.reset();
+    require(matchesNativeCommand(textOnly,port,openDatabase),"核心库缺少二进制原型时可核对完整的文本声明");
+    auto external=port;
+    external.name=textOnly.name="外部支持库";
+    require(!matchesNativeCommand(textOnly,external,openDatabase),"其他库不能用文本声明替代二进制原型");
     different([](Library &x){x.sourceProject="自己的支持库.eproj";});
     auto controls=nativeLibrary("iext3");
     auto menu=QFileInfo::exists("installed/e/lib/iext3.fne")?
@@ -63,10 +71,10 @@ void commandHelpTests() {
         require(!matchesNativeCommand(menu,controls,1),"控件文本原型必须逐项匹配");
     }
     auto otherId=sdk;
-    otherId.commands[1]=sdk.commands[0];
-    otherId.signatures[1]=sdk.signatures[0];
-    otherId.help[1]="同名不同编号";
-    require(libraryCommandHelp(otherId,1,"数据库连接")==otherId.help[1],"不同编号不可按名称推断命令说明");
+    otherId.commands[540]=sdk.commands[openDatabase];
+    otherId.signatures[540]=sdk.signatures[openDatabase];
+    otherId.help[540]="同名不同编号";
+    require(libraryCommandHelp(otherId,540,"外部数据库")==otherId.help[540],"不同编号不可按名称推断命令说明");
     auto core=Library::load({},"krnln");
     require(libraryCommandHelp(core,539,"外部数据库").contains("SQLite"),"内置核心声明缺少本地外部数据库说明");
     const auto db=catalog::wedbLibrary();

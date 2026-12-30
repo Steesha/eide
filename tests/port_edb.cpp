@@ -2,6 +2,40 @@
 
 namespace e::test {
 void edbTests() {
+    const auto lib=nativeLibrary("eDB");
+    require(!lib.sourceProject.isEmpty() && lib.nativeSymbols.size()==56 && lib.implementations.size()==56 &&
+            lib.nativeComponents==QSet<int>{1,2} && lib.writableProperties.value(2)==QSet<Str>{"当前位置"},
+            "eDB 组件、可写属性和源码实现");
+    const Str file="installed/e/lib/eDB.fne";
+    if(QFileInfo::exists(file)) {
+        auto sdk=Library::fromFile(file);
+        require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor &&
+                lib.types==sdk.types && lib.typeEnglish==sdk.typeEnglish && lib.props==sdk.props &&
+                lib.propTypes==sdk.propTypes && lib.memberEnglish==sdk.memberEnglish,"eDB 类型和组件属性");
+        require(lib.commands==sdk.commands && lib.members==sdk.members && lib.group==sdk.group,"eDB 方法编号和顺序");
+        require(lib.constants==sdk.constants && lib.constantEnglish==sdk.constantEnglish,"eDB 常量顺序和别名");
+        for(int i=0;i<lib.commands.size();++i) {
+            auto a=lib.signatures.value(i),b=sdk.signatures.value(i);
+            require(a.result==b.result && a.args==b.args && a.defaults==b.defaults && a.english==b.english &&
+                    a.variadic==b.variadic,"eDB 原版签名 "+Str::number(i)+" "+lib.commands.value(i));
+        }
+    }
+    // Numeric field names are not numeric ordinals. An unsuccessful typed
+    // read must leave the caller's value intact across the source boundary.
+    expectRun("eDB",R"ecc(.局部变量 库, 数据库连接
+.局部变量 表, 记录集
+.局部变量 值, 整数型
+.局部变量 文字, 文本型
+.局部变量 大数, 长整数型
+调试输出 (库.连接 (“:memory:”), 表.置连接 (库), 表.打开 (“SELECT 17 AS a, 29 AS [0], 4294967296 AS big, NULL AS missing”, #SQL语句))
+调试输出 (表.读整数 (0, 值), 值, 表.读整数 (“0”, 值), 值)
+调试输出 (表.读整数 (0.5, 值), 表.读整数 (真, 值), 表.读整数 (“big”, 值), 值, 表.读长整数 (“big”, 大数), 大数)
+文字 ＝ “未改动”
+调试输出 (表.读文本 (“missing”, 文字), 表.读文本 (“未知”, 文字), 文字)
+调试输出 (表.到前一条 (), 表.当前位置, 表.到下一条 (), 表.当前位置, 表.到下一条 (), 表.当前位置, 表.到前一条 (), 表.当前位置)
+返回 (0)
+)ecc","真 真 真\n真 17 真 29\n假 假 假 29 真 4294967296\n假 假 未改动\n假 -3 真 0 假 -4 真 0\n");
+
     // Connection wrappers can be copied. Their identity is the shared
     // session, even before opening it or after closing it through an alias.
     expectRun("eDB",R"ecc(.局部变量 甲, 数据库连接

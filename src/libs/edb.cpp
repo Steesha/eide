@@ -129,8 +129,10 @@ struct Grid {
             if(fields.at(i).name.compare(name,Qt::CaseInsensitive)==0) return i;
         return -1;
     }
-    int index(const void *selector,i32 kind) const {
-        auto arg=readValue(selector,kind);
+    int index(const ComponentValue *selector) const {
+        if(!selector) return -1;
+        const auto kind=selector->kind();
+        const auto &arg=selector->value;
         if(kind==ir::Text) return field(arg.toString());
         if(kind<i32(ir::Byte) || kind>i32(ir::Real)) return -1;
         auto number=arg.toDouble();
@@ -560,8 +562,8 @@ struct Records: NativeObject {
         adding=true;
         return session->ok();
     }
-    bool write(const void *selector,i32 kind,const QVariant &value) {
-        int index=grid.index(selector,kind);
+    bool write(const ComponentValue *selector,const QVariant &value) {
+        int index=grid.index(selector);
         if(!writable() || (!adding && !current()) || index<0) return session->fail("字段不存在或当前记录不可写");
         edits[index]=value;
         return session->ok();
@@ -572,8 +574,8 @@ struct Records: NativeObject {
         if(adding || !current()) return {};
         return grid.rows.at(view.at(pos)).at(index);
     }
-    bool read(const void *selector,i32 kind,void *dst,i32 target) {
-        int index=grid.index(selector,kind);
+    bool read(const ComponentValue *selector,ComponentValue **dst) {
+        int index=grid.index(selector);
         auto cell=value(index);
         if(!cell.isValid() || cell.isNull()) return false;
         int type=grid.fields.at(index).type;
@@ -581,12 +583,12 @@ struct Records: NativeObject {
             auto dt=temporal(cell,type);
             if(dt.isValid()) cell=dt;
         } else if(type==11) cell=cell.toBool();
-        if(target==ir::Int) {
+        if(dst && *dst && (*dst)->kind()==ir::Int) {
             bool ok;
             auto integer=cell.toLongLong(&ok);
             if(ok && (integer<INT_MIN || integer>INT_MAX)) return false;
         }
-        return writeValue(dst,target,cell);
+        return writeBoxedValue(dst,cell);
     }
 
     bool predicate(QString &statement,QVariantList &params) {
@@ -742,59 +744,26 @@ void e_edb_records_close(Records *r) {r->close();}
 i32 e_edb_add(Records *r) {return r->add();}
 i32 e_edb_update(Records *r) {return r->update();}
 i32 e_edb_delete(Records *r,i32 option) {return r->remove(option);}
-i32 e_edb_write_text(Records *r,const void *selector,i32 kind,Object *value) {
-    auto input=str(value);
-    return r->write(selector,kind,input.isNull()?QStringLiteral(""):input);
+i32 e_edb_write(Records *r,const ComponentValue *selector,const ComponentValue *input,i32 part) {
+    if(!input) return false;
+    QVariant value=input->value;
+    switch(input->kind()) {
+    case ir::Text:if(value.isNull()) value=QStringLiteral("");break;
+    case ir::Binary:if(value.isNull()) value=QByteArray("");break;
+    case ir::Date: {
+        auto dt=value.toDateTime();
+        if(!dt.isValid()) return false;
+        if(part==1) value=dt.date();
+        else if(part==2) value=dt.time();
+        break;
+    }
+    case ir::Void:return false;
+    default:break;
+    }
+    return r->write(selector,value);
 }
-i32 e_edb_write_double(Records *r,const void *selector,i32 kind,double value) {
-    return r->write(selector,kind,value);
-}
-i32 e_edb_write_float(Records *r,const void *selector,i32 kind,float value) {
-    return r->write(selector,kind,value);
-}
-i32 e_edb_write_int(Records *r,const void *selector,i32 kind,i32 value) {
-    return r->write(selector,kind,value);
-}
-i32 e_edb_write_long(Records *r,const void *selector,i32 kind,i64 value) {
-    return r->write(selector,kind,qlonglong(value));
-}
-i32 e_edb_write_bool(Records *r,const void *selector,i32 kind,i32 value) {
-    return r->write(selector,kind,value!=0);
-}
-i32 e_edb_write_date(Records *r,const void *selector,i32 kind,double value,i32 part) {
-    auto dt=civil(value);
-    if(!dt.isValid()) return false;
-    if(part==1) return r->write(selector,kind,dt.date());
-    if(part==2) return r->write(selector,kind,dt.time());
-    return r->write(selector,kind,dt);
-}
-i32 e_edb_write_binary(Records *r,const void *selector,i32 kind,Object *value) {
-    auto input=bytes(value);
-    return r->write(selector,kind,input.isNull()?QByteArray(""):input);
-}
-i32 e_edb_read_text(Records *r,const void *selector,i32 kind,Object **out) {
-    return r->read(selector,kind,out,ir::Text);
-}
-i32 e_edb_read_double(Records *r,const void *selector,i32 kind,double *out) {
-    return r->read(selector,kind,out,ir::Real);
-}
-i32 e_edb_read_float(Records *r,const void *selector,i32 kind,float *out) {
-    return r->read(selector,kind,out,ir::Float);
-}
-i32 e_edb_read_int(Records *r,const void *selector,i32 kind,i32 *out) {
-    return r->read(selector,kind,out,ir::Int);
-}
-i32 e_edb_read_long(Records *r,const void *selector,i32 kind,i64 *out) {
-    return r->read(selector,kind,out,ir::Long);
-}
-i32 e_edb_read_bool(Records *r,const void *selector,i32 kind,bool *out) {
-    return r->read(selector,kind,out,ir::Bool);
-}
-i32 e_edb_read_date(Records *r,const void *selector,i32 kind,double *out) {
-    return r->read(selector,kind,out,ir::Date);
-}
-i32 e_edb_read_binary(Records *r,const void *selector,i32 kind,Object **out) {
-    return r->read(selector,kind,out,ir::Binary);
+i32 e_edb_read(Records *r,const ComponentValue *selector,ComponentValue **out) {
+    return r->read(selector,out);
 }
 i32 e_edb_save_xml(Records *r,Object *name) {
     auto filename=path(str(name));
@@ -806,32 +775,31 @@ i32 e_edb_save_adtg(Records *r,Object *name) {
     if(!r->canSave(filename) || !adtg::save(r->grid,r->view,filename)) return r->session->fail("无法保存 ADTG 行集，请检查字段类型和文件名");
     return r->session->ok();
 }
-i32 e_edb_first(Records *r) {return r->move(0);}
-i32 e_edb_last(Records *r) {return r->move(r->view.size()-1);}
-i32 e_edb_next(Records *r) {return r->move(r->pos+1);}
-i32 e_edb_prev(Records *r) {return r->move(r->pos-1);}
-i32 e_edb_move(Records *r,i32 index) {return r->move(index);}
+i32 e_edb_move(Records *r,i32 index,i32 relative) {
+    const i64 target=relative?i64(r->pos)+index:index;
+    return r->move(int(qBound<i64>(INT_MIN,target,INT_MAX)));
+}
 Object *e_edb_field_name(Records *r,i32 index) {
     return text(r->opened() && index>=0 && index<r->grid.fields.size()?r->grid.fields.at(index).name:QString{});
 }
-i32 e_edb_field_attrs(Records *r,const void *selector,i32 kind) {
-    auto index=r->grid.index(selector,kind);
+i32 e_edb_field_attrs(Records *r,const ComponentValue *selector) {
+    auto index=r->grid.index(selector);
     return r->opened() && index>=0?r->grid.fields.at(index).attrs:0;
 }
-i32 e_edb_field_length(Records *r,const void *selector,i32 kind) {
-    auto index=r->grid.index(selector,kind);
+i32 e_edb_field_length(Records *r,const ComponentValue *selector) {
+    auto index=r->grid.index(selector);
     return r->opened() && index>=0?r->grid.fields.at(index).length:0;
 }
-i32 e_edb_field_size(Records *r,const void *selector,i32 kind) {
-    auto index=r->grid.index(selector,kind);
+i32 e_edb_field_size(Records *r,const ComponentValue *selector) {
+    auto index=r->grid.index(selector);
     return r->opened() && index>=0?r->grid.fields.at(index).actual(r->value(index)):0;
 }
-i32 e_edb_field_type(Records *r,const void *selector,i32 kind) {
-    auto index=r->grid.index(selector,kind);
+i32 e_edb_field_type(Records *r,const ComponentValue *selector) {
+    auto index=r->grid.index(selector);
     return r->opened() && index>=0?r->grid.fields.at(index).type:0;
 }
-i32 e_edb_is_null(Records *r,const void *selector,i32 kind) {
-    auto index=r->grid.index(selector,kind);
+i32 e_edb_is_null(Records *r,const ComponentValue *selector) {
+    auto index=r->grid.index(selector);
     return r->opened() && index>=0 && r->value(index).isNull();
 }
 i32 e_edb_find(Records *r,Object *condition,i32 direction) {return r->find(str(condition),direction);}

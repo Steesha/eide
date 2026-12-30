@@ -73,6 +73,7 @@ Library platformLibrary() {
     addBitmapPlatform(c);
     addCommobjPlatform(c);
     addSqlitePlatform(c);
+    addEdbPlatform(c);
     return c;
 }
 } // namespace e::catalog
