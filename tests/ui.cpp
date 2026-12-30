@@ -856,6 +856,19 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
             declarations.resize(800,height);flush();
             bar->setValue(0);flush();
             bottom(edit->document()->lastBlock(),"高度不同的声明表格");
+            // Laying out a previously unseen block can discover its width
+            // and emit another size change after the thumb reached the end.
+            auto layout=edit->document()->documentLayout();
+            Q_EMIT layout->documentSizeChanged(layout->documentSize());
+            flush();
+            check(bar->value()==bar->maximum(),
+                  Str("二次布局不能把滑块从底端弹回，高度 %1，位置 %2 / %3")
+                  .arg(height).arg(bar->value()).arg(bar->maximum()));
+            declarations.resize(780,height);flush();
+            check(bar->value()==bar->maximum(),"只改变宽度应保留已拖到底的位置");
+            declarations.hide();flush();
+            declarations.show();flush();
+            check(bar->value()==bar->maximum(),"再次显示同一页应保留已拖到底的位置");
         }
     }
     static void classicInput(CompletionIndex symbols,const Str &file) {
@@ -3003,7 +3016,10 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
                 bar->setValue(b.firstLineNumber());flush();
                 auto gutter=w.editor()->findChild<QWidget*>("lineNumbers");
                 auto point=QPoint(gutter->width()-16,edit->cursorRect(QTextCursor(b)).center().y());
-                check(gutter->rect().contains(point),"子程序展开标记在可视区域内 "+file);
+                check(gutter->rect().contains(point),
+                      Str("子程序展开标记不在可视区域内 %1:%2，纵坐标 %3，视口高度 %4，起始行 %5，滚动位置 %6 / %7，页长 %8，可见行 %9")
+                      .arg(file).arg(b.blockNumber()+1).arg(point.y()).arg(gutter->height())
+                      .arg(b.firstLineNumber()).arg(bar->value()).arg(bar->maximum()).arg(bar->pageStep()).arg(doc->lineCount()));
                 const int before=doc->lineCount();
                 QTest::mouseClick(gutter,Qt::LeftButton,Qt::NoModifier,point);flush();
                 auto data=BlockView::get(b);

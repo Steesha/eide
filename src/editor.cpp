@@ -335,7 +335,7 @@ class Editor::Sheet final:public QPlainTextEdit {
     Str composing;
     int compositionCursor=0;
     QTimer delay;
-    int longest=0;
+    int longest=0,topBeforeLayout=0;
     bool indexDirty=true;
     mutable struct {Str value;int block=-1;bool statement=false,possible=false;} expandCache;
     const Row *row(int i) const {
@@ -384,7 +384,7 @@ class Editor::Sheet final:public QPlainTextEdit {
             if(c.positionInBlock()<=r.columns[i].end) return i;
         return r.columns.size()-1;
     }
-    void measurePage() {
+    void measurePage(int previousTop=0) {
         if(raw || measuringPage || !isVisible() || viewport()->height()<=0 ||
            rows.size()!=document()->blockCount()) return;
         QScopedValueRollback<bool> guard(measuringPage,true);
@@ -405,8 +405,13 @@ class Editor::Sheet final:public QPlainTextEdit {
             ++page;
         }
         auto bar=verticalScrollBar();
+        // Qt may already have clipped the thumb to its shorter range while
+        // measuring a newly visible block. Keep a real shrink (e.g. folding)
+        // bounded by the new range, but do not lose a line on every relayout.
+        const bool clipped=previousTop>bar->maximum();
         bar->setPageStep(qMax(1,page));
         bar->setRange(0,qMax(0,count-page));
+        if(clipped) bar->setValue(previousTop);
     }
     void refreshGutter() {
         gutter->setGeometry(contentsRect().left(),contentsRect().top(),margin,viewport()->height());
@@ -918,9 +923,10 @@ class Editor::Sheet final:public QPlainTextEdit {
         }
     }
     void resizeEvent(QResizeEvent *event) override {
+        const int previousTop=verticalScrollBar()->value();
         QPlainTextEdit::resizeEvent(event);
         updateCapacity();
-        measurePage();
+        measurePage(previousTop);
         refreshGutter();
     }
     void updateCapacity() {
@@ -2226,7 +2232,15 @@ public:
         layout->rowHeight=qMax(21,fontMetrics().height()+3);
         layout->lineGap=settings().lineGap;
         layout->argumentHeight=qMax(16,fontMetrics().height()+2);
+        // The editor connects its own scrollbar adjustment when the
+        // layout is installed. Take a snapshot before that slot runs.
+        connect(layout,&QAbstractTextDocumentLayout::documentSizeChanged,this,[this]{
+            topBeforeLayout=verticalScrollBar()->value();
+        });
         document()->setDocumentLayout(layout);
+        connect(layout,&QAbstractTextDocumentLayout::documentSizeChanged,this,[this]{
+            measurePage(topBeforeLayout);
+        });
         setTabStopDistance(qMax(16,fontMetrics().horizontalAdvance("    ")));
         gutter=new Gutter(this);gutter->setObjectName("lineNumbers");
         gutter->paint=[this](QPainter &p){paintSide(p);};
@@ -2269,7 +2283,6 @@ public:
         });
         delay.setInterval(20);delay.setSingleShot(true);
         connect(&delay,&QTimer::timeout,this,[this]{if(hasFocus()) complete(false);});
-        connect(layout,&QAbstractTextDocumentLayout::documentSizeChanged,this,[this]{measurePage();});
         connect(this,&QPlainTextEdit::updateRequest,this,[this]{refreshGutter();});
         connect(this,&QPlainTextEdit::cursorPositionChanged,this,[this]{
             columnBlock=-1;columnOverride=-1;
