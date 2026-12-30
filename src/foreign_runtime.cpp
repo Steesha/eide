@@ -260,9 +260,21 @@ struct Argument {
     Layout layout;
     size_t count;
     std::vector<i64> data;
+    size_t prefixWords;
     Buffers buffers;
+    char *payload() {return reinterpret_cast<char*>(data.data()+prefixWords);}
+    // The SDK's GetAryElementInf reads an int32 rank and one int32 size per
+    // dimension immediately before element zero. Pad on the left, so even
+    // a two-dimensional array keeps its native alignment. Fixed fields in
+    // a record are plain C arrays and have no prefix.
+    void writeDimensions(const Array &array) {
+        const auto rank=i32(array.dims.size());
+        auto dims=payload()-array.dims.size()*sizeof(i32);
+        std::memcpy(dims-sizeof(rank),&rank,sizeof(rank));
+        std::memcpy(dims,array.dims.data(),array.dims.size()*sizeof(i32));
+    }
     void copy(bool output) {
-        auto bytes=reinterpret_cast<char*>(data.data());
+        auto bytes=payload();
         if(layout[abi::Kind]==abi::Array) {
             auto array=static_cast<Array*>(source);
             if(array->data.size()!=count) error("外部命令调用期间数组大小发生变化");
@@ -295,7 +307,7 @@ struct Arguments final:Object {
             if(arg.layout[abi::Kind]!=abi::Array) continue;
             auto elem=arg.layout+abi::Header;
             if(elem[abi::Kind]!=abi::Scalar && elem[abi::Kind]!=abi::Boolean) continue;
-            if(writeBufferRange(reinterpret_cast<char*>(arg.data.data()),arg.count*elem[abi::Size],address,data)) {
+            if(writeBufferRange(arg.payload(),arg.count*elem[abi::Size],address,data)) {
                 arg.copy(true);
                 return true;
             }
@@ -405,18 +417,22 @@ extern "C" void *e_native_buffer(Object *context,Object **slot,std::uint32_t kin
 extern "C" void *e_native_arg(Object *context,Object *object,Layout layout) {
     if(!object) return nullptr;
     auto &args=static_cast<Arguments*>(context)->entries;
-    for(auto &arg:args) if(arg.source==object && arg.layout==layout) return arg.data.data();
-    size_t count=1;
+    for(auto &arg:args) if(arg.source==object && arg.layout==layout) return arg.payload();
+    size_t count=1,prefixWords=0;
     auto width=layout[abi::Size];
-    if(layout[abi::Kind]==abi::Array) {
-        count=static_cast<Array*>(object)->data.size();
+    auto array=layout[abi::Kind]==abi::Array?static_cast<Array*>(object):nullptr;
+    if(array) {
+        count=array->data.size();
+        if(count && (array->dims.empty() || array->dims.size()>32)) error("外部命令的数组维数无效");
+        prefixWords=((1+array->dims.size())*sizeof(i32)+sizeof(i64)-1)/sizeof(i64);
         width=layout[abi::Header+abi::Size];
     }
     if(!count) return nullptr;
     if(!width || count>abi::maxBytes/width) error("外部命令的参数过大");
-    args.push_back({retain(object),layout,count,std::vector<i64>((count*width+7)/8),{}});
+    args.push_back({retain(object),layout,count,std::vector<i64>(prefixWords+(count*width+7)/8),prefixWords,{}});
+    if(array) args.back().writeDimensions(*array);
     args.back().copy(false);
-    return args.back().data.data();
+    return args.back().payload();
 }
 extern "C" void e_native_end(Object *context) {
     auto &args=*static_cast<Arguments*>(context);
