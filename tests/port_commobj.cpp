@@ -4,7 +4,8 @@ namespace e::test {
 namespace {
 void checkCommobjSdk() {
     auto lib=nativeLibrary("commobj");
-    require(lib.nativeTypes.size()==2 && lib.nativeSymbols.size()==41 && lib.signatures.size()==45,
+    require(!lib.sourceProject.isEmpty() && lib.nativeTypes.size()==2 && lib.nativeSymbols.size()==41 &&
+            lib.implementations.size()==41 && lib.signatures.size()==51,
             "通用对象支持库原生方法数量");
     for(int index:{70,71,130,131})
         require(!lib.nativeSymbols.contains(index) && lib.help.value(index).contains("32 位"),
@@ -13,13 +14,14 @@ void checkCommobjSdk() {
     if(!QFileInfo::exists(file)) return;
     const auto sdk=Library::fromFile(file);
     require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor && lib.types==sdk.types &&
-            lib.typeEnglish==sdk.typeEnglish && lib.commands.size()==sdk.commands.size(),"通用对象支持库原版类型编号");
+            lib.typeEnglish==sdk.typeEnglish && lib.commands==sdk.commands && lib.group==sdk.group &&
+            lib.members==sdk.members,"通用对象支持库原版类型编号");
     for(int i=0;i<sdk.commands.size();++i) {
         const auto original=sdk.signatures.value(i);
         if(!original.abi || (original.abi->flags&12)) continue;
         const auto port=lib.signatures.value(i);
         auto label=Str("通用对象支持库原版方法 %1 %2").arg(i).arg(sdk.commands[i]);
-        require(lib.commands[i]==sdk.commands[i] && lib.group[i]==sdk.group[i] && port.abi &&
+        require(lib.commands[i]==sdk.commands[i] && lib.group[i]==sdk.group[i] && port.abi.has_value()==lib.nativeSymbols.contains(i) &&
                 port.result==original.result && port.args==original.args && port.english==original.english &&
                 port.variadic==original.variadic && port.defaults==original.defaults,label);
         for(auto it=sdk.members.cbegin();it!=sdk.members.cend();++it)
@@ -29,6 +31,26 @@ void checkCommobjSdk() {
 }
 void commobjTests() {
     checkCommobjSdk();
+    expectRun("commobj",R"ecc(
+.局部变量 字串, 快速文本对象
+.局部变量 串, 快速字节集对象
+.局部变量 数, 短整数型, , "2,2"
+.局部变量 字节块, 字节集
+数[1][1] ＝ -2
+数[1][2] ＝ 3
+数[2][1] ＝ 4
+数[2][2] ＝ 5
+字节块 ＝ {65, 66}
+调试输出 (字串.添加 (“a”, 数, 到小数 (0.5), 字节块, “z”), 字串.取文本 ())
+调试输出 (串.置可用内存 (1, 10), 串.置内存增量 (0), 串.置字节集 (数, 字节块), 串.取长度 ())
+调试输出 (串.取字节 (1), 串.取字节 (2), 串.取字节 (3), 串.取字节 (-1))
+调试输出 (串.置字节集 (到字节 (1), 数, 字节块), 串.取长度 (), 串.取字节 (1), 串.取字节 (-1))
+调试输出 (串.替换子字节集 (到短整数 (3), , , ), 串.取长度 (), 串.取字节 (3))
+调试输出 (串.替换字节集 (1, 2, ), 串.取长度 (), 取数组成员数 (串.分割字节集 ({}, )))
+调试输出 (串.置可用内存 (, 12), 串.置可用内存 (13, ), 串.置可用内存 (0, ))
+调试输出 (串.置字节集 (到长整数 (-1), 到短整数 (-4)), 串.取字节 (1), 串.取字节 (9))
+返回 (0))ecc",
+        "真 a-23450.5ABz\n真 真 真 10\n254 255 3 66\n假 10 254 66\n1 8 4\n真 6 1\n真 假 真\n真 255 252\n");
     expectRun("commobj",R"ecc(
 .局部变量 字串, 快速文本对象
 .局部变量 备份, 快速文本对象

@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QRegularExpression>
+#include <algorithm>
 #include <functional>
 
 namespace e {
@@ -131,6 +132,22 @@ Library sourceInterface(const Project &p,const Str &entry) {
         int i=value.toObject()["编号"].toInt(-1);
         require(i>=0 && i<65536 && !reserved.contains(i),"不可用命令编号无效或重复 "+Str::number(i));
         reserved.insert(i);
+    }
+    // A sparse SDK may include empty blocks between or after its named
+    // commands. Keep those ordinals out of automatic method allocation.
+    require(!p.index.contains("保留命令区间") || p.index["保留命令区间"].isArray(),"保留命令区间必须是数组");
+    QMap<int,int> holes;
+    for(auto range:p.index["保留命令区间"].toArray()) {
+        const auto entry=range.toObject();
+        const int start=entry["起始编号"].toInt(-1),count=entry["数量"].toInt();
+        const int owner=entry["所属类型"].toInt();
+        require(start>=0 && start<65536 && count>0 && count<=65536-start &&
+                (!entry.contains("所属类型") || owner>0),"保留命令区间的编号、数量或所属类型无效");
+        for(int i=start;i<start+count;++i) {
+            require(!reserved.contains(i),"保留命令区间与已有编号重叠 "+Str::number(i));
+            reserved.insert(i);
+            holes[i]=owner;
+        }
     }
     const auto source=Source::parse(p);
     const auto typeIds=p.index["类型编号"].toObject();
@@ -490,6 +507,23 @@ Library sourceInterface(const Project &p,const Str &entry) {
                     "默认值的下标须对应可空参数 "+qualified+" "+it.key());
             sig.defaults[n]=it.value();
         }
+    }
+    QSet<int> sparseOwners;
+    for(auto it=holes.cbegin();it!=holes.cend();++it) {
+        const int ordinal=it.key(),owner=it.value();
+        require(!owner || (receivers.contains(owner) || lib.nativeRecords.contains(owner) || lib.unavailableTypes.contains(owner)),
+                "保留命令区间所属类型不存在 "+Str::number(owner));
+        while(lib.commands.size()<=ordinal) {lib.commands<<Str{};lib.help<<Str{};lib.group<<0;}
+        lib.commands[ordinal]="???";
+        if(owner) {
+            lib.members[owner].append(ordinal);
+            sparseOwners.insert(owner);
+        }
+    }
+    // Default sparse tables to ordinal order, including any disabled methods.
+    for(int owner:sparseOwners) {
+        auto &members=lib.members[owner];
+        std::sort(members.begin(),members.end());
     }
     // SDK method order need not follow ordinal or source file order. Only
     // allow a permutation of the already registered methods of this type.

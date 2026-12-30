@@ -39,34 +39,44 @@ template<class T> QByteArray littleEndian(T bits) {
     bits=qToLittleEndian(bits);
     return QByteArray(reinterpret_cast<const char*>(&bits),sizeof(bits));
 }
-QByteArray rawValue(const void *slot,i32 tag) {
-    if(!slot) return {};
-    switch(tag) {
-    case type::Byte:return QByteArray(1,char(loadValue<quint8>(slot)));
-    case type::Short:return littleEndian(loadValue<quint16>(slot));
+QByteArray originalBytes(const ComponentValue &item) {
+    return item.originalText.isNull()?ansi(item.value.toString()):item.originalText;
+}
+QByteArray rawValue(const ComponentValue *item) {
+    if(!item) return {};
+    const auto &v=item->value;
+    switch(item->kind()) {
+    case type::Byte:return QByteArray(1,char(v.toUInt()));
+    case type::Short:return littleEndian(quint16(v.toInt()));
     case type::Int:
-    case type::Float:return littleEndian(loadValue<quint32>(slot));
+    case type::Float:return littleEndian(loadValue<quint32>(v.constData()));
     case type::Long:
-    case type::Real:
-    case type::Date:return littleEndian(loadValue<quint64>(slot));
-    case type::Bool:return littleEndian(quint32(loadValue<quint8>(slot)!=0));
-    case type::Text:return ansiBytes(loadValue<Object*>(slot)).append(char(0));
-    case type::Binary:return bytes(loadValue<Object*>(slot));
+    case type::Real:return littleEndian(loadValue<quint64>(v.constData()));
+    case type::Date: {
+        auto dt=v.toDateTime();
+        double value=item->originalDate.value_or(serial(dt.date(),dt.time()));
+        return littleEndian(loadValue<quint64>(&value));
+    }
+    case type::Bool:return littleEndian(quint32(v.toBool()));
+    case type::Text:return originalBytes(*item).append(char(0));
+    case type::Binary:return v.toByteArray();
     default:return {};
     }
 }
-QByteArray stringValue(const void *slot,i32 tag) {
-    switch(tag) {
-    case type::Byte:return QByteArray::number(loadValue<quint8>(slot));
-    case type::Short:return QByteArray::number(loadValue<qint16>(slot));
-    case type::Int:return QByteArray::number(loadValue<i32>(slot));
-    case type::Long:return QByteArray::number(qlonglong(loadValue<i64>(slot)));
-    case type::Float:return QByteArray::number(loadValue<float>(slot),'g',7);
-    case type::Real:return QByteArray::number(loadValue<double>(slot),'g',15);
-    case type::Bool:return ansi(loadValue<quint8>(slot)?"真":"假");
-    case type::Date:return ansi(dateText(civil(loadValue<double>(slot))));
-    case type::Text:return ansiBytes(loadValue<Object*>(slot));
-    case type::Binary:return bytes(loadValue<Object*>(slot));
+QByteArray stringValue(const ComponentValue *item) {
+    if(!item) return {};
+    const auto &v=item->value;
+    switch(item->kind()) {
+    case type::Byte:return QByteArray::number(v.toUInt());
+    case type::Short:
+    case type::Int:return QByteArray::number(v.toInt());
+    case type::Long:return QByteArray::number(v.toLongLong());
+    case type::Float:return QByteArray::number(v.toFloat(),'g',7);
+    case type::Real:return QByteArray::number(v.toDouble(),'g',15);
+    case type::Bool:return ansi(v.toBool()?"真":"假");
+    case type::Date:return ansi(dateText(v.toDateTime()));
+    case type::Text:return originalBytes(*item);
+    case type::Binary:return v.toByteArray();
     default:return {};
     }
 }
@@ -100,26 +110,17 @@ struct Rapid: NativeObject {
         data.replace(at,count,part);
         return true;
     }
-    bool series(i32 at,bool reset,i32 count,const void *const *slots,const i32 *tags) {
-        if(at<0 || at>data.size()) return false;
-        // Build the new segment before touching the object, since a later
-        // argument can be invalid or exceed the configured memory limit.
+    bool series(i32 at,bool reset,const Array *values) {
+        if(!values || at<0 || at>data.size()) return false;
+        // Collect before mutating so exceeding the memory limit leaves all
+        // previously written data intact.
         QByteArray part;
-        auto available=limit()-(reset?0:data.size());
-        auto add=[&](const QByteArray &item) {
-            if(item.size()>available-part.size()) return false;
-            part.append(item);
-            return true;
-        };
-        auto scalar=[&](const void *slot,i32 tag) {
-            return add(isText?stringValue(slot,tag):rawValue(slot,tag));
-        };
-        for(i32 i=0;i<count;++i) {
-            auto tag=tags[i];
-            if(tag>=256) {
-                auto array=loadValue<Array*>(slots[i]);
-                if(array) for(const auto &item:array->data) if(!scalar(&item,tag-256)) return false;
-            } else if(!scalar(slots[i],tag)) return false;
+        const auto available=limit()-(reset?0:data.size());
+        for(const auto &slot:values->data) {
+            auto value=static_cast<const ComponentValue*>(slot.object);
+            auto bytes=isText?stringValue(value):rawValue(value);
+            if(bytes.size()>available-part.size()) return false;
+            part.append(bytes);
         }
         return splice(at,reset?data.size():0,part);
     }
@@ -192,19 +193,12 @@ Object *e_rapid_slice(Rapid *r,i32 start,i32 count) {
     if(at<0 || at>=r->data.size() || count<=0) return r->value({});
     return r->value(r->data.mid(at,qMin(count,r->data.size()-at)));
 }
-i32 e_rapid_set(Rapid *r,i32 count,const void *const *slots,const i32 *tags) {
-    return r->series(0,true,count,slots,tags);
+i32 e_rapid_series(Rapid *r,const Array *values,i32 start,i32 reset) {
+    return r->series(position(start,r->data.size()),reset,values);
 }
 i32 e_rapid_clear(Rapid *r) {r->data.resize(0);return 1;}
-i32 e_rapid_append(Rapid *r,i32 count,const void *const *slots,const i32 *tags) {
-    return r->series(r->data.size(),false,count,slots,tags);
-}
-i32 e_rapid_insert(Rapid *r,i32 index,i32 count,const void *const *slots,const i32 *tags) {
-    return r->series(position(index,r->data.size()),false,count,slots,tags);
-}
 i32 e_rapid_delete(Rapid *r,i32 start,i32 count) {
     auto at=position(start,r->data.size());
-    if(r->isText && count==-1) count=r->data.size();
     return at<r->data.size() && r->splice(at,count,{});
 }
 quint8 e_rapid_byte(Rapid *r,i32 index) {
@@ -212,32 +206,26 @@ quint8 e_rapid_byte(Rapid *r,i32 index) {
     if(at<0 || at>=r->data.size()) error("快速字节集对象.取字节 位置索引越界");
     return quint8(r->data.at(at));
 }
-i32 e_rapid_find_text(Rapid *r,Object *pattern,i32 start,i32 sensitive) {
-    return r->find(ansiBytes(pattern),start,false,sensitive);
+i32 e_rapid_find_text(Rapid *r,Object *pattern,i32 start,i32 sensitive,i32 reverse) {
+    return r->find(ansiBytes(pattern),start,reverse,sensitive);
 }
-i32 e_rapid_rfind_text(Rapid *r,Object *pattern,i32 start,i32 sensitive) {
-    return r->find(ansiBytes(pattern),start,true,sensitive);
-}
-i32 e_rapid_find_bytes(Rapid *r,const void *slot,i32 tag,i32 start) {
-    return r->find(rawValue(slot,tag),start,false);
-}
-i32 e_rapid_rfind_bytes(Rapid *r,const void *slot,i32 tag,i32 start) {
-    return r->find(rawValue(slot,tag),start,true);
+i32 e_rapid_find_bytes(Rapid *r,const ComponentValue *pattern,i32 start,i32 reverse) {
+    return r->find(rawValue(pattern),start,reverse);
 }
 i32 e_rapid_replace_text(Rapid *r,i32 start,i32 count,Object *replacement) {
     return r->splice(position(start,r->data.size()),count,ansiBytes(replacement));
 }
-i32 e_rapid_replace_bytes(Rapid *r,i32 start,i32 count,const void *slot,i32 tag) {
-    return r->splice(position(start,r->data.size()),count,rawValue(slot,tag));
+i32 e_rapid_replace_bytes(Rapid *r,i32 start,i32 count,const ComponentValue *replacement) {
+    return r->splice(position(start,r->data.size()),count,rawValue(replacement));
 }
 i32 e_rapid_sub_text(Rapid *r,Object *from,Object *to,i32 start,i32 maximum,i32 sensitive) {
     return r->substitute(ansiBytes(from),ansiBytes(to),start,maximum,sensitive);
 }
-i32 e_rapid_sub_bytes(Rapid *r,const void *from,i32 sourceType,const void *to,i32 targetType,i32 start,i32 maximum) {
-    return r->substitute(rawValue(from,sourceType),rawValue(to,targetType),start,maximum);
+i32 e_rapid_sub_bytes(Rapid *r,const ComponentValue *from,const ComponentValue *to,i32 start,i32 maximum) {
+    return r->substitute(rawValue(from),rawValue(to),start,maximum);
 }
-Object *e_rapid_split(Rapid *r,Object *separator,i32 supplied,i32 maximum) {
-    auto sep=supplied?(r->isText?ansiBytes(separator):bytes(separator)):QByteArray(1,r->isText?',':char(0));
+Object *e_rapid_split(Rapid *r,Object *separator,i32 maximum) {
+    auto sep=r->isText?ansiBytes(separator):bytes(separator);
     auto out=new Array(true);
     i32 at=0;
     do {
@@ -252,13 +240,9 @@ Object *e_rapid_split(Rapid *r,Object *separator,i32 supplied,i32 maximum) {
     out->dims.push_back(i32(out->data.size()));
     return out;
 }
-i32 e_rapid_upper(Rapid *r,i32 start,i32 count) {return r->changeLetters(start,count,true);}
-i32 e_rapid_lower(Rapid *r,i32 start,i32 count) {return r->changeLetters(start,count,false);}
-i32 e_rapid_full(Rapid *r) {return r->changeWidth(true);}
-i32 e_rapid_half(Rapid *r) {return r->changeWidth(false);}
-i32 e_rapid_trim_left(Rapid *r) {return r->trim(true,false);}
-i32 e_rapid_trim_right(Rapid *r) {return r->trim(false,true);}
-i32 e_rapid_trim(Rapid *r) {return r->trim(true,true);}
+i32 e_rapid_case(Rapid *r,i32 start,i32 count,i32 upper) {return r->changeLetters(start,count,upper);}
+i32 e_rapid_width(Rapid *r,i32 full) {return r->changeWidth(full);}
+i32 e_rapid_trim(Rapid *r,i32 left,i32 right) {return r->trim(left,right);}
 i32 e_rapid_trim_all(Rapid *r) {
     auto s=decode(r->data);
     s.remove(' ').remove(QChar(0x3000));

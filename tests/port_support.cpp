@@ -368,6 +368,20 @@ void supportTests() {
     auto duplicate=lib;
     duplicate.index["不可用命令"]=List{Json{{"编号",19},{"名称","冲突"},{"说明","重复"}}};
     invalid([&]{sourceInterface(duplicate,file);},"编号无效或重复");
+    auto sparse=lib;
+    sparse.index["保留命令区间"]=List{Json{{"起始编号",0},{"数量",2}},Json{{"起始编号",40},{"数量",3},{"所属类型",3}}};
+    auto table=sourceInterface(sparse,file);
+    require(table.commands[0]=="???" && table.commands[1]=="???" && !table.signatures.contains(0) &&
+            table.commands[3]!="???" && table.commands.size()==43 && table.commands.last()=="???" &&
+            table.members.value(3)==QVector<int>{21,22,40,41,42},"预留全局、成员空槽并跳过自动编号");
+    for(auto range:{Json{{"起始编号",19},{"数量",1}},Json{{"起始编号",2},{"数量",1}},
+                    Json{{"起始编号",65535},{"数量",2}},Json{{"起始编号",44},{"数量",0}},
+                    Json{{"起始编号",43},{"数量",2},{"所属类型",33}}}) {
+        sparse.index["保留命令区间"]=List{range};
+        invalid([&]{sourceInterface(sparse,file);},"保留命令区间");
+    }
+    sparse.index["保留命令区间"]=List{Json{{"起始编号",45},{"数量",2}},Json{{"起始编号",46},{"数量",4}}};
+    invalid([&]{sourceInterface(sparse,file);},"保留命令区间与已有编号重叠");
     auto cycle=lib;
     cycle.files[cycle.paths("源码").first()].replace(".成员 资料, 定长参数",".成员 资料, 组合参数");
     invalid([&]{sourceInterface(cycle,file);},"公开数据类型循环引用");

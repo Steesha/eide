@@ -71,6 +71,7 @@ Library platformLibrary() {
     addCalculationPlatform(c);
     addConsolePlatform(c);
     addBitmapPlatform(c);
+    addCommobjPlatform(c);
     return c;
 }
 } // namespace e::catalog

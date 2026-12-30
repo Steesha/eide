@@ -1649,6 +1649,25 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "从控制台源库定位到终端写入");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && !w.modified,"从终端写入返回调用位置");
+        saveFile(app,".版本 2\n.支持库 commobj\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 字串, 快速文本对象\n.局部变量 数据, 快速字节集对象\n"
+                     "字串.添加 (“文字”, 1)\n数据.添加 ({1, 2}, 3)\n返回 (0)\n");
+        w.open(app,false);
+        caller=w.editor();
+        for(int line:{7,8}) {
+            locate(line,"添加");ctrl(Qt::Key_B);
+            const Str kind=line==7?"快速文本":"快速字节集";
+            check(w.currentFile().endsWith("commobj/"+kind+".ecc") && w.editor()->textEdit()->isReadOnly() &&
+                  w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 "+kind+"对象_添加,"),
+                  "通用对象同名的添加命令按实例类型定位");
+            librarySource=w.editor()->source();
+            locate(lineOf("返回 (平台"+kind+"写入 (实例, 欲添加的数据"),"平台"+kind+"写入");ctrl(Qt::Key_B);
+            check(w.currentFile().endsWith("/commobj.cpp") &&
+                  w.editor()->textEdit()->textCursor().block().text().contains("e_rapid_series("),
+                  "两种对象的写入命令可继续查看共用实现");
+            ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+            check(w.editor()==caller && !w.modified,"从通用对象返回调用位置");
+        }
         saveFile(app,".版本 2\n.支持库 BmpOperate\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      ".局部变量 图, 位图\n图.转换位深度 (32)\n位图_转换位深度 (0, 图.取位图数据 (), 32)\n返回 (0)\n");
         w.open(app,false);
