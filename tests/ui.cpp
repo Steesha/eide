@@ -1766,6 +1766,22 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "通过农历库内部方法定位到平台历表");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && !w.modified,"从农历库返回调用处");
+        saveFile(app,".版本 2\n.支持库 iext2\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 图片组, 字节集\n删除图片组图片 (图片组, 0)\n返回 (0)\n");
+        w.open(app,false);caller=w.editor();
+        check(category("删除图片组图片")=="图片组处理" && category("RTF到纯文本")=="文档格式转换",
+              "扩展界面库二保留两种全局命令分类");
+        locate(6,"删除图片组图片");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("iext2/图片组.ecc") && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 删除图片组图片,"),
+              "从图片组操作进入默认参数处理");
+        librarySource=w.editor()->source();
+        locate(lineOf("返回 (平台删除图片组图片"),"平台删除图片组图片");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("libs/images.cpp") &&
+              w.editor()->textEdit()->textCursor().block().text().contains("e_image_group_remove("),
+              "定位图片组删除操作的平台实现");
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        check(w.editor()==caller && !w.modified,"从图片组实现返回调用处");
         saveFile(app,".版本 2\n.支持库 mysql\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      "到尾行 (0)\n返回 (0)\n");
         w.open(app,false);caller=w.editor();

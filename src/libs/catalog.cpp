@@ -27,23 +27,6 @@ Library widgets(int index) {
         for(int i=0;i<16;++i) lib.constantValues[lib.constants.at(i)]=values[i];
     }
     if(index==3) lib.constantValues["支持库代号"]="iext3";
-    if(index==2) {
-        lib.nativeRecords={4,5};
-        const int values[]{16,1,2,3};
-        for(int i=0;i<4;++i) lib.constantValues[lib.constants.at(i)]=values[i];
-        lib.command(23,"转换文档","e_rich_convert",string,{{"转换结果存放变量",string,ref}});
-        lib.command(24,"加入图片","e_image_group_add",integer,{{"图片组数据变量",binary,ref},{"欲加入图片",binary},{"图片透明色",integer,optional,-16777216}});
-        lib.command(25,"合并图片组","e_image_group_merge",binary,{{"图片组数据1",binary},{"图片组数据2",binary}});
-        lib.command(26,"提取加入图片","e_image_group_extract",integer,{{"图片组数据变量",binary,ref},{"图标所在文件",string},{"图标索引",integer,optional,0},{"提取小图标",boolean,optional,0}});
-        lib.command(27,"取文件内图标数","e_icon_count",integer,{{"图标所在文件",string}});
-        lib.command(28,"删除图片组图片","e_image_group_remove",boolean,{{"图片组数据变量",binary,ref},{"欲删除图片位置",integer},{"欲删除图片数目",integer,optional,1}});
-        lib.command(29,"取图片组图片数","e_image_group_count",integer,{{"图片组数据",binary}});
-        lib.command(30,"建空图片组","e_image_group_create",binary,{{"单一图片宽度",integer},{"单一图片高度",integer}});
-        lib.command(31,"取图片组图片","e_image_group_get",binary,{{"图片组数据",binary},{"欲获取图片位置",integer},{"透明填充色",integer,optional,16777215}});
-        lib.command(32,"RTF到纯文本","e_rich_plain",string,{{"RTF文本",string}});
-        lib.categories=QStringList{"文档转换","图片组"};
-        for(int i=23;i<=32;++i) lib.group[i]=i==23 || i==32?1:2;
-    }
     return lib;
 }
 Catalog dataProcessing() {
@@ -93,8 +76,24 @@ Str compactGuid(Str s) {return s.remove('-').remove('{').remove('}').toLower();}
 
 Library catalog::bundledWidgets(const Str &name) {
     if(name=="CnCalendar") return calendarWidgets();
+    if(name=="iext2") return widgets(2);
     return {};
 }
+void catalog::addImageGroupPlatform(Catalog &c) {
+    c.command(2183,"平台转换文档","e_rich_convert",string,{{"转换结果存放变量",string,ref}});
+    c.command(2184,"平台加入图片","e_image_group_add",integer,{{"图片组数据变量",binary,ref},{"欲加入图片",binary},{"图片透明色",integer}});
+    c.command(2185,"平台合并图片组","e_image_group_merge",binary,{{"图片组数据1",binary},{"图片组数据2",binary}});
+    c.command(2186,"平台提取加入图片","e_image_group_extract",integer,
+              {{"图片组数据变量",binary,ref},{"图标所在文件",string},{"图标索引",integer},{"提取小图标",boolean}});
+    c.command(2187,"平台取文件内图标数","e_icon_count",integer,{{"图标所在文件",string}});
+    c.command(2188,"平台删除图片组图片","e_image_group_remove",boolean,
+              {{"图片组数据变量",binary,ref},{"欲删除图片位置",integer},{"欲删除图片数目",integer}});
+    c.command(2189,"平台取图片组图片数","e_image_group_count",integer,{{"图片组数据",binary}});
+    c.command(2190,"平台建空图片组","e_image_group_create",binary,{{"单一图片宽度",integer},{"单一图片高度",integer}});
+    c.command(2191,"平台取图片组图片","e_image_group_get",binary,{{"图片组数据",binary},{"欲获取图片位置",integer},{"透明填充色",integer}});
+    c.command(2192,"平台RTF到纯文本","e_rich_plain",string,{{"RTF文本",string}});
+}
+
 void catalog::addCalendarPlatform(Catalog &c) {
     Parameter y{"农历年",integer},m{"农历月",integer},d{"农历日",integer},leap{"是否闰月",boolean};
     Parameter solar{"公历日期",date},zodiac{"属相序号",integer,ref};
@@ -137,7 +136,7 @@ LocalCatalogScope::~LocalCatalogScope() {--localDepth;}
 
 static const QVector<Library> &ports() {
     static const auto compiled=[] {
-        QVector<Library> entries{widgets(1),widgets(2),widgets(3),dataProcessing(),
+        QVector<Library> entries{widgets(1),widgets(3),dataProcessing(),
                                           special(),
                                           catalog::platformLibrary(),
                                           catalog::gridLibrary(),

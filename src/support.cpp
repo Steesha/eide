@@ -113,6 +113,13 @@ static Library buildSourceInterface(const Project &p,const Str &entry,Library li
     supportIdentity(lib,p.index);
     const auto ordinals=p.index["命令编号"].toObject();
     const auto aliases=p.index["英文名"].toObject();
+    for(auto it=lib.members.cbegin();it!=lib.members.cend();++it) {
+        const auto type=lib.types.value(it.key()-1);
+        for(int id:*it) if(lib.nativeWidgetCommands.contains(id)) {
+            const auto command=type+"."+lib.commands.at(id);
+            if(aliases.contains(command)) lib.signatures[id].english=aliases.value(command).toString();
+        }
+    }
     const auto defaults=p.index["默认值"].toObject();
     const auto labels=p.index["参数名"].toObject();
     const auto flexible=p.index["值或数组"].toObject();
@@ -749,6 +756,7 @@ void addBundledSupport(QVector<Library> &ports) {
             auto other=lib;
             other.sourceModule=lib.name;
             supportIdentity(other,entry.toObject());
+            if(project.index.contains("命令分类")) other.categories=lib.categories;
             add(other);
         }
     }

@@ -78,6 +78,7 @@ Library platformLibrary() {
     addThreadsPlatform(c);
     addMysqlPlatform(c);
     addCalendarPlatform(c);
+    addImageGroupPlatform(c);
     return c;
 }
 } // namespace e::catalog

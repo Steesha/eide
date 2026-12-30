@@ -74,6 +74,7 @@ struct Catalog : Library {
 };
 Library bundledWidgets(const Str &name);
 void addCalendarPlatform(Catalog &c);
+void addImageGroupPlatform(Catalog &c);
 void addXmlPlatform(Catalog &c);
 void addSqlitePlatform(Catalog &c);
 void addEdbPlatform(Catalog &c);
