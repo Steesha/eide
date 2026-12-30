@@ -1,6 +1,7 @@
 #include "../rt_array.hpp"
 #include <QtEndian>
 #include <algorithm>
+#include <limits>
 #include <memory>
 
 using namespace e::rt;
@@ -8,8 +9,8 @@ namespace {
 // RegEx searches an ANSI byte sequence. A one-to-one map to Latin-1 retains
 // its byte offsets, including for slices starting inside multibyte text.
 // DEELX instead addresses UTF-16 code units, even on its non-W entry points.
-QString narrow(const QString &s) {return QString::fromLatin1(ansi(s));}
-Object *toAnsi(const QString &s) {return text(decode(s.toLatin1()));}
+QString narrow(Object *value) {return QString::fromLatin1(ansiBytes(value));}
+Object *toAnsi(const QString &s) {return fromAnsi(s.toLatin1());}
 QString fromWide(Object *value) {
     auto data=bytes(value);
     int length=data.size()/2;
@@ -99,7 +100,18 @@ struct Regex: NativeObject {
     Groups groups;
     QRegularExpression pattern;
     Search cursor;
-    bool valid=false,rtl=false;
+    bool valid=false,rtl=false,multiline=true;
+    QVariant property(const QString &key) const override {
+        return key=="多行模式"?QVariant(multiline):QVariant{};
+    }
+    bool setProperty(const QString &key,const QVariant &value) override {
+        if(key!="多行模式") return false;
+        multiline=value.toBool();
+        auto options=pattern.patternOptions();
+        options.setFlag(QRegularExpression::MultilineOption,multiline);
+        pattern.setPatternOptions(options);
+        return true;
+    }
     Regex *clone() const override {return new Regex(*this);}
     bool create(QString source,int flags,bool legacy,bool escapes=false) {
         valid=false;original.clear();subject.clear();cursor={};groups={};
@@ -113,7 +125,7 @@ struct Regex: NativeObject {
         if(flags&8) options|=QRegularExpression::CaseInsensitiveOption;
         if(flags&32) options|=QRegularExpression::ExtendedPatternSyntaxOption;
         rtl=(flags&16)!=0;
-        pattern=QRegularExpression("(*ANYCRLF)"+(legacy?narrow(source):source),options);
+        pattern=QRegularExpression("(*ANYCRLF)"+source,options);
         if(!pattern.isValid()) return false;
         original=source;
         valid=true;
@@ -284,39 +296,50 @@ Object *pieces(Regex *expr,const QString &s,int limit,bool split,bool wide) {
 
 extern "C" {
 Object *e_regex_new() {return new Regex;}
+Object *e_legacy_regex_new() {return new Regex;}
 Object *e_regex_match_new() {return makeMatch();}
 Object *e_deelx_match_new() {return makeMatch();}
-i32 e_regex_create(Regex *r,Object *s,i32 sensitive) {return r->create(str(s),2|(sensitive?0:8),true);}
+i32 e_regex_create(Regex *r,Object *s,i32 sensitive) {
+    // The original leaves a usable expression in place after a failed
+    // compilation. Build the replacement before changing the receiver.
+    Regex next;
+    const int flags=1|(r->multiline?2:0)|(sensitive?0:8);
+    if(!next.create(narrow(s),flags,true)) return false;
+    r->pattern=std::move(next.pattern);
+    r->original=std::move(next.original);
+    r->groups=std::move(next.groups);
+    r->valid=true;
+    return true;
+}
 i32 e_regex_empty(Regex *r) {return !r->valid;}
 Object *e_regex_pattern(Regex *r) {return text(r->original);}
+Object *e_legacy_regex_pattern(Regex *r) {return toAnsi(r->original);}
 i32 e_regex_groups(Regex *r) {return r->groups.size();}
-i32 e_regex_test(Regex *r,Object *s) {return r->full(narrow(str(s))).hasMatch();}
-Object *e_regex_find(Regex *r,Object *s,i32 start,i32 size) {
-    if(!r->valid || start<1) return makeMatch();
-    auto subject=narrow(str(s));
-    if(start>subject.size()+1) return makeMatch();
-    return new Match(r->groups,r->pattern.match(subject.mid(start-1,size)),{},start-1);
+i32 e_regex_test(Regex *r,Object *s) {return r->full(narrow(s)).hasMatch();}
+Object *e_regex_find_slice(Regex *r,Object *s,i32 offset) {
+    if(!r->valid || offset<0) return makeMatch();
+    const auto subject=narrow(s);
+    if(offset>std::numeric_limits<i32>::max()-subject.size()) return makeMatch();
+    return new Match(r->groups,r->pattern.match(subject),{},offset);
 }
 Object *e_regex_all(Regex *r,Object *s) {
     Results result(true);
     if(r->valid) {
-        auto it=r->pattern.globalMatch(narrow(str(s)));
+        auto it=r->pattern.globalMatch(narrow(s));
         while(it.hasNext()) result.append(new Match(r->groups,it.next()));
     }
     return result.take();
 }
-Object *e_regex_group(Match *m,Object *s,i32 n,i32 *position) {
-    auto start=m->begin(n);
-    if(start<0) return text("");
-    if(position) *position=start;
-    return text(decode(ansi(str(s)).mid(start,m->end(n)-start)));
+i32 e_regex_range(Match *m,i32 n,i32 *offset,i32 *length) {
+    const int first=m->begin(n);
+    if(first<0 || !offset || !length) return false;
+    *offset=first;
+    *length=m->end(n)-first;
+    return true;
 }
-Object *e_regex_substring(Match *m,Object *s,i32 *position) {return e_regex_group(m,s,0,position);}
 i32 e_regex_match_empty(Match *m) {return !m->valid;}
-Object *e_regex_replace(Regex *r,Object *s,Object *format,i32 start,i32 size,i32 keep,i32 all) {
-    if(start<1) return text("");
-    auto part=narrow(str(s)).mid(start-1,size);
-    return toAnsi(substitute(r,part,narrow(str(format)),0,all?-1:1,true,keep));
+Object *e_regex_replace_slice(Regex *r,Object *s,Object *format,i32 count,i32 keep) {
+    return toAnsi(substitute(r,narrow(s),narrow(format),0,count,true,keep));
 }
 
 i32 e_deelx_create(Regex *r,Object *s,i32 mode,i32 escapes) {return r->create(str(s),mode,false,escapes);}

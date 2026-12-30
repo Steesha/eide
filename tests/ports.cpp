@@ -159,6 +159,7 @@ int main(int argc,char **argv) {
             {"iconv",iconvTests},
             {"advancedtabs",advancedTabsTests},
             {"recording",recordingTests},
+            {"regex",regexTests},
             {"retired",retiredTests},
             {"richedit",richEditTests},
             {"imagegroups",imageGroupsTests},

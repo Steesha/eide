@@ -24,6 +24,7 @@ void accordionTests();
 void iconvTests();
 void advancedTabsTests();
 void recordingTests();
+void regexTests();
 void retiredTests();
 void richEditTests();
 void imageGroupsTests();

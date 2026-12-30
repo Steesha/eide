@@ -94,32 +94,9 @@ Catalog dataProcessing() {
                                             {"签署者公钥文本",string},{"签署者公共模数",string}});
     return lib;
 }
-Catalog regularExpressions(bool deelx) {
+Catalog regularExpressions() {
     constexpr Id expression=1,match=2;
-    Parameter input{"欲被搜索的文本",string},pattern{"正则表达式文本",string};
-    if(!deelx) {
-        Catalog lib("RegEx","684944CB04624eb7BD5412A519421D34","正则表达式支持库",2,0,17);
-        lib.types<<"正则表达式"<<"搜索结果";
-        lib.nativeTypes={{expression,"e_regex_new"},{match,"e_regex_match_new"}};
-        lib.method(expression,0,"匹配","e_regex_test",boolean,{{"用来匹配的文本",string}});
-        lib.method(expression,3,"创建","e_regex_create",boolean,{pattern,{"是否区分大小写",boolean,optional,1}});
-        lib.method(expression,4,"是否为空","e_regex_empty",boolean);
-        lib.method(expression,5,"取文本","e_regex_pattern",string);
-        lib.method(expression,6,"取子表达式个数","e_regex_groups",integer);
-        lib.method(expression,7,"搜索","e_regex_find",match,
-            {input,{"起始搜索位置",integer,1,1},{"搜索长度",integer,optional,-1}},false,
-            "搜索范围采用原文本的字节位置，从 1 开始。");
-        lib.method(match,10,"是否为空","e_regex_match_empty",boolean);
-        Parameter original{"被搜索的文本",string},position{"起始位置",integer,ref|optional};
-        lib.method(match,11,"取匹配文本","e_regex_substring",string,{original,position},false,
-            "需要传入搜索时的文本。可选的起始位置返回从 0 开始的字节偏移。");
-        lib.method(match,12,"取子匹配文本","e_regex_group",string,{original,{"子表达式索引",integer},position});
-        lib.method(expression,15,"替换","e_regex_replace",string,{{"欲被替换的文本",string},{"替换格式",string},
-            {"起始替换位置",integer,1,1},{"替换长度",integer,optional,-1},{"是否包含不匹配部分",boolean,1,1},
-            {"是否全部替换",boolean,1,1}});
-        lib.method(expression,16,"搜索全部","e_regex_all",match,{input},true);
-        return lib;
-    }
+    Parameter pattern{"正则表达式文本",string};
     Catalog lib("DeelxRegEx","6CE139EAF3484af3AE10E402BB263AB8","正则表达式支持库(Deelx版)",2,3,44);
     lib.types=Str("正则表达式DEELX 搜索结果DEELX    正则常量").split(' ');
     lib.nativeTypes={{expression,"e_regex_new"},{match,"e_deelx_match_new"}};
@@ -392,7 +369,7 @@ LocalCatalogScope::~LocalCatalogScope() {--localDepth;}
 static const QVector<Library> &ports() {
     static const auto compiled=[] {
         QVector<Library> entries{calendar(),widgets(1),widgets(2),widgets(3),dataProcessing(),
-                                          regularExpressions(false),regularExpressions(true),special(),calculation(),desktop(),
+                                          regularExpressions(),special(),calculation(),desktop(),
                                           catalog::sqliteLibrary(true),catalog::sqliteLibrary(false),
                                           catalog::structuresLibrary(),
                                           catalog::commobjLibrary(),

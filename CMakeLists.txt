@@ -65,7 +65,8 @@ add_library(eproject STATIC
 )
 target_link_libraries(eproject PUBLIC Qt5::Core)
 target_include_directories(eproject PUBLIC src)
-target_sources(eproject PRIVATE src/class_extensions.cpp src/support.cpp src/platform/catalog.cpp)
+target_sources(eproject PRIVATE src/class_extensions.cpp src/support.cpp src/platform/catalog.cpp
+    src/platform/regex_catalog.cpp)
 add_library(ert STATIC
     src/runtime.cpp src/libs/items.cpp src/libs/images.cpp src/libs/window.cpp src/libs/filecontrols.cpp
     src/libs/files.cpp src/libs/regex.cpp src/libs/bytes.cpp src/libs/data.cpp src/libs/calendar.cpp
@@ -266,7 +267,7 @@ target_compile_definitions(efront PRIVATE
 # compiler emits an object without needing a runtime archive to link it.
 set(ecc_source_ports
     btdownload cncnv downlib eAPI eCompress EdirectX edroptarget eExcel2000 eImgConverter eMMedia ePPT2000 ESpeechEngine ewizard
-    eWord2000 Exmlrpc iconv internet isapi Javalib ogrelib OPenGL PhoneCortrol pop3 shellEx sock WNet
+    eWord2000 Exmlrpc iconv internet isapi Javalib ogrelib OPenGL PhoneCortrol pop3 RegEx shellEx sock WNet
     xplib
 )
 list(JOIN ecc_source_ports "," ecc_support_names)
@@ -380,7 +381,7 @@ if(BUILD_TESTING)
   add_executable(e_port_tests tests/ports.cpp)
   set(ecc_integration_ports
       accordion advancedtabs btdownload cncnv directx downlib drop eapi editcontrol ewizard film iconv
-      iext iext2extras imagegroups internet isapi java mmedia mixer office ogrelib opengl phone pop3 range recording retired richedit
+      iext iext2extras imagegroups internet isapi java mmedia mixer office ogrelib opengl phone pop3 range recording regex retired richedit
       shellex sock speech support twain wnet xmlrpc xp
   )
   foreach(port IN LISTS ecc_integration_ports ecc_native_ports)
