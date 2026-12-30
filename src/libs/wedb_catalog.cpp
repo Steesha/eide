@@ -3,10 +3,11 @@
 namespace e::catalog {
 void addDataSource(Catalog &c);
 void addEndpoints(Catalog &c);
+void addVariants(Catalog &c);
 // This table supplies ABI bindings only. The complete krnln SDK catalog
 // remains authoritative for names, argument help and .e command ordinals.
 Library wedbLibrary() {
-    Catalog c("krnln","d09f2340818511d396f6aaf844c7e325","系统核心支持库",5,7,577);
+    Catalog c("krnln","d09f2340818511d396f6aaf844c7e325","系统核心支持库",5,7,688);
     constexpr Id fieldInfo=34,any=0x80000000,statement=0x80000008,number=0x80000601;
     for(int n=1;n<int(fieldInfo);++n) c.types<<Str{};
     c.types<<"字段信息";
@@ -131,6 +132,7 @@ Library wedbLibrary() {
         c.help[op]+="请选择尚不存在的目标文件，已有文件不会被覆盖。";
     addDataSource(c);
     addEndpoints(c);
+    addVariants(c);
     return c;
 }
 } // namespace e::catalog

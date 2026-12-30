@@ -115,7 +115,7 @@ set(ecc_native_ports
     codeedit
     figures
     bitmap chart commobj console edb grid iext5 iext6 imageconvert ipc
-    logo mysql sqlite structures threads xml zip
+    logo mysql sqlite structures threads variants xml zip
 )
 foreach(port IN LISTS ecc_native_ports)
     target_sources(eproject PRIVATE src/libs/${port}_catalog.cpp)

@@ -127,6 +127,7 @@ int main(int argc,char **argv) {
         qputenv("ECC_LIB",empty.path().toUtf8());
         qunsetenv("ECC_LIB_PATH");
         const QMap<Str,void(*)()> tests{
+            {"variants",variantsTests},
             {"structures",structuresTests},
             {"sqlite",sqliteTests},
             {"commobj",commobjTests},

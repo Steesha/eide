@@ -15,7 +15,8 @@ inline QDateTime civil(double value) {
 }
 inline QString dateText(const QDateTime &d,int part=1) {
     if(part==3) return d.toString("H时m分s秒");
-    auto value=d.date().toString("yyyy年M月d日");
+    if(!d.isValid()) return {};
+    auto value=QString::number(d.date().year())+d.date().toString("年M月d日");
     if(part==2) return value;
     auto t=d.time();
     if(t.second()) return value+t.toString("H时m分s秒");
@@ -25,6 +26,7 @@ inline QString dateText(const QDateTime &d,int part=1) {
 }
 inline QDateTime parseDate(QString x) {
     x=x.trimmed();
+    if(x.size()>3 && x.at(3)==QChar(0x5e74) && x.left(3).toInt()>=100) x.prepend('0');
     for(auto f:{"yyyyMMdd","yyyy-M-d","yyyy/M/d","yyyy年M月d日","yyyy年M月d日H时m分s秒",
                 "yyyy年M月d日H时m分","yyyy年M月d日H时","yyyy-M-d H:m:s","yyyy/M/d H:m:s","yyyy-M-d H:m"}) {
         auto d=QDateTime::fromString(x,f);

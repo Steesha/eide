@@ -1256,8 +1256,8 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         auto core=Library::load({},"krnln");
         for(int op=0;op<=13;++op)
             check(verify(core,op).file.endsWith("/flow.cpp"),"控制语句应定位到 LLVM 控制流实现");
-        for(int op:{611,615,618})
-            check(!nativeDefinition(core,op).file.endsWith("/expressions.cpp"),"变体型方法不可跳到同名全局命令");
+        for(int op:{608,609,610,611,612,613,614,615,617,618,619,627,628})
+            check(verify(core,op).file.endsWith("/variants.cpp"),"变体型方法应跳到对应实现，避开同名全局命令");
         for(int op:{22,26,84,97,123,126,178,184,195,572,638,639,640,641,667,668,670,671,
                     676,677,679,680,681,682,683,684,685,686,687})
             check(verify(core,op).file.endsWith("/expressions.cpp"),"共享命令表应定位到真实的编译分支");

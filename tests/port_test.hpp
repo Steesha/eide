@@ -69,6 +69,7 @@ void jediTests();
 void extmenuTests();
 void oaTests();
 void scriptTests();
+void variantsTests();
 void xmlTests();
 void sqliteTests();
 void structuresTests();

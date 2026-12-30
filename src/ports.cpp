@@ -469,10 +469,23 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
             } else {
                 auto &arg=args.at(i);
                 bool flexible=p.flags&64;
-                auto v=arg.kind==Expr::Array && !flexible?binaryLiteral(arg):expr(arg);
+                const bool variant=cmd.symbol=="e_variant_set";
+                // Numeric brace literals in 变体型.赋值 are byte strings, while
+                // named arrays retain their declared element width and type.
+                const bool blob=arg.kind==Expr::Array && (!flexible || (variant &&
+                    std::all_of(arg.args.cbegin(),arg.args.cend(),[](const Expr &item) {
+                        bool ok=false;
+                        const int n=item.text.toInt(&ok);
+                        return item.kind==Expr::Number && ok && n>=0 && n<=255;
+                    })));
+                auto v=blob?binaryLiteral(arg):expr(arg);
                 auto kind=v.t==Array?v.elem:v.t;
-                require(((kind>=Byte && kind<=Binary) || (selector && v.t==Dynamic)) &&
-                        (v.t!=Array || flexible),message+" 需要基本类型"+(flexible?"或其数组":""));
+                const bool wrapped=variant && nativeObject(kind) && kind==cmd.types.value(49);
+                require(((kind>=Byte && kind<=Binary) || (selector && v.t==Dynamic) || wrapped) &&
+                        (v.t!=Array || flexible),message+" 需要基本类型"+(variant?"、变体型":"")+(flexible?"或其数组":""));
+                // Native type IDs are per compilation. Only this catalog's
+                // 变体型 receiver may cross the tagged ABI with this tag.
+                if(wrapped) kind=Native;
                 slot=alloc(type(v.t),"native.value");
                 tag=v.t==Array?256+kind:kind;
                 b.CreateStore(v.v,slot);
