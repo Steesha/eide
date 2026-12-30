@@ -1,8 +1,20 @@
 #include <cstdint>
 #include <cstring>
+#include <cerrno>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace {
 struct Point {std::int16_t x,y;};
+struct References {
+    std::int16_t tag;
+    std::int32_t *integer;
+    double *real;
+    std::int32_t *logical;
+    std::int16_t *other;
+    std::int32_t tail;
+};
 struct Entry {
     std::uint8_t id;
     double weight;
@@ -19,6 +31,33 @@ struct Entry {
 #else
 #define EXPORTED __attribute__((visibility("default")))
 #endif
+// The caller reads only this fixture's own bytes. The first GB character
+// straddles a 4 KiB boundary. Numeric payloads deliberately start unaligned.
+extern "C" EXPORTED std::int64_t pointer_sample() {
+    alignas(4096) static std::uint8_t data[8192]{};
+    auto base=data+4095;
+    constexpr std::uint8_t content[]={0xd6,0xd0,0xce,0xc4,0,0xff,0,0x80};
+    const std::int32_t integer=-1234567;
+    const float single=1.25f;
+    const double real=-2.75;
+    std::memcpy(base,content,sizeof(content));
+    std::memcpy(base+8,&integer,sizeof(integer));
+    std::memcpy(base+12,&single,sizeof(single));
+    std::memcpy(base+16,&real,sizeof(real));
+    return std::int64_t(reinterpret_cast<std::uintptr_t>(base));
+}
+extern "C" EXPORTED std::int64_t buffer_start(void *buffer) {
+    return std::int64_t(reinterpret_cast<std::uintptr_t>(buffer));
+}
+extern "C" EXPORTED void set_buffer_error(char *buffer,int code) {
+    if(buffer) std::memcpy(buffer,"ok",3);
+#ifdef _WIN32
+    SetLastError(DWORD(code));
+#else
+    errno=code;
+#endif
+}
+
 extern "C" EXPORTED int update_entry(Entry *first,Entry *second,Point *offsets,
                                      std::int32_t *flag,std::int32_t *optional,
                                      char *text,char *alias,std::uint8_t *data) {
@@ -41,4 +80,18 @@ extern "C" EXPORTED int update_entry(Entry *first,Entry *second,Point *offsets,
     offsets[1].x=-13;
     *flag=256;
     return 42;
+}
+extern "C" EXPORTED int update_references(References *data,References *other,std::int32_t *number) {
+    if(!data || !other || !data->integer || !data->real || !data->logical ||
+       !data->other || !number || !other->integer) return -1;
+    if(data->tag!=7 || *data->integer!=-9 || *data->real!=1.25 ||
+       *data->logical!=1 || *data->other!=10 || data->tail!=300 || *number!=5) return -2;
+    *data->integer=42;
+    *data->real=-1.75;
+    *data->logical=512;
+    data->other=nullptr;
+    static std::int32_t replacement=-7;
+    other->integer=&replacement;
+    *number=2;
+    return 1;
 }

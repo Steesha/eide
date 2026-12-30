@@ -1,4 +1,5 @@
 #include "bytecode.hpp"
+#include "libs/dates.hpp"
 #include "preprocessor.hpp"
 #include <QDateTime>
 #include <QRegularExpression>
@@ -414,11 +415,9 @@ Bytes encodeLiteral(const Expr &x) {
     case Expr::Number:return '\x17'+real(x.text.toDouble());
     case Expr::Boolean:return '\x18'+word(x.text=="真"?0xffff:0);
     case Expr::Date:{
-        auto t=QDateTime::fromString(x.text,"yyyy年M月d日H时m分s秒");
-        if(!t.isValid()) t=QDateTime(QDate::fromString(x.text,"yyyy年M月d日"),QTime(0,0),Qt::UTC);
+        auto t=rt::parseDate(x.text);
         require(t.isValid(),"日期格式错误 "+x.text);
         auto base=QDateTime(QDate(1899,12,30),QTime(0,0),Qt::UTC);
-        t.setTimeSpec(Qt::UTC);
         return '\x19'+real(base.msecsTo(t)/86400000.);
     }
     case Expr::String:return '\x1a'+blob(zstr(x.text));
@@ -523,7 +522,9 @@ struct Decoder {
                     r.skip(1);
                     idx={Expr::Number,Str::number(qint32(r.u32()))};
                 } else idx=expr();
-                x={Expr::Index,{}, {x,idx}};
+                if(id==callResultId && missing && count==1 && idx.kind==Expr::Call)
+                    x=std::move(idx);
+                else x={Expr::Index,{}, {x,idx}};
             } else if(op==0x21) {
                 x=call(false);
             } else fail("未知成员标记 "+hex(op));
@@ -824,7 +825,12 @@ struct Encoder {
         stack.removeLast();
     }
     Id receiver(const Expr &x) {
+        if(x.legacyCallResult() && !s.items.contains(callResultId)) return receiver(x.args[1]);
         switch(x.kind) {
+        case Expr::Call:
+            b+='\x38'+dword(callResultId)+'\x3a';
+            expr(x);
+            return objectType(x);
         case Expr::Name:{
             auto v=s.find(x.text);
             require(v,"未声明的对象 "+x.text);
@@ -912,6 +918,17 @@ struct Encoder {
         return 0;
     }
     Id objectType(const Expr &e) const {
+        if(e.legacyCallResult() && !s.items.contains(callResultId)) return objectType(e.args[1]);
+        if(e.kind==Expr::Call) {
+            auto pair=s.findCommand(e.text,objectType(e.args[0]));
+            if(pair.first<0) return s.item(pair.second).type;
+            if(pair.first>=s.libs.size()) return 0;
+            auto &api=s.libs[pair.first];
+            const auto result=api.signatures.value(int(pair.second)).result;
+            auto index=indexOf(api.types,result);
+            if(index>=0) return (Id(pair.first+1)<<16)+Id(index+1);
+            return result.isEmpty()?0:s.findType(result);
+        }
         if(e.kind==Expr::Name) {
             auto id=s.find(e.text);
             return (id>>24)==0x52?id:s.missingTypes.value(id,s.item(id).type);

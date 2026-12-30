@@ -1,11 +1,133 @@
 #include "foreign_layout.hpp"
 #include "rt_record.hpp"
+#include <cerrno>
 #include <cstring>
+#include <memory>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#elif defined(Q_OS_MACOS)
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#elif defined(Q_OS_LINUX)
+#include <sys/uio.h>
+#include <unistd.h>
+#endif
 
 namespace e::rt {
 namespace {
 using Layout=const std::uint32_t*;
 using Slot=Array::Slot;
+thread_local i32 lastForeignError=0;
+
+// Imported callbacks may supply an unaligned buffer. Copy from the calling
+// process only. A stale address or short read must never yield partial data.
+bool readLocal(quintptr address,void *out,size_t length) {
+    if(!address || !length || length-1>UINTPTR_MAX-address) return false;
+#ifdef Q_OS_WIN
+    SIZE_T copied=0;
+    return ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(address),out,length,&copied) &&
+           copied==length;
+#elif defined(Q_OS_MACOS)
+    mach_vm_size_t copied=0;
+    return mach_vm_read_overwrite(mach_task_self(),address,length,reinterpret_cast<mach_vm_address_t>(out),
+                                  &copied)==KERN_SUCCESS && copied==length;
+#elif defined(Q_OS_LINUX)
+    iovec dest{out,length},source{reinterpret_cast<void*>(address),length};
+    return process_vm_readv(getpid(),&dest,1,&source,1,0)==ssize_t(length);
+#else
+    Q_UNUSED(out)
+    return false;
+#endif
+}
+quintptr localAddress(i64 value) {
+#if QT_POINTER_SIZE == 4
+    // Allow both sign-extended and zero-extended Win32 pointer values.
+    if(value<INT32_MIN || value>i64(UINT32_MAX)) return 0;
+#endif
+    return quintptr(value);
+}
+template<class T> T localScalar(i64 address) {
+    T value{};
+    return readLocal(localAddress(address),&value,sizeof(value))?value:T{};
+}
+// Writes require an owned destination. A number that merely happens to
+// point at a readable mapping is never sufficient.
+bool writeBufferRange(char *base,size_t capacity,quintptr address,const QByteArray &data) {
+    if(!base || address<quintptr(base)) return false;
+    const size_t offset=address-quintptr(base);
+    if(offset>=capacity) return false;
+    std::memmove(base+offset,data.constData(),qMin(size_t(data.size()),capacity-offset));
+    return true;
+}
+
+#ifdef Q_OS_WIN
+// Track only allocations made by this program through the Win32 allocator.
+// The address of a moveable block is valid only between lock and unlock.
+struct Block {
+    size_t capacity=0;
+    char *address=nullptr;
+    unsigned locks=0;
+    bool fixed=false;
+};
+thread_local QHash<HGLOBAL,Block> blocks;
+HGLOBAL WINAPI allocateBlock(UINT flags,SIZE_T size) {
+    auto handle=GlobalAlloc(flags,size);
+    if(handle && size) {
+        auto status=GetLastError();
+        const bool fixed=!(flags&GMEM_MOVEABLE);
+        blocks.insert(handle,Block{size,fixed?reinterpret_cast<char*>(handle):nullptr,0,fixed});
+        SetLastError(status);
+    }
+    return handle;
+}
+void *WINAPI lockBlock(HGLOBAL handle) {
+    auto pointer=GlobalLock(handle);
+    auto status=GetLastError();
+    auto it=blocks.find(handle);
+    if(pointer && it!=blocks.end() && !it->fixed) {
+        it->address=static_cast<char*>(pointer);
+        ++it->locks;
+    }
+    SetLastError(status);
+    return pointer;
+}
+BOOL WINAPI unlockBlock(HGLOBAL handle) {
+    auto result=GlobalUnlock(handle);
+    auto status=GetLastError();
+    auto it=blocks.find(handle);
+    if(it!=blocks.end() && !it->fixed && it->locks && (!--it->locks || !result)) {
+        it->address=nullptr;
+        it->locks=0;
+    }
+    SetLastError(status);
+    return result;
+}
+HGLOBAL WINAPI freeBlock(HGLOBAL handle) {
+    auto result=GlobalFree(handle);
+    auto status=GetLastError();
+    if(!result) blocks.remove(handle);
+    SetLastError(status);
+    return result;
+}
+HGLOBAL WINAPI resizeBlock(HGLOBAL handle,SIZE_T size,UINT flags) {
+    auto result=GlobalReAlloc(handle,size,flags);
+    auto status=GetLastError();
+    if(result && blocks.contains(handle)) {
+        auto prior=blocks.take(handle);
+        if(!(flags&GMEM_MODIFY)) prior.capacity=size;
+        // GMEM_MODIFY may convert a fixed pointer to a movable handle.
+        // Never treat the handle itself as the new data address.
+        if((flags&GMEM_MODIFY) && (flags&GMEM_MOVEABLE)) prior.fixed=false;
+        if(result!=handle || (!prior.fixed && !prior.locks)) {
+            prior.address=prior.fixed?reinterpret_cast<char*>(result):nullptr;
+            prior.locks=0;
+        }
+        blocks.insert(result,prior);
+    }
+    SetLastError(status);
+    return result;
+}
+#endif
 
 QByteArray bufferData(const Object *value,std::uint32_t kind) {
     return kind==abi::AnsiText?ansiBytes(value):bytes(value);
@@ -27,11 +149,13 @@ void writeBuffer(Object *&dest,const QByteArray &data,std::uint32_t kind) {
     release(dest);
     dest=next;
 }
-// A structure member is a native pointer, whereas a source string is a
+// A native text member is a pointer, whereas a source string is a
 // reference-counted object. Each field gets independent writable storage for
 // the duration of the call. Never follow a pointer supplied by the callee.
 struct Buffers {
     std::vector<QByteArray> fields;
+    std::vector<std::unique_ptr<i64>> cells;
+    size_t cellIndex=0;
     size_t next=0,total=0;
     void transferField(Slot &slot,std::uint32_t kind,char *dest,bool output) {
         char *pointer=nullptr;
@@ -82,6 +206,29 @@ void transfer(Slot &slot,Layout layout,char *bytes,bool output,Buffers &buffers)
     case abi::AnsiText:case abi::Utf8Text:case abi::Bytes:
         buffers.transferField(slot,layout[abi::Kind],bytes,output);
         break;
+    case abi::Reference: {
+        const auto scalar=layout+abi::Header;
+        if(!output) {
+            if(buffers.cells.size()>=abi::maxBytes/sizeof(i64)) error("外部命令的参考成员过多");
+            auto cell=std::make_unique<i64>(0);
+            auto pointer=reinterpret_cast<char*>(cell.get());
+            transfer(slot,scalar,pointer,false,buffers);
+            std::memcpy(bytes,&pointer,sizeof(pointer));
+            buffers.cells.push_back(std::move(cell));
+        } else {
+            if(buffers.cellIndex>=buffers.cells.size()) error("外部命令的参考成员数量不符");
+            auto dest=buffers.cells[buffers.cellIndex++].get();
+            const void *pointer=nullptr;
+            std::memcpy(&pointer,bytes,sizeof(pointer));
+            // Some Win32 output structures replace the pointer (e.g.
+            // BITMAP::bmBits). Keep just the value, never the foreign address.
+            if(!pointer) *dest=0;
+            else if(pointer!=dest && !readLocal(quintptr(pointer),dest,scalar[abi::Size]))
+                error("外部命令返回的参考成员不可读");
+            transfer(slot,scalar,reinterpret_cast<char*>(dest),true,buffers);
+        }
+        break;
+    }
     case abi::Record: {
         auto record=static_cast<Record*>(slot.object);
         if(!record || record->fields.size()!=layout[abi::Count]) error("外部命令的数据类型成员不匹配");
@@ -135,10 +282,120 @@ struct Arguments final:Object {
     struct Output {Object **slot;std::uint32_t kind;QByteArray data;};
     std::vector<Argument> entries;
     std::vector<Output> outputs;
-    ~Arguments() override {for(auto &arg:entries) release(arg.source);}
+    static thread_local QVector<Arguments*> live;
+    Arguments() {live.append(this);}
+    ~Arguments() override {
+        live.removeOne(this);
+        for(auto &arg:entries) release(arg.source);
+    }
+    // An imported function can return its caller's buffer pointer. Its
+    // backing store is valid through the enclosing expression only.
+    bool write(quintptr address,const QByteArray &data) {
+        for(auto &arg:entries) {
+            if(arg.layout[abi::Kind]!=abi::Array) continue;
+            auto elem=arg.layout+abi::Header;
+            if(elem[abi::Kind]!=abi::Scalar && elem[abi::Kind]!=abi::Boolean) continue;
+            if(writeBufferRange(reinterpret_cast<char*>(arg.data.data()),arg.count*elem[abi::Size],address,data)) {
+                arg.copy(true);
+                return true;
+            }
+        }
+        for(auto &out:outputs) if(out.slot && writeBufferRange(out.data.data(),size_t(out.data.size()-1),address,data)) {
+            writeBuffer(*out.slot,out.data,out.kind);
+            return true;
+        }
+        return false;
+    }
 };
+thread_local QVector<Arguments*> Arguments::live;
+}
+// Buffer conversion, COM release and destructors may all call the OS. Save
+// the error on the calling thread before any of that cleanup takes place.
+extern "C" void e_native_save_error() {
+#ifdef Q_OS_WIN
+    const auto status=GetLastError();
+#else
+    const auto status=errno;
+#endif
+    lastForeignError=i32(status);
+}
+extern "C" i32 e_native_last_error() {return lastForeignError;}
+#ifdef Q_OS_WIN
+QFunctionPointer bufferApi(QFunctionPointer api,const char *name) {
+    // Do not intercept a similarly named export from another DLL.
+    if(std::strncmp(name,"Global",6) ||
+       api!=reinterpret_cast<QFunctionPointer>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"),name))) return api;
+    if(!std::strcmp(name,"GlobalAlloc")) return reinterpret_cast<QFunctionPointer>(&allocateBlock);
+    if(!std::strcmp(name,"GlobalLock")) return reinterpret_cast<QFunctionPointer>(&lockBlock);
+    if(!std::strcmp(name,"GlobalUnlock")) return reinterpret_cast<QFunctionPointer>(&unlockBlock);
+    if(!std::strcmp(name,"GlobalFree")) return reinterpret_cast<QFunctionPointer>(&freeBlock);
+    if(!std::strcmp(name,"GlobalReAlloc")) return reinterpret_cast<QFunctionPointer>(&resizeBlock);
+    return api;
+}
+#endif
+extern "C" void e_pointer_write(Object *source,i64 pointer,i64 limit,i32 terminate) {
+    auto address=localAddress(pointer);
+    if(!address || !limit || limit< -1) return;
+    auto data=bytes(source);
+    if(terminate) data.append(char(0));
+    if(limit>=0 && limit<data.size()) data.truncate(int(limit));
+    if(data.isEmpty()) return;
+    if(size_t(data.size())>abi::maxBytes) error("写到内存的数据过大");
+    for(auto *args:Arguments::live) if(args->write(address,data)) return;
+#ifdef Q_OS_WIN
+    for(auto it=blocks.cbegin();it!=blocks.cend();++it) {
+        if(!it->address || address<quintptr(it->address) || address-quintptr(it->address)>=it->capacity) continue;
+        MEMORY_BASIC_INFORMATION region{};
+        if(!VirtualQuery(it->address,&region,sizeof(region)) || region.State!=MEM_COMMIT ||
+           region.Type!=MEM_PRIVATE || region.Protect!=PAGE_READWRITE) break;
+        // An API outside the language binding may also have unlocked the
+        // handle. Require both our lock and the allocator's current state.
+        const auto flags=GlobalFlags(it.key());
+        if(flags==GMEM_INVALID_HANDLE || (!it->fixed && !(flags&GMEM_LOCKCOUNT))) break;
+        const size_t span=region.RegionSize-(quintptr(it->address)-quintptr(region.BaseAddress));
+        const auto capacity=qMin(it->capacity,qMin(size_t(GlobalSize(it.key())),span));
+        if(writeBufferRange(it->address,capacity,address,data)) return;
+    }
+#endif
+    error("写到内存需要当前程序持有的有效缓冲区");
+}
+extern "C" i32 e_pointer_integer(i64 address) {return localScalar<i32>(address);}
+extern "C" float e_pointer_float(i64 address) {return localScalar<float>(address);}
+extern "C" double e_pointer_double(i64 address) {return localScalar<double>(address);}
+extern "C" Object *e_pointer_bytes(i64 address,i64 length) {
+    const auto start=localAddress(address);
+    if(!start || length<=0 || length>abi::maxBytes) return nullptr;
+    QByteArray data(int(length),Qt::Uninitialized);
+    if(!readLocal(start,data.data(),size_t(length))) return nullptr;
+    return new Text(std::move(data));
+}
+extern "C" Object *e_pointer_text(i64 address) {
+    auto start=localAddress(address);
+    QByteArray data;
+    // Stop at the first zero, even when it is the last accessible byte
+    // before a page boundary. Decode only once, after joining GB characters.
+    char block[4096];
+    while(start && size_t(data.size())<abi::maxBytes) {
+        const auto size=qMin(sizeof(block)-size_t(start)%sizeof(block),size_t(abi::maxBytes)-size_t(data.size()));
+        if(!readLocal(start,block,size)) return nullptr;
+        auto end=static_cast<const char*>(std::memchr(block,0,size));
+        if(end) {
+            data.append(block,int(end-block));
+            return fromAnsi(data);
+        }
+        data.append(block,int(size));
+        start+=size;
+    }
+    return nullptr;
 }
 extern "C" Object *e_native_begin() {return new Arguments;}
+extern "C" void *e_native_input(Object *context,Object *value,std::uint32_t kind) {
+    // Constants and call results have no location to write back into. Keep
+    // the scratch bytes alive for a returned pointer, never a local slot.
+    auto &outputs=static_cast<Arguments*>(context)->outputs;
+    outputs.push_back({nullptr,kind,makeBuffer(value,kind)});
+    return outputs.back().data.data();
+}
 extern "C" void *e_native_buffer(Object *context,Object **slot,std::uint32_t kind) {
     auto &outputs=static_cast<Arguments*>(context)->outputs;
     for(auto &o:outputs) if(o.slot==slot && o.kind==kind) return o.data.data();
@@ -164,6 +421,6 @@ extern "C" void *e_native_arg(Object *context,Object *object,Layout layout) {
 extern "C" void e_native_end(Object *context) {
     auto &args=*static_cast<Arguments*>(context);
     for(auto &arg:args.entries) arg.copy(true);
-    for(auto &o:args.outputs) writeBuffer(*o.slot,o.data,o.kind);
+    for(auto &o:args.outputs) if(o.slot) writeBuffer(*o.slot,o.data,o.kind);
 }
 } // namespace e::rt

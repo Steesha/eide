@@ -205,7 +205,9 @@ Slot Generator::address(const Expr &x) {
 V Generator::load(const Slot &a) {
     Value *v=b.CreateLoad(type(a.t),a.addr);
     if(managed(a.t)) v=managedCall("e_retain",{v},a.t,a.elem).v;
-    return {a.t,v,a.elem,a.widget};
+    V value{a.t,v,a.elem,a.widget};
+    if(a.t==Text || a.t==Binary) value.bufferSlot=a.addr;
+    return value;
 }
 void Generator::assign(const Slot &a,V x) {
     auto v=convert(x,a.t);
@@ -343,6 +345,21 @@ Proc *Generator::function(const Str &name) {
     require(!found->isEmpty(),"多个程序集定义了 "+name);
     return &methods[found.value()];
 }
+// A literal or a function result passed by reference needs a writable slot
+// for this call. A managed slot owns its own reference so the callee may
+// replace it without invalidating the original expression's temporary.
+Slot Generator::temporaryArgument(V value,SmallVectorImpl<Value*> &releases) {
+    auto local=alloc(type(value.t),"argument");
+    auto data=value.v;
+    if(managed(value.t)) {
+        data=runtime("e_retain",type(value.t),{data});
+        releases.push_back(local);
+    }
+    b.CreateStore(data,local);
+    Slot slot(value.t,local,value.elem);
+    slot.widget=value.widget;
+    return slot;
+}
 V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
     require(args.size()<=target.params.size(),"参数过多 "+target.method->name());
     SmallVector<Value*,8> values;
@@ -356,6 +373,9 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
         if(array) {
             require(dst.elem>=Byte && dst.elem<=Binary,"通用型数组参数需要基本类型数组");
             auto data=runtime("e_box_array",type(Array),{value.v,b.getInt32(dst.elem)});
+            b.CreateStore(data,local);
+        } else if(dst.t>=Native) {
+            auto data=runtime("e_box_object",type(Dynamic),{value.v,b.getInt32(dst.t),dataType(value).v});
             b.CreateStore(data,local);
         } else {
             auto boxed=convert(value,Dynamic);
@@ -373,6 +393,10 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
     for(int i=0;i<target.params.size();++i) {
         auto &p=target.params[i];
         auto x=args.value(i);
+        // The support-library ABI marks writable output parameters. Unlike
+        // user procedures they must not silently discard an output value.
+        if(target.libraryCommand && p.ref && !x.empty() && !referenceable(x))
+            fail("表达式不可赋值 "+x.format());
         if(x.empty()) {
             require(p.optional,"缺少参数 "+p.name);
             if(p.indirect || nativeObject(p.t)) {
@@ -436,37 +460,41 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
                 omitted.push_back(slot);
                 if(p.ref) writeback.append({dst,slot});
             }
-        } else if(p.t==Dynamic && p.ref) {
+        } else if(p.t==Dynamic && p.ref && referenceable(x)) {
             const auto dst=address(x);
             if(dst.t==Dynamic) values.push_back(dst.addr);
             else {
-                require(dst.t>=Byte && dst.t<=Binary,"通用型参考参数需要基本类型变量 "+p.name);
+                require((dst.t>=Byte && dst.t<=Binary) || dst.t>=Native,"通用型参考参数需要值变量 "+p.name);
                 values.push_back(boxedReference(dst));
             }
         } else if(p.indirect) {
             // Class variables are passed by address even without an explicit
             // 参考 flag. An expression needs its own slot for the call.
             Slot actual;
-            if(p.ref || x.kind==Expr::Name || x.kind==Expr::Member || x.kind==Expr::Index) actual=address(x);
+            if(referenceable(x)) actual=address(x);
             if(actual.addr && actual.t==p.t && actual.elem==p.elem) {
                 if(p.t==Widget || p.elem==Widget)
                     require(actual.widget.isEmpty() || actual.widget==p.widget,p.name+" 需要 "+p.widget+" 组件");
                 values.push_back(actual.addr);
+            } else if(p.ref && !target.libraryCommand && actual.addr &&
+                      p.t>=Byte && p.t<actual.t && actual.t<=Long && module.getDataLayout().isLittleEndian()) {
+                // A narrower reference aliases the low bytes of the original
+                // integer. Copying through a temporary would erase aliases.
+                values.push_back(actual.addr);
             } else if(actual.addr && actual.t==Array && p.t==Array && p.elem==Dynamic) {
                 values.push_back(boxedReference(actual));
             } else {
-                require(!p.ref,"参考参数类型不符合 "+p.name);
+                require(!p.ref || !actual.addr,"参考参数类型不符合 "+p.name);
                 auto value=p.t==Array && x.kind==Expr::Array?arrayLiteral(x,p.elem):
+                    p.t==Binary?binaryLiteral(x):
+                    p.t==Dynamic && x.kind==Expr::Array?convert(binaryLiteral(x),Dynamic):
                     convert(actual.addr?load(actual):expr(x),p.t);
                 if(p.elem==Dynamic && value.t==Array && value.elem!=Dynamic) {
                     require(value.elem>=Byte && value.elem<=Binary,"通用型数组参数需要基本类型数组 "+p.name);
                     value=managedCall("e_box_array",{value.v,b.getInt32(value.elem)},Array,Dynamic);
                 }
                 require(value.elem==p.elem,"数组参数类型不符合 "+p.name+" 需要 "+typeName(p.elem)+" 数组");
-                auto local=alloc(type(p.t),"argument");
-                b.CreateStore(runtime("e_retain",type(p.t),{value.v}),local);
-                values.push_back(local);
-                omitted.push_back(local);
+                values.push_back(temporaryArgument(value,omitted).addr);
             }
         } else {
             auto arg=p.t==Binary?binaryLiteral(x):
@@ -485,6 +513,9 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
         if(out.first.t==Array)
             runtime("e_unbox_array",type(Void),{b.CreateLoad(type(Array),out.second),
                     b.CreateLoad(type(Array),out.first.addr),b.getInt32(out.first.elem)});
+        else if(out.first.t>=Native)
+            runtime("e_object_writeback",type(Void),{b.CreateLoad(type(Dynamic),out.second),out.first.addr,
+                    b.getInt32(out.first.t),dataType({out.first.t,nullptr}).v});
         else assign(out.first,load({Dynamic,out.second}));
     }
     for(auto &out:writeback) {
@@ -667,9 +698,13 @@ void Generator::mainFunction() {
 }
 void Generator::linkedBodies() {
     // Keep the same checks for the caller's own code. Lower imported bodies
-    // on demand, like objects in a static archive. Calls, callback addresses
-    // and virtual method tables are represented by actual LLVM uses.
+    // on demand, like objects in a static archive. Direct calls and callback
+    // addresses appear in LLVM use lists. An indirect call needs the target
+    // class and slot recorded by invoke() in a reachable source block.
     QSet<Function*> roots;
+    QHash<Value*,const Proc*> virtualMethods;
+    QHash<const Proc*,Function*> virtualCalls;
+    QHash<Function*,Function*> virtualCallers;
     for(auto entry:project.index["模块初始化"].toArray())
         if(auto init=function(entry.toString())) roots.insert(init->fn);
     for(const auto &c:controls) {
@@ -677,18 +712,52 @@ void Generator::linkedBodies() {
         for(const auto &f:methods)
             if(f.unit==c.unit && key(f.method->name()).startsWith(prefix)) roots.insert(f.fn);
     }
-    for(auto &f:methods)
+    for(auto &f:methods) {
         if(!project.linkedSources.contains(f.method->head.file) || f.fn->hasExternalLinkage())
             roots.insert(f.fn);
+        if(f.dispatch>=0) virtualMethods.insert(f.fn,&f);
+    }
+    // Only on failure, walk actual LLVM uses back to the nearest caller
+    // outside the imported module. Avoid paths through dead source branches.
+    auto pathTo=[&](Function *failed) {
+        QHash<Function*,Str> names;
+        for(const auto &f:methods) names.insert(f.fn,f.method->name());
+        QVector<Function*> pending{failed};
+        QHash<Function*,Function*> next;
+        next.insert(failed,nullptr);
+        for(int i=0;i<pending.size();++i) {
+            auto callee=pending.at(i);
+            if(roots.contains(callee)) {
+                QStringList path;
+                for(auto step=callee;step;step=next.value(step)) path<<names.value(step);
+                return path.join(" → ");
+            }
+            auto visit=[&](Function *caller) {
+                if(!names.contains(caller) || next.contains(caller)) return;
+                next.insert(caller,callee);
+                pending.append(caller);
+            };
+            visit(virtualCallers.value(callee));
+            for(auto user:callee->users()) if(auto instruction=dyn_cast<Instruction>(user))
+                visit(instruction->getFunction());
+        }
+        return names.value(failed);
+    };
     bool changed;
     do {
         changed=false;
         for(auto &f:methods) {
-            if(!f.fn->empty() || (f.fn->use_empty() && !roots.contains(f.fn))) continue;
-            body(f);
+            if(!f.fn->empty() || (f.fn->use_empty() && !roots.contains(f.fn) && !virtualCallers.contains(f.fn))) continue;
+            try {body(f);}
+            catch(const Error &err) {
+                if(!project.linkedSources.contains(f.method->head.file)) throw;
+                fail(err.message+"\n模块调用  "+pathTo(f.fn));
+            }
             // A release build must not pull in a dependency reachable only
             // from a constant-false debug branch (and vice versa).
             removeUnreachableBlocks(*f.fn);
+            for(auto use:f.instanceUses) if(auto method=virtualMethods.value(use))
+                if(!virtualCalls.contains(method)) virtualCalls.insert(method,f.fn);
             changed=true;
         }
         // Factories of global variables are referenced by main() later.
@@ -699,11 +768,32 @@ void Generator::linkedBodies() {
         for(auto it=aggregates.begin();it!=aggregates.end();++it) {
             auto &a=it.value();
             if(!a.create->empty() || (a.create->use_empty() && !roots.contains(a.create))) continue;
-            if(a.base) roots.insert(aggregates[a.base].create);
             constructor(it.key());
             changed=true;
         }
+        // A new class may override an already called method, or a newly
+        // lowered method may introduce a call on an existing class. The base
+        // initializers/destructors are called directly by constructor().
+        for(auto it=aggregates.cbegin();it!=aggregates.cend();++it) {
+            const auto &a=it.value();
+            if(a.create->empty() || a.vtable.isEmpty()) continue;
+            for(auto call=virtualCalls.cbegin();call!=virtualCalls.cend();++call) {
+                if(!derives(it.key(),call.key()->owner)) continue;
+                auto target=a.vtable.at(call.key()->dispatch)->fn;
+                if(!virtualCallers.contains(target)) {
+                    virtualCallers.insert(target,call.value());
+                    changed=true;
+                }
+            }
+        }
     } while(changed);
+    for(const auto &a:aggregates) {
+        if(!a.table || a.vtable.isEmpty()) continue;
+        auto table=cast<GlobalVariable>(a.table);
+        SmallVector<Constant*,16> entries;
+        for(auto method:a.vtable) entries.push_back(method->fn->empty()?zero(Pointer):method->fn);
+        table->setInitializer(ConstantArray::get(cast<ArrayType>(table->getValueType()),entries));
+    }
 }
 void Generator::generate() {
     declarations();

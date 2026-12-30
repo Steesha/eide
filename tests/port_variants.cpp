@@ -124,6 +124,7 @@ w ＝ v.取变体型 (2)
 调试输出 (字典.是否为空 (), 字典.创建 (“Scripting.Dictionary”), 字典.是否为空 ())
 字典.方法 (“Add”, “中文”, “内容”)
 调试输出 (字典.逻辑方法 (“Exists”, “中文”), 字典.读数值属性 (“Count”), 字典.读文本属性 (“Item”, “中文”))
+调试输出 (字典.读数值属性 (“Count”, ), 字典.通用方法 (“Keys”, ).取文本 (1))
 调试输出 (字典.写属性 (“Item”, “中文”, 123), 字典.读数值属性 (“Item”, “中文”))
 数据 ＝ 字典.通用方法 (“Keys”)
 调试输出 (数据.取数组成员数 (), 数据.取文本 (1))
@@ -155,7 +156,7 @@ w ＝ v.取变体型 (2)
     for(auto t:{MacroTarget::legacy(),MacroTarget::parse("win64")}) {
         compile(imported,Output::Object,false,t);
         if(!t.runnableHere() || (t.name()!=MacroTarget::host().name() && !runtimeDirectory(t).exists("ert.lib"))) continue;
-        expectTarget(imported,"真 真 假\n真 1 内容\n真 123\n1 中文\n真 真 5\n真 真 真\n1 真 真\n真 真\n真\n易语言\n真 你好\n真\n13 真 Arial\n",t);
+        expectTarget(imported,"真 真 假\n真 1 内容\n1 中文\n真 123\n1 中文\n真 真 5\n真 真 真\n1 真 真\n真 真\n真\n易语言\n真 你好\n真\n13 真 Arial\n",t);
     }
 }
 } // namespace e::test

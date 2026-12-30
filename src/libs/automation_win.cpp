@@ -3,6 +3,7 @@
 #include <qt_windows.h>
 #include <oleauto.h>
 #include <olectl.h>
+#include <memory>
 #include <wrl/client.h>
 
 namespace e::rt::automation {
@@ -55,18 +56,25 @@ bool failed(Automation *self,HRESULT status,const QString &operation={},const QS
 struct DispatchRef {
     ComPtr<IGlobalInterfaceTable> table;
     DWORD cookie=0;
+    bool stream=false;
     ~DispatchRef() {
         if(cookie && SUCCEEDED(initialize())) table->RevokeInterfaceFromGlobal(cookie);
     }
-    static HRESULT keep(IUnknown *object,DispatchPtr &out) {
+    static HRESULT keep(IUnknown *object,DispatchPtr &out,bool allowStream=false) {
         out.clear();
         if(!object) return S_OK;
         ComPtr<IDispatch> disp;
+        ComPtr<IStream> stream;
         HRESULT hr=object->QueryInterface(IID_PPV_ARGS(&disp));
+        if(hr==E_NOINTERFACE && allowStream) hr=object->QueryInterface(IID_PPV_ARGS(&stream));
         if(FAILED(hr)) return hr;
         auto ref=DispatchPtr::create();
+        ref->stream=stream.Get()!=nullptr;
         hr=CoCreateInstance(CLSID_StdGlobalInterfaceTable,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&ref->table));
-        if(SUCCEEDED(hr)) hr=ref->table->RegisterInterfaceInGlobal(disp.Get(),IID_IDispatch,&ref->cookie);
+        if(SUCCEEDED(hr)) {
+            if(ref->stream) hr=ref->table->RegisterInterfaceInGlobal(stream.Get(),IID_IStream,&ref->cookie);
+            else hr=ref->table->RegisterInterfaceInGlobal(disp.Get(),IID_IDispatch,&ref->cookie);
+        }
         if(SUCCEEDED(hr)) out=std::move(ref);
         return hr;
     }
@@ -74,10 +82,22 @@ struct DispatchRef {
 namespace {
 HRESULT resolve(const DispatchPtr &ref,ComPtr<IDispatch> &result) {
     if(!ref) return E_POINTER;
+    if(ref->stream) return E_NOINTERFACE;
     auto hr=initialize();
     if(FAILED(hr)) return hr;
     return ref->table->GetInterfaceFromGlobal(ref->cookie,IID_PPV_ARGS(&result));
 }
+// A stream returned by ole32 is not an IDispatch. Fetch the registered
+// interface for this apartment without substituting its identity pointer.
+HRESULT resolveNative(const DispatchPtr &ref,ComPtr<IUnknown> &result) {
+    auto hr=initialize();
+    if(FAILED(hr) || !ref) return hr;
+    return ref->table->GetInterfaceFromGlobal(ref->cookie,ref->stream?IID_IStream:IID_IDispatch,
+                                             reinterpret_cast<void**>(result.GetAddressOf()));
+}
+struct ForeignInterface final:Object {
+    ComPtr<IUnknown> value;
+};
 HRESULT classId(QString name,const QString &path,CLSID &id) {
     name=name.trimmed();
     if(name.isEmpty() || name.contains(QChar::Null)) return E_INVALIDARG;
@@ -335,8 +355,9 @@ double dateValue(const Value &v) {double n=0;return v.date(n)?n:earliest;}
 i32 truth(const Value &v) {bool b=false;return v.logical(b) && b;}
 
 HRESULT dispatchInterface(Automation *self,REFIID iid,void **out) {
-    ComPtr<IDispatch> disp;
-    const auto hr=resolve(self->ref,disp);
+    if(!self->ref) return E_POINTER;
+    ComPtr<IUnknown> disp;
+    const auto hr=resolveNative(self->ref,disp);
     return FAILED(hr)?hr:disp->QueryInterface(iid,out);
 }
 }
@@ -348,6 +369,22 @@ using Microsoft::WRL::ComPtr;
 
 extern "C" {
 Object *e_com_new() {return new Automation;}
+// The bridge owns exactly one COM reference for the call. An [out]
+// parameter starts null even when the Easy Language variable is nonempty.
+Object *e_com_argument(Automation *self,i32 output) {
+    if(!self) error("外部命令需要有效的 COM 对象变量");
+    auto arg=std::make_unique<ForeignInterface>();
+    auto hr=output?initialize():resolveNative(self->ref,arg->value);
+    if(failed(self,hr)) error("外部命令无法取得 COM 接口 "+self->lastError);
+    return arg.release();
+}
+void *e_com_pointer(ForeignInterface *arg,i32 output) {
+    if(output) return arg->value.GetAddressOf();
+    return arg->value.Get();
+}
+void e_com_result(Automation *self,ForeignInterface *arg) {
+    failed(self,DispatchRef::keep(arg->value.Get(),self->ref,true),"COM 输出参数");
+}
 void e_com_copy(Automation *self,Automation *src) {self->ref=src->ref;self->lastError.clear();}
 i32 e_com_create(Automation *self,Object *name,Object *library) {return activate(self,str(name),str(library),false);}
 i32 e_com_active(Automation *self,Object *name) {return activate(self,str(name),{},true);}

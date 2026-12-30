@@ -19,7 +19,13 @@ class ForeignLayout {
         size_t start=words.size();
         words.resize(start+abi::Header,0);
         Type *result=nullptr;
-        if(t==Array) {
+        if(array && array->refField) {
+            if(!numeric(t) && t!=Date && t!=Bool)
+                parameter.error("外部参数 "+parameter.name()+" 不支持该类型的参考成员 "+g.typeName(t));
+            words[start+abi::Kind]=abi::Reference;
+            append(t,nullptr,depth+1);
+            result=g.type(Pointer);
+        } else if(t==Array) {
             words[start+abi::Kind]=abi::Array;
             uint64_t count=depth?1:0;
             for(int n:array->dims) {
@@ -37,10 +43,7 @@ class ForeignLayout {
             words[start+abi::Kind]=abi::Record;
             words[start+abi::Count]=a.fields.size();
             SmallVector<Type*,16> fields;
-            for(const auto &s:a.fields) {
-                if(s.refField) parameter.error("外部参数 "+parameter.name()+" 不支持参考成员 "+a.name);
-                fields.push_back(append(s.t,&s,depth+1));
-            }
+            for(const auto &s:a.fields) fields.push_back(append(s.t,&s,depth+1));
             auto structure=StructType::get(g.ctx,fields);
             auto offsets=layout.getStructLayout(structure);
             size_t child=start+abi::Header;
@@ -125,8 +128,17 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
     if(args.size()>target.parameters.size()) fail(head.name()+" 参数过多");
     SmallVector<Type*,8> types;
     SmallVector<Value*,8> values;
+    SmallVector<Value*,4> releases;
     Value *buffers=nullptr;
+    auto buffer=[&](T t,Value *address,Value *input=nullptr) {
+        if(!buffers) buffers=managedCall("e_native_begin",{},Binary).v;
+        auto kind=t==Binary?abi::Bytes:ansi?abi::AnsiText:abi::Utf8Text;
+        if(!address) return runtime("e_native_input",type(Pointer),{buffers,input,b.getInt32(kind)});
+        return runtime("e_native_buffer",type(Pointer),{buffers,address,b.getInt32(kind)});
+    };
     QMap<Value*,Value*> booleans;
+    QMap<Value*,QPair<Value*,Value*>> interfaces;
+    QVector<QPair<Slot,Slot>> widened;
     for(int i=0;i<target.parameters.size();++i) {
         auto &l=target.parameters[i];
         auto flags=l.fields.value(2);
@@ -134,27 +146,63 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
         bool ref=flags.contains("参考");
         const bool array=flags.contains("数组");
         const bool aggregate=array || t>=Named;
-        if(t==Widget || t==Dynamic || nativeObject(t))
+        const bool automation=ansi && !array && nativeObject(t) && nativeTypes[t].create->getName()=="e_com_new";
+        if(t==Widget || t==Dynamic || (nativeObject(t) && !automation))
             l.error("外部参数 "+l.name()+" 暂不支持该类型的原生内存布局");
         types.push_back(ref || aggregate?type(Pointer):abiType(t));
         if(i>=args.size() || args[i].empty()) {
             require(flags.contains("可空"),head.name()+" 缺少参数 "+l.name());
             values.push_back(Constant::getNullValue(types.back()));
+        } else if(automation) {
+            Value *arg=nullptr;
+            if(ref) {
+                auto slot=address(args.at(i));
+                require(slot.t==t,"COM 输出参数需要对象变量 "+l.name());
+                auto &item=interfaces[slot.addr];
+                if(!item.first) {
+                    item.first=load(slot).v;
+                    item.second=managedCall("e_com_argument",{item.first,b.getInt32(1)},Binary).v;
+                }
+                arg=item.second;
+            } else {
+                auto obj=convert(expr(args.at(i)),t);
+                arg=managedCall("e_com_argument",{obj.v,b.getInt32(0)},Binary).v;
+            }
+            values.push_back(runtime("e_com_pointer",type(Pointer),{arg,b.getInt32(ref)}));
         } else if(aggregate) {
             auto layout=ForeignLayout(*this,l,ansi).get(t,array);
-            auto value=ref?load(address(args.at(i))):expr(args.at(i));
+            const auto &x=args.at(i);
+            auto value=array && x.kind==Expr::Array?arrayLiteral(x,t):
+                       ref && referenceable(x)?load(address(x)):expr(x);
             require(array?(value.t==Array && value.elem==t):value.t==t,"外部参数类型不匹配 "+l.name());
             if(!buffers) buffers=managedCall("e_native_begin",{},Binary).v;
             values.push_back(runtime("e_native_arg",type(Pointer),{buffers,value.v,layout}));
         } else if(ref) {
-            auto slot=address(args.at(i));
+            const auto &x=args.at(i);
+            if((t==Text || t==Binary) && !referenceable(x)) {
+                auto value=t==Binary?binaryLiteral(x):convert(expr(x),t);
+                values.push_back(buffer(t,nullptr,value.v));
+                continue;
+            }
+            auto slot=referenceable(x)?address(x):temporaryArgument(
+                convert(expr(x),t),releases);
+            // An integer output cannot be written over a byte or a short.
+            // Widen in a distinct cell and copy the result back at the
+            // original width. Aliases with the same ABI type share a cell.
+            if(ansi && slot.t>=Byte && slot.t<t && t<=Long) {
+                auto dest=slot;
+                for(auto &entry:widened)
+                    if(entry.first.addr==dest.addr && entry.second.t==t) {slot=entry.second;break;}
+                if(slot.t!=t) {
+                    slot=temporaryArgument(convert(load(dest),t),releases);
+                    widened.append({dest,slot});
+                }
+            }
             require(slot.t==t,"传址参数类型不匹配 "+l.name());
             if(t==Text || t==Binary) {
                 // The legacy declaration passes a caller-sized char buffer,
                 // not the address of the managed string object.
-                if(!buffers) buffers=managedCall("e_native_begin",{},Binary).v;
-                auto kind=t==Binary?abi::Bytes:ansi?abi::AnsiText:abi::Utf8Text;
-                values.push_back(runtime("e_native_buffer",type(Pointer),{buffers,slot.addr,b.getInt32(kind)}));
+                values.push_back(buffer(t,slot.addr));
             } else if(t==Bool) {
                 auto &storage=booleans[slot.addr];
                 if(!storage) {
@@ -164,10 +212,13 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
                 values.push_back(storage);
             } else values.push_back(slot.addr);
         } else {
-            auto value=convert(expr(args.at(i)),t);
+            auto value=t==Binary?binaryLiteral(args.at(i)):convert(expr(args.at(i)),t);
             if(t==Text || t==Binary) {
-                if(t==Text && ansi) value=managedCall("e_string",{b.getInt32(102),value.v,b.getInt32(0)},Binary);
-                values.push_back(runtime("e_native_bytes",type(Pointer),{value.v}));
+                // Win32 declarations often omit 参考 on LPSTR and BYTE*.
+                // Use the original slot without evaluating the expression
+                // twice. Non-variable arguments need only a writable copy.
+                if(ansi) values.push_back(buffer(t,referenceable(args.at(i))?value.bufferSlot:nullptr,value.v));
+                else values.push_back(runtime("e_native_bytes",type(Pointer),{value.v}));
             } else if(t==Bool) values.push_back(convert(value,Int).v);
             else values.push_back(value.v);
         }
@@ -178,9 +229,13 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
     auto signature=FunctionType::get(abiType(ret),types,false);
     auto result=b.CreateCall(signature,ptr,values);
     if(ansi && buildTarget.cpu=="x86") result->setCallingConv(CallingConv::X86_StdCall);
+    runtime("e_native_save_error",type(Void),{});
     if(buffers) runtime("e_native_end",type(Void),{buffers});
+    for(const auto &entry:interfaces) runtime("e_com_result",type(Void),{entry.first,entry.second});
     for(auto it=booleans.cbegin();it!=booleans.cend();++it)
         b.CreateStore(b.CreateIsNotNull(b.CreateLoad(type(Int),it.value())),it.key());
+    for(const auto &entry:widened) assign(entry.first,load(entry.second));
+    for(auto it=releases.rbegin();it!=releases.rend();++it) releaseSlot(*it);
     if(ret==Text) return managedCall("e_native_string",{result,b.getInt32(ansi)});
     if(ret==Bool) return convert({Int,result},Bool);
     if(ret==Void) return {};

@@ -247,7 +247,10 @@ void Generator::constructor(T t) {
     a.table=zero(Pointer);
     if(!a.vtable.isEmpty()) {
         SmallVector<Constant*,16> functions;
-        for(auto f:a.vtable) functions.push_back(f->fn);
+        // A linked program fills these slots after it has discovered the
+        // reachable virtual calls. Taking every address here would pull in
+        // all methods of every instantiated module class.
+        for(auto f:a.vtable) functions.push_back(project.linkedSources.isEmpty()?f->fn:zero(Pointer));
         auto type=ArrayType::get(b.getPtrTy(),functions.size());
         a.table=new GlobalVariable(module,type,true,GlobalValue::InternalLinkage,
               ConstantArray::get(type,functions),"vtable."+a.name.toStdString());

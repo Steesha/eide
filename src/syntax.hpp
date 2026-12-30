@@ -1,6 +1,13 @@
 #pragma once
 #include "lexer.hpp"
 namespace e {
+// The original editor encodes a call result used as a receiver as a
+// subscript of this reserved reference. Old .ecc imports used its spelling.
+inline constexpr Id callResultId=0x0500fffe;
+inline bool callResultName(const Str &name) {
+    static const Str placeholder="_符号_"+hex(callResultId);
+    return !name.compare(placeholder,Qt::CaseInsensitive);
+}
 struct Expr {
     enum Kind { Empty, Name, Number, String, Boolean, Date, Constant, Pointer,
                 Array, Member, Index, Call, Operator };
@@ -15,6 +22,10 @@ struct Expr {
     Str format(int parent = 0) const;
     int argumentPrecedence(int index) const;
     bool empty() const { return kind==Empty; }
+    bool legacyCallResult() const {
+        return kind==Index && args.size()==2 && args[0].kind==Name &&
+               callResultName(args[0].text) && args[1].kind==Call;
+    }
 };
 // The wire format names an SDK command by its library and ordinal. This
 // spelling also disambiguates a call if both public names are shadowed.

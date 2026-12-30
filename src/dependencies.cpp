@@ -51,6 +51,10 @@ Str relative(const Project &p,const Str &filename) {
     auto path=QFileInfo(filename).absoluteFilePath();
     return p.root.isEmpty()?path:QDir(p.root).relativeFilePath(path);
 }
+void rememberSelection(Project &p,const Str &filename) {
+    auto path=normalized(QFileInfo(filename).absoluteFilePath());
+    if(path.startsWith("//")) p.selectedShareFiles.insert(path);
+}
 void intersect(QStringList &available,const QStringList &wanted) {
     for(int i=available.size()-1;i>=0;--i) if(!wanted.contains(available[i])) available.removeAt(i);
 }
@@ -85,8 +89,9 @@ Str findFile(const Project &p,Str request,const Str &fallback,bool module) {
         auto path=normalized(request);
         if(path.startsWith('$')) path.remove(0,1);
         // Old projects can contain absolute DOS paths from another machine.
-        // Never follow a UNC server as part of automatic discovery.
-        if(!path.startsWith("//") && !path.contains(QChar::Null) &&
+        // Never discover UNC servers automatically. A CLI --module or file
+        // picker selection authorizes only the exact file for this session.
+        if((!path.startsWith("//") || p.selectedShareFiles.contains(path)) && !path.contains(QChar::Null) &&
            (!path.contains(':') || QDir::isAbsolutePath(path))) {
             auto name=QDir(p.root).absoluteFilePath(path);
             if(QFileInfo(name).isFile()) return QFileInfo(name).canonicalFilePath();
@@ -1260,6 +1265,7 @@ static void saveLibrary(Project &p,const Library &lib,const Str &file,bool fromS
     auto full=describeLibrary(lib,relative(p,file));
     if(fromSource) full["按源码引用"]=true;
     p.add("支持库",p.uniquePath("支持库",lib.name,".elib"),dump(full));
+    rememberSelection(p,file);
 }
 void Dependencies::addLibrary(Project &p,const Str &file) {
     if(file.endsWith(".eproj",Qt::CaseInsensitive)) return addSupport(p,file);
@@ -1344,7 +1350,7 @@ void Dependencies::addModule(Project &p,const Str &file,bool buildOverride) {
         auto path=ref["路径"].toString();
         auto name=basename(path);
         bool sameFile=QFileInfo(QDir(p.root),path).canonicalFilePath()==canonical;
-        if(sameFile && buildOverride) return;
+        if(sameFile && buildOverride) {rememberSelection(p,file);return;}
         bool sameName=!name.compare(info.fileName(),Qt::CaseInsensitive);
         bool migrate=name.endsWith(".ec",Qt::CaseInsensitive) && file.endsWith(".eproj",Qt::CaseInsensitive) &&
                      !QFileInfo(name).completeBaseName().compare(info.completeBaseName(),Qt::CaseInsensitive);
@@ -1356,6 +1362,7 @@ void Dependencies::addModule(Project &p,const Str &file,bool buildOverride) {
     auto module=e::open(file);
     require(module.index["类型"]=="易模块","文件不是易模块 "+file);
     checkSourceCycle(p,module);
+    rememberSelection(p,file);
     if(replace<0) refs.append(Json{{"名称",info.completeBaseName()},{"路径",relative(p,file)}});
     else {
         // Retain the original interface and its numeric IDs for .e export.
@@ -1373,6 +1380,7 @@ void Dependencies::locate(Project &p,int index,const Str &file) const {
         auto module=e::open(file);
         require(moduleFile(file) && module.index["类型"]=="易模块","需要易模块工程 .eproj 或 .ec");
         checkSourceCycle(p,module);
+        rememberSelection(p,file);
         if(!d.owner.isEmpty()) {
             auto overrides=p.index.value("依赖位置").toObject();
             overrides[basename(d.requested)]=relative(p,file);
@@ -1407,6 +1415,7 @@ void Dependencies::locate(Project &p,int index,const Str &file) const {
             auto ref=json(p.files[d.key]);
             auto lib=verifyLibrary(ref,file);
             ref["路径"]=relative(p,file);
+            rememberSelection(p,file);
             ref["引用"]=describeLibrary(lib,{})["引用"];
             p.files[d.key]=dump(ref);
         }
@@ -1574,7 +1583,7 @@ void merge(Project &dest,Project src,const Str &folder,const Str &prefix,List &i
             for(auto &t:tokens) {
                 if(t.kind==TokenKind::Directive) asset=t.spelling==".图片" || t.spelling==".声音" || t.spelling==".外部文件";
                 if(t.kind==TokenKind::Identifier) {
-                    if(t.raw.startsWith("_符号_") && !names.contains(t.raw)) qualify(t.raw);
+                    if(t.raw.startsWith("_符号_") && !names.contains(t.raw) && !callResultName(t.raw)) qualify(t.raw);
                     text+=names.value(t.raw,t.raw);
                 } else if(asset && t.kind==TokenKind::Text && src.paths("资源").contains(unquote(t.raw)))
                     text+=quote(folder+"/"+unquote(t.raw));

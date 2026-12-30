@@ -1,4 +1,4 @@
-#include "../rt.hpp"
+#include "variant.hpp"
 #include <QtEndian>
 #include <cstring>
 
@@ -66,6 +66,33 @@ char *e_byte_slot(Object *o,i32 pos) {
 Object *e_pack(i64 bits,i32 width) {
     quint64 value=qToLittleEndian(quint64(bits));
     return new Text(QByteArray(reinterpret_cast<const char*>(&value),width));
+}
+// 到字节集 preserves the declared width even after a value has passed
+// through a 通用型 parameter. QVariant::toByteArray would format numbers.
+Object *e_value_bytes(const ComponentValue *source) {
+    if(!source) return nullptr;
+    const auto &v=source->value;
+    switch(source->kind()) {
+    case e::ir::Void:return nullptr;
+    case e::ir::Byte:return e_pack(v.toUInt(),1);
+    case e::ir::Short:return e_pack(v.toInt(),2);
+    case e::ir::Int:return e_pack(v.toInt(),4);
+    case e::ir::Long:return e_pack(v.toLongLong(),8);
+    case e::ir::Bool:return e_pack(v.toBool(),4);
+    case e::ir::Float: {
+        const float number=v.toFloat();
+        return e_pack(loadValue<i32>(&number),4);
+    }
+    case e::ir::Real:case e::ir::Date: {
+        double number=0;
+        if(source->originalDate) number=*source->originalDate;
+        else if(!writeValue(&number,e::ir::Real,v)) error("通用型数据无法转换为字节集");
+        return e_pack(loadValue<i64>(&number),8);
+    }
+    case e::ir::Text:return new Text(source->originalText.isNull()?ansi(v.toString()):source->originalText);
+    case e::ir::Binary:return new Text(v.toByteArray());
+    default:error("到字节集不支持对象类型");
+    }
 }
 i64 e_unpack(Object *data,i32 width,i32 pos,i32 *index) {
     auto raw=bytes(data);

@@ -307,6 +307,7 @@ V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args,Val
     method.head.fields<<cmd.name;
     Proc target;
     target.method=&method;
+    target.libraryCommand=true;
     target.ret=typeOf(cmd.abi.result);
     if(cmd.abi.flags&64) {target.returnElement=target.ret;target.ret=Array;}
     SmallVector<Type*,8> types;
@@ -441,6 +442,12 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
         if(variadic && i==params.size()-1) {
             require(!absent || (p.flags&3),message+" 不可省略");
             auto count=qMax(0,args.size()-i);
+            // The editor leaves a vacant variadic cell on zero-argument
+            // properties and methods. COM treats it as an index otherwise.
+            // Keep omitted positions before an actual argument, and do not
+            // reinterpret a missing property value as its preceding index.
+            if(automation && cmd.symbol!="e_com_put")
+                while(count && args.at(i+count-1).empty()) --count;
             auto slots=ArrayType::get(type(Pointer),qMax(1,count));
             auto pointers=alloc(slots,"native.arguments");
             QVector<Value*> tags;

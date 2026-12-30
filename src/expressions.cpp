@@ -10,6 +10,10 @@ namespace e::ir {
 V Generator::convert(V x,T t) {
     require(x.t!=Void && x.v,"需要有返回值的表达式");
     if(t==x.t) return x;
+    if(t==Dynamic && x.t>=Native)
+        return managedCall("e_box_object",{copyValue(x).v,b.getInt32(x.t),dataType(x).v},Dynamic);
+    if(x.t==Dynamic && t>=Native)
+        return managedCall("e_unbox_object",{x.v,b.getInt32(t),dataType({t,nullptr}).v},t);
     if(t==Dynamic && x.t>=Byte && x.t<=Binary) {
         auto slot=alloc(type(x.t),"boxed.value");
         b.CreateStore(x.v,slot);
@@ -149,7 +153,12 @@ V Generator::expr(const Expr &x) {
         if(auto a=lookup(x.text);a.addr) return load(a);
         if(isControl(x)) return controlValue(x);
         fail("未声明的变量 "+x.text);
-    case Expr::Index:return load(address(x));
+    case Expr::Index:
+        // Projects imported before call-result receivers were decoded
+        // explicitly still contain the old placeholder in their source.
+        if(x.legacyCallResult() && !lookup(x.args[0].text).addr)
+            return expr(x.args[1]);
+        return load(address(x));
     case Expr::Member:
         if(isControl(x)) return controlValue(x);
         return get(x);
@@ -252,7 +261,7 @@ V Generator::binaryLiteral(const Expr &x) {
     return literal(content,Binary);
 }
 V Generator::toBinary(V x) {
-    if(x.t==Dynamic) return convert(x,Binary);
+    if(x.t==Dynamic) return managedCall("e_value_bytes",{x.v},Binary);
     if(x.t==Binary) return x;
     if(x.t==Text) return managedCall("e_string",{b.getInt32(102),x.v,b.getInt32(0)},Binary);
     if(x.t==Array) {
@@ -280,9 +289,11 @@ V Generator::readBinary(const QVector<Expr> &args) {
         } else pos=convert(expr(x),Int).v;
     }
     if(id==10) return managedCall("e_unpack_string",{data.v,pos,index});
-    auto result=T(id);
+    return unpackScalar(data.v,T(id),pos,index);
+}
+V Generator::unpackScalar(Value *data,T result,Value *pos,Value *index) {
     auto size=storedWidth(result);
-    auto raw=runtime("e_unpack",type(Long),{data.v,b.getInt32(size),pos,index});
+    auto raw=runtime("e_unpack",type(Long),{data,b.getInt32(size),pos,index});
     if(result==Bool) return convert({Long,raw},Bool);
     if(fp(result)) {
         auto bits=size==8?raw:b.CreateTrunc(raw,type(Int));
@@ -294,7 +305,7 @@ V Generator::dataType(V value) {
     require(value.t!=Void && value.t!=Array,"取运行时数据类型需要一个值或数组成员");
     if(value.t==Dynamic) {
         auto tag=runtime("e_value_kind",type(Int),{value.v});
-        Value *result=zero(Int);
+        Value *result=runtime("e_box_object_type",type(Int),{value.v});
         for(unsigned t=Byte;t<=Binary;++t)
             result=b.CreateSelect(b.CreateICmpEQ(tag,b.getInt32(t)),b.getInt32(basicId(typeName(T(t)))),result);
         return {Int,result};
@@ -518,6 +529,43 @@ V Generator::builtin(const Expr &call) {
         arity(1,1);
         auto v=convert(arg(0),Pointer);
         return {Bool,b.CreateIsNotNull(v.v)};
+    }
+    if(name=="取最后错误") {
+        arity(0,0);
+        return {Int,runtime("e_native_last_error",type(Int),{})};
+    }
+    auto localAddress=[&](int index) {
+        auto value=arg(index);
+        if(value.t==Dynamic) value=convert(value,Long);
+        require(value.t>=Byte && value.t<=Long,name+" 需要整数型或长整数型地址");
+        // Preserve bit 31 of original Win32 addresses, even on a 64-bit host.
+        return b.CreateZExtOrTrunc(value.v,type(Long));
+    };
+    if(name=="写到内存") {
+        arity(2,3);
+        auto data=args[0].kind==Expr::Array?binaryLiteral(args[0]):arg(0);
+        require(data.t!=Array || data.elem==Byte,"写到内存只支持基本类型或字节数组");
+        auto bytes=toBinary(data);
+        auto address=localAddress(1);
+        auto limit=exists(2)?convert(arg(2),Long).v:b.getInt64(-1);
+        Value *terminate=b.getInt32(data.t==Text);
+        if(data.t==Dynamic) {
+            auto tag=runtime("e_value_kind",type(Int),{data.v});
+            terminate=b.CreateZExt(b.CreateICmpEQ(tag,b.getInt32(Text)),type(Int));
+        }
+        runtime("e_pointer_write",type(Void),{bytes.v,address,limit,terminate});
+        return {};
+    }
+    if(name=="指针到字节集" || name=="指针到文本" || name=="指针到整数" ||
+       name=="指针到小数" || name=="指针到双精度小数") {
+        const int count=name=="指针到字节集"?2:1;
+        arity(count,count);
+        auto address=localAddress(0);
+        if(count==2) return managedCall("e_pointer_bytes",{address,convert(arg(1),Long).v},Binary);
+        if(name=="指针到文本") return managedCall("e_pointer_text",{address});
+        if(name=="指针到整数") return {Int,runtime("e_pointer_integer",type(Int),{address})};
+        if(name=="指针到小数") return {Float,runtime("e_pointer_float",type(Float),{address})};
+        return {Real,runtime("e_pointer_double",type(Real),{address})};
     }
     if(name=="取所有发音") {arity(1,1);return managedCall("e_pronunciations",{s(0)},Array,Text);}
     if(name=="取发音数目") {arity(1,1);return {Int,runtime("e_pronunciation_count",type(Int),{s(0)})};}
@@ -928,12 +976,17 @@ V Generator::builtin(const Expr &call) {
     if(name=="到文本") {arity(1,1);return toText(arg(0));}
     if(name=="到字节" || name=="到短整数" || name=="到数值" || name=="到整数" || name=="到长整数" || name=="到小数" || name=="到双精度小数") {
         arity(1,1);
-        V x=arg(0);
-        if(x.t==Text && name=="到长整数") return {Long,runtime("e_parse_long",type(Long),{x.v})};
+        V x=args[0].kind==Expr::Array?binaryLiteral(args[0]):arg(0);
+        auto target=name=="到字节"?Byte:name=="到短整数"?Short:name=="到整数"?Int:
+                    name=="到长整数"?Long:name=="到小数"?Float:Real;
+        if(x.t==Pointer && (target==Int || target==Long)) {
+            require(target==Long || buildTarget.bits()==32,"64 位子程序指针需要使用到长整数，以免截断地址");
+            return {target,b.CreatePtrToInt(x.v,type(target))};
+        }
+        if(x.t==Binary) return unpackScalar(x.v,target,b.getInt32(1),zero(Pointer));
+        if(x.t==Text && target==Long) return {Long,runtime("e_parse_long",type(Long),{x.v})};
         if(x.t==Text) x={Real,runtime("e_to_number",type(Real),{x.v})};
-        if(name=="到字节") return convert(x,Byte);
-        if(name=="到短整数") return convert(x,Short);
-        return convert(x,name=="到整数"?Int:name=="到长整数"?Long:name=="到小数"?Float:Real);
+        return convert(x,target);
     }
     static const QStringList maths{"取符号","取绝对值","取整","绝对取整","四舍五入","求次方","求平方根","求正弦","求余弦",
                                    "求正切","求反正切","求自然对数","求反对数"};
@@ -1035,6 +1088,11 @@ V Generator::builtin(const Expr &call) {
     if(name=="十六进制") {arity(1,1);return {Int,runtime("e_hex",type(Int),{s(0)})};}
     if(name=="数值到大写") {arity(1,2);return managedCall("e_upper_number",{real(0),n(1)});}
     if(name=="取现行时间") {arity(0,0);return {Date,runtime("e_now",type(Date))};}
+    if(name=="置现行时间") {
+        arity(1,1);
+        auto value=convert(arg(0),Date);
+        return convert({Int,runtime("e_set_now",type(Int),{value.v})},Bool);
+    }
     if(name=="指定时间") {
         arity(1,6);
         return {Date,runtime("e_date_make",type(Date),{n(0),n(1,1),n(2,1),n(3),n(4),n(5)})};

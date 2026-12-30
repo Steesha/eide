@@ -1,5 +1,10 @@
 #include "../rt.hpp"
 #include "dates.hpp"
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#else
+#include <sys/time.h>
+#endif
 
 using namespace e::rt;
 namespace {
@@ -94,6 +99,27 @@ double e_date(Object *s) {
 double e_now() {
     auto t=QDateTime::currentDateTime();
     return serial(t.date(),QTime(t.time().hour(),t.time().minute(),t.time().second()));
+}
+i32 e_set_now(double value) {
+    const auto dt=civil(value);
+    if(!dt.isValid()) return false;
+    const auto d=dt.date();
+    const auto t=dt.time();
+#ifdef Q_OS_WIN
+    if(d.year()<1601) return false;
+    SYSTEMTIME when{WORD(d.year()),WORD(d.month()),0,WORD(d.day()),
+                    WORD(t.hour()),WORD(t.minute()),WORD(t.second()),WORD(t.msec())};
+    return SetLocalTime(&when)!=0;
+#else
+    const QDateTime local(d,t,Qt::LocalTime);
+    if(!local.isValid()) return false;
+    const auto sec=local.toSecsSinceEpoch();
+    timeval when{};
+    when.tv_sec=decltype(when.tv_sec)(sec);
+    if(qint64(when.tv_sec)!=sec) return false;
+    when.tv_usec=t.msec()*1000;
+    return settimeofday(&when,nullptr)==0;
+#endif
 }
 double e_date_make(i32 year,i32 month,i32 day,i32 hour,i32 minute,i32 second) {
     QDate first(qBound(100,year,9999),qBound(1,month,12),1);

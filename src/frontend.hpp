@@ -16,6 +16,9 @@ struct V {
     T elem=Void;
     Str widget;
     Value *fontOwner=nullptr,*fontKey=nullptr;
+    // The destination of a direct string/binary load, used only when a
+    // legacy DLL writes into a by-value caller-owned buffer.
+    Value *bufferSlot=nullptr;
     bool classTemporary=false;
     V()=default;
     V(T t,Value *v,T elem=Void,Str kind={}):t(t),v(v),elem(elem),widget(std::move(kind)){}
@@ -49,6 +52,7 @@ struct Proc {
     T ret=Void,returnElement=Void;
     T owner=Void;
     int dispatch=-1;
+    bool libraryCommand=false;
     QVector<Parameter> params;
     QVector<Value*> instanceUses; // Global slots, class factories and calls in source order.
 };
@@ -175,6 +179,10 @@ struct Generator {
     QVector<Slot> globalInstances();
     Slot windowField(const Expr &x);
     Slot address(const Expr &x);
+    static bool referenceable(const Expr &x) {
+        return x.kind==Expr::Name || x.kind==Expr::Member || x.kind==Expr::Index;
+    }
+    Slot temporaryArgument(V value,SmallVectorImpl<Value*> &releases);
     V load(const Slot &a);
     void assign(const Slot &a,V x);
     void store(const Expr &dest,V x);
@@ -218,6 +226,7 @@ struct Generator {
     V arrayLiteral(const Expr &value,T elem=Void);
     V collectValues(const Expr &list,T element,const Str &name);
     V readBinary(const QVector<Expr> &args);
+    V unpackScalar(Value *data,T result,Value *pos,Value *index);
     V invoke(Proc &target,const QVector<Expr> &args,Value *object=nullptr);
     Proc *function(const Str &name);
     Control control(const Expr &x);

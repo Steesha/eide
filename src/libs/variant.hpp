@@ -7,7 +7,7 @@
 #include <optional>
 
 namespace e::rt {
-struct ComponentValue final: Object {
+struct ComponentValue: Object {
     QVariant value;
     // QDateTime rounds fractional days to milliseconds. Keep the original
     // number when a date passes through a source library and back unchanged.
@@ -15,7 +15,7 @@ struct ComponentValue final: Object {
     // A text slice may end in the middle of a multibyte character.
     QByteArray originalText;
     explicit ComponentValue(QVariant v):value(std::move(v)){}
-    ir::T kind() const {
+    virtual ir::T kind() const {
         switch(value.userType()) {
         case QMetaType::UChar:return ir::Byte;
         case QMetaType::Short:return ir::Short;

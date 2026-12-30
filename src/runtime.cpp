@@ -42,6 +42,9 @@
 #include "libs/dispatch.hpp"
 #include "libs/media.hpp"
 using namespace e::rt;
+#ifdef Q_OS_WIN
+namespace e::rt {QFunctionPointer bufferApi(QFunctionPointer api,const char *name);}
+#endif
 namespace {
 Object *copyObject(Object *o);
 Object *copyObject(Object *o) {
@@ -60,6 +63,22 @@ Object *copyObject(Object *o) {
     // Preserve the dynamic class when a derived object is copied through
     // a base variable or array. A copy owns its own fields and destructor.
     return new Record(*r,copyObject);
+}
+// User records and native objects do not have a QVariant representation.
+// Preserve the managed value and its exact type, never a caller's stack slot.
+struct BoxedObject final:ComponentValue {
+    Object *object;
+    e::ir::T type;
+    i32 typeId;
+    BoxedObject(Object *value,i32 tag,i32 id)
+        :ComponentValue({}),object(retain(value)),type(e::ir::T(tag)),typeId(id){}
+    ~BoxedObject() override {release(object);}
+    e::ir::T kind() const override {return type;}
+};
+Object *boxedObject(const ComponentValue *value,i32 tag,i32 id) {
+    auto box=dynamic_cast<const BoxedObject*>(value);
+    if(!box || box->type!=e::ir::T(tag) || box->typeId!=id) error("通用型中的对象类型不匹配");
+    return box->object;
 }
 QColor color(int value) {return QColor(value&255,(value>>8)&255,(value>>16)&255);}
 int colorValue(QColor c) {return c.red()+(c.green()<<8)+(c.blue()<<16);}
@@ -334,7 +353,7 @@ void e_start(i32 argc,char **argv) {
     for(int i=1;i<argc;++i) arguments.append(QString::fromLocal8Bit(argv[i]));
 }
 QFunctionPointer e_native_symbol(const char *library,const char *symbol) {
-    static QMap<QPair<QByteArray,QByteArray>,QFunctionPointer> resolved;
+    thread_local QMap<QPair<QByteArray,QByteArray>,QFunctionPointer> resolved;
     auto key=qMakePair(QByteArray(library),QByteArray(symbol));
     if(resolved.contains(key)) return resolved.value(key);
     auto filename=QString::fromUtf8(library);
@@ -342,6 +361,9 @@ QFunctionPointer e_native_symbol(const char *library,const char *symbol) {
     lib.setLoadHints(QLibrary::PreventUnloadHint);
     auto fn=lib.resolve(symbol);
     if(!fn) error("无法解析外部命令 "+filename+" · "+QString::fromUtf8(symbol)+"  "+lib.errorString());
+#ifdef Q_OS_WIN
+    fn=bufferApi(fn,symbol);
+#endif
     resolved.insert(key,fn);
     return fn;
 }
@@ -494,7 +516,7 @@ void *e_field(Record *r,i32 index) {
     return &r->fields[index];
 }
 void *e_virtual(Record *r,i32 index) {
-    if(!r || index<0 || index>=r->methods) error("无效的对象方法");
+    if(!r || index<0 || index>=r->methods || !r->vtable[index]) error("无效的对象方法");
     return r->vtable[index];
 }
 void e_release(Object *o) {release(o);}
@@ -1430,6 +1452,23 @@ void e_append_values(Array *dest,const void *slot,i32 tag) {
 i32 e_value_kind(const ComponentValue *value) {
     return value?value->kind():e::ir::Void;
 }
+ComponentValue *e_box_object(Object *object,i32 type,i32 id) {
+    return new BoxedObject(object,type,id);
+}
+i32 e_box_object_type(const ComponentValue *value) {
+    auto box=dynamic_cast<const BoxedObject*>(value);
+    return box?box->typeId:0;
+}
+Object *e_unbox_object(const ComponentValue *value,i32 type,i32 id) {
+    return retain(boxedObject(value,type,id));
+}
+void e_object_writeback(const ComponentValue *value,Object **slot,i32 type,i32 id) {
+    auto next=boxedObject(value,type,id);
+    if(*slot==next) return;
+    auto copy=copyObject(next);
+    release(*slot);
+    *slot=copy;
+}
 ComponentValue *e_box_record(const Record *record,const char *layout) {
     if(!record || record->fields.size()!=std::strlen(layout)) error("组件参数的记录格式不匹配");
     QVariantList fields;
@@ -1445,6 +1484,7 @@ void e_unbox_record(const ComponentValue *value,Record *record,const char *layou
         if(!writeValue(&record->fields[size_t(i)],layout[i],fields.at(i))) error("组件返回的记录字段类型不符");
 }
 void e_unbox(const ComponentValue *value,void *slot,i32 type) {
+    if(value && value->kind()>=e::ir::Native) error("通用型中的对象不能转换为基本类型");
     if(value && type==e::ir::Text && !value->originalText.isNull()) {
         auto old=loadValue<Object*>(slot);
         storeValue(slot,fromAnsi(value->originalText));

@@ -62,6 +62,9 @@ struct Project {
     // Populated only by the module linker. A path supplied in an .eproj
     // must never opt a local source file out of compiler diagnostics.
     QSet<Str> linkedSources;
+    // Explicitly selected share paths for this open document only. A path
+    // from a project file cannot authorize its own network lookup.
+    QSet<Str> selectedShareFiles;
 
     void add(const Str &kind, const Str &file, const Bytes &data);
     Str uniquePath(const Str &dir, const Str &stem, const Str &ext) const;

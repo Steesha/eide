@@ -2759,6 +2759,194 @@ void testAdjacentLibrary() {
         test(encodeLegacy(loaded,{})==raw,"无支持库目录时仍可从记录还原使用的接口 "+ext);
     }
 }
+void testReferenceValues() {
+    auto dates=console("调试输出 ([100年1月1日], [2024年2月29日8时], 到时间 (“1970.01.01 08:00:00”))\n返回 (0)");
+    auto dateBytes=encodeLegacy(dates,{});
+    auto dateRound=decodeLegacy(dateBytes,{});
+    test(encodeLegacy(dateRound,{})==dateBytes &&
+         run(dateRound)=="100年1月1日 2024年2月29日8时 1970年1月1日8时\n","原格式和 LLVM 日期解析一致");
+    auto call=console(R"ecc(.局部变量 数字, 整数型
+.局部变量 原文, 文本型
+.局部变量 原数据, 字节集
+数字 ＝ 4
+原文 ＝ “原文”
+原数据 ＝ {1, 2}
+修改 (数字 ＋ 1, 原文 ＋ “甲”, {7, 8}, 真)
+调试输出 (数字, 原文, 原数据 [1])
+修改 (数字, 原文, 原数据, 3.5)
+调试输出 (数字, 原文, 原数据 [1])
+返回 (0)
+.子程序 修改
+.参数 数, 整数型, 参考
+.参数 文, 文本型, 参考
+.参数 数据, 字节集, 参考
+.参数 类型值, 通用型, 参考
+调试输出 (数, 文, 数据 [1], 到文本 (类型值))
+数 ＝ 12
+文 ＝ “结果”
+数据 ＝ {9}
+类型值 ＝ 8)ecc");
+    const auto values=run(call);
+    test(values=="5 原文甲 7 真\n4 原文 1\n4 原文 1 3.5\n12 结果 9\n","表达式引用临时槽与原变量写回 "+values);
+    auto objects=console(R"ecc(.局部变量 行, 清单项
+.局部变量 变体, 变体型
+行.名称 ＝ “甲”
+变体.赋值 (15)
+检查 (行, 取运行时数据类型 (行))
+检查 (变体, 取运行时数据类型 (变体))
+更新 (行, 行)
+更新变体 (变体)
+调试输出 (行.名称, 变体.取数值 ())
+返回 (0)
+.子程序 检查
+.参数 值, 通用型
+.参数 类型号, 整数型
+调试输出 (类型号 ＝ 取运行时数据类型 (值))
+.子程序 更新
+.参数 甲, 通用型, 参考
+.参数 乙, 通用型, 参考
+.局部变量 项, 清单项
+项 ＝ 甲
+项.名称 ＝ 项.名称 ＋ “乙”
+甲 ＝ 项
+项 ＝ 乙
+调试输出 (项.名称)
+.子程序 更新变体
+.参数 值, 通用型, 参考
+.局部变量 项, 变体型
+项 ＝ 值
+项.赋值 (项.取数值 () ＋ 2)
+值 ＝ 项)ecc");
+    objects.add("源码","记录.ecc",".数据类型 清单项\n.成员 名称, 文本型\n");
+    test(run(objects)=="真\n真\n甲乙\n甲乙 17\n","通用型结构和变体参数应保留真实类型、别名及所有权");
+    objects.files[objects.paths("源码").first()].replace("更新变体 (变体)","更新变体 (行)");
+    test(run(objects,{},1).contains("对象类型不匹配"),"不能将通用型中的结构误作变体使用");
+    auto chain=console(R"ecc(.局部变量 工厂, 工厂类
+调试输出 (工厂.产生 ().读值 (), 新对象 ().读值 ())
+返回 (0)
+.子程序 新对象, 实例类
+.局部变量 项, 实例类
+返回 (项)
+.类 工厂类
+.子程序 产生, 实例类, 公开
+返回 (新对象 ())
+.类 实例类
+.子程序 读值, 整数型, 公开
+返回 (42))ecc");
+    auto bytes=encodeLegacy(chain,{});
+    auto round=decodeLegacy(bytes,{});
+    test(bytes.contains(QByteArray::fromHex("38feff00053a")) &&
+         !round.files[round.paths("源码").first()].contains("_符号_0500fffe") &&
+         encodeLegacy(round,{})==bytes && run(round)=="42 42\n","以调用结果为接收者的原格式编码、解码、运行");
+    chain.files[chain.paths("源码").first()].replace("工厂.产生 ().读值 ()","_符号_0500fffe[工厂.产生 ()].读值 ()");
+    test(run(chain)=="42 42\n" && encodeLegacy(chain,{})==bytes,"旧版导出工程的调用结果占位符");
+    QTemporaryDir temp;
+    auto mod=Project::createModule("工厂");
+    auto source=chain.files[chain.paths("源码").first()];
+    source.replace(".子程序 _启动子程序, 整数型",".子程序 使用工厂, 整数型, 公开");
+    mod.files[mod.paths("源码").first()]=source;
+    auto file=temp.filePath("工厂/工厂.eproj");
+    mod.write(file);
+    auto entry=console("返回 (使用工厂 ())");
+    Dependencies::addModule(entry,file,true);
+    test(run(entry)=="42 42\n","引用旧源码工程时保留调用接收者标记");
+    auto narrow=console(R"ecc(.局部变量 数, 整数型
+数 ＝ 65536
+写低位 (数, 数)
+调试输出 (数)
+返回 (0)
+.子程序 写低位
+.参数 低字节, 字节型, 参考
+.参数 低两字节, 短整数型, 参考
+低两字节 ＝ 256
+低字节 ＝ 7)ecc");
+    test(run(narrow)=="65799\n","较窄的参考整数在原位写入，保留高位和别名");
+    auto cb=console("返回 (到整数 (&回调) ≠ 0)\n.子程序 回调");
+    test(compile(cb,Output::Object,false,MacroTarget::parse("win32")).left(2).toHex()=="4c01","Win32 子程序指针转换");
+    reject([&]{compile(cb,Output::Check,false,MacroTarget::parse("win64"));},"截断");
+}
+void testPointerValues() {
+    auto p=console(R"ecc(.局部变量 地址, 长整数型
+.局部变量 数据, 字节集
+地址 ＝ 取测试数据 ()
+数据 ＝ 指针到字节集 (地址, 8)
+调试输出 (指针到文本 (地址), 数据 ＝ {214, 208, 206, 196, 0, 255, 0, 128})
+调试输出 (指针到整数 (地址 ＋ 8), 指针到小数 (地址 ＋ 12), 指针到双精度小数 (地址 ＋ 16))
+调试输出 (取字节集数据 (指针到字节集 (地址 ＋ 8, 4), #整数型, ), 指针到文本 (地址 ＋ 4) ＝ “”)
+数据 [1] ＝ 0
+调试输出 (krnln.指针到字节集 (地址, 2) ＝ {214, 208}, 到字节集 (指针到文本 (地址)) ＝ {214, 208, 206, 196})
+调试输出 (指针到整数 (0), 指针到文本 (0) ＝ “”, 取字节集长度 (指针到字节集 (0, 32)))
+调试输出 (取字节集长度 (指针到字节集 (地址, -1)), 取字节集长度 (指针到字节集 (地址, 0)), 取字节集长度 (指针到字节集 (地址, 4294967297)))
+调试输出 (指针到整数 (1), 取字节集长度 (指针到字节集 (1, 4)))
+返回 (0))ecc");
+    const Str fixture=".外部命令 取测试数据, 长整数型, %1, “pointer_sample”, %2\n";
+    p.add("源码","测试数据.ecc",fixture.arg(quote(ECC_FOREIGN_FIXTURE),hostPlatform()).toUtf8());
+    auto actual=run(p);
+    test(actual=="中文 真\n-1234567 1.25 -2.75\n-1234567 真\n真 真\n0 真 0\n0 0 0\n0 0\n",
+         "本进程缓冲区取值、未对齐数值、带零字节和地址边界 "+actual);
+    p.files["测试数据.ecc"]=fixture.arg("“fixture.dll”","Windows").toUtf8();
+    test(compile(p,Output::Object,false,MacroTarget::parse("win32")).left(2).toHex()=="4c01","指针命令生成 x86 对象");
+    auto address=console("调试输出 (指针到整数 (-1))\n返回 (0)");
+    test(compile(address,Output::IR,false,MacroTarget::parse("win32")).contains("e_pointer_integer(i64 4294967295)"),
+         "高位为 1 的 32 位地址按原始位模式传入运行库");
+    reject([&]{compile(console("指针到字节集 (0)"),Output::Check);},"参数数量");
+    reject([&]{compile(console("指针到文本 (“零”)"),Output::Check);},"地址");
+    reject([&]{compile(console("指针到字节集 (0, )"),Output::Check);},"缺少第 2 个参数");
+    auto packed=console(R"ecc(调试输出 (到字节 ({255, 0}), 到短整数 ({254, 255}), 到整数 ({0, 0, 0, 128}))
+调试输出 (到长整数 (到字节集 (4294967298)), 到小数 ({0, 0, 160, 63}), 到双精度小数 (到字节集 (-2.75)))
+调试输出 (到整数 (到短整数 (取字节集中间 ({0, 24, 0, 0}, 2, 2))), 到整数 ({}))
+返回 (0))ecc");
+    test(run(packed)=="255 -2 -2147483648\n4294967298 1.25 -2.75\n24 0\n","字节集按目标宽度转换为整数和浮点数");
+    auto boxed=console(R"ecc(调试输出 (转换 (到字节 (255)) ＝ {255}, 转换 (到短整数 (-2)) ＝ {254, 255}, 转换 (1234567) ＝ 到字节集 (1234567))
+调试输出 (转换 (4294967298) ＝ 到字节集 (4294967298), 转换 (到小数 (-2.5)) ＝ 到字节集 (到小数 (-2.5)), 转换 (3.125) ＝ 到字节集 (3.125))
+调试输出 (转换 (真) ＝ {1, 0, 0, 0}, 转换 ([2024年2月29日]) ＝ 到字节集 ([2024年2月29日]))
+调试输出 (转换 (“中文”) ＝ {214, 208, 206, 196}, 转换 (取文本左边 (“中”, 1)) ＝ {214}, 转换 (到字节集 (42)) ＝ {42, 0, 0, 0})
+返回 (0)
+.子程序 转换, 字节集
+.参数 值, 通用型
+返回 (到字节集 (值)))ecc");
+    test(run(boxed)=="真 真 真\n真 真 真\n真 真\n真 真 真\n","通用型保留数值的原始宽度和文本的原始字节");
+    auto writable=console(R"ecc(.局部变量 字节, 字节型, , "5"
+.局部变量 数据, 字节集
+.局部变量 文字, 文本型
+数据 ＝ {9, 9, 9, 9, 9, 9}
+文字 ＝ “12345678”
+写到内存 ({1, 0, 2, 3, 4, 5}, 数组起点 (字节) ＋ 1)
+写到内存 (字节, 数据起点 (数据), 4)
+写到内存 (“abc”, 文本起点 (文字), )
+调试输出 (到字节集 (字节) ＝ {0, 1, 0, 2, 3}, 数据 ＝ {0, 1, 0, 2, 9, 9}, 文字)
+调试输出 (指针到字节集 (数据起点 ({0, 255, 1}), 3) ＝ {0, 255, 1}, 指针到文本 (文本起点 (“a” ＋ “b”)))
+回写错误 (文字, 543)
+调试输出 (文字, 取最后错误 (), krnln.取最后错误 ())
+回写错误 (文字, 0)
+调试输出 (取最后错误 ())
+返回 (0))ecc");
+    const Str pointers=R"ecc(.外部命令 数组起点, 长整数型, %1, “buffer_start”, %2
+.参数 数据, 字节型, 数组
+.外部命令 数据起点, 长整数型, %1, “buffer_start”, %2
+.参数 数据, 字节集, 参考
+.外部命令 文本起点, 长整数型, %1, “buffer_start”, %2
+.参数 数据, 文本型, 参考
+.外部命令 回写错误, , %1, “set_buffer_error”, %2
+.参数 数据, 文本型, 参考
+.参数 错误码, 整数型
+)ecc";
+    writable.add("源码","缓冲.ecc",pointers.arg(quote(ECC_FOREIGN_FIXTURE),hostPlatform()).toUtf8());
+    test(run(writable)=="真 真 abc\n真 ab\nok 543 543\n0\n","缓冲区按实际长度截断并保留外部命令回写前的错误码");
+    auto invalid=writable;
+    invalid.files[invalid.paths("源码").first()].replace("写到内存 (字节, 数据起点 (数据), 4)","写到内存 (字节, 数据起点 ({1, 2, 3}), 4)");
+    test(run(invalid,{},1).contains("有效缓冲区"),"禁止向字节集常量的临时地址写入");
+    writable.files[writable.paths("源码").first()]=R"ecc(.版本 2
+.程序集 测试
+.子程序 _启动子程序, 整数型
+.局部变量 数据, 字节集
+.局部变量 地址, 长整数型
+数据 ＝ {1, 2}
+地址 ＝ 数据起点 (数据)
+写到内存 (42, 地址)
+返回 (0))ecc";
+    test(run(writable,{},1).contains("有效缓冲区"),"不接受已经释放的外部参数缓冲区");
+}
 void testForeignLayout() {
     auto p=console(R"ecc(.局部变量 项目, 外部记录
 .局部变量 偏移, 坐标记录, , "2"
@@ -2815,8 +3003,34 @@ void testForeignLayout() {
          "外部命令的嵌套记录、数组、别名、逻辑型和文本缓冲区写回 "+Str::fromLatin1(actual.toUtf8().toHex()));
     p.files["布局.ecc"]=layout.arg("“测试.dll”","Windows").toUtf8();
     test(compile(p,Output::Object,false,MacroTarget::legacy()).left(2).toHex()=="4c01","Win32 目标结构布局");
-    p.files["布局.ecc"].replace(".成员 权重, 双精度小数型",".成员 权重, 双精度小数型, 参考");
+    p.files["布局.ecc"].replace(".成员 标签, 文本型",".成员 标签, 文本型, 参考");
     reject([&]{compile(p,Output::Check,false,MacroTarget::legacy());},"参考成员");
+    auto refs=console(R"ecc(.局部变量 首项, 传址记录
+.局部变量 次项, 传址记录
+首项.标签 ＝ 7
+首项.整数 ＝ -9
+首项.数值 ＝ 1.25
+首项.逻辑 ＝ 真
+首项.可空值 ＝ 10
+首项.尾部 ＝ 300
+调试输出 (修改记录 (首项, 次项, 3 ＋ 2))
+调试输出 (首项.整数, 首项.数值, 首项.逻辑, 首项.可空值, 次项.整数, 首项.尾部)
+返回 (0))ecc");
+    const Str spec=R"ecc(.数据类型 传址记录
+.成员 标签, 短整数型
+.成员 整数, 整数型, 参考
+.成员 数值, 双精度小数型, 参考
+.成员 逻辑, 逻辑型, 参考
+.成员 可空值, 短整数型, 参考
+.成员 尾部, 整数型
+.外部命令 修改记录, 整数型, %1, “update_references”, %2
+.参数 首项, 传址记录, 参考
+.参数 次项, 传址记录, 参考
+.参数 常量, 整数型, 参考
+)ecc";
+    refs.add("源码","传址.ecc",spec.arg(quote(ECC_FOREIGN_FIXTURE),hostPlatform()).toUtf8());
+    auto updated=run(refs);
+    test(updated=="1\n42 -1.75 真 0 -7 300\n","参考成员的目标布局、读写、置空和指针替换 "+updated);
 }
 void testSourceModules() {
     QTemporaryDir temp;
@@ -2898,16 +3112,45 @@ void testSourceModules() {
 调试输出 (“构造”)
 .子程序 增加, 整数型, 公开
 返回 (基数 () ＋ 3)
+.子程序 无关方法, 整数型, 公开
+返回 (另一个功能 ())
 .子程序 _销毁
 调试输出 (“销毁”)
+.类 算式, , 公开
+.子程序 计算, 整数型, 公开
+返回 (取数 () ＋ 1)
+.子程序 取数, 整数型, 公开
+返回 (另一个功能 ())
+.类 常数, 算式, 公开
+.子程序 取数, 整数型, 公开 重写
+返回 (内部取数 ())
+.子程序 内部取数, 整数型
+返回 (41)
 )ecc";
     library.write(base,true);
     auto client=console(".局部变量 数, 计算器\n调试输出 (数.增加 ())\n返回 (0)");
     Dependencies::addModule(client,base);
     test(run(client)=="底\n构造\n13\n销毁\n","模块只编入真实使用的类，包括虚方法、初始化和析构");
+    auto derived=console(R"ecc(.局部变量 值, 常数
+调试输出 (值.计算 ())
+返回 (0))ecc");
+    Dependencies::addModule(derived,base);
+    test(run(derived)=="底\n42\n","基类调用应链接派生类覆盖及其私有方法，不实例化没有用到的基类");
+    auto dead=console(R"ecc(.局部变量 值, 计算器
+.如果真 (假)
+    调试输出 (值.无关方法 ())
+.如果真结束
+调试输出 (值.增加 ())
+返回 (0))ecc");
+    Dependencies::addModule(dead,base);
+    test(run(dead)=="底\n构造\n13\n销毁\n","常量假分支不保留模块的虚方法");
+    auto useMethod=console(".局部变量 值, 计算器\n返回 (值.无关方法 ())");
+    Dependencies::addModule(useMethod,base);
+    reject([&]{compile(useMethod,Output::Check);},"_启动子程序 → 无关方法 → 另一个功能");
     auto bad=console("返回 (另一个功能 ())");
     Dependencies::addModule(bad,base);
     reject([&]{compile(bad,Output::Check);},"尚未支持的功能");
+    reject([&]{compile(bad,Output::Check);},"_启动子程序 → 另一个功能");
     reject([&]{compile(library,Output::Check);},"尚未支持的功能");
 }
 void testDependencies() {
@@ -3355,7 +3598,7 @@ int main(int argc,char **argv) {
     try {
         testEnglishNames();testWizardSdk();testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();testModuleInterfaces();testNewModuleExports();testSourceModules();logOut<<Str("工程读写与校验通过")<<Qt::endl;
-        testMacros();testForeignLayout();testArchitectureGuards();testInheritedNames();testLongIntegers();testArrayOperations();testCorePrimitives();testCompileTimeValues();testCode();testTypes();testBuildTypes();testPackageConstants();logOut<<Str("原生编译与运行通过")<<Qt::endl;
+        testMacros();testReferenceValues();testPointerValues();testForeignLayout();testArchitectureGuards();testInheritedNames();testLongIntegers();testArrayOperations();testCorePrimitives();testCompileTimeValues();testCode();testTypes();testBuildTypes();testPackageConstants();logOut<<Str("原生编译与运行通过")<<Qt::endl;
         testEditBoxes();testPreferences();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testAdjacentLibrary();testDependencies();testLegacyLocations();testVariableExtensions();testResourceExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;

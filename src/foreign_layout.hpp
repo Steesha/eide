@@ -6,6 +6,8 @@ namespace e::abi {
 // Children of a record have byte offsets. An array has one element layout,
 // with Count == 0 only for a variable-size array passed as a parameter.
 enum Word {Kind, Size, Offset, Count, Span, Header};
-enum Form : std::uint32_t {Scalar, Boolean, Record, Array, AnsiText, Utf8Text, Bytes};
+// A reference occupies a target pointer; its single child describes the
+// scalar in separately owned storage, including Win32's four-byte BOOL.
+enum Form : std::uint32_t {Scalar, Boolean, Record, Array, AnsiText, Utf8Text, Bytes, Reference};
 inline constexpr std::uint32_t maxBytes=256u*1024u*1024u;
 } // namespace e::abi

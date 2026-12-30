@@ -507,9 +507,23 @@ if(BUILD_TESTING)
     endif()
   endforeach()
   set_tests_properties(ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+  set(ECC_JINGYI_MODULE "" CACHE FILEPATH "Optional Win32 source module project used by the JingYi integration test")
+  if(ECC_JINGYI_MODULE)
+    if(NOT EXISTS "${ECC_JINGYI_MODULE}")
+      message(FATAL_ERROR "Missing ECC_JINGYI_MODULE: ${ECC_JINGYI_MODULE}")
+    endif()
+    set(jingyi_args "${CMAKE_CURRENT_SOURCE_DIR}/tests/jingyi_native.ecc"
+        --target win32 --module "${ECC_JINGYI_MODULE}")
+    add_test(NAME jingyi_check COMMAND ecc check ${jingyi_args})
+    if(WIN32)
+      add_test(NAME jingyi_win32 COMMAND ecc run ${jingyi_args})
+      set_tests_properties(jingyi_win32 PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+          PASS_REGULAR_EXPRESSION "精易源码自检 [1-9][0-9]* 失败 0")
+    endif()
+  endif()
   if(WIN32 AND MSVC AND TARGET Qt5::QOffscreenIntegrationPlugin)
     add_test(NAME windows_install COMMAND "${CMAKE_COMMAND}"
-        "-DBUILD=${CMAKE_BINARY_DIR}" "-DCONFIG=$<CONFIG>"
+        "-DBUILD=${CMAKE_BINARY_DIR}" "-DCONFIG=$<CONFIG>" "-DPOINTER_SIZE=${CMAKE_SIZEOF_VOID_P}"
         "-DUI_TEST=$<TARGET_FILE:e_ui_tests>" "-DQT_TEST=$<TARGET_FILE:Qt5::Test>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_install.cmake")
     set_tests_properties(windows_install PROPERTIES TIMEOUT 150)
