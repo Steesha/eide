@@ -271,6 +271,8 @@ Str sharedHandler(const Str &name,int op) {
         if((op>=30 && op<=34) || (op>=50 && op<=52)) return "e_calendar_cmd";
     } else if(name=="EChartBar") {
         if(op<=2) return "libs/chart.cpp::chartCommand";
+    } else if(name=="EVectorAFrame") {
+        if(op>=34 && op<=39) return "libs/vectorframe.cpp::VectorFrame::command";
     } else if(name=="iext2") {
         if(op==33 || op==34) return "libs/animation.cpp::animationCommand";
         if(op>=110 && op<=114) return "libs/drawing.cpp::Drawing::paint";
@@ -324,7 +326,9 @@ NativeDefinition nativeDefinition(const Library &lib,int ordinal) {
         };
         symbol=handlers.value(ordinal);
     }
-    if(core && symbol.isEmpty()) {
+    // A method such as 变体型.赋值 can have the same name as a global
+    // compiler builtin. Only unqualified commands use the source name index.
+    if(core && symbol.isEmpty() && port.group.value(ordinal)>=0) {
         const auto direct=sources().symbols.value("krnln."+port.commands.value(ordinal));
         if(!direct.file.isEmpty()) return direct;
     }

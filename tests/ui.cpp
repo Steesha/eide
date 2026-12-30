@@ -1246,7 +1246,7 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               nativeDefinitionMatches(link.file,files.value(link.file),helper.symbol,helper.line),
               "多行参数的辅助函数定位首行");
         for(auto name:{"iext","iext2","iext3","iext5","script","CnCalendar","EChartBar",
-                       "eGrid","jedi","vclbase","CodeStyleEdit"}) {
+                       "eGrid","jedi","vclbase","CodeStyleEdit","EVectorAFrame"}) {
             auto lib=nativeLibrary(name);
             for(auto methods:lib.members) for(int op:methods)
                 if(!lib.commands.value(op).isEmpty() && lib.commands.value(op)!="???" &&
@@ -1256,7 +1256,10 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         auto core=Library::load({},"krnln");
         for(int op=0;op<=13;++op)
             check(verify(core,op).file.endsWith("/flow.cpp"),"控制语句应定位到 LLVM 控制流实现");
-        for(int op:{22,26,84,97,123,126,178,184,195})
+        for(int op:{611,615,618})
+            check(!nativeDefinition(core,op).file.endsWith("/expressions.cpp"),"变体型方法不可跳到同名全局命令");
+        for(int op:{22,26,84,97,123,126,178,184,195,572,638,639,640,641,667,668,670,671,
+                    676,677,679,680,681,682,683,684,685,686,687})
             check(verify(core,op).file.endsWith("/expressions.cpp"),"共享命令表应定位到真实的编译分支");
         check(verify(core,241).line==verify(core,259).line &&
               verify(core,241).line==verify(core,271).line,"组合框、列表框和选择列表框共用相同操作");
