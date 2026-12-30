@@ -405,7 +405,7 @@ struct CursorScope {
     bool known=false;
 #endif
     explicit CursorScope(Terminal &terminal):device(terminal){}
-    bool start(int x,int hasX,int y,int hasY,bool save) {
+    bool start(int x,int y,bool position,bool save) {
         if(!device.interactive) return true;
         if(save) {
 #ifdef Q_OS_WIN
@@ -417,7 +417,7 @@ struct CursorScope {
 #endif
             saved=true;
         }
-        return !hasX || !hasY || device.move({x,y});
+        return !position || device.move({x,y});
     }
     ~CursorScope() {
         if(!saved) return;
@@ -440,11 +440,11 @@ int fill(Terminal &device,QPoint at,int count,const QString &glyph,int bg) {
 extern "C" {
 Object *e_terminal_new() {return new Console;}
 void e_terminal_clear(Console *c) {c->device->clear();}
-Object *e_terminal_input(Console *c,i32 x,i32 hasX,i32 y,i32 hasY,i32 save,i32 echo,
+Object *e_terminal_input(Console *c,i32 x,i32 y,i32 position,i32 save,i32 echo,
                          Object *mask,i32 hasMask,i32 line,i32 limit) {
     auto &device=*c->device;
     CursorScope cursor(device);
-    if((line && limit<=0) || !cursor.start(x,hasX,y,hasY,save) || !device.input.begin()) return text("");
+    if((line && limit<=0) || !cursor.start(x,y,position,save) || !device.input.begin()) return text("");
     ReadScope guard{device.input};
     bool reflect=echo && device.input.interactive && device.interactive;
     auto replacement=str(mask);
@@ -469,10 +469,10 @@ Object *e_terminal_input(Console *c,i32 x,i32 hasX,i32 y,i32 hasY,i32 save,i32 e
     } while(line && limit>0);
     return text(result);
 }
-i32 e_terminal_output(Console *c,i32 x,i32 hasX,i32 y,i32 hasY,i32 save,i32 fg,i32 bg,Object *data) {
+i32 e_terminal_output(Console *c,i32 x,i32 y,i32 position,i32 save,i32 fg,i32 bg,Object *data) {
     if(!validColor(fg) || !validColor(bg)) return 0;
     CursorScope cursor(*c->device);
-    return cursor.start(x,hasX,y,hasY,save) && c->device->write(str(data),fg,bg);
+    return cursor.start(x,y,position,save) && c->device->write(str(data),fg,bg);
 }
 i32 e_terminal_move(Console *c,i32 x,i32 y) {return c->device->move({x,y});}
 i32 e_terminal_cursor(Console *c,i32 *x,i32 *y) {
@@ -485,8 +485,7 @@ void e_terminal_size(Console *c,i32 *width,i32 *height) {
     auto size=c->device->size();
     *width=size.width();*height=size.height();
 }
-i32 e_terminal_show(Console *c) {return c->device->visible(true);}
-i32 e_terminal_hide(Console *c) {return c->device->visible(false);}
+i32 e_terminal_visible(Console *c,i32 show) {return c->device->visible(show!=0);}
 i32 e_terminal_background(Console *c,i32 x,i32 y,i32 bg,i32 count) {
     return validColor(bg)?fill(*c->device,{x,y},count,{},bg):-1;
 }

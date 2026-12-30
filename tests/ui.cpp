@@ -1634,6 +1634,21 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "可继续查看矩阵的维度检查");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && caller->currentWord()=="矩阵转置" && !w.modified,"从矩阵操作返回原调用");
+        saveFile(app,".版本 2\n.支持库 console\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 屏, 控制台对象\n屏.输出 (, , , , , “示例”)\n返回 (0)\n");
+        w.open(app,false);
+        caller=w.editor();
+        locate(6,"输出");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("console/控制台.ecc") && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 控制台对象_输出,"),
+              "控制台输出可查看默认颜色和坐标规则");
+        librarySource=w.editor()->source();
+        locate(lineOf("返回 (平台终端写出"),"平台终端写出");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("/console.cpp") && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().contains("e_terminal_output("),
+              "从控制台源库定位到终端写入");
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        check(w.editor()==caller && !w.modified,"从终端写入返回调用位置");
         saveFile(app,".版本 2\n.支持库 iext3\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      ".局部变量 菜, 卷帘式菜单\n.局部变量 页, 高级选择夹\n"
                      "菜.加入菜单 (“文件”)\n页.加入子夹 (“编辑”)\n返回 (0)\n");

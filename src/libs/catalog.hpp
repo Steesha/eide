@@ -77,7 +77,7 @@ void addCalculationPlatform(Catalog &c);
 Library commobjLibrary();
 Library bitmapLibrary();
 void addZipPlatform(Catalog &c);
-Library consoleLibrary();
+void addConsolePlatform(Catalog &c);
 void addImageConvertPlatform(Catalog &c);
 Library platformLibrary();
 Library edbLibrary();
