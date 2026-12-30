@@ -38,6 +38,9 @@ void saveFile(const Str &path, const Bytes &bytes);
 Str utf8(const Bytes &bytes);
 Json json(const Bytes &bytes);
 Bytes dump(const Json &j);
+// Only .eproj files use the compact legacy declaration tables.
+Json readProjectIndex(const Bytes &bytes);
+Bytes projectText(const Json &index);
 Str safeName(const Str &s);
 Str hex(Id v);
 Str quote(Str s);

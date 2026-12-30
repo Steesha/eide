@@ -154,7 +154,7 @@ void Project::validate() const {
 }
 Project Project::read(const Str &path) {
     Project p;
-    p.index = json(readFile(path));
+    p.index = readProjectIndex(readFile(path));
     auto root = QFileInfo(path).absolutePath();
     p.root=root;
     p.entryPath=QFileInfo(path).absoluteFilePath();
@@ -177,6 +177,7 @@ void Project::write(const Str &path, bool overwrite) const {
     auto root = info.absolutePath();
     require(info.suffix().compare("eproj", Qt::CaseInsensitive)==0, "需要 .eproj 工程路径");
     require(overwrite || !info.exists(), "工程已存在 " + path);
+    const auto content=projectText(index);
     for (auto it = files.cbegin(); it != files.cend(); ++it) {
         auto target = member(root, it.key());
         require(target.compare(info.absoluteFilePath(), Qt::CaseInsensitive)!=0, "工程文件与成员冲突");
@@ -189,7 +190,6 @@ void Project::write(const Str &path, bool overwrite) const {
         if (overwrite && QFileInfo::exists(target) && readFile(target)==it.value()) continue;
         saveFile(target, it.value());
     }
-    auto content=dump(index);
     if(!overwrite || !info.exists() || readFile(path)!=content) saveFile(path,content);
 }
 Str Project::writeCMake(const Str &path) const {

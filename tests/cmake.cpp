@@ -236,7 +236,15 @@ void integration(const QStringList &args) {
     run(ecc,{"export",withModule,legacy});
     auto imported=root+"/新目录/转换.eproj";
     run(ecc,{"import",legacy,imported});
-    auto ref=Project::read(imported).index.value("模块").toArray().first().toObject();
+    const auto compact=readFile(imported);
+    auto importedIndex=Project::read(imported).index;
+    auto ref=importedIndex.value("模块").toArray().first().toObject();
+    saveFile(imported,dump(importedIndex));
+    run(ecc,{"compact",imported});
+    require(readFile(imported)==compact && json(compact)["版本"]==2,"旧工程精简结果与新导入一致");
+    run(ecc,{"compact",imported});
+    require(readFile(imported)==compact,"重复精简不能改变工程内容");
+    run(ecc,{"compact",legacy},false);
     require(QFileInfo(QFileInfo(imported).dir(),ref["路径"].toString())==QFileInfo(original),
             "跨目录导入工程后应可找到原来的易模块");
     run(ecc,{"export",imported,root+"/还原.e"});

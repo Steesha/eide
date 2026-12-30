@@ -138,7 +138,7 @@ void Template::apply(const QVector<Operation> &edits) {
     checkSize();
     for(auto it=code.cbegin();it!=code.cend();++it) project.files[it.key()]=it.value().join('\n').toUtf8();
     for(auto it=forms.cbegin();it!=forms.cend();++it) project.files[it.key()]=dump(it.value());
-    qint64 total=dump(project.index).size();
+    qint64 total=projectText(project.index).size();
     for(const auto &data:project.files) total+=data.size();
     require(total<=maxInput,"生成的工程超过 64 MiB");
 }

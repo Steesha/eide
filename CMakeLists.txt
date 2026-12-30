@@ -81,7 +81,7 @@ else()
 endif()
 
 add_library(eproject STATIC
-    src/project.cpp src/gb.cpp src/libs/iext_rows.cpp src/dependencies.cpp src/lexer.cpp
+    src/project.cpp src/project_format.cpp src/gb.cpp src/libs/iext_rows.cpp src/dependencies.cpp src/lexer.cpp
     src/preprocessor.cpp src/syntax.cpp src/library.cpp src/wrappers.cpp src/corelib.cpp
     src/libs/pinyin.cpp src/libs/catalog.cpp src/libs/widgets.cpp src/legacy.cpp src/module_io.cpp
     src/module_interface.cpp src/forms.cpp src/iext_forms.cpp src/bytecode.cpp

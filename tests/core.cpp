@@ -113,7 +113,86 @@ void testLexer() {
     auto partial=Lexer("“漏引号\n.子程序 后续").all();
     test(partial[0].kind==K::Invalid && partial[2].kind==K::Directive,"词法错误可恢复");
 }
+void testProjectFormat() {
+    auto p=Project::create("列式工程",false);
+    test(projectText(p.index)==dump(p.index),"纯源码工程保留原有格式");
+    const Json arg{{"编号",1157697601},{"名称","hwnd"},{"标志",0},{"数组",""}};
+    auto extra=arg;
+    extra["编号"]=4294967295.0;
+    extra["名称"]="中文，\"引号\"\n第二行";
+    extra["数组"]="4,0";
+    extra["标志"]=6;
+    extra["附加数据"]="00000000";
+    extra["长度含头"]=true;
+    auto missing=arg;
+    missing.remove("数组");
+    auto single=[](const QJsonValue &value) {return List{value};};
+    const Json patch{{"输入","ab"},{"长度",7},{"差异",single(List{1,"01"})}};
+    const Json call{{"编号",167841856},{"名称","BringWindowToTop"},{"标志",2},{"参数",List{arg,extra}}};
+    Json sub{{"编号",2},{"名称","测试"},{"所属",1},{"标志",0},{"参数",List{arg}},
+             {"变量",List{extra}},{"行属性",QJsonValue::Null},{"变量引用",patch}};
+    auto other=sub;
+    other["编号"]=3;
+    other["名称"]="异形记录";
+    other["所属"]=4294967295.0;
+    other["行属性"]=single(List{0,1,0});
+    other["索引"]=Json{{"输入","cd"},{"长度",0},{"差异",List{}}};
+    Json unit{{"编号",1},{"名称","调试"},{"文件","源码/调试.ecc"},{"子程序",List{sub,other}},
+              {"变量",List{arg}},{"基类",0},{"窗口",0},{"方法顺序","0200000003000000"}};
+    auto irregular=unit;
+    irregular["编号"]=8;
+    irregular["基类"]=4294967295.0;
+    irregular["方法顺序"]="0300000002000000";
+    Json layout{{"程序集",List{unit,irregular}},{"DLL命令",List{call}},
+                {"常量资源",List{Json{{"编号",42},{"名称","甲"},{"标志",0}}}},
+                {"全局变量",List{missing,extra}},
+                {"数据类型",List{Json{{"编号",13},{"名称","结构"},{"标志",1},{"成员",List{arg}}}}},
+                {"未知字段",Json{{"变量",List{arg}},{"数组",false}}}};
+    p.index["原格式"]=layout;
+    p.index["其他设置"]=List{"一",42,false};
+    const auto plain=dump(p.index);
+    const auto text=projectText(p.index);
+    test(dump(p.index)==plain,"写入工程不改变内存中的原始字段");
+    auto disk=json(text);
+    auto data=disk.value("原格式").toObject();
+    test(disk["版本"]==2 && text.indexOf("\"源码\"")<text.indexOf("\"原格式\"") &&
+         data["列"].toObject()["变量"]==List{"编号","名称","标志","数组"},"还原表排在工程配置之后");
+    test(data["DLL命令"].toArray().first().toArray().at(3).toArray().first()==List{1157697601,"hwnd"} &&
+         text.contains("\n        [1157697601, \"hwnd\"],\n"),"参数独占一行并省略默认标志与数组");
+    const auto units=data["程序集"].toArray();
+    test(units.at(0).toArray().size()==5 && units.at(1).toArray().last()=="0300000002000000" &&
+         !text.contains("0200000003000000") && !text.contains("\"差异\":"),
+         "常规方法顺序由声明推导，特殊顺序和字节修正保留");
+    test(readProjectIndex(plain)==p.index && readProjectIndex(text)==p.index &&
+         projectText(readProjectIndex(text))==text,"两版工程完整保留编号、所属、空值、扩展字段与字节差异");
+    auto bad=[&](const Str &key,const QJsonValue &value,const Str &reason) {
+        auto changed=data;
+        changed[key]=value;
+        auto index=disk;
+        index["原格式"]=changed;
+        reject([&]{readProjectIndex(dump(index));},reason);
+    };
+    bad("列",Json{},"列定义");
+    bad("全局变量",single(List{42}),"第 1 行无效");
+    bad("常量资源",single(List{42,"甲",1,2}),"第 1 行无效");
+    bad("DLL命令",single(List{42,"甲",0,single(List{-1,"a"})}),"第 1 行无效");
+    bad("全局变量",single(List{42,"甲",Json{{"标志",3}}}),"第 1 行无效");
+    bad("数据类型",single(List{4294967296.0,"甲"}),"第 1 行无效");
+    auto newer=disk;
+    newer["版本"]=3;
+    reject([&]{readProjectIndex(dump(newer));},"不支持的工程格式或版本");
+    QTemporaryDir temp;
+    auto file=temp.filePath("工程.eproj");
+    p.write(file);
+    test(readFile(file)==text && Project::read(file).index==p.index,"新建工程以紧凑格式写出");
+    saveFile(file,plain);
+    auto old=Project::read(file);
+    test(old.index==p.index && readFile(file)==plain,"读取旧工程不改写文件");
+    old.write(file,true);
+    test(readFile(file)==text && Project::read(file).files==p.files,"保存旧工程后无损切换紧凑格式");
+}
 void testProject() {
+    testProjectFormat();
     QTemporaryDir temp;
     auto p=Project::create("测试");
     test(json(p.files[p.paths("窗口").first()])["组件"].toArray().isEmpty() &&

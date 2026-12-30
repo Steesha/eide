@@ -59,7 +59,7 @@ int verify(const Str &path,bool disk) {
                 independent.root.clear();
                 b=encodeLegacy(independent,{});
             } else {
-                project.index=json(dump(project.index));
+                project.index=readProjectIndex(projectText(project.index));
                 b=encodeLegacy(project,libs);
             }
             if(b!=raw) {
@@ -192,6 +192,7 @@ void usage() {
     out<<Str("易语言工具链 · ECC\n")
        <<Str("  ecc new     <工程.eproj> [--console|--module|--support]\n")
        <<Str("  ecc import  <程序.e|模块.ec> <工程.eproj> [--module]\n")
+       <<Str("  ecc compact <工程.eproj>  原位精简原版还原信息，保留源码和资源\n")
        <<Str("  ecc export  <工程.eproj|源码.ecc|程序.e|模块.ec> <程序.e|模块.ec> [--replace-output]（仅限 .ec）\n")
        <<Str("  ecc build   <工程或源码> <模块.ec> [--target win32] [--replace-output]\n")
        <<Str("  ecc inspect <工程或源码>\n")
@@ -315,6 +316,20 @@ int run(const QStringList &args) {
         return 0;
     }
     if(cmd=="verify") return verify(path,opt.disk);
+    if(cmd=="compact") {
+        require(path.endsWith(".eproj",Qt::CaseInsensitive),"需要 .eproj 工程路径");
+        const auto original=readFile(path);
+        const auto index=readProjectIndex(original);
+        if(index.value("原格式").toObject().isEmpty()) {
+            out<<Str("没有需要精简的原版还原信息，工程保持不变")<<Qt::endl;
+            return 0;
+        }
+        const auto text=projectText(index);
+        require(readProjectIndex(text)==index,"精简后工程信息不一致，已保留原文件");
+        if(text!=original) saveFile(path,text);
+        out<<path<<"  "<<original.size()<<Str(" → ")<<text.size()<<Str(" 字节")<<Qt::endl;
+        return 0;
+    }
     if(cmd=="ports") return portInventory(path,opt.json);
     if(cmd=="library") {
         auto lib=path.endsWith(".eproj",Qt::CaseInsensitive)?loadSupport(path,MacroTarget::host()):Library::fromFile(path);
