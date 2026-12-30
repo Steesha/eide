@@ -716,6 +716,90 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         screen=edit->viewport()->grab().toImage();
         check(ink(0,y(4)-4,20,12)==0 && page.source()==source,"关闭流程线不改变代码");
     }
+    static void scrollProjection(CompletionIndex symbols,const Str &file) {
+        Str source=".版本 2\n.程序集 窗口程序集1\n.子程序 第一段\n";
+        source+=Str("调试输出 (1)\n").repeated(224);
+        const int head=source.count('\n')+1;
+        source+=".子程序 第二段\n.参数 次数, 整数型\n.局部变量 i, 整数型\n";
+        source+=Str("调试输出 (i)\n").repeated(85);
+        source+="信息框 (到文本 (1 ＋ 2), 0, , )\n返回 ()";
+        Editor page(file,source,&symbols);
+        page.restoreFolds({{head,0}});
+        page.resize(810,325);page.show();flush();
+        auto edit=page.textEdit();
+        auto doc=edit->document();
+        auto bar=edit->verticalScrollBar();
+        auto gutter=page.findChild<QWidget*>("lineNumbers");
+        auto rect=[&](const QTextBlock &block){return edit->cursorRect(QTextCursor(block));};
+        auto bottom=[&](const QTextBlock &last,const Str &what) {
+            bar->setValue(bar->maximum());flush();
+            const auto box=rect(last);
+            check(last.isVisible() && box.top()>=0 && box.bottom()<edit->viewport()->height(),
+                  what+Str(" 拖到底应显示最后一行，最大值 %1，页长 %2，末行 %3 至 %4，视口 %5")
+                  .arg(bar->maximum()).arg(bar->pageStep()).arg(box.top()).arg(box.bottom()).arg(edit->viewport()->height()));
+        };
+        auto toggle=[&](const QTextBlock &block) {
+            auto point=QPoint(gutter->width()-16,rect(block).center().y());
+            check(gutter->rect().contains(point),"加减号应在视口内");
+            QTest::mouseClick(gutter,Qt::LeftButton,Qt::NoModifier,point);flush();
+        };
+        auto header=doc->findBlockByNumber(head-1),last=doc->lastBlock();
+        page.go(head);flush();
+        bottom(header,"原版折叠状态");
+        auto folded=bar->maximum();
+        toggle(header);
+        check(last.isVisible() && bar->maximum()>folded+70,
+              Str("展开子程序应立即延长滚动范围 %1 → %2，行数 %3").arg(folded).arg(bar->maximum()).arg(doc->lineCount()));
+        bottom(last,"展开子程序");
+        auto unfolded=bar->maximum();
+        page.go(head);page.toggleFold();flush();
+        check(!last.isVisible() && bar->maximum()==folded,"收缩子程序应恢复原滚动范围");
+        page.unfoldAll();flush();
+        check(last.isVisible() && bar->maximum()==unfolded,"全部展开应恢复完整滚动范围");
+        bottom(last,"展开所有子程序");
+        page.go(last.blockNumber());flush();
+        auto call=last.previous();
+        toggle(call);
+        check(bar->maximum()>unfolded,"展开参数也应计入页面高度");
+        bottom(last,"展开信息框的四个参数");
+        toggle(call);
+        check(bar->maximum()==unfolded,"收起参数应恢复滚动范围");
+        bottom(last,"收起参数");
+        // The caret can be hundreds of lines away when the user scrolls
+        // with the mouse. A margin click must leave the header in view.
+        page.go(head);page.toggleFold();page.go(3);flush();
+        bottom(header,"光标仍在文档开头");
+        toggle(header);
+        check(last.isVisible() && edit->viewport()->rect().contains(rect(header).center()) &&
+              edit->textCursor().blockNumber()==2,"鼠标展开应留在原阅读位置，不跳回远处的光标");
+        bottom(last,"滚动到别处再展开");
+        page.go(head);page.toggleFold();page.showSource(true);flush();
+        bottom(last,"文本视图显示全文");
+        page.showSource(false);flush();
+        check(!last.isVisible() && bar->maximum()==folded,"切回表格时按折叠状态恢复滚动范围");
+        page.go(last.blockNumber()+1);flush();
+        bottom(last,"跳转展开子程序");
+        symbols.settings.lineGap+=9;
+        page.refreshColors();flush();
+        check(bar->maximum()>unfolded,"增大行距时应重新计算整页可容纳的行数");
+        bottom(last,"修改行距");
+        check(page.source()==source && !doc->isModified() && !doc->isUndoAvailable(),
+              "折叠和滚动不改变源码、撤销栈或保存状态");
+        // Table headers have no corresponding text line. Check different
+        // partial rows at the top, including a last block with no newline.
+        Str tables=".版本 2\n";
+        for(int i=0;i<12;++i)
+            tables+=".DLL命令 测试"+Str::number(i)+", 整数型, “例子.dll”, “例子”\n.参数 输入, 整数型\n";
+        tables.chop(1);
+        Editor declarations(file,tables,&symbols);
+        declarations.show();
+        edit=declarations.textEdit();bar=edit->verticalScrollBar();
+        for(int height:{194,205,231,287,320,428,500}) {
+            declarations.resize(800,height);flush();
+            bar->setValue(0);flush();
+            bottom(edit->document()->lastBlock(),"高度不同的声明表格");
+        }
+    }
     static void classicInput(CompletionIndex symbols,const Str &file) {
         Str header=".版本 2\n.程序集 窗口程序集1\n.子程序 试验\n";
         Editor page(file,header+"\n返回 ()\n",&symbols);
@@ -2555,6 +2639,18 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
             flush();
             check(w.editor() && w.currentFile()==file,"切换源码页失败");
             auto edit=w.editor()->textEdit();
+            // Exercise the scrollbar itself before a cursor jump can adjust it.
+            w.editor()->unfoldAll();flush();
+            auto bar=edit->verticalScrollBar();
+            bar->setValue(bar->maximum());flush();
+            auto last=edit->document()->lastBlock();
+            while(last.isValid() && !last.isVisible()) last=last.previous();
+            if(last.isValid()) {
+                auto box=edit->cursorRect(QTextCursor(last));
+                check(box.top()>=0 && box.bottom()<edit->viewport()->height(),
+                      Str("全部展开后最后一行不可见 %1  行 %2  滚动上限 %3  位置 %4  视口高度 %5")
+                      .arg(file).arg(last.blockNumber()+1).arg(bar->maximum()).arg(box.bottom()).arg(edit->viewport()->height()));
+            }
             edit->moveCursor(QTextCursor::End);
             edit->ensureCursorVisible();
             flush();
@@ -2736,6 +2832,7 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         conditionalInput();
         signatureTable();
         flowDrawing(w.symbols,w.currentFile());
+        scrollProjection(w.symbols,w.currentFile());
         classicInput(w.symbols,w.currentFile());
         QApplication::setActiveWindow(&w);editor->textEdit()->setFocus();flush();
         auto edit=editor->textEdit();

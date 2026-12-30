@@ -252,6 +252,13 @@ public:
     const QVector<Row> *rows=nullptr;
     int rowHeight=21,argumentHeight=18,lineGap=4,capacity=INT_MAX;
     bool raw=false;
+    void projectionChanged() {
+        // Folding alters the document's visible line count. Expanding a call
+        // alters the height of one line. Neither edits the text, so notify
+        // QPlainTextEdit to recompute its range and page step before repaint.
+        Q_EMIT documentSizeChanged(documentSize());
+        requestUpdate();
+    }
     // Let Qt keep doing hit testing, bidirectional text, input method layout
     // and selection. Only the leading position and the block height differ.
     QRectF blockBoundingRect(const QTextBlock &b) const override {
@@ -321,7 +328,7 @@ class Editor::Sheet final:public QPlainTextEdit {
     Str virtualSeparators;
     int margin=86;
     int columnOverride=-1,columnBlock=-1,anchor=-1;
-    bool adjusting=false,preediting=false,restoring=false;
+    bool adjusting=false,preediting=false,restoring=false,measuringPage=false;
     Str composing;
     int compositionCursor=0;
     QTimer delay;
@@ -373,6 +380,30 @@ class Editor::Sheet final:public QPlainTextEdit {
         for(int i=0;i<r.columns.size();++i)
             if(c.positionInBlock()<=r.columns[i].end) return i;
         return r.columns.size()-1;
+    }
+    void measurePage() {
+        if(raw || measuringPage || !isVisible() || viewport()->height()<=0 ||
+           rows.size()!=document()->blockCount()) return;
+        QScopedValueRollback<bool> guard(measuringPage,true);
+        // With NoWrap each visible block is one scroll step, even when it
+        // includes a table header or extra argument rows. Qt can count the
+        // text line of a partially fitting block as a full step. Fit whole
+        // blocks from the end so scrolling to maximum shows the entire tail.
+        auto doc=document();
+        int count=doc->lineCount(),page=0;
+        qreal space=viewport()->height();
+        while(page<count) {
+            const int line=count-page-1;
+            auto block=doc->findBlockByLineNumber(line);
+            if(!block.isValid()) break;
+            space-=layout->blockBoundingRect(block).height();
+            if(!line) space-=doc->documentMargin();
+            if(space<0 && page) break;
+            ++page;
+        }
+        auto bar=verticalScrollBar();
+        bar->setPageStep(qMax(1,page));
+        bar->setRange(0,qMax(0,count-page));
     }
     void refreshGutter() {
         gutter->setGeometry(contentsRect().left(),contentsRect().top(),margin,viewport()->height());
@@ -464,8 +495,6 @@ class Editor::Sheet final:public QPlainTextEdit {
         else if(activeField>=pastArguments(activeBlock))
             scrollArguments(activeBlock,activeField-pastArguments(activeBlock)+1);
         auto scroll=verticalScrollBar();
-        if(fieldRect(activeBlock,activeField).bottom()>=viewport()->height())
-            scroll->setMaximum(qMax(scroll->maximum(),activeBlock.firstLineNumber()));
         for(int k=0;k<document()->blockCount() && firstVisibleBlock()!=activeBlock &&
             fieldRect(activeBlock,activeField).bottom()>=viewport()->height();++k) {
             auto y=scroll->value();
@@ -503,11 +532,11 @@ class Editor::Sheet final:public QPlainTextEdit {
         if(data.open(i)) data.collapse(i);
         else if(!data.expand(i,b.text(),language(b))) return;
         resetField();closePopup();
+        layout->projectionChanged();
         auto c=QTextCursor(b);
         c.setPosition(b.position()+(i<0?leading(b.text()):data.rows.at(i).begin));
         setTextCursor(c);
         if(i>=0) showField(i);
-        layout->requestUpdate();
         refreshGutter();viewport()->update();
     }
     template<class F>
@@ -888,6 +917,7 @@ class Editor::Sheet final:public QPlainTextEdit {
     void resizeEvent(QResizeEvent *event) override {
         QPlainTextEdit::resizeEvent(event);
         updateCapacity();
+        measurePage();
         refreshGutter();
     }
     void updateCapacity() {
@@ -896,7 +926,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         int visible=qMax(1,(viewport()->height()-qMax(minLineHeight,fontMetrics().height())-layout->lineGap-10)/layout->argumentHeight);
         if(layout->capacity==visible) return;
         layout->capacity=visible;
-        layout->requestUpdate();
+        layout->projectionChanged();
         if(field()) ensureFieldVisible();
     }
     void wheelEvent(QWheelEvent *event) override {
@@ -1209,6 +1239,10 @@ class Editor::Sheet final:public QPlainTextEdit {
     void focusOutEvent(QFocusEvent *e) override {
         closePopup();
         QPlainTextEdit::focusOutEvent(e);
+    }
+    void showEvent(QShowEvent *e) override {
+        QPlainTextEdit::showEvent(e);
+        measurePage();
     }
     void hideEvent(QHideEvent *e) override {closePopup();QPlainTextEdit::hideEvent(e);}
     void positionPopup(QWidget *widget,int y) {
@@ -1526,6 +1560,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         if(edit.insert.isEmpty()) c.removeSelectedText();
         else c.insertText(edit.insert);
         c.endEditBlock();
+        layout->projectionChanged();
         setTextCursor(c);
         showField(edit.select);
         return true;
@@ -1861,7 +1896,6 @@ class Editor::Sheet final:public QPlainTextEdit {
     }
     void updateVisibility() {
         int last=-1,previous=-1,alternative=-1;
-        bool changed=false;
         for(auto b=document()->firstBlock();b.isValid();b=b.next()) {
             int index=b.blockNumber();
             if(index>=rows.size()) break;
@@ -1895,9 +1929,8 @@ class Editor::Sheet final:public QPlainTextEdit {
             if(show && r.folded) last=r.finish;
             if(show==b.isVisible()) continue;
             b.setVisible(show);b.setLineCount(show?1:0);
-            changed=true;
         }
-        if(changed) document()->documentLayout()->update();
+        layout->projectionChanged();
     }
     void reveal(int line) {
         if(raw || line<0 || line>=rows.size()) return;
@@ -1935,7 +1968,9 @@ class Editor::Sheet final:public QPlainTextEdit {
                (first==value.size() || (value.at(first)!='.' && value.at(first)!=QChar(0xff0e)))) {
                 previous.leading=first;
                 if(auto view=BlockView::get(b)) {
+                    const int before=fieldCount(b);
                     if(!view->update(b==activeBlock?activeField:-1,value,restoring) && b==activeBlock) resetField();
+                    if(fieldCount(b)!=before) layout->projectionChanged();
                 }
                 viewport()->update();gutter->update();
                 return;
@@ -2231,6 +2266,7 @@ public:
         });
         delay.setInterval(20);delay.setSingleShot(true);
         connect(&delay,&QTimer::timeout,this,[this]{if(hasFocus()) complete(false);});
+        connect(layout,&QAbstractTextDocumentLayout::documentSizeChanged,this,[this]{measurePage();});
         connect(this,&QPlainTextEdit::updateRequest,this,[this]{refreshGutter();});
         connect(this,&QPlainTextEdit::cursorPositionChanged,this,[this]{
             columnBlock=-1;columnOverride=-1;
@@ -2303,7 +2339,8 @@ public:
     }
     void toggleFold(int index=-1) {
         if(raw) return;
-        auto line=index<0?textCursor().blockNumber():index;
+        const bool fromMargin=index>=0;
+        const int line=fromMargin?index:textCursor().blockNumber();
         index=line;
         while(index>=0 && (rows[index].finish<line || rows[index].finish<=index)) --index;
         if(index<0) return;
@@ -2312,7 +2349,10 @@ public:
             setTextCursor(QTextCursor(header));
         BlockView::ensure(header).folded=!rows[index].folded;
         updateVisibility();
-        ensureCursorVisible();refreshGutter();viewport()->update();
+        // Scrolling with the mouse need not move the insertion point. A
+        // gutter click should not jump back to an offscreen caret.
+        if(!fromMargin) ensureCursorVisible();
+        refreshGutter();viewport()->update();
     }
     void unfoldAll() {
         for(auto b=document()->firstBlock();b.isValid();b=b.next()) if(auto data=BlockView::get(b)) data->folded=false;
