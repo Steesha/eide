@@ -29,7 +29,7 @@ MacroTarget MacroTarget::parse(const Str &value) {
     fail("未知预处理目标 "+value+"。可用 win32、win64、windows-arm64、linux-x64、linux-arm64、macos-x64、macos-arm64");
 }
 QMap<Str,Str> MacroTarget::builtins() const {
-    bool wide=cpu=="x86_64" || cpu=="arm64" || cpu.contains("64");
+    bool wide=bits()==64;
     QMap<Str,Str> values{{"__ECC__","1"},{"PTR_BITS",wide?"64":"32"},{wide?"BITS_64":"BITS_32","1"}};
     auto add=[&](const Str &names) {
         for(auto &name:names.split(' ',Qt::SkipEmptyParts)) values[name]="1";

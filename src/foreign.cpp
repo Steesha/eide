@@ -35,7 +35,7 @@ void Generator::declareImports() {
         auto shape=prototype(f);
         if(contracts.contains(name) && contracts.value(name)!=shape) l.error("外部命令在各平台的参数及返回类型必须一致 "+l.name());
         contracts[name]=shape;
-        if(target!=hostPlatform()) continue;
+        if(target!=buildTarget.system) continue;
         if(imports.contains(name)) l.error("外部命令重名 "+l.name());
         imports[name]=std::move(f);
     }
@@ -83,9 +83,7 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
     auto ptr=runtime("e_native_symbol",type(Pointer),{str(library),str(symbol)});
     auto signature=FunctionType::get(abiType(ret),types,false);
     auto result=b.CreateCall(signature,ptr,values);
-#ifdef Q_OS_WIN
-    if(ansi && module.getDataLayout().getPointerSize()==4) result->setCallingConv(CallingConv::X86_StdCall);
-#endif
+    if(ansi && buildTarget.cpu=="x86") result->setCallingConv(CallingConv::X86_StdCall);
     if(ret==Text) return managedCall("e_native_string",{result,b.getInt32(ansi)});
     if(ret==Bool) return convert({Int,result},Bool);
     if(ret==Void) return {};

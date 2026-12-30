@@ -615,7 +615,7 @@ V Generator::builtin(const Expr &call) {
         arity(1,1);
         auto macro=constantText(0);
         require(statement,"无法确定条件宏的位置");
-        return boolean(macroDefined(project,statement->file,statement->number,macro,MacroTarget::host()));
+        return boolean(macroDefined(project,statement->file,statement->number,macro,buildTarget));
     }
     if(name=="取数据类型尺寸") {
         arity(1,1);

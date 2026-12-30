@@ -57,7 +57,7 @@ enable_testing()
 add_test(NAME smoke COMMAND app)
 ```
 
-- `app` 是标准可执行目标，可使用 `target_sources`、`target_link_libraries`、`install` 等命令。CMake 负责链接，`ecc` 通过 LLVM 生成本机对象。目标名使用英文标识符，文件名可含中文和空格。交叉编译暂未支持。
+- `app` 是标准可执行目标，可使用 `target_sources`、`target_link_libraries`、`install` 等命令。CMake 负责链接，`ecc` 通过 LLVM 生成与 C++ 工具链匹配的对象。目标名使用英文标识符，文件名可含中文和空格。Windows 上 CMake 会从 `-A Win32` 或 MSVC 工具链选择 x86，切换架构时使用独立的构建目录。
 - `easy_add_module` 将可导出旧格式的模块生成到构建目录下的 `modules/<配置>`。用 `MODULES` 把生成的 `.ec` 传给程序，同名引用只在本次构建中替换。外部生成的其他文件可以通过 `DEPENDS` 加入构建依赖。
 - 程序、易模块和支持库都接受 `DEFINITIONS 特性=1`。给程序目标设宏还可用 `target_compile_definitions(app PRIVATE "跟踪=$<CONFIG:Debug>")`。易模块是自定义目标，可用 `set_property(TARGET math APPEND PROPERTY COMPILE_DEFINITIONS 特性=1)`。目标上的值优先于工程里的同名宏。
 - `cmake --build build/计算程序 --target app_ecc_check` 会先准备需要的模块，再按程序目标的宏做 LLVM 校验，跳过链接和运行。易模块的检查复用导出目标。
@@ -146,12 +146,29 @@ easy_add_executable(text_demo PROJECT "示例.eproj" SUPPORT_LIBRARIES portable_
 
 ```sh
 build/ecc macros --target windows-arm64
+build/ecc check examples/循环求和/循环求和.eproj --target win32
+build/ecc object examples/循环求和/循环求和.eproj 求和.obj --target win32
+build/ecc build examples/循环求和/循环求和.eproj 求和.exe --target win32
 build/ecc preprocess examples/条件编译与类/条件编译与类.eproj --target win32
 build/ecc run examples/条件编译与类/条件编译与类.eproj -D显示序号=0
 build/ecc targets examples/条件编译与类/条件编译与类.eproj
 ```
 
-原生编译使用实际运行编译器的架构。导出 `.e` 或 `.ec` 只展开 Windows x86 分支，保留原始工程才能继续编辑其他分支。支持库、DLL 和外部命令按目标分支检查。项目清单中显式引入的支持库始终属于工程。仅在某分支用 `.支持库` 引入并定位的库，随该声明生效。
+默认按宿主架构编译。IDE 可在“编译 → 编译目标”切换架构，命令行用 `--target`。导出 `.e` 或 `.ec` 只展开 Windows x86 分支，保留原始工程才能继续编辑其他分支。支持库、DLL 和外部命令按目标分支检查。项目清单中显式引入的支持库始终属于工程。仅在某分支用 `.支持库` 引入并定位的库，随该声明生效。
+
+### 交叉编译 Windows x86
+
+`check`、`ir` 和 `object` 仅需要宿主 LLVM 编入相应后端。生成 Windows 可执行程序还要准备对应架构的易语言运行库、Qt 及 Windows SDK。其他系统目前支持生成跨架构目标文件和本机链接。Windows 版 IDE 可直接用 F5 调试 Win32 程序，命令行也支持 `ecc run 工程.eproj --target win32`。
+
+在 Windows x86 开发者命令提示符中，将宿主 ecc 所在目录记为 `ECC_KIT`，将 32 位 MSVC 版 Qt 目录记为 `QT32`，确保宿主 ecc 可独立启动。按以下步骤构建目标运行库。内置源码支持库由宿主 ecc 交叉编译，无需给 x86 安装 LLVM。
+
+```bat
+cmake -G Ninja -S . -B build-x86 -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=%QT32%" "-DECC_HOST_ECC=%ECC_KIT%/ecc.exe"
+cmake --build build-x86
+cmake --install build-x86 --prefix "%ECC_KIT%/targets/Windows-x86"
+```
+
+可用 `ECC_TARGETS_DIR` 覆盖 `ecc` 旁的 `targets` 目录。macOS 和 Linux 链接 Win32 程序需要 `lld-link`，并通过 `ECC_WINDOWS_LIB` 按宿主路径分隔符列出目标架构的 MSVC、UCRT、Windows SDK 库目录。若只在 Windows 上运行，需让该程序能找到对应位数的 Qt DLL 和插件。IDE 调试时会为子进程设置这些路径。运行库或链接器缺失时，编译器会报告目标及所需文件。
 
 ### 原版机器码和地址
 

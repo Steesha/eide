@@ -148,7 +148,8 @@ struct Generator {
     void debugVariables();
     void trace(const Line &line);
 
-    explicit Generator(const Project &p):project(p),source(Source::parse(p)){}
+    const MacroTarget buildTarget;
+    Generator(const Project &p,const MacroTarget &target):project(p),source(Source::parse(p)),buildTarget(target){}
     T resolve(const Str &name,bool result=false) const;
     Str typeName(T t) const;
     V dataType(V value);

@@ -89,7 +89,7 @@ void integration(const QStringList &args) {
             "3|--target|win64|-DPREFIX=5|--","显式分隔符之后的程序参数应原样传递");
     require(run(ecc,{"run",cli,"-DPREFIX=1","first","-DPREFIX=9","--target=win32"})==
             "1|first|-DPREFIX=9|--target=win32","遇到程序参数后不能继续解析编译选项");
-    run(ecc,{"run",cli,"--target","win64"},false);
+    run(ecc,{"run",cli,"--target",exe.isEmpty()?"win64":"macos-arm64"},false);
     run(ecc,{"preprocess",cli,"--targte","win32"},false);
     run(ecc,{"preprocess",cli,"--target=win32","--target","win64"},false);
     run(ecc,{"inputs",project,"--scan","-D"},false);

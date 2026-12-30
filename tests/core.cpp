@@ -241,8 +241,17 @@ void testMacros() {
     auto filtered=Dependencies::inspect(selected);
     test(filtered.legacyErrors.isEmpty() && filtered.problems("Linux-arm64").isEmpty() &&
          filtered.problems("Linux-x86_64").join(" ").contains("此目标未实现") &&
-         filtered.problems("Windows").join(" ").contains("此目标未实现") &&
+         filtered.problems("win64").join(" ").contains("此目标未实现") && filtered.problems("win32").isEmpty() &&
          filtered.summary().contains("Linux-arm64"),"某个目标的 #error 不影响其它平台或原格式导出");
+    auto dll=console("#ifdef WIN32\n返回 (取值 (PTR_BITS))\n#else\n返回 (64)\n#endif\n"
+                     ".DLL命令 取值, 整数型, “测试.dll”, “read”\n.参数 长度, 整数型");
+    const auto winIR=compile(dll,Output::IR,false,win32);
+    test(winIR.contains("i686-pc-windows-msvc") && winIR.contains("x86_stdcallcc") &&
+         winIR.contains("(i32 32)"),"Win32 分支、指针宽度与 DLL stdcall 必须按目标而非宿主决定");
+    test(compile(selected,Output::Object,false,win32).left(2).toHex()=="4c01" &&
+         compile(dll,Output::Object,false,win64).left(2).toHex()=="6486",
+         "LLVM 交叉编译应生成 i386、AMD64 两种 Windows COFF 对象");
+    reject([&]{compile(selected,Output::Check,false,win64);},"此目标未实现");
     auto converted=decodeLegacy(encodeLegacy(external,{}),{});
     test(Source::parse(converted).declarations.first().directive=="DLL命令","原格式只写入 Windows DLL 声明");
 }

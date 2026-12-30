@@ -3,8 +3,10 @@
 #include "support.hpp"
 #include "libs/catalog.hpp"
 #include "preprocessor.hpp"
+#include "target_runtime.hpp"
 #include <QCoreApplication>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <llvm/Config/llvm-config.h>
 #include <llvm/IR/LegacyPassManager.h>
@@ -648,31 +650,57 @@ void Generator::generate() {
 } // namespace e::ir
 
 namespace e {
-Bytes compile(const Project &project,Output kind,bool debug) {
+static std::string targetTriple(const MacroTarget &platform) {
+    if(platform.name()==MacroTarget::host().name()) return llvm::sys::getDefaultTargetTriple();
+    auto cpu=platform.cpu;
+    if(cpu=="x86") cpu="i686";
+    if(cpu=="arm64") cpu="aarch64";
+    if(cpu=="arm") cpu=platform.system=="Windows"?"thumbv7":"armv7";
+    if(platform.system=="Windows") return (cpu+"-pc-windows-msvc").toStdString();
+    if(platform.system=="Linux")
+        return (cpu+"-unknown-linux-"+(platform.cpu=="arm"?"gnueabihf":"gnu")).toStdString();
+    require(platform.system=="macOS" && platform.bits()==64,"不支持的 LLVM 目标 "+platform.name());
+    return (cpu+"-apple-macosx11.0.0").toStdString();
+}
+
+Bytes compile(const Project &project,Output kind,bool debug,const MacroTarget &platform) {
     using namespace llvm;
     static const bool initialized=[] {
+        // Register only the backends linked into this build. Static LLVM
+        // distributions need not contain all of LLVM's optional targets.
+#ifdef ECC_LLVM_X86
+        LLVMInitializeX86TargetInfo();LLVMInitializeX86Target();LLVMInitializeX86TargetMC();LLVMInitializeX86AsmPrinter();
+#endif
+#ifdef ECC_LLVM_AArch64
+        LLVMInitializeAArch64TargetInfo();LLVMInitializeAArch64Target();LLVMInitializeAArch64TargetMC();LLVMInitializeAArch64AsmPrinter();
+#endif
+#ifdef ECC_LLVM_ARM
+        LLVMInitializeARMTargetInfo();LLVMInitializeARMTarget();LLVMInitializeARMTargetMC();LLVMInitializeARMAsmPrinter();
+#endif
         return !InitializeNativeTarget() && !InitializeNativeTargetAsmPrinter();
     }();
     require(initialized,"LLVM 无法初始化本机目标");
 #if LLVM_VERSION_MAJOR >= 21
-    auto triple=Triple(sys::getDefaultTargetTriple());
+    auto triple=Triple(targetTriple(platform));
 #else
-    auto triple=sys::getDefaultTargetTriple();
+    auto triple=targetTriple(platform);
 #endif
     std::string diagnostic;
     auto target=TargetRegistry::lookupTarget(triple,diagnostic);
     require(target,Str::fromStdString(diagnostic));
     std::unique_ptr<TargetMachine> machine(target->createTargetMachine(triple,"generic","",TargetOptions(),Reloc::PIC_));
     require(bool(machine),"无法创建 LLVM 目标机");
-    auto active=preprocess(project);
-    auto deps=Dependencies::inspectTarget(active,MacroTarget::host());
-    auto linked=deps.link(active);
-    ir::Generator gen(linked);
+    auto active=preprocess(project,platform);
+    auto deps=Dependencies::inspectTarget(active,platform);
+    auto linked=deps.link(active,platform.name());
+    ir::Generator gen(linked,platform);
     gen.debug=debug;
     for(const auto &d:deps.items)
         if(d.kind==DependencyKind::Library) gen.addLibrary(d.library);
     gen.module.setTargetTriple(triple);
     gen.module.setDataLayout(machine->createDataLayout());
+    require(gen.module.getDataLayout().getPointerSizeInBits()==unsigned(platform.bits()),
+            "LLVM 指针大小与目标不符 "+platform.name());
     gen.generate();
     raw_string_ostream log(diagnostic);
     if(verifyModule(gen.module,&log)) fail("LLVM 校验失败\n"+Str::fromStdString(diagnostic));
@@ -687,8 +715,48 @@ Bytes compile(const Project &project,Output kind,bool debug) {
     }
     return {data.data(),int(data.size())};
 }
-Toolchain toolchain(bool debug) {
+static QStringList windowsLibraries() {
+    return {"user32.lib","shell32.lib","ole32.lib","uuid.lib","advapi32.lib","sapi.lib",
+            "mpr.lib","winmm.lib","setupapi.lib","xinput9_1_0.lib"};
+}
+static Toolchain crossToolchain(const MacroTarget &target) {
+    require(target.system=="Windows","尚未配置 "+target.name()+" 链接器和运行库，可用 object 生成目标文件");
+    const auto root=runtimeDirectory(target);
     Toolchain kit;
+    kit.runtime=root.filePath("ert.lib");
+    require(root.exists("ert.lib") && root.exists("eproject.lib"),
+            "缺少 "+target.name()+" 运行库，请安装到 "+root.absolutePath()+" 或用 ECC_TARGETS_DIR 指定目标目录");
+    kit.libraries<<root.filePath("eproject.lib");
+    for(const auto &name:QStringList{"PrintSupport","Sql","Xml","Network","Multimedia","Widgets","Gui","Core"}) {
+        const auto path="lib/Qt5"+name+".lib";
+        if(name=="Multimedia" && !root.exists(path)) continue;
+        require(root.exists(path),"缺少 "+target.name()+" 导入库 "+root.filePath(path));
+        kit.libraries<<root.filePath(path);
+    }
+    kit.libraries<<"winsqlite3.lib"<<windowsLibraries()<<"kernel32.lib"<<"msvcrt.lib"<<"msvcprt.lib"
+                 <<"vcruntime.lib"<<"ucrt.lib"<<"oldnames.lib";
+    const auto arch=target.cpu=="x86_64"?Str("x64"):target.cpu;
+    kit.linkOptions<<"/nologo"<<"/machine:"+arch<<"/subsystem:console";
+    auto dirs=qEnvironmentVariable("ECC_WINDOWS_LIB").split(QDir::listSeparator(),Qt::SkipEmptyParts);
+#ifdef ECC_MSVC_LIB_DIRS
+    if(dirs.isEmpty()) {
+        for(const auto &path:Str(ECC_MSVC_LIB_DIRS).split('|',Qt::SkipEmptyParts)) {
+            auto original=QDir::fromNativeSeparators(path);
+            dirs<<original.section('/',0,-2)+"/"+arch;
+        }
+    }
+    kit.linker=QFileInfo(ECC_CXX).dir().filePath("link.exe");
+#else
+    kit.linker=QStandardPaths::findExecutable("lld-link");
+#endif
+    if(root.exists("lib/msvc")) dirs<<root.filePath("lib/msvc");
+    for(const auto &dir:dirs) kit.linkOptions<<"/libpath:"+QDir::toNativeSeparators(dir);
+    return kit;
+}
+Toolchain toolchain(bool debug,const MacroTarget &target) {
+    if(target.name()!=MacroTarget::host().name()) return crossToolchain(target);
+    Toolchain kit;
+    kit.linker=ECC_CXX;
     kit.runtime=QCoreApplication::applicationDirPath()+"/"+ECC_RT;
     kit.libraries<<QCoreApplication::applicationDirPath()+"/"+ECC_PROJECT;
     kit.libraries<<Str(ECC_QT_PRINT)<<Str(ECC_SQLITE)<<Str(ECC_QT_SQL)<<Str(ECC_QT_XML);
@@ -722,7 +790,7 @@ Toolchain toolchain(bool debug) {
         const auto name=QFileInfo(path).fileName();
         if(name.startsWith("Qt5") && installed.exists(name)) path=installed.filePath(name);
     }
-    kit.libraries<<"user32.lib"<<"shell32.lib"<<"ole32.lib"<<"uuid.lib"<<"advapi32.lib"<<"sapi.lib"<<"mpr.lib"<<"winmm.lib"<<"setupapi.lib"<<"xinput9_1_0.lib";
+    kit.libraries<<windowsLibraries();
 #else
     QDir folder=QFileInfo(ECC_QT_CORE).absoluteDir();
 #ifdef Q_OS_MACOS
@@ -732,24 +800,32 @@ Toolchain toolchain(bool debug) {
 #endif
     return kit;
 }
-void build(const Project &project,const Str &output,bool debug) {
+void build(const Project &project,const Str &output,bool debug,const MacroTarget &target) {
     require(project.index["类型"]!="易模块" && !isSupport(project),"易模块和支持库请生成对象文件，不能直接运行");
     QTemporaryDir d;
     require(d.isValid(),"无法创建临时链接目录");
-    auto obj=d.filePath("program.o");
-    saveFile(obj,compile(project,Output::Object,debug));
-    auto kit=toolchain(debug);
+    auto obj=d.filePath("program.obj");
+    saveFile(obj,compile(project,Output::Object,debug,target));
+    auto kit=toolchain(debug,target);
     require(QFileInfo::exists(kit.runtime),"找不到运行库 "+kit.runtime);
     auto dest=QFileInfo(output).absoluteFilePath();
     QProcess linker;
     QStringList args{obj};
     for(const auto &file:sourceProjects(project,true)) {
-        auto object=d.filePath("support-"+Str::number(args.size())+".o");
-        saveFile(object,compile(Project::read(file),Output::Object));
+        auto object=d.filePath("support-"+Str::number(args.size())+".obj");
+        saveFile(object,compile(Project::read(file),Output::Object,false,target));
         args<<object;
     }
     args<<kit.runtime;
     args<<kit.libraries;
+    if(target.name()!=MacroTarget::host().name()) {
+        require(!kit.linker.isEmpty(),"找不到 lld-link，请安装 LLVM 的 LLD 链接器");
+        require(kit.linkOptions.filter("/libpath:").size()>0,"请使用 ECC_WINDOWS_LIB 指定目标架构的 MSVC、UCRT 和 Windows SDK 库目录");
+        args<<kit.linkOptions<<"/out:"+dest;
+        auto env=QProcessEnvironment::systemEnvironment();
+        env.remove("LIB"); // The host development prompt may target another CPU.
+        linker.setProcessEnvironment(env);
+    } else {
 #ifdef Q_OS_WIN
     args<<"/Fe:"+dest;
 #ifdef ECC_MSVC_LIB_DIRS
@@ -760,8 +836,9 @@ void build(const Project &project,const Str &output,bool debug) {
 #else
     args<<"-Wl,-rpath,"+kit.rpath<<"-o"<<dest;
 #endif
+    }
     linker.setProcessChannelMode(QProcess::MergedChannels);
-    linker.start(ECC_CXX,args);
+    linker.start(kit.linker,args);
     if(!linker.waitForStarted() || !linker.waitForFinished(120000) || linker.exitCode()!=0)
         fail("链接失败 "+linker.errorString()+"\n"+Str::fromUtf8(linker.readAll()));
 }

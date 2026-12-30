@@ -33,7 +33,7 @@ struct Dependencies {
     static QStringList buildInputs(const Project &p,const Str &entry,const MacroTarget &target,bool scan);
     Str summary() const;
     void check(const Str &target) const;
-    Project link(const Project &p) const;
+    Project link(const Project &p,const Str &target={}) const;
     void locate(Project &p,int index,const Str &filename) const;
     static void addModule(Project &p,const Str &filename);
     static void addLibrary(Project &p,const Str &filename);

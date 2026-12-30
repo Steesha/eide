@@ -189,7 +189,7 @@ class Database {
     bool readOnly=false;
     // Keep the connection on its chosen database. Deny operations that
     // could add a separate file or change the read-only mode during prepare.
-    static int authorize(void *,int action,const char *first,const char *second,const char *,const char *) {
+    static int SQLITE_CALLBACK authorize(void *,int action,const char *first,const char *second,const char *,const char *) {
         switch(action) {
         case SQLITE_ATTACH:case SQLITE_DETACH:case SQLITE_CREATE_VTABLE:case SQLITE_DROP_VTABLE:
             return SQLITE_DENY;

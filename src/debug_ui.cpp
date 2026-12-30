@@ -180,6 +180,7 @@ void Workbench::debugActions(bool idle) {
     pauseAction->setEnabled(!idle && !paused && debugSocket);
     checkAction->setEnabled(idle);
     buildAction->setEnabled(idle);
+    targetMenu->setEnabled(idle && projectOpen);
     cmakeMenu->setEnabled(idle && projectOpen);
     updateTitle();
 }
@@ -195,7 +196,7 @@ void Workbench::listenForDebugger() {
         connect(debugSocket,&QLocalSocket::readyRead,this,&Workbench::onDebugMessage);
         onDebugMessage();
     });
-    auto env=programEnvironment();
+    auto env=programEnvironment(buildTarget);
     env.insert("ECC_DEBUG_PIPE",name);
     env.insert("ECC_RUN_DIRECTORY",process.workingDirectory());
     process.setProcessEnvironment(env);

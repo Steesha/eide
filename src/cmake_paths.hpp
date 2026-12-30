@@ -12,10 +12,13 @@ inline Str cmakeDefaultGenerator(const Str &help) {
     }
     return {};
 }
-inline QStringList visualStudioOptions(const Str &generator) {
+inline QStringList visualStudioOptions(const Str &generator,const Str &cpu=QSysInfo::buildCpuArchitecture()) {
     QStringList args;
     if(!generator.startsWith("Visual Studio")) return args;
-    auto cpu=QSysInfo::buildCpuArchitecture();
+    if(cpu=="x86") {
+        args<<"-A"<<"Win32";
+        if(qEnvironmentVariableIsEmpty("CMAKE_GENERATOR_TOOLSET")) args<<"-T"<<"host=x86";
+    }
     if(cpu=="arm64") args<<"-A"<<"ARM64";
     if(cpu=="x86_64") {
         args<<"-A"<<"x64";

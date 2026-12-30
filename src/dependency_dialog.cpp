@@ -22,20 +22,22 @@ Str folder(const Project &p,bool module) {
 void Workbench::refreshPlatforms() {
     auto enabled=dependencies.nativeTargets();
     auto missing=dependencies.problems();
+    const auto issues=dependencies.problems(buildTarget.name());
     Str text;
-    if(!dependencies.preprocessingError.isEmpty()) text="本机预处理失败    请查看编译目标";
+    if(buildTarget.name()!=MacroTarget::host().name()) text=issues.isEmpty()?"目标依赖可用":"目标依赖未满足    Alt+L";
+    else if(!dependencies.preprocessingError.isEmpty()) text="本机预处理失败    请查看编译目标";
     else if(!missing.isEmpty()) text=Str("缺少 %1 项依赖    Alt+L").arg(missing.size());
     else if(enabled.isEmpty()) text=dependencies.targets.isEmpty()?"依赖没有共同目标平台":"缺少 64 位原生实现    Alt+L";
     else if(enabled.size()==allPlatforms().size()) text="原生目标    "+enabled.join(" / ");
     else text="仅支持    "+enabled.join(" / ");
     if(dependencies.x86Blocks) text+="    含原版 x86 条件块";
-    platforms->setText(text+"    本机    "+hostPlatform()+"    ");
-    platforms->setStyleSheet(!missing.isEmpty() || !enabled.contains(hostPlatform())?"color:#990000;":"");
+    platforms->setText(text+"    编译目标    "+buildTarget.name()+"    ");
+    platforms->setStyleSheet(!issues.isEmpty()?"color:#990000;":"");
     auto info=dependencies.summary();
     platforms->setToolTip(info.left(1600).toHtmlEscaped().replace("\n","<br>"));
     // Reindexing also runs while the user is reading command help.
     const auto previous=hint->property("dependencySummary").toString();
-    const bool warn=!missing.isEmpty() || !enabled.contains(hostPlatform()) || dependencies.x86Blocks;
+    const bool warn=!issues.isEmpty() || dependencies.x86Blocks;
     if((warn && hint->document()->isEmpty()) ||
        (!previous.isEmpty() && info!=previous && hint->toPlainText()==previous))
         hint->setPlainText(info);

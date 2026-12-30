@@ -3003,6 +3003,21 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         const auto log=w.log->toPlainText();
         check(log.contains("你好，小易！") && log.contains("退出码 0") && !w.modified,
               "安装版 F5 未能运行窗口事件\n"+log);
+#ifdef Q_OS_WIN
+        if(QFileInfo::exists(QCoreApplication::applicationDirPath()+"/targets/Windows-x86/ert.lib")) {
+            const auto original=w.cmake.build;
+            w.findChild<QAction*>("buildTarget-win32")->trigger();flush();
+            check(w.buildTarget.cpu=="x86" && w.cmake.build!=original,"编译目标切换应隔离 CMake 缓存");
+            QTest::keyClick(&w,Qt::Key_F5);
+            timer.restart();
+            while(w.stopAction->isEnabled() && timer.elapsed()<45000) QTest::qWait(15);
+            const auto report=w.log->toPlainText();
+            check(report.contains("Windows-x86") && report.contains("你好，小易！") && report.contains("退出码 0"),
+                  "交叉编译后在 Windows 上执行 x86 窗口事件\n"+report);
+            w.findChild<QAction*>("buildTarget-host")->trigger();
+            check(w.cmake.build==original && !w.modified,"切回本机应恢复原构建目录，工程没有变动");
+        }
+#endif
     }
     static void openOnly(const Str &path,bool prompt) {
         // Exercise the same editor and designer as a user opening an external

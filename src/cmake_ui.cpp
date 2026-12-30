@@ -6,9 +6,16 @@ namespace {
 Str absolute(const Str &folder,const Str &name) {
     return QDir::cleanPath(QDir(folder).absoluteFilePath(QDir::fromNativeSeparators(name)));
 }
-Str defaultBuild(const Str &source,const Str &config) {
-    return absolute(source,"build/ecc-"+config.toLower());
+Str defaultBuild(const Str &source,const Str &config,const MacroTarget &target) {
+    const auto suffix=target.name()==MacroTarget::host().name()?Str{}:"-"+target.name().toLower();
+    return absolute(source,"build/ecc-"+config.toLower()+suffix);
 }
+}
+void Workbench::changeBuildTarget(const MacroTarget &target) {
+    if(cmake.build==defaultBuild(cmake.source,cmake.config,buildTarget))
+        cmake.build=defaultBuild(cmake.source,cmake.config,target);
+    buildTarget=target;
+    cmake.configured=false;
 }
 void Workbench::createCMakeMenu(QMenu *build) {
     cmakeMenu=build->addMenu("CMake");
@@ -49,7 +56,7 @@ void Workbench::resetCMake() {
     if(cmake.tool.isEmpty()) cmake.tool=ECC_CMAKE;
     if(path.isEmpty()) return;
     cmake.source=QFileInfo(path).absolutePath();
-    cmake.build=defaultBuild(cmake.source,cmake.config);
+    cmake.build=defaultBuild(cmake.source,cmake.config,buildTarget);
 }
 void Workbench::cmakeSettings() {
     QDialog dialog(this);
@@ -117,7 +124,7 @@ void Workbench::cmakeSettings() {
     auto src=absolute(QFileInfo(path).absolutePath(),source->text());
     auto cfg=config->currentText();
     auto dest=absolute(src,output->text());
-    if(output->text().isEmpty() || dest==defaultBuild(cmake.source,cmake.config)) dest=defaultBuild(src,cfg);
+    if(output->text().isEmpty() || dest==defaultBuild(cmake.source,cmake.config,buildTarget)) dest=defaultBuild(src,cfg,buildTarget);
     require(src!=dest && QFileInfo(src)!=QFileInfo(dest),"请使用单独的构建目录");
     require(!tool->text().trimmed().isEmpty(),"请指定 CMake 程序。");
     if(src!=cmake.source) {cmake.targets.clear();cmake.entries.clear();}
@@ -135,6 +142,7 @@ void Workbench::cmakeStart(CMakeTask task) {
     require(QFileInfo(cmake.source+"/CMakeLists.txt").isFile(),"没有找到 CMakeLists.txt。请先创建或在构建设置中指定源码目录。");
     require(!cmake.tool.isEmpty(),"请在构建设置中指定 CMake 程序。");
     require(!cmake.target.startsWith('-') && !cmake.target.contains(QRegularExpression("[\\r\\n;]")),"无效的 CMake 目标");
+    require(task!=CMakeTask::Run || buildTarget.runnableHere(),"本机不能运行 "+buildTarget.name());
     if(task==CMakeTask::Run && cmake.config!="Debug")
         require(debugMode=="run","请在 CMake 构建设置中选择 Debug 后再单步调试。");
     sync();
@@ -154,6 +162,7 @@ void Workbench::cmakeStart(CMakeTask task) {
     if(!cmake.explicitTarget) cmake.target.clear();
     QStringList args{"-S",cmake.source,"-B",cmake.build,
                      "-DEasyLanguage_DIR:PATH="+QCoreApplication::applicationDirPath(),
+                     "-DEasyLanguage_TARGET:STRING="+buildTarget.name(),
                      "-DCMAKE_BUILD_TYPE:STRING="+cmake.config};
     if(!cmake.generator.isEmpty()) args<<"-G"<<cmake.generator;
     showInfo("正在配置 CMake    "+cmake.source+"\n构建目录    "+cmake.build,true);
@@ -169,7 +178,7 @@ void Workbench::cmakeStart(CMakeTask task) {
             process.start(cmake.tool,QStringList{"--help"});
             return;
         }
-        args<<visualStudioOptions(generator);
+        args<<visualStudioOptions(generator,buildTarget.cpu);
     }
 #endif
     process.start(cmake.tool,args);
@@ -210,7 +219,7 @@ bool Workbench::cmakeFinished(int result,QProcess::ExitStatus status) {
     if(!cmake.pendingConfigure.isEmpty()) {
         auto args=cmake.pendingConfigure;
         cmake.pendingConfigure.clear();
-        if(!result) args<<visualStudioOptions(cmakeDefaultGenerator(cmake.pendingOutput));
+        if(!result) args<<visualStudioOptions(cmakeDefaultGenerator(cmake.pendingOutput),buildTarget.cpu);
         cmake.pendingOutput.clear();
         if(!stopping && status==QProcess::NormalExit) {
             process.start(cmake.tool,args);

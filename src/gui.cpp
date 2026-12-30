@@ -256,11 +256,7 @@ V Generator::command(const Expr &call) {
             supported=kind=="编辑框";break;
         case 161:supported=isa<ConstantInt>(first) && cast<ConstantInt>(first)->getSExtValue()==2;break;
         }
-#ifndef Q_OS_WIN
-        require(supported,"该消息需要 Windows 消息循环，目前无法移植 "+call.format());
-#else
-        (void)supported;
-#endif
+        require(supported || buildTarget.system=="Windows","该消息需要 Windows 消息循环，目前无法移植 "+call.format());
         auto result=runtime("e_window_message",type(Int),{object.v,message,first,second,b.getInt32(name=="投递信息")});
         return name=="发送信息"?V{Int,result}:convert({Int,result},Bool);
     }

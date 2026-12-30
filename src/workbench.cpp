@@ -7,9 +7,9 @@ namespace e::ide {
 namespace {
 const Str filter="易语言程序和工程 (*.eproj *.ecc *.e *.ec);;易工程 (*.eproj);;易源码 (*.ecc);;易程序 (*.e);;易模块 (*.ec)";
 #ifdef Q_OS_WIN
-const Str nativeSuffix=".exe",objectSuffix=".obj";
+const Str nativeSuffix=".exe";
 #else
-const Str nativeSuffix,objectSuffix=".o";
+const Str nativeSuffix;
 #endif
 bool validSupportName(const Str &name) {
     return !name.isEmpty() && name.size()<=128 && name==safeName(name) &&
@@ -392,6 +392,24 @@ void Workbench::createActions() {
     buildAction=add(build,"编译(&C)...",-1,QKeySequence("F8"),[this]{step(false,false);});
     original(checkAction,{"Ctrl+Shift+B"});
     original(buildAction,{"F7","Shift+F7"});
+    targetMenu=build->addMenu("编译目标");
+    targetMenu->setObjectName("buildTarget");
+    auto targets=new QActionGroup(targetMenu);
+    for(const auto &key:QStringList{"host","win32","win64","windows-arm64","linux-x64","linux-arm64",
+                                   "linux-x86","macos-x64","macos-arm64"}) {
+        auto target=MacroTarget::parse(key);
+        if(key!="host" && target.name()==MacroTarget::host().name()) continue;
+        auto action=targetMenu->addAction((key=="host"?Str("本机  "):Str{})+target.name());
+        targets->addAction(action);
+        action->setObjectName("buildTarget-"+key);
+        action->setCheckable(true);
+        action->setChecked(key=="host");
+        connect(action,&QAction::triggered,this,[this,target] {
+            if(buildTarget.name()==target.name()) return;
+            changeBuildTarget(target);
+            refreshPlatforms();
+        });
+    }
     original(add(options,"在模块及支持库中查找...",-1,{},[this]{findLibrarySymbol();}),{"Ctrl+Shift+F"});
     add(options,"支持库和易模块配置...",-1,QKeySequence("Alt+L"),[this]{manageDependencies();});
     add(build,"检查目标平台...",-1,{},[this]{
@@ -976,6 +994,7 @@ void Workbench::sync(bool commit) {
 }
 void Workbench::clearProject() {
     projectOpen=false;
+    targetMenu->setEnabled(false);
     projectActions->setEnabled(false);
     findChild<QToolBar*>("navigationTools")->setEnabled(false);
     reindex.stop();
@@ -1300,6 +1319,7 @@ void Workbench::showError(const Str &s) {
 void Workbench::step(bool compileAndRun,bool checkOnly) {
     if(!projectOpen || process.state()!=QProcess::NotRunning) return;
     require(!compileAndRun || runnable(),project.index["类型"].toString()+"不能单独运行");
+    require(!compileAndRun || buildTarget.runnableHere(),"本机不能运行 "+buildTarget.name()+"，请使用编译命令。");
     if(useCMake->isChecked()) {
         cmakeStart(checkOnly?CMakeTask::Check:compileAndRun?CMakeTask::Run:CMakeTask::Build);
         return;
@@ -1308,7 +1328,7 @@ void Workbench::step(bool compileAndRun,bool checkOnly) {
     dependencies=Dependencies::inspect(project);
     refreshPlatforms();
     if(!dependencies.problems().isEmpty()) manageDependencies(true);
-    dependencies.check(hostPlatform());
+    dependencies.check(buildTarget.name());
     buildDir=std::make_unique<BuildDirectory>();
     require(buildDir->isValid(),"无法创建编译目录");
     auto temp=buildDir->filePath("程序.eproj");
@@ -1317,19 +1337,20 @@ void Workbench::step(bool compileAndRun,bool checkOnly) {
     copy.write(temp);
     launching=compileAndRun;stopping=false;
     Str cmd=checkOnly?"check":runnable()?"build":"object";
-    QStringList args{cmd,temp};
+    QStringList args{cmd,temp,"--target",buildTarget.name()};
     if(!checkOnly) {
         executable=buildDir->filePath("program"+nativeSuffix);
         if(!compileAndRun) {
-            executable=QFileDialog::getSaveFileName(this,runnable()?"编译":"编译为目标文件",
-                            safeName(project.index["名称"].toString())+(runnable()?nativeSuffix:objectSuffix));
+            const Str suffix=buildTarget.system=="Windows"?(runnable()?".exe":".obj"):(runnable()?"":".o");
+            executable=QFileDialog::getSaveFileName(this,(runnable()?Str("编译"):Str("编译为目标文件"))+"  "+buildTarget.name(),
+                            safeName(project.index["名称"].toString())+suffix);
             if(executable.isEmpty()) {buildDir.reset();return;}
             require(!QFileInfo::exists(executable),"文件已存在，请选择其他输出文件名");
         }
         args<<executable;
         if(compileAndRun) args<<"--debug";
     }
-    log->clear();showInfo("正在检查程序...   当前目标 "+hostPlatform()+"    依赖允许 "+dependencies.targets.join("、"),true);
+    log->clear();showInfo("正在检查程序...   当前目标 "+buildTarget.name()+"    依赖允许 "+dependencies.targets.join("、"),true);
     debugActions(false);
     process.setProcessEnvironment(QProcessEnvironment::systemEnvironment());
     process.setWorkingDirectory(path.isEmpty()?QDir::currentPath():QFileInfo(path).absolutePath());

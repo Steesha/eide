@@ -27,8 +27,6 @@ Str nativeTargetName(const Str &target,bool splitByArchitecture) {
     auto os=cleanPlatform(target);
     if(!os.isEmpty()) return os;
     auto parsed=MacroTarget::parse(target);
-    require(parsed.cpu=="x86_64" || parsed.cpu=="arm64" || parsed.name()==MacroTarget::host().name(),
-            "64 位原生目标不包括 "+parsed.name());
     return splitByArchitecture?parsed.name():parsed.system;
 }
 Str unquoted(const Str &s) {return (s.startsWith('"') || s.startsWith("“"))?unquote(s):s;}
@@ -995,6 +993,7 @@ Dependencies Dependencies::inspect(const Project &p) {
     for(const auto &os:allPlatforms()) {
         bool enabled=false;
         QStringList processors{"x86_64","arm64"};
+        if(os!="macOS") processors<<"x86"<<"arm";
         if(os==host.system && !processors.contains(host.cpu)) processors<<host.cpu;
         for(const auto &cpu:processors) {
             MacroTarget target{os,cpu};
@@ -1159,7 +1158,7 @@ Str Dependencies::summary() const {
     bool missing=!problems().isEmpty();
     auto native=nativeTargets();
     lines<<Str("依赖声明的平台    ")+(targets.isEmpty()?"无共同目标":targets.join("、"));
-    lines<<Str("64 位原生目标    ")+(missing && variants.isEmpty()?"依赖未齐，待核实":native.isEmpty()?"暂无可用目标":native.join("、"));
+    lines<<Str("原生目标    ")+(missing && variants.isEmpty()?"依赖未齐，待核实":native.isEmpty()?"暂无可用目标":native.join("、"));
     lines<<(legacyErrors.isEmpty()?"原格式    Windows 版易语言，导出时检查格式兼容性":"无法导出原格式    "+legacyErrors.join("\n"));
     for(auto &d:items) {
         auto label=d.label()+"    "+d.name;
@@ -1490,8 +1489,8 @@ void merge(Project &dest,Project src,const Str &folder,const Str &prefix,List &i
         dest.add("窗口",folder+"/"+file,dump(renamed(json(src.files[file]),names,folder).toObject()));
 }
 }
-Project Dependencies::link(const Project &p) const {
-    check(hostPlatform());
+Project Dependencies::link(const Project &p,const Str &target) const {
+    check(target.isEmpty()?MacroTarget::host().name():target);
     if(modules.isEmpty()) return p;
     Project result=p;
     stripInterfaces(result);

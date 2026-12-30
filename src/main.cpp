@@ -200,7 +200,8 @@ void usage() {
        <<Str("  inputs、targets、check、ir、object、build、run、export 也支持 -D名称[=值]，导出固定使用 win32。\n")
        <<Str("  ecc inputs  <工程或源码> [--target 平台-架构] [--json] [--scan]\n")
        <<Str("  ecc cmake   <工程.eproj>\n")
-       <<Str("  ecc toolchain --json\n")
+       <<Str("  ecc toolchain [--target 平台-架构] --json\n")
+       <<Str("  check、ir、object、build 支持 --target win32|win64|windows-arm64|linux-x64|macos-arm64 等，链接需要对应运行库。\n")
        <<Str("  ecc add     <工程.eproj> <内置库名|支持库.eproj|支持库.fne|模块.ec>\n")
        <<Str("  ecc source  <工程或源码>\n")
        <<Str("  ecc tokens  <工程或源码> [--json]\n")
@@ -228,6 +229,18 @@ Options parseOptions(const Str &cmd,const QStringList &args) {
         require(i<args.size() && !args[i].isEmpty() && !args[i].startsWith('-'),message);
         return args.at(i++);
     };
+    if(i<args.size() && (args.at(i)=="--target" || args.at(i).startsWith("--target=")) &&
+       (cmd=="check" || cmd=="build" || cmd=="ir" || cmd=="run" || cmd=="object" || cmd=="inputs" || cmd=="preprocess")) {
+        auto ordered=args;
+        auto flag=ordered.takeAt(i);
+        if(flag=="--target") {
+            require(i<ordered.size() && !ordered.at(i).startsWith('-'),"--target 需要平台和架构");
+            flag+="="+ordered.takeAt(i);
+        }
+        require(i<ordered.size() && !ordered.at(i).startsWith('-'),"请指定输入文件或工程目录");
+        ordered.insert(i+1,flag);
+        return parseOptions(cmd,ordered);
+    }
     if(cmd=="ports") {
         if(i<args.size() && !args[i].startsWith('-')) opt.path=value("请指定支持库目录");
     } else if(cmd!="macros" && cmd!="toolchain") opt.path=value("请指定输入文件或工程目录");
@@ -239,11 +252,11 @@ Options parseOptions(const Str &cmd,const QStringList &args) {
     while(i<args.size()) {
         const auto &arg=args.at(i++);
         if(arg=="--target" || arg.startsWith("--target=")) {
-            require(cmd!="run","run 使用本机目标。如需将 --target 传给程序，请在它前面加上 --。");
-            require(cmd=="macros" || cmd=="preprocess" || cmd=="inputs",
-                    "仅宏预览和构建输入查询支持指定目标。编译使用本机目标，导出固定为 Windows x86。");
+            require(cmd=="macros" || cmd=="preprocess" || cmd=="inputs" || cmd=="check" || cmd=="toolchain" || cmd=="run" || emitFile,
+                    "此命令不支持 --target，导出原格式固定为 Windows x86。");
             require(!targetSet,"请勿重复指定 --target");
             opt.target=MacroTarget::parse(arg=="--target"?value("--target 需要平台和架构"):arg.mid(9));
+            require(cmd!="run" || opt.target.runnableHere(),"本机不能运行 "+opt.target.name()+"，可改用 build 交叉编译。传递程序参数请加 --。");
             targetSet=true;
         } else if(acceptsDefines && arg.startsWith("-D")) {
             opt.definitions<<(arg=="-D"?value("-D 需要宏名"):arg.mid(2));
@@ -279,10 +292,11 @@ int run(const QStringList &args) {
     const auto opt=parseOptions(cmd,args);
     const auto &path=opt.path,&dest=opt.dest;
     if(cmd=="toolchain") {
-        auto kit=toolchain(true);
+        auto kit=toolchain(true,opt.target);
         out<<Str::fromUtf8(dump({{"runtime",kit.runtime},{"libraries",List::fromStringList(kit.libraries)},
-                                  {"rpath",kit.rpath},{"platform",hostPlatform()},
-                                  {"architecture",QSysInfo::buildCpuArchitecture()},{"bits",int(sizeof(void*)*8)}}));
+                                  {"rpath",kit.rpath},{"platform",opt.target.system},{"linker",kit.linker},
+                                  {"linkOptions",List::fromStringList(kit.linkOptions)},
+                                  {"architecture",opt.target.cpu},{"bits",opt.target.bits()}}));
         return 0;
     }
     if(cmd=="macros") {
@@ -415,7 +429,7 @@ int run(const QStringList &args) {
         require(managed || !opt.replaceOutput,"--replace-output 仅可用于 .ec 模块或 .o、.obj 目标文件");
         if(!QFileInfo::exists(dest)) return;
         require(opt.replaceOutput,"输出文件已存在 "+dest);
-        auto active=preprocess(p,cmd=="export"?MacroTarget::legacy():MacroTarget::host());
+        auto active=preprocess(p,cmd=="export"?MacroTarget::legacy():opt.target);
         for(auto &input:Dependencies::inspect(active).inputs(active,path))
             require(QFileInfo(dest)!=QFileInfo(input),"输出文件与工程输入冲突 "+dest);
     };
@@ -463,15 +477,15 @@ int run(const QStringList &args) {
         }
         return invalid?1:0;
     } else if(cmd=="check") {
-        compile(p,Output::Check);
+        compile(p,Output::Check,false,opt.target);
         buildMessage(out,"LLVM 校验通过");
     } else if(cmd=="ir" || cmd=="object" || cmd=="build") {
-        if(cmd=="ir" && dest.isEmpty()) out<<Str::fromUtf8(compile(p,Output::IR,opt.debug));
+        if(cmd=="ir" && dest.isEmpty()) out<<Str::fromUtf8(compile(p,Output::IR,opt.debug,opt.target));
         else {
             auto ext=QFileInfo(dest).suffix().toLower();
             checkOutput(cmd=="object" && (ext=="o" || ext=="obj"));
-            if(cmd=="build") build(p,dest,opt.debug);
-            else saveFile(dest,compile(p,cmd=="ir"?Output::IR:Output::Object,opt.debug));
+            if(cmd=="build") build(p,dest,opt.debug,opt.target);
+            else saveFile(dest,compile(p,cmd=="ir"?Output::IR:Output::Object,opt.debug,opt.target));
             buildMessage(out,"已生成 "+dest);
         }
     } else if(cmd=="run") {
@@ -482,11 +496,11 @@ int run(const QStringList &args) {
 #else
         auto exe=temp.filePath("app");
 #endif
-        build(p,exe);
+        build(p,exe,false,opt.target);
         QProcess process;
         process.setProcessChannelMode(QProcess::ForwardedChannels);
         process.setInputChannelMode(QProcess::ForwardedInputChannel);
-        auto env=programEnvironment();
+        auto env=programEnvironment(opt.target);
         env.insert("ECC_RUN_DIRECTORY",QFileInfo(path).absolutePath());
         process.setProcessEnvironment(env);
         process.start(exe,opt.arguments);

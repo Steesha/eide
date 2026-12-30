@@ -2,7 +2,7 @@
 #include "project.hpp"
 
 namespace e {
-// A non-host target selects source branches only. LLVM still emits native code.
+// The preprocessor, dependency resolver, LLVM and linker share this target.
 struct MacroTarget {
     Str system,cpu;
     static MacroTarget host();
@@ -10,6 +10,10 @@ struct MacroTarget {
     static MacroTarget parse(const Str &value);
     QMap<Str,Str> builtins() const;
     Str name() const {return system+"-"+cpu;}
+    int bits() const {return cpu.contains("64")?64:32;}
+    bool runnableHere() const {
+        return name()==host().name() || (system=="Windows" && host().system==system && cpu=="x86");
+    }
 };
 inline const Str legacyX86Guard="#如果 已定义(WIN32) 且 已定义(X86)  ' 原版 x86 专用，其他架构需另行实现";
 int legacyX86Blocks(const Project &project);

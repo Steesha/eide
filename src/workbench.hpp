@@ -2,6 +2,7 @@
 #include "classic.hpp"
 #include "dependencies.hpp"
 #include "support.hpp"
+#include "preprocessor.hpp"
 #include <QLocalServer>
 #include <QLocalSocket>
 
@@ -10,6 +11,8 @@ class Workbench:public QMainWindow {
     Project project;
     CompletionIndex symbols;
     Dependencies dependencies;
+    MacroTarget buildTarget=MacroTarget::host();
+    QMenu *targetMenu=nullptr;
     QLabel *platforms=nullptr;
     Str path;
     bool modified=false,projectOpen=false;
@@ -91,6 +94,7 @@ class Workbench:public QMainWindow {
     QAction *useCMake=nullptr;
     void createCMakeMenu(QMenu *);
     void resetCMake();
+    void changeBuildTarget(const MacroTarget &target);
     void cmakeSettings();
     void cmakeStart(CMakeTask task);
     void cmakeBuild();
