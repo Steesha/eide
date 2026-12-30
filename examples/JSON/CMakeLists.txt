@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.20)
+project(JsonExample LANGUAGES CXX)
+find_package(EasyLanguage CONFIG REQUIRED)
+
+add_subdirectory("模块")
+easy_add_executable(json_test PROJECT "自检.eproj" MODULES json_module)
+add_dependencies(json_test json_module)
+enable_testing()
+if(CMAKE_HOST_WIN32 AND WIN32)
+  get_target_property(runtime EasyLanguage::Runtime EASY_RUNTIME_DIR)
+  add_test(NAME json_data COMMAND "${CMAKE_COMMAND}" -E env
+    "PATH=${runtime};$ENV{PATH}" "QT_PLUGIN_PATH=${runtime}" "$<TARGET_FILE:json_test>")
+elseif(NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME json_data COMMAND json_test)
+endif()
