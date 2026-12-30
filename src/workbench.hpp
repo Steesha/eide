@@ -102,7 +102,10 @@ class Workbench:public QMainWindow {
     bool cmakeFinished(int result,QProcess::ExitStatus status);
     QProcess process;
     std::unique_ptr<QTextDecoder> outputDecoder;
-    std::unique_ptr<BuildDirectory> buildDir;
+    struct RemoveBuild {
+        void operator()(BuildDirectory *dir) const;
+    };
+    std::unique_ptr<BuildDirectory,RemoveBuild> buildDir;
     Str executable;
     QStringList runArguments;
     bool launching=false,stopping=false;

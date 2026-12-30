@@ -3608,7 +3608,27 @@ easy_add_executable(example PROJECT "使用/示例.eproj" MODULES duration)
         edited.files[file].replace("_启动子程序","另一个子程序");
         check(legacyFolds(edited,file).isEmpty(),"改名后不把收缩状态应用到同一位置的其他方法");
     }
+    static void delayedImageRelease() {
+#ifdef Q_OS_WIN
+        QTemporaryDir parent;
+        check(parent.isValid(),"建立临时编译根目录");
+        std::unique_ptr<BuildDirectory,Workbench::RemoveBuild> build(
+            new BuildDirectory(parent.filePath("build-XXXXXX")));
+        check(build->isValid(),"建立占用测试目录");
+        auto path=build->path();
+        FILE *handle=nullptr;
+        auto file=build->filePath("program.exe").toStdWString();
+        check(_wfopen_s(&handle,file.c_str(),L"wb")==0,"模拟 Windows 暂时占用生成的程序");
+        std::unique_ptr<FILE,decltype(&std::fclose)> lock(handle,&std::fclose);
+        build.reset();
+        QTest::qWait(1500);
+        check(QFileInfo::exists(path),"程序占用期间保留目录");
+        lock.reset();
+        check(QTest::qWaitFor([&]{return !QFileInfo::exists(path);},4000),"程序解除占用后自动清理目录");
+#endif
+    }
     static void run() {
+        delayedImageRelease();
         longTextConstants();
         builtinNavigation();
         originalFolds();

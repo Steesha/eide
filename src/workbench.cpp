@@ -2,9 +2,21 @@
 #include "native_source.hpp"
 #include "cmake_paths.hpp"
 #include "preprocessor.hpp"
+#include <QThreadPool>
 #include <atomic>
 
 namespace e::ide {
+void Workbench::RemoveBuild::operator()(BuildDirectory *dir) const {
+#ifdef Q_OS_WIN
+    // Waiting for a just-exited program to release its executable must
+    // not delay the next edit or F5. Only the temporary directory moves.
+    if(!QCoreApplication::closingDown()) {
+        QThreadPool::globalInstance()->start([dir] {delete dir;});
+        return;
+    }
+#endif
+    delete dir;
+}
 namespace {
 const Str filter="易语言程序和工程 (*.eproj *.ecc *.e *.ec);;易工程 (*.eproj);;易源码 (*.ecc);;易程序 (*.e);;易模块 (*.ec)";
 #ifdef Q_OS_WIN
@@ -1486,7 +1498,7 @@ void Workbench::step(bool compileAndRun,bool checkOnly) {
         current=dependencies;
     }
     current.check(buildTarget.name());
-    buildDir=std::make_unique<BuildDirectory>();
+    buildDir.reset(new BuildDirectory);
     require(buildDir->isValid(),"无法创建编译目录");
     auto temp=buildDir->filePath("程序.eproj");
     auto copy=project;
@@ -1495,6 +1507,14 @@ void Workbench::step(bool compileAndRun,bool checkOnly) {
     launching=compileAndRun;stopping=false;
     Str cmd=checkOnly?"check":runnable()?"build":"object";
     QStringList args{cmd,temp,"--target",buildTarget.name()};
+    // Rebasing a relative reference from a shared project into a local
+    // build directory can turn it into an absolute UNC path. The compiler
+    // process only sees the snapshot, not the IDE's in-memory selection.
+    for(const auto &item:current.items) {
+        if(item.kind==DependencyKind::Module && item.owner.isEmpty() &&
+           QDir::fromNativeSeparators(item.path).startsWith("//"))
+            args<<"--module"<<item.path;
+    }
     if(!checkOnly) {
         executable=buildDir->filePath("program"+nativeSuffix);
         if(!compileAndRun) {

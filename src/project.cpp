@@ -1,6 +1,7 @@
 #include "project.hpp"
 #include "dependencies.hpp"
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QTextCodec>
@@ -9,10 +10,12 @@
 namespace e {
 BuildDirectory::~BuildDirectory() {
 #ifdef Q_OS_WIN
-    // The image can stay mapped for over half a second after a process
-    // exits under Windows emulation. No delay for the usual first success.
+    // Windows on ARM can keep the image mapped for over a second after
+    // process exit. Retry promptly on release, even during parallel builds.
     if(isValid() && autoRemove()) {
-        for(int delay=10;delay<=640;delay*=2) {
+        QElapsedTimer timer;
+        timer.start();
+        for(int delay=10;timer.elapsed()<3000;delay=qMin(160,delay*2)) {
             if(QDir(path()).removeRecursively()) {setAutoRemove(false);return;}
             QThread::msleep(delay);
         }

@@ -105,4 +105,12 @@ endif()
 file(COPY "${UI_TEST}" "${QT_TEST}" DESTINATION "${kit}")
 set(ENV{QT_SCALE_FACTOR} "1.5")
 run("${kit}/e_ui_tests.exe" --installed-kit "窗口问候/窗口问候.eproj")
+if(EXISTS "${kit}/targets/Windows-x86/ert.lib")
+  # Exercise the editor's temporary project and child compiler, not only
+  # ecc run. Keep the original location when building from a shared tree.
+  run("${kit}/e_ui_tests.exe" --f5 win32 "${CMAKE_CURRENT_LIST_DIR}/../examples/JSON/自检.eproj")
+  if(NOT output MATCHES "JSON 自检 [1-9][0-9]* 失败 0")
+    fail("IDE F5 did not run the referenced source module: '${output}'")
+  endif()
+endif()
 file(REMOVE_RECURSE "${root}")
