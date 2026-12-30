@@ -302,17 +302,45 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
     error("组件属性不可写 "+name+"."+key);
 }
 
+// A legacy text search starts on a byte offset, then steps over the second
+// byte of each double-byte character. A trail byte can itself be ASCII,
+// for example a backslash. The match may end on a partial character.
+int textIndex(const QByteArray &data,const QByteArray &pattern,int start,int end,bool reverse=false) {
+    if(start>=end) return -1;
+    if(pattern.isEmpty()) return 0;
+    auto lead=[](char c){return quint8(c)>=0x81 && quint8(c)<=0xfe;};
+    int last=end-pattern.size();
+    int run=end;
+    while(start<=last) {
+        int at=reverse?data.lastIndexOf(pattern,last):data.indexOf(pattern,start);
+        if(at<start || at>last) break;
+        // An odd run of lead bytes immediately before the match puts it
+        // inside a character. Reuse the run boundary when searching back.
+        if(at<run || !reverse) {
+            run=at;
+            while(run>start && lead(data[run-1])) --run;
+        }
+        if((at-run)%2==0) return at;
+        if(reverse) last=at-1;
+        else start=at+1;
+    }
+    return -1;
+}
+
 // Both SDK split commands keep a leading or interior empty field. A
 // delimiter at the end finishes the preceding field without adding one.
-template<class String,class Make>
-Object *splitFields(const String &input,const String &separator,i32 limit,Make make) {
+Object *splitFields(const QByteArray &input,const QByteArray &separator,i32 limit,bool binary) {
     auto list=new Array(true);
     int start=0;
     while(start<input.size() && int(list->data.size())<limit) {
         if(list->data.size()>=32000000) error("分割结果的成员过多");
-        int end=separator.isEmpty()?-1:input.indexOf(separator,start);
+        int end=separator.isEmpty()?-1:binary?input.indexOf(separator,start):
+            textIndex(input,separator,start,input.size());
         list->data.emplace_back();
-        if(end!=start) list->data.back().object=make(input.mid(start,end<0?-1:end-start));
+        if(end!=start) {
+            auto part=input.mid(start,end<0?-1:end-start);
+            list->data.back().object=binary?new Text(std::move(part)):fromAnsi(part);
+        }
         if(end<0) break;
         start=end+separator.size();
     }
@@ -731,20 +759,30 @@ Object *e_splice(Object *s,i32 pos,i32 n,Object *replacement) {
 i32 e_find(Object *s,Object *sub,i32 pos,i32 reverse,i32 insensitive) {
     auto a=ansiBytes(s),b=ansiBytes(sub);
     if(insensitive) {a=a.toLower();b=b.toLower();}
-    int index=reverse?a.lastIndexOf(b,pos>0?pos-1:-1):a.indexOf(b,qMax(pos,1)-1);
+    // 倒找文本 ends just before the supplied position. 倒找字节集
+    // instead includes the byte at that position.
+    int offset=qMax(pos,1)-1;
+    int index=reverse?textIndex(a,b,0,qMin(a.size(),offset),true):textIndex(a,b,offset,a.size());
     return index<0?-1:index+1;
 }
 Object *e_replace(Object *s,Object *from,Object *to,i32 pos,i32 count,i32 sensitive) {
     auto a=ansiBytes(s),b=ansiBytes(from),c=ansiBytes(to);
-    int start=qMax(0,pos-1);
-    if(!b.isEmpty()) while(count!=0) {
-        auto index=sensitive?a.indexOf(b,start):a.toLower().indexOf(b.toLower(),start);
+    if(b.isEmpty() || !count || pos>a.size()) return fromAnsi(a);
+    auto search=sensitive?a:a.toLower();
+    if(!sensitive) b=b.toLower();
+    int start=qMax(pos,1)-1,copy=0;
+    QByteArray result;
+    while(count!=0) {
+        auto index=textIndex(search,b,start,a.size());
         if(index<0) break;
-        a.replace(index,b.size(),c);
-        start=index+c.size();
+        result.append(a.constData()+copy,index-copy);
+        result.append(c);
+        start=copy=index+b.size();
         if(count>0) --count;
     }
-    return fromAnsi(a);
+    if(!copy) return fromAnsi(a);
+    result.append(a.constData()+copy,a.size()-copy);
+    return fromAnsi(result);
 }
 Object *e_array(i32 managed,i32 count,i32 *dims,Object *(*make)()) {
     auto a=new Array(managed);
@@ -801,7 +839,7 @@ i32 e_sound_compare(Object *a,Object *b,i32 southern,i32 option,i32 input) {
     return e::pinyin::sameSound(str(a),str(b),southern,option);
 }
 Object *e_split_bytes(Object *s,Object *sep,i32 limit) {
-    return splitFields(bytes(s),bytes(sep),limit,[](QByteArray part){return new Text(std::move(part));});
+    return splitFields(bytes(s),bytes(sep),limit,true);
 }
 void e_clear_array(Object *o) {
     if(auto a=dynamic_cast<Array*>(o);a && !a->managed)
@@ -895,7 +933,7 @@ void e_sort(Object *o,i32 kind,i32 asc) {
     });
 }
 Object *e_split(Object *s,Object *sep,i32 limit) {
-    return splitFields(str(s),str(sep),limit,[](const QString &part){return text(part);});
+    return splitFields(ansiBytes(s),ansiBytes(sep),limit,false);
 }
 void e_exit(i32 code) {endProgram(code);}
 

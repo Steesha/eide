@@ -2260,6 +2260,29 @@ void testDesktopLibrary() {
     test(Dependencies::inspect(missing).nativeTargets().isEmpty(),"未移植的命令应在编译前报告");
     reject([&]{compile(desktop("进度复制文件 (“目录”, 123)"),Output::Check);},"需要文本或文本数组");
 }
+void testTextSearch() {
+    // In CP936 the second byte of this character is also the path separator.
+    auto p=console(R"ecc(.局部变量 名, 文本型
+.局部变量 词, 文本型, , "0"
+名 ＝ 到文本 ({129,92})
+调试输出 (寻找文本 (名, “\”, , ), 倒找文本 (名, “\”, , ), 寻找文本 (名, “\”, 2, ))
+调试输出 (寻找文本 (名 ＋ “\” ＋ 名, “\”, , ), 倒找文本 (名 ＋ “\” ＋ 名, “\”, , ))
+词 ＝ 分割文本 (名 ＋ “\” ＋ 名, “\”, )
+调试输出 (取数组成员数 (词), 词[1] ＝ 名, 词[2] ＝ 名, 子文本替换 (名 ＋ “\” ＋ 名, “\”, “”, , , ) ＝ 名 ＋ 名)
+调试输出 (倒找文本 (“ababa”, “ba”, ), 倒找文本 (“ababa”, “ba”, 3), 倒找文本 (“ababa”, “ba”, 4), 倒找文本 (“ababa”, “ba”, 5), 倒找文本 (“ababa”, “ba”, 6))
+调试输出 (倒找文本 (“aaa”, “aa”, ), 倒找文本 (“a”, “a”, 0), 倒找文本 (“a”, “a”, -1), 倒找文本 (“a”, “a”, 999))
+调试输出 (倒找文本 (“中A中”, “中”, 5), 倒找文本 (“中A中”, “中”, 6), 寻找文本 (“中A中”, “A”, 2), 寻找文本 (“中A中”, “A”, 3))
+调试输出 (寻找文本 (“”, “”, , ), 倒找文本 (“”, “”, , ), 寻找文本 (“abc”, “”, 2), 倒找文本 (“abc”, “”, 2), 寻找文本 (“abc”, “”, 4))
+调试输出 (寻找文本 (“AbaBa”, “ba”, 3, 真), 倒找文本 (“AbaBa”, “ba”, , 假), 子文本替换 (“AaAA”, “a”, “xy”, 2, 2, 假))
+调试输出 (倒找字节集 ({1,2,1,2,1}, {2,1}, 3), 倒找字节集 ({1,2,1,2,1}, {2,1}, 5))
+返回 (0))ecc");
+    const Str expected="-1 -1 2\n3 3\n2 真 真 真\n4 -1 2 2 4\n2 -1 -1 1\n"
+                       "1 4 -1 3\n-1 -1 1 1 -1\n4 2 AxyxyA\n2 4\n";
+    auto raw=encodeLegacy(p,{});
+    auto restored=decodeLegacy(raw,{});
+    test(run(p)==expected && run(restored)==expected && encodeLegacy(restored,{})==raw,
+         "文本查找与替换跳过汉字的第二个字节，倒找文本与倒找字节集的位置边界不同");
+}
 void testSplitCommands() {
     auto p=console(R"ecc(.局部变量 文, 文本型, , "0"
 .局部变量 数, 字节集, , "0"
@@ -2364,6 +2387,7 @@ void testNativeLibraries() {
     test(empty.isValid(),"空库目录");
     auto previous=qgetenv("ECC_LIB");
     qputenv("ECC_LIB",empty.path().toUtf8());
+    testTextSearch();
     testSplitCommands();
     testBinaryCursors();
     testRegularExpressions();testSpecial();testCalc();testMatrixAndFourier();testCalculus();testCurveFitting();testDesktopLibrary();

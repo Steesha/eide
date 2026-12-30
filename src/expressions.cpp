@@ -1152,7 +1152,9 @@ V Generator::builtin(const Expr &call) {
     if(name=="取代码") {arity(1,2);return {Int,runtime("e_code",type(Int),{s(0),n(1,1)})};}
     if(name=="文本比较") {arity(2,3);return {Int,runtime("e_compare",type(Int),{s(0),s(1),n(2,1)})};}
     if(name=="寻找文本" || name=="倒找文本") {
-        arity(2,4);return {Int,runtime("e_find",type(Int),{s(0),s(1),n(2),b.getInt32(name=="倒找文本"),n(3)})};
+        arity(2,4);
+        bool reverse=name=="倒找文本";
+        return {Int,runtime("e_find",type(Int),{s(0),s(1),n(2,reverse?INT32_MAX:1),b.getInt32(reverse),n(3)})};
     }
     if(name=="文本替换") {
         arity(4,4);return managedCall("e_splice",{s(0),n(1),n(2),s(3)});
