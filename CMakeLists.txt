@@ -9,7 +9,12 @@ if(APPLE)
 endif()
 find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Network PrintSupport Sql Xml)
 find_package(Qt5Multimedia 5.15 QUIET HINTS "${Qt5_DIR}/../Qt5Multimedia")
-find_package(Qt5Gamepad 5.15 QUIET HINTS "${Qt5_DIR}/../Qt5Gamepad")
+if(NOT WIN32)
+    find_package(SDL2 2.0.9 QUIET CONFIG HINTS /opt/homebrew/opt/sdl2 /usr/local/opt/sdl2)
+    if(NOT TARGET SDL2::SDL2)
+        find_package(Qt5Gamepad 5.15 QUIET HINTS "${Qt5_DIR}/../Qt5Gamepad")
+    endif()
+endif()
 find_package(LLVM REQUIRED CONFIG)
 find_path(ECC_BOOST_INCLUDE_DIR boost/multiprecision/cpp_int.hpp REQUIRED HINTS /opt/homebrew/include /usr/local/include)
 message(STATUS "Building with LLVM ${LLVM_PACKAGE_VERSION} and Qt ${Qt5Core_VERSION}")
@@ -84,7 +89,7 @@ foreach(port IN LISTS ecc_platform_ports)
     target_sources(ert PRIVATE src/platform/${port}.cpp)
 endforeach()
 target_sources(ert PRIVATE
-    src/platform/encoding.cpp src/platform/scene_resources.cpp src/platform/scene_render.cpp
+    src/platform/encoding.cpp src/platform/gamepad.cpp src/platform/scene_resources.cpp src/platform/scene_render.cpp
     src/platform/scene_image.cpp src/platform/scene_model.cpp src/platform/excel.cpp
     src/platform/word.cpp src/platform/powerpoint.cpp src/platform/wizard_actions.cpp
     src/platform/wizard_source.cpp src/platform/text.cpp src/libs/film.cpp src/libs/accordion.cpp
@@ -97,7 +102,7 @@ target_sources(ert PRIVATE
 target_sources(ert PRIVATE src/libs/calc.cpp src/libs/matrix.cpp src/libs/fourier.cpp src/libs/fitting.cpp
                            src/libs/calculus.cpp src/libs/special_math.cpp src/libs/desktop.cpp)
 if(WIN32)
-    target_link_libraries(ert PRIVATE shell32 ole32 uuid advapi32 sapi mpr winmm setupapi)
+    target_link_libraries(ert PRIVATE shell32 ole32 uuid advapi32 sapi mpr winmm setupapi xinput9_1_0)
 endif()
 # Keep the SDK metadata, runtime implementation and integration test for
 # each port together. The runtime alone links to toolkit-specific backends.
@@ -236,10 +241,14 @@ if(ecc_jni)
 else()
     target_sources(ert PRIVATE src/platform/java_unavailable.cpp)
 endif()
-if(TARGET Qt5::Gamepad)
+if(TARGET SDL2::SDL2)
+    target_link_libraries(ert PRIVATE SDL2::SDL2)
+    target_compile_definitions(ert PRIVATE ECC_SDL_GAMEPAD=1)
+    target_compile_definitions(efront PRIVATE ECC_PAD_LIBRARY="$<TARGET_LINKER_FILE:SDL2::SDL2>")
+elseif(TARGET Qt5::Gamepad)
     target_link_libraries(ert PRIVATE Qt5::Gamepad)
     target_compile_definitions(ert PRIVATE ECC_HAS_GAMEPAD=1)
-    target_compile_definitions(efront PRIVATE ECC_QT_GAMEPAD="$<TARGET_LINKER_FILE:Qt5::Gamepad>")
+    target_compile_definitions(efront PRIVATE ECC_PAD_LIBRARY="$<TARGET_LINKER_FILE:Qt5::Gamepad>")
 endif()
 if(TARGET Qt5::Multimedia)
     target_link_libraries(ert PRIVATE Qt5::Multimedia)

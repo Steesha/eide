@@ -6,6 +6,7 @@
 #include "libs/window.hpp"
 #include "libs/menu_design.hpp"
 #include "rt.hpp"
+#include "platform/gamepad.hpp"
 #include <QApplication>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -16,6 +17,12 @@
 
 using namespace e::rt;
 extern "C" Object *e_surface_new_input();
+extern "C" i32 e_surface_input_update(Object *);
+extern "C" i32 e_surface_input_enable(Object *,i32,i32,i32);
+extern "C" i32 e_surface_input_get(Object *,i32,i32,i32 *,i32 *);
+extern "C" i32 e_surface_input_key(Object *,i32);
+extern "C" i32 e_surface_input_exclusive(Object *,i32);
+extern "C" i32 e_surface_input_rumble(Object *,i32,i32);
 extern "C" float e_surface_input_factor(Object *,i32);
 extern "C" i32 e_surface_input_panel(Object *,i32,i32);
 extern "C" i32 e_load_image(Object *,i32);
@@ -323,6 +330,67 @@ void menuEvents() {
     check(output.restore(raw) && output.encode()==raw && !output.restore(raw.left(49)),
           "私有字段保留且截断的数据不会读取");
 }
+void gamepadFeedback() {
+    // Drive a simulated device through the same input object as the platform backends.
+    struct Pad final:Gamepad {
+        QVector<QPoint> &calls;
+        explicit Pad(QVector<QPoint> &calls):calls(calls) {}
+        bool present=true,hasMotors=true;
+        bool poll(PadState &state) override {
+            state.stick={-.5,.05};
+            state.dpad={1,-1};
+            state.buttons[0]=state.buttons[12]=true;
+            return present;
+        }
+        bool rumble(quint16 low,quint16 high) override {
+            calls.append({low,high});
+            return present && hasMotors;
+        }
+        void close() override {}
+    };
+    auto owner=std::make_unique<QWidget>();
+    owner->show();
+    QApplication::setActiveWindow(owner.get());
+    QApplication::processEvents();
+    QVector<QPoint> calls,other;
+    auto pad=new Pad(calls);
+    std::unique_ptr<Object> device(makeWindowInput(owner.get(),std::unique_ptr<Gamepad>(pad)));
+    std::unique_ptr<Object> second(makeWindowInput(owner.get(),std::make_unique<Pad>(other)));
+    auto a=device.get(),b=second.get();
+    check(e_surface_input_enable(a,0,0,1) && e_surface_input_enable(b,0,0,1) &&
+          !e_surface_input_rumble(a,100,0) && calls.isEmpty() && e_surface_input_exclusive(a,1) &&
+          !e_surface_input_rumble(b,10000,0) && other.isEmpty(),"手柄只允许独占实例控制振动");
+    int x=0,y=0;
+    check(e_surface_input_update(a) && e_surface_input_update(b) &&
+          e_surface_input_get(a,1,2,&x,&y) && x==-4 && y==-1 &&
+          e_surface_input_key(a,260)==2 && e_surface_input_key(a,272)==2 && e_surface_input_key(b,260)==0,
+          "手柄摇杆死区、方向键、首尾键和输入独占");
+    check(!e_surface_input_rumble(a,-1,0) && !e_surface_input_rumble(a,0,10001) && calls.isEmpty() &&
+          e_surface_input_rumble(a,10000,0) && calls.last()==QPoint(65535,0) &&
+          e_surface_input_rumble(a,0,5000) && calls.last()==QPoint(0,32768) &&
+          e_surface_input_rumble(a,0,0) && calls.last().isNull(),"手柄强度范围、双马达与显式停振");
+    check(e_surface_input_rumble(a,1234,0),"启动低频马达");
+    QApplication::setActiveWindow(nullptr);
+    check(calls.last().isNull() && !e_surface_input_rumble(a,10000,0),"窗口失焦即停振");
+    QApplication::setActiveWindow(owner.get());
+    check(e_surface_input_rumble(a,10000,0) && e_surface_input_exclusive(a,0) && calls.last().isNull() &&
+          e_surface_input_exclusive(b,1) && e_surface_input_rumble(b,0,10000),"释放独占即停振并允许其他实例接管");
+    second.reset();
+    check(other.last().isNull() && e_surface_input_exclusive(a,1) && e_surface_input_rumble(a,10000,0),
+          "销毁输入设备时停振并释放控制器");
+    pad->present=false;
+    check(e_surface_input_update(a) && calls.last().isNull() && !e_surface_input_rumble(a,0,10000),
+          "断开后不再续振");
+    pad->present=true;
+    pad->hasMotors=false;
+    check(!e_surface_input_rumble(a,0,10000),"不支持振动的控制器返回假");
+    pad->hasMotors=true;
+    check(e_surface_input_rumble(a,1,0) && e_surface_input_enable(a,0,0,0) && calls.last().isNull() &&
+          e_surface_input_enable(a,0,0,1) && e_surface_input_exclusive(a,1) &&
+          e_surface_input_rumble(a,0,10000),"禁用输入时停振");
+    owner.reset();
+    check(calls.last().isNull() && !e_surface_input_rumble(a,1000,0),"销毁所属窗口时停振");
+}
 void inputPanels() {
     qputenv("ECC_DISABLE_GAMEPAD","1");
     std::unique_ptr<Object> first(e_surface_new_input()),second(e_surface_new_input());
@@ -414,6 +482,7 @@ int main(int argc,char **argv) {
     QApplication app(argc,argv);
     try {
         inputPanels();
+        gamepadFeedback();
         dropEvents();
         menuEvents();
         editEvents();

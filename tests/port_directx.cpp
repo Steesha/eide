@@ -3,8 +3,10 @@
 namespace e::test {
 void directxTests() {
     const auto api=nativeLibrary("EdirectX");
-    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==182 && api.nativeTypes.size()==7 &&
+    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==184 && api.nativeTypes.size()==7 &&
             api.nativeRecords.size()==2 && api.enums.size()==3,"EdirectX 原生对象与成员");
+    require(api.signatures.value(39).english=="StartFeedback" && api.signatures.value(40).english=="EndFeedback",
+            "保留手柄振动命令的英文补全词");
     const Str file="installed/e/lib/EdirectX.fne";
     if(QFileInfo::exists(file)) {
         const auto sdk=Library::fromFile(file);
@@ -23,6 +25,14 @@ void directxTests() {
                     a.args==b.args && a.english==b.english && a.defaults==b.defaults,"EdirectX 原版命令 "+sdk.commands.value(i));
         }
     }
+    struct NoGamepad {
+        QByteArray previous=qgetenv("ECC_DISABLE_GAMEPAD");
+        NoGamepad() {require(qputenv("ECC_DISABLE_GAMEPAD","1"),"无法禁用系统手柄");}
+        ~NoGamepad() {
+            if(previous.isNull()) qunsetenv("ECC_DISABLE_GAMEPAD");
+            else qputenv("ECC_DISABLE_GAMEPAD",previous);
+        }
+    } disabled;
     auto p=Project::create("EdirectX");
     p.files[p.paths("源码").first()]=R"ecc(.版本 2
 .支持库 EdirectX
@@ -91,6 +101,8 @@ void directxTests() {
 调试输出 (输入.鼠标控制面板 (-1), 输入.控制器控制面板 (-1))
 调试输出 (另一输入.初始化 (窗), 另一输入.选择输入设备 (假, 假, 真), 输入.置控制器独占 (真))
 调试输出 (输入.选择输入设备 (真, 真, 真), 输入.置控制器独占 (真), 另一输入.置控制器独占 (真))
+调试输出 (输入.控制器开始振动 (-10001), 输入.控制器开始振动 (10001), 输入.控制器开始振动 (-10000), 输入.控制器停止振动 ())
+调试输出 (输入.是否有控制器 (), 输入.取控制器键数 (), 输入.控制器开始振动 (10000), 输入.控制器停止振动 ())
 调试输出 (输入.选择输入设备 (真, 真, 假), 另一输入.置控制器独占 (真), 另一输入.置控制器独占 (假))
 输入.置鼠标有界位置 (20, -2)
 输入.取鼠标有界位置 (横, 纵)
@@ -107,6 +119,6 @@ void directxTests() {
 )ecc";
     expectProject(p,"假 真\n16 16 32 假\n真 真\n255 255 -1\n真 真\n255 65280 4 2\n真 真\n42 1 3 1\n真 真\n1 2 3\n"
                     "真\n8 255\n真 真 真\n1 2 3\n真 真\n1 5 6 7\n真\n真 真\n1 2 真 真\n真\n2\n"
-                    "真 真 真\n假 假\n真 真 假\n真 真 假\n真 真 真\n14 0 真\nA 65 97 256\n真 真\n50 40\n真 8000 假\n-300 80 真\n");
+                    "真 真 真\n假 假\n真 真 假\n真 真 假\n假 假 假 假\n假 0 假 假\n真 真 真\n14 0 真\nA 65 97 256\n真 真\n50 40\n真 8000 假\n-300 80 真\n");
 }
 } // namespace e::test

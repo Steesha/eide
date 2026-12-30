@@ -6,10 +6,7 @@
 #include <cstring>
 #include <memory>
 #include <optional>
-#ifdef ECC_HAS_GAMEPAD
-#include <QGamepad>
-#include <QGamepadManager>
-#endif
+#include "gamepad.hpp"
 
 using namespace e::rt;
 namespace {
@@ -822,12 +819,23 @@ class Input final:public QObject,public NativeObject {
     QPoint previous;
     bool busy=false;
     inline static QPointer<Input> exclusive;
-    void releaseController() {
-        if(exclusive==this) exclusive.clear();
+    QTimer feedback;
+    quint16 lowMotor=0,highMotor=0;
+    bool stopFeedback() {
+        if(!feedback.isActive()) return false;
+        feedback.stop();
+        lowMotor=highMotor=0;
+        return pad->rumble(0,0);
     }
-#ifdef ECC_HAS_GAMEPAD
-    std::unique_ptr<QGamepad> pad;
-#endif
+    void releaseController() {
+        stopFeedback();
+        if(exclusive==this) exclusive.clear();
+        if(pad) pad->close();
+    }
+    bool activeController() const {
+        return pad && controller && owner && owner->isVisible() && owner->isActiveWindow() &&
+               (!exclusive || exclusive==this);
+    }
     void watch(QWidget *widget) {
         if(!widget || !owner || widget->window()!=owner->window()) return;
         for(auto &item:watched) if(item.widget==widget) return;
@@ -865,7 +873,7 @@ class Input final:public QObject,public NativeObject {
             break;
         }
         case QEvent::WindowDeactivate:case QEvent::Hide:
-            if(widget==owner) reset();
+            if(widget==owner) {stopFeedback();reset();}
             break;
         case QEvent::MouseMove:
             if(mouse) {
@@ -911,27 +919,35 @@ class Input final:public QObject,public NativeObject {
         return false;
     }
     void readController() {
-#ifdef ECC_HAS_GAMEPAD
-        if(!controller || !owner || !owner->isActiveWindow() || (exclusive && exclusive!=this) ||
-           qEnvironmentVariableIsSet("ECC_DISABLE_GAMEPAD")) {
+        PadState state;
+        if(!activeController() || !poll(state)) {
+            stopFeedback();
             std::fill(down.begin()+260,down.end(),0);
             return;
         }
-        if(!pad || !pad->isConnected()) {
-            const auto ids=QGamepadManager::instance()->connectedGamepads();
-            if(ids.isEmpty()) {std::fill(down.begin()+260,down.end(),0);return;}
-            pad=std::make_unique<QGamepad>(ids.first());
-        }
         auto axis=[this](double x){return std::abs(x)<deadZone/100.?0.:x*10;};
-        axes[1].move(axis(pad->axisLeftX())+pad->buttonRight()-pad->buttonLeft(),
-                     axis(pad->axisLeftY())+pad->buttonDown()-pad->buttonUp());
-        const bool buttons[]{pad->buttonA(),pad->buttonB(),pad->buttonX(),pad->buttonY(),pad->buttonL1(),pad->buttonR1(),
-            pad->buttonL2()>.5,pad->buttonR2()>.5,pad->buttonSelect(),pad->buttonStart(),pad->buttonL3(),pad->buttonR3(),
-            pad->buttonCenter()};
-        std::copy(std::begin(buttons),std::end(buttons),down.begin()+260);
-#endif
+        axes[1].move(axis(state.stick.x())+state.dpad.x(),axis(state.stick.y())+state.dpad.y());
+        std::copy(state.buttons.begin(),state.buttons.end(),down.begin()+260);
     }
 public:
+    std::unique_ptr<Gamepad> pad;
+    bool poll(PadState &state) {
+        if(pad && pad->poll(state)) return true;
+        stopFeedback();
+        return false;
+    }
+    bool rumble(int low,int high) {
+        if(exclusive!=this || low<0 || low>10000 || high<0 || high>10000) return false;
+        if(!low && !high) return stopFeedback();
+        PadState state;
+        if(!activeController() || !poll(state)) return false;
+        auto motor=[](int level){return quint16((level*65535+5000)/10000);};
+        if(!pad->rumble(motor(low),motor(high))) {stopFeedback();return false;}
+        lowMotor=motor(low);
+        highMotor=motor(high);
+        feedback.start(450);
+        return true;
+    }
     QPointer<QWidget> owner;
     QTimer clock;
     Axis axes[2];
@@ -946,8 +962,11 @@ public:
         exclusive=this;
         return true;
     }
-    Input() {
+    explicit Input(std::unique_ptr<Gamepad> device=systemGamepad()):pad(std::move(device)) {
         QObject::connect(&clock,&QTimer::timeout,this,[this]{refresh();});
+        QObject::connect(&feedback,&QTimer::timeout,this,[this]{
+            if(!activeController() || exclusive!=this || !pad->sustain(lowMotor,highMotor)) stopFeedback();
+        });
     }
     ~Input() override {detach();}
     Input *clone() const override {
@@ -1009,8 +1028,14 @@ Input *input(Object *o) {
 }
 } // namespace
 
+Object *e::rt::makeWindowInput(QWidget *widget,std::unique_ptr<Gamepad> pad) {
+    auto device=std::make_unique<Input>(std::move(pad));
+    if(widget && !device->attach(widget)) return nullptr;
+    return device.release();
+}
+
 extern "C" {
-Object *e_surface_new_input() {return new Input;}
+Object *e_surface_new_input() {return makeWindowInput(nullptr,systemGamepad());}
 i32 e_surface_input_attach(Object *o,i32 id) {
     auto i=input(o);return i && i->attach(target(id));
 }
@@ -1075,6 +1100,10 @@ i32 e_surface_input_exclusive(Object *o,i32 exclusive) {
     auto i=input(o);
     return i && gui() && i->claimController(exclusive);
 }
+i32 e_surface_input_rumble(Object *o,i32 low,i32 high) {
+    auto i=input(o);
+    return i && gui() && i->rumble(low,high);
+}
 i32 e_surface_input_panel(Object *o,i32 handle,i32 joystick) {
     auto i=input(o);
     if(!i || !gui() || i->configuring) return 0;
@@ -1103,24 +1132,20 @@ i32 e_surface_input_panel(Object *o,i32 handle,i32 joystick) {
         status->setTextFormat(Qt::PlainText);
         status->setObjectName("controllerStatus");
         layout->addWidget(status);
-#ifdef ECC_HAS_GAMEPAD
         auto monitor=new QTimer(panel);
-        auto refresh=[status] {
-            if(qEnvironmentVariableIsSet("ECC_DISABLE_GAMEPAD")) {
-                status->setText("控制器输入已关闭");
+        auto refresh=[status,i] {
+            if(!i->pad) {
+                status->setText(qEnvironmentVariableIsSet("ECC_DISABLE_GAMEPAD")?
+                                "控制器输入已关闭":"当前运行库未启用手柄支持");
                 return;
             }
-            const auto list=QGamepadManager::instance()->connectedGamepads();
-            if(list.isEmpty()) {status->setText("尚未连接控制器");return;}
-            auto name=QGamepadManager::instance()->gamepadName(list.first());
-            status->setText(name.isEmpty()?"已连接控制器":"已连接  "+name);
+            PadState state;
+            if(!i->poll(state)) {status->setText("尚未连接控制器");return;}
+            status->setText(state.name.isEmpty()?"已连接控制器":"已连接  "+state.name);
         };
         refresh();
         QObject::connect(monitor,&QTimer::timeout,panel,refresh);
         monitor->start(500);
-#else
-        status->setText("当前运行库未启用手柄支持");
-#endif
         deadZone=new QSpinBox;
         deadZone->setObjectName("deadZone");
         deadZone->setRange(0,95);
@@ -1157,11 +1182,8 @@ i32 e_surface_input_buttons(Object *o,i32 joystick) {
     auto i=input(o);
     if(!i || !i->owner || !gui()) return 0;
     if(!joystick) return 4;
-#ifdef ECC_HAS_GAMEPAD
-    if(!qEnvironmentVariableIsSet("ECC_DISABLE_GAMEPAD") &&
-       !QGamepadManager::instance()->connectedGamepads().isEmpty()) return 13;
-#endif
-    return 0;
+    PadState state;
+    return i->poll(state)?int(state.buttons.size()):0;
 }
 i32 e_surface_input_name(i32 key,Object **out) {
     auto name=inputLabel(key);

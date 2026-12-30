@@ -43,6 +43,7 @@ void addSurfacesPlatform(Catalog &c) {
     c.command(1980,"平台输入设置面板","e_surface_input_panel",boolean,
               {{"设备",input},{"父窗口",integer},{"摇杆",boolean}});
     c.command(1981,"平台控制器独占","e_surface_input_exclusive",boolean,{{"设备",input},{"独占",boolean}});
+    c.command(1982,"平台控制器振动","e_surface_input_rumble",boolean,{{"设备",input},{"低频强度",integer},{"高频强度",integer}});
     c.command(324,"平台建立显示缓存","e_surface_screen_setup",boolean,{{"屏幕",screen},{"组件",integer},{"宽",integer},
         {"高",integer},{"色深",integer},{"全屏",boolean}});
     c.command(325,"平台载入显示图像","e_surface_screen_file",boolean,{{"屏幕",screen},{"文件",string},{"仅调色板",boolean}});

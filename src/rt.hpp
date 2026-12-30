@@ -9,10 +9,17 @@ namespace e::rt {
 using i32=int32_t;
 using i64=int64_t;
 inline void (*restoreConsole)()=nullptr;
+#ifdef Q_OS_WIN
+// XInput has no duration parameter. "结束" bypasses object destructors.
+inline std::atomic<void(*)()> stopGamepadMotors{nullptr};
+#endif
 // A fatal error or 结束 may be raised inside an active Qt signal. Running
 // the global widget destructors then can re-enter half-destroyed receivers.
 // Normal returns still release the windows through e_ui_run's cleanup.
 [[noreturn]] inline void endProgram(int status) {
+#ifdef Q_OS_WIN
+    if(auto stop=stopGamepadMotors.load()) stop();
+#endif
     if(restoreConsole) restoreConsole();
     std::fflush(nullptr);
     std::_Exit(status);

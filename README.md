@@ -6,7 +6,9 @@
 
 使用 C++17、CMake 3.20 以上、Qt 5.15（Widgets、Network、PrintSupport、Sql、Xml，测试还需 Test）、Boost 头文件（Multiprecision 和 Math）以及带开发头文件和 CMake 配置的 LLVM。已用 macOS arm64 上的 LLVM 23、Debian arm64 和 Windows x64 上的 LLVM 19 构建。Boost 安装在其他位置时可传入 `-DECC_BOOST_INCLUDE_DIR=包含boost目录的路径`。Homebrew 安装的 `qt@5` 和 `llvm` 会自动被查找，其他路径可以用 `CMAKE_PREFIX_PATH`、`LLVM_DIR` 指定。
 
-SQLite 使用系统开发库，Windows 优先使用 SDK 中的 winsqlite3。Linux 需要 ICU 的 i18n 和 uc。Qt Multimedia、Gamepad、Linux 上的 Qt TextToSpeech 和 eSpeak NG 按安装情况启用。数据库连接实际可用的驱动还取决于 Qt 的 SQL 插件和本机已配置的驱动。
+SQLite 使用系统开发库，Windows 优先使用 SDK 中的 winsqlite3。Linux 需要 ICU 的 i18n 和 uc。Qt Multimedia、Linux 上的 Qt TextToSpeech 和 eSpeak NG 按安装情况启用。数据库连接实际可用的驱动还取决于 Qt 的 SQL 插件和本机已配置的驱动。
+
+EdirectX 的手柄输入和振动在 Windows 上使用 XInput，在 macOS 和 Linux 上优先使用可选的 SDL2（2.0.9 以上，可用 `-DCMAKE_DISABLE_FIND_PACKAGE_SDL2=ON` 关闭）。只有 Qt Gamepad 时仍可读取手柄，但振动返回假。设置 `ECC_DISABLE_GAMEPAD=1` 可禁用手柄。鼠标和控制器面板仅修改当前输入设备，独占只在本程序内生效。使用振动前需要启用控制器并独占它。原版的有符号频率在双马达手柄上近似映射为低频（负）和高频（正）马达强度，范围为 −10000 至 10000，零为停止。窗口失焦、停用控制器或释放独占时自动停止。
 
 Java 支持库可通过 `-DECC_JAVA_HOME=本机JDK目录` 指定与目标架构一致的 JDK，或用 `-DECC_WITH_JAVA=OFF` 关闭。构建时没有找到 JNI 和 JVM 时，调用者会收到对应的不可用说明。其他程序启动时不需要 JVM。
 

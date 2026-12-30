@@ -702,15 +702,15 @@ Toolchain toolchain(bool debug) {
 #ifdef ECC_ALSA
     kit.libraries<<Str(ECC_ALSA);
 #endif
-#ifdef ECC_QT_GAMEPAD
-    kit.libraries<<Str(ECC_QT_GAMEPAD);
+#ifdef ECC_PAD_LIBRARY
+    kit.libraries<<Str(ECC_PAD_LIBRARY);
 #endif
 #ifdef ECC_QT_MEDIA
     kit.libraries<<Str(ECC_QT_MEDIA);
 #endif
     kit.libraries<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE);
 #ifdef Q_OS_WIN
-    kit.libraries<<"user32.lib"<<"shell32.lib"<<"ole32.lib"<<"uuid.lib"<<"advapi32.lib"<<"sapi.lib"<<"mpr.lib"<<"winmm.lib"<<"setupapi.lib";
+    kit.libraries<<"user32.lib"<<"shell32.lib"<<"ole32.lib"<<"uuid.lib"<<"advapi32.lib"<<"sapi.lib"<<"mpr.lib"<<"winmm.lib"<<"setupapi.lib"<<"xinput9_1_0.lib";
 #else
     QDir folder=QFileInfo(ECC_QT_CORE).absoluteDir();
 #ifdef Q_OS_MACOS
