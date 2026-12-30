@@ -3116,6 +3116,74 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
                     files.size(),w.project.paths("窗口").size(),w.dependencies.problems().size(),
                     local,methods(w.currentFile()),cached,restored,expanded,dragged);
     }
+    static void longTextConstants() {
+        const Str before="第一行\r\n“引号”和逗号, "+Str("字").repeated(4000)+"\r\n";
+        auto p=Project::create("常量测试",false);
+        const Str file="源码/常量资源.ecc";
+        const Str source=".版本 2\n.长文本 欢迎, "+quote(before)+", 公开, 备注\n"
+                         ".常量 普通常量, 16\n.长文本 短, “短”\n";
+        p.add("源码",file,source.toUtf8());
+        auto original=encodeLegacy(p,{});
+        auto ref=decodeLegacy(original,{});
+        auto constants=ref.index["原格式"].toObject()["常量资源"].toArray();
+        check(constants.at(0).toObject()["标志"].toInt()==18 &&
+              constants.at(2).toObject()["标志"].toInt()==16 &&
+              ref.files[file]==source.toUtf8() && encodeLegacy(ref,{})==original,
+              "长文本编辑位与公开位应独立保留");
+        Workbench w;
+        w.setProject(p,{});w.show();w.activate(file,2);flush();
+        auto editor=w.editor();
+        auto edit=editor->textEdit();
+        auto valueCell=[&](int line) {
+            editor->go(line);
+            QTest::keyClick(edit,Qt::Key_Tab);flush();
+            return edit->inputMethodQuery(Qt::ImCursorRectangle).toRect().center()-edit->viewport()->pos();
+        };
+        auto pos=valueCell(2);
+        check(edit->horizontalScrollBar()->maximum()<500 && pos.x()<300,"长文本不应撑宽常量表");
+        bool opened=false;
+        auto dialog=[&](bool confirm) {
+            opened=false;
+            QTimer::singleShot(0,&w,[&,confirm]{
+                auto dlg=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                if(!dlg) return;
+                auto text=dlg->findChild<QPlainTextEdit*>("constantValue");
+                auto name=dlg->findChild<QLineEdit*>("constantName");
+                opened=text && name && name->isReadOnly() && name->text()=="欢迎" &&
+                    text->toPlainText()==Str(before).replace("\r\n","\n");
+                if(text) text->setPlainText("  甲,乙\n“丙”\n");
+                if(confirm) dlg->accept();else dlg->reject();
+            });
+        };
+        dialog(false);
+        QTest::mouseDClick(edit->viewport(),Qt::LeftButton,{},pos);flush();
+        check(opened && !w.modified && editor->source()==source,"双击查看或取消不改动常量");
+        QTest::keyClick(edit,Qt::Key_A);QTest::keyClick(edit,Qt::Key_Delete);
+        check(editor->source()==source,"不能直接改写折叠的值");
+        dialog(true);
+        QTest::keyClick(edit,Qt::Key_Return);flush();
+        auto after=Str(source).replace(quote(before),quote("  甲,乙\r\n“丙”\r\n"));
+        check(opened && editor->source()==after && w.modified,"回车编辑只应替换常量值，保留换行及备注");
+        editor->undo();flush();check(editor->source()==source,"撤销长文本编辑");
+        editor->redo();flush();check(editor->source()==after,"重做长文本编辑");
+        editor->showSource(true);check(edit->toPlainText()==after,"源码视图保留转义文本");
+        editor->showSource(false);valueCell(3);
+        QTest::keyClick(edit,Qt::Key_2);
+        check(editor->source().contains(".常量 普通常量, 162"),"普通数值常量仍可直接编辑");
+        QTimer::singleShot(0,&w,[&]{
+            auto dlg=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dlg) return;
+            if(auto name=dlg->findChild<QLineEdit*>("constantName")) name->setText("新文本");
+            if(auto text=dlg->findChild<QPlainTextEdit*>("constantValue")) text->setPlainText("一\n二");
+            dlg->accept();
+        });
+        w.findChild<QAction*>("newLongText")->trigger();flush();
+        check(editor->source().contains(".长文本 新文本, "+quote("一\r\n二")),"通过插入菜单新建长文本常量");
+        w.sync();
+        auto result=decodeLegacy(encodeLegacy(w.project,{}),{});
+        check(result.files[file].contains(quote("  甲,乙\r\n“丙”\r\n").toUtf8()) &&
+              result.files[file].contains(".长文本 新文本"),"改动后的长文本按原风格保存");
+    }
     static void originalFolds() {
         auto p=Project::create("收缩测试",false);
         p.files[p.editableSources().first()]=
@@ -3167,6 +3235,7 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         check(legacyFolds(edited,file).isEmpty(),"改名后不把收缩状态应用到同一位置的其他方法");
     }
     static void run() {
+        longTextConstants();
         builtinNavigation();
         originalFolds();
         extensionPreview();

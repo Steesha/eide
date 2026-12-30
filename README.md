@@ -211,6 +211,8 @@ build/ecc targets examples/条件编译与类/条件编译与类.eproj
 
 声明表、语句和展开的参数共用一份可连续编辑的文档。打开 [窗口问候](examples/窗口问候/窗口问候.eproj)，在窗口程序集的子程序内试写 `bq1.bt = "1"`。输入 `bq1.` 时会出现标签组件的成员，接着输入 `bt` 可选中标题。回车得到 `标签1.标题 ＝ “1”`。输入 `bq1.ks=jia` 可得到 `标签1.可视 ＝ 假`。字符串和注释里的缩写原样保留。
 
+在“插入 → 新长文本常量”中创建 `.长文本`。这种常量与 `.常量` 使用相同的 `#名称` 引用方式。表格中双击常量值或按回车打开多行编辑框，Ctrl+回车确认。切换源码视图可直接编辑转义后的完整值。导入及回写 `.e` 和 `.ec` 时会保留长文本和公开标志。
+
 子程序和参数共用一张声明表，参数名或备注变长、缩短时，上下列宽一起调整。回车添加参数，Tab 换列，点击或按空格切换参考、可空、数组。局部变量单独成表。源代码和宏预览优先使用宋体，macOS 可使用简宋。Linux 建议安装 Noto Serif CJK SC。英文、数字和中文引号按字形原有间距排版。
 
 菜单、工程树、补全和提示默认使用 ECC Screen 12，中文占 12 像素，半宽英数占 6 像素。此字体由 TakWolf 的 [Fusion Pixel](https://github.com/TakWolf/fusion-pixel-font) 的 [12px Monospaced SC](https://fontsource.org/fonts/fusion-pixel-12px-monospaced-sc) 6.0.1 包裁剪、转换为 TrueType 并改名，补画了 5 个符号。字体和修改版本遵循 [SIL OFL 1.1](src/fonts/OFL.txt)，在“帮助 → 界面字体许可”中可查看原文。缺字由系统字体补足。

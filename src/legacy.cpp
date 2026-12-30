@@ -519,7 +519,8 @@ void globalText(State &st,Project &p,const Declarations &d) {
     lines.clear();layout=List{};
     for(auto item:d.resources) {
         auto v=item.toObject();
-        auto tag=(get(v)>>24)==0x18?"常量":(get(v)>>24)==0x28?"图片":"声音";
+        auto tag=(get(v)>>24)==0x18?(v["标志"].toInt()&0x10?"长文本":"常量"):
+            (get(v)>>24)==0x28?"图片":"声音";
         lines<<declaration(tag,{v["名称"].toString(),v.take("值").toString(),
             v["标志"].toInt()&2?"公开":"",v.take("备注").toString()});
         layout.append(v);
@@ -894,7 +895,7 @@ Bytes emitResources(const State &st,const Project &p,const Globals &g) {
         auto j=metaAt(st.layout["常量资源"].toArray(),i);
         auto &l=g.res[i];
         auto f=l.fields;
-        Bytes b=word((j["标志"].toInt()&~2)|(f.value(2)=="公开"?2:0));
+        Bytes b=word((j["标志"].toInt()&~2)|(f.value(2)=="公开"?2:0)|(l.longText?0x10:0));
         b+=encodedName(j,f.value(0))+'\0'+writeNote(j,f.value(3))+'\0';
         if(l.directive=="常量") {
             auto raw=bytes(j["原常量"]);

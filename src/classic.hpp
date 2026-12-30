@@ -19,6 +19,7 @@ const Art &art();
 Str display(const Str &path);
 QFont sourceFont();
 void classicStyle(QApplication &app);
+bool longTextDialog(QWidget *parent,Str &name,Str &value,bool readOnly=false);
 class Editor:public QWidget {
     class Sheet;
     Sheet *sheet;

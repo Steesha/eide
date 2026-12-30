@@ -241,6 +241,12 @@ Line fromTokens(QVector<Token> list,int n,const Str &file) {
         line.text+=t.kind==K::Directive?t.spelling:t.raw;
         if(i==first && t.kind==K::Directive) {
             line.directive=t.spelling.mid(1);
+            // Long text is a constant with a distinct legacy editing flag.
+            // All expression, scope and visibility rules are identical.
+            if(line.directive=="长文本") {
+                line.longText=true;
+                line.directive="常量";
+            }
             note=noteIndex(line.directive);
         } else if(!line.directive.isEmpty()) {
             if(t.kind==K::Comma && line.fields.size()<note) {line.fields<<field.trimmed();field.clear();}

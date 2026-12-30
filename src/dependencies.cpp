@@ -160,7 +160,7 @@ struct LibraryUse {
                     if(tag==".类" || tag==".数据类型") ownTypes.insert(declarationName);
                     if(tag==".类") owner=token.spelling.toCaseFolded();
                     else if(tag==".子程序") methods[owner].insert(token.spelling.toCaseFolded());
-                    else if(tag==".常量" || tag==".图片" || tag==".声音")
+                    else if(tag==".常量" || tag==".长文本" || tag==".图片" || tag==".声音")
                         ownConstants.insert(token.spelling.toCaseFolded());
                 }
                 if(classHead && field==1 && previous.kind==TokenKind::Comma &&

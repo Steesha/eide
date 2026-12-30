@@ -35,6 +35,7 @@ struct Line {
     // Keep the source location for diagnostics, but hide compiler-generated
     // locals and duplicate return instructions from the debugger.
     bool synthetic=false;
+    bool longText=false;
     Str name() const {return fields.value(0);}
     bool commentOnly() const {
         return !comment.isEmpty() && (text.isEmpty() || (directive=="禁用" && text.mid(3).trimmed().isEmpty()));

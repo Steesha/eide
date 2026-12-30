@@ -67,7 +67,7 @@ Str toggleFlag(const Line &line,const Str &title,int column) {
         while(values.size()<=column) values.append(Str{});
         values[column]=values[column].isEmpty()?title:Str{};
     }
-    return declaration(line.directive,values)+(line.comment.isEmpty()?"":"  ' "+line.comment);
+    return declaration(line.longText?"长文本":line.directive,values)+(line.comment.isEmpty()?"":"  ' "+line.comment);
 }
 struct Part {int start,n;QColor color;};
 QVector<Part> colors(const Str &s,const CompletionIndex *symbols) {
@@ -119,7 +119,7 @@ QVector<QTextLayout::FormatRange> formatsFor(const Str &text,const CompletionInd
 struct Column {
     Str title,value;
     int begin=0,end=0,naturalWidth=0,width=0;
-    bool check=false,missing=false;
+    bool check=false,missing=false,longText=false;
 };
 struct Row {
     Str tag;
@@ -168,6 +168,16 @@ Row tableRow(const Line &l,const Str &text,const QFontMetrics &metrics,bool clas
         if(hasFlags(row.tag) && i>=2) slot=i==titles.size()-1?3:2;
         Column col;
         col.title=titles[i];col.value=values.value(i);
+        if(row.tag=="常量" && i==1) {
+            // Also recognize projects imported before .长文本 was emitted.
+            const auto &v=col.value;
+            col.longText=(l.longText && v.isEmpty()) || ((v.startsWith('"') || v.startsWith("“")) &&
+                (l.longText || v.size()>256 || (v.startsWith('"') && (v.contains("\\n") || v.contains("\\r")))));
+            if(col.longText && !v.isEmpty()) {
+                try {unquote(v);} catch(const Error &) {col.longText=false;}
+            }
+            if(col.longText) col.value="〈双击编辑长文本〉";
+        }
         col.check=QStringList{"公开","易包","参考","可空","静态","数组","重写","终结"}.contains(col.title);
         col.missing=slot>=fields.size();
         auto span=fields.value(slot,{end,end});
@@ -254,7 +264,13 @@ public:
     using QPlainTextDocumentLayout::QPlainTextDocumentLayout;
     const QVector<Row> *rows=nullptr;
     int rowHeight=21,argumentHeight=18,lineGap=4,capacity=INT_MAX;
+    int tableWidth=0;
     bool raw=false;
+    QSizeF documentSize() const override {
+        auto size=QPlainTextDocumentLayout::documentSize();
+        if(!raw && tableWidth) size.setWidth(tableWidth);
+        return size;
+    }
     void projectionChanged() {
         // Folding alters the document's visible line count. Expanding a call
         // alters the height of one line. Neither edits the text, so notify
@@ -305,6 +321,57 @@ public:
     void paintEvent(QPaintEvent *) override {QPainter p(this);if(paint) paint(p);}
 };
 }
+bool longTextDialog(QWidget *parent,Str &name,Str &value,bool readOnly) {
+    QDialog dialog(parent);
+    const bool create=name.isEmpty() && !readOnly;
+    dialog.setObjectName("longTextDialog");
+    dialog.setWindowTitle(create?"新长文本常量":(readOnly?"查看长文本常量":"编辑长文本常量"));
+    dialog.resize(QSize(620,414).boundedTo(parent->screen()->availableSize()-QSize(40,60)));
+    auto layout=new QVBoxLayout(&dialog);
+    auto fields=new QFormLayout;
+    auto title=new QLineEdit(name);
+    title->setObjectName("constantName");
+    title->setReadOnly(!create);
+    fields->addRow("常量名(&N)",title);
+    layout->addLayout(fields);
+    auto edit=new QPlainTextEdit;
+    edit->setObjectName("constantValue");
+    edit->setFont(sourceFont());
+    edit->setReadOnly(readOnly);
+    edit->setLineWrapMode(QPlainTextEdit::NoWrap);
+    edit->setPlainText(value);
+    const auto raw=[&] {return edit->document()->toRawText().replace(QChar::ParagraphSeparator,'\n');};
+    const auto before=raw();
+    layout->addWidget(edit);
+    auto buttons=new QDialogButtonBox(readOnly?QDialogButtonBox::Close:
+                                      QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    layout->addWidget(buttons);
+    if(!readOnly) {
+        auto ok=buttons->button(QDialogButtonBox::Ok);
+        ok->setText("确定(&O)");
+        buttons->button(QDialogButtonBox::Cancel)->setText("取消(&C)");
+        if(create) {
+            auto validator=new QRegularExpressionValidator(QRegularExpression("[\\p{L}_][\\p{L}\\p{N}_]*"),title);
+            title->setValidator(validator);
+            ok->setEnabled(false);
+            QObject::connect(title,&QLineEdit::textChanged,ok,[=]{ok->setEnabled(title->hasAcceptableInput());});
+        }
+        QObject::connect(new QShortcut(QKeySequence("Ctrl+Return"),&dialog),&QShortcut::activated,ok,&QPushButton::click);
+    } else buttons->button(QDialogButtonBox::Close)->setText("关闭(&C)");
+    QObject::connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    QObject::connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    if(create) title->setFocus();else edit->setFocus();
+    if(dialog.exec()!=QDialog::Accepted || readOnly) return false;
+    name=title->text();
+    auto after=raw();
+    if(before==after) return create;
+    // Qt normalizes paragraph separators. Keep the original convention and
+    // use CRLF for new multi-line values, as the Windows editor does.
+    const Str newline=value.contains("\r\n")?"\r\n":value.contains('\n')?"\n":value.contains('\r')?"\r":"\r\n";
+    value=after.replace("\n",newline);
+    return true;
+}
+
 class Editor::Sheet final:public QPlainTextEdit {
     Editor *owner;
     CompletionIndex *symbols;
@@ -872,6 +939,15 @@ class Editor::Sheet final:public QPlainTextEdit {
                 }
                 continue;
             }
+            if(col.longText) {
+                p.setPen(selected?Qt::white:ink);
+                p.drawText(rect.adjusted(5,0,-3,0),Qt::AlignLeft|Qt::AlignVCenter,col.value);
+                if(focus) {
+                    p.setPen(QPen(selected?Qt::white:Qt::black,1,Qt::DotLine));
+                    p.drawRect(rect.adjusted(2,2,-2,-2));
+                }
+                continue;
+            }
             int pad=5;
             int start=qBound(0,c.selectionStart()-begin,col.value.size());
             int last=qBound(0,c.selectionEnd()-begin,col.value.size());
@@ -958,7 +1034,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         column=qBound(0,column,r->columns.size()-1);
         auto &col=r->columns[column];
         auto cursor=textCursor();
-        cursor.setPosition(b.position()+(pos<0?col.end:qBound(col.begin,pos,col.end)),keep?QTextCursor::KeepAnchor:QTextCursor::MoveAnchor);
+        cursor.setPosition(b.position()+(col.longText?col.begin:pos<0?col.end:qBound(col.begin,pos,col.end)),keep?QTextCursor::KeepAnchor:QTextCursor::MoveAnchor);
         setTextCursor(cursor);
         columnBlock=index;columnOverride=column;
         ensureCursorVisible();
@@ -975,6 +1051,7 @@ class Editor::Sheet final:public QPlainTextEdit {
             if(pt.x()>rect.right() && i+1<r->columns.size()) continue;
             column=i;
             auto &col=r->columns[i];
+            if(col.longText) return block.position()+col.begin;
             int x=pt.x()-rect.left()-5;
             int pos=0,last=0;
             for(;pos<col.value.size();++pos) {
@@ -1131,6 +1208,28 @@ class Editor::Sheet final:public QPlainTextEdit {
         anchor=-1;
         QPlainTextEdit::mouseReleaseEvent(e);
     }
+    bool longTextCell() const {
+        const auto c=textCursor();
+        auto r=row(c.blockNumber());
+        return r && !c.hasSelection() && r->columns[columnAt(*r,c)].longText;
+    }
+    void editLongText(QTextBlock b) {
+        auto line=splitLine(b.text(),b.blockNumber()+1,owner->file);
+        auto name=line.name(),literal=line.fields.value(1);
+        auto value=literal.isEmpty()?Str{}:unquote(literal);
+        closePopup();
+        anchor=-1;
+        if(!longTextDialog(this,name,value,isReadOnly())) return;
+        auto span=row(b.blockNumber())->columns[1];
+        QTextCursor c(b);
+        c.beginEditBlock();
+        c.setPosition(b.position()+span.begin);
+        c.setPosition(b.position()+span.end,QTextCursor::KeepAnchor);
+        c.insertText((span.missing?", ":"")+quote(value));
+        c.endEditBlock();
+        pending=false;
+        locate(b.blockNumber(),1);
+    }
     void mouseDoubleClickEvent(QMouseEvent *e) override {
         if(e->button()==Qt::LeftButton) {
             if(e->modifiers()&Qt::ShiftModifier) {wordGesture(e->pos(),false);return;}
@@ -1147,6 +1246,10 @@ class Editor::Sheet final:public QPlainTextEdit {
         hit(e->pos(),col,b);
         if(col<0) return QPlainTextEdit::mouseDoubleClickEvent(e);
         auto span=row(b.blockNumber())->columns[col];
+        if(span.longText && e->button()==Qt::LeftButton) {
+            if(cell(b,*row(b.blockNumber()),col).contains(e->pos())) editLongText(b);
+            return;
+        }
         QTextCursor c(b);
         c.setPosition(b.position()+span.begin);
         c.setPosition(b.position()+span.end,QTextCursor::KeepAnchor);
@@ -1208,7 +1311,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         setTextCursor(cursor);
     }
     void inputMethodEvent(QInputMethodEvent *e) override {
-        if(isReadOnly()) {e->ignore();return;}
+        if(isReadOnly() || longTextCell()) {e->ignore();return;}
         composing=e->preeditString();
         compositionCursor=composing.size();
         for(auto &a:e->attributes()) if(a.type==QInputMethodEvent::Cursor) compositionCursor=a.start;
@@ -1223,7 +1326,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         else if(!e->commitString().isEmpty()) {pending=true;delay.start();}
     }
     void insertFromMimeData(const QMimeData *data) override {
-        if(isReadOnly()) return;
+        if(isReadOnly() || longTextCell()) return;
         auto transaction=textCursor();
         bool inArgument=field()!=nullptr;
         bool inCell=(inArgument || row(transaction.blockNumber())) && !transaction.hasSelection();
@@ -1345,7 +1448,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         auto r=row(c.blockNumber());
         if(!r || c.hasSelection() || !symbols || columnAt(*r,c)!=1) return;
         auto s=r->columns.at(1);
-        if(s.value.isEmpty()) return;
+        if(s.longText || s.value.isEmpty()) return;
         index();
         auto resolved=symbols->resolve(owner->file,c.blockNumber()+1,c.block().text(),s.end);
         if(!resolved || (resolved->category!="数据类型" && resolved->category!="类") || resolved->name==s.value) return;
@@ -1363,9 +1466,16 @@ class Editor::Sheet final:public QPlainTextEdit {
         auto col=columnAt(*r,c);
         auto &s=r->columns[col];
         bool shift=e->modifiers()&Qt::ShiftModifier;
+        if(s.longText) {
+            if(key==Qt::Key_Return || key==Qt::Key_Enter || key==Qt::Key_Space) {
+                editLongText(c.block());return true;
+            }
+            if(key==Qt::Key_Backspace || key==Qt::Key_Delete || key==Qt::Key_Home || key==Qt::Key_End ||
+               (!e->text().isEmpty() && e->text()[0].isPrint())) return true;
+        }
         if(s.check && key==Qt::Key_Space) {toggle(*r,col);return true;}
         if(key==Qt::Key_Tab || key==Qt::Key_Backtab ||
-           (key==Qt::Key_Right && !shift && c.positionInBlock()>=s.end) ||
+           (key==Qt::Key_Right && !shift && (s.longText || c.positionInBlock()>=s.end)) ||
            (key==Qt::Key_Left && !shift && c.positionInBlock()<=s.begin)) {
             auto next=(key==Qt::Key_Backtab || key==Qt::Key_Left || shift)?col-1:col+1;
             finishCell();
@@ -2036,6 +2146,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         bool conditional=symbols && symbols->conditional(owner->file);
         longest=0;
         int number=0;
+        bool onlyTables=true;
         bool activeClass=false,branchClass=false;
         QVector<bool> enclosingClasses;
         for(int i=0;i<rows.size();) {
@@ -2065,7 +2176,10 @@ class Editor::Sheet final:public QPlainTextEdit {
             }
             if(r.hidden || r.marker) {r.number=0;++i;continue;}
             r.number=++number;
-            if(r.columns.isEmpty()) {++i;continue;}
+            if(r.columns.isEmpty()) {
+                if(onlyTables && doc->findBlockByNumber(i).length()>1) onlyTables=false;
+                ++i;continue;
+            }
             bool attached=r.tag=="参数" && i>0 && rows[i-1].tag=="子程序" && !rows[i-1].columns.isEmpty();
             r.headerGap=attached?0:r.tag=="子程序"?8:r.tag=="局部变量"?4:6;
             // Start from unshared measurements so shortening any cell can
@@ -2099,6 +2213,9 @@ class Editor::Sheet final:public QPlainTextEdit {
                 for(int k=0;k<r.columns.size();++k) rows[l].columns[k].width=r.columns[k].width;
             i=j;
         }
+        // Escaped long values can span hundreds of thousands of characters
+        // in source mode. Table pages scroll by their rendered columns.
+        layout->tableWidth=onlyTables?longest:0;
         foldRanges();updateVisibility();
         refreshGutter();viewport()->update();
     }

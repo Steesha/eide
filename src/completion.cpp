@@ -304,7 +304,7 @@ QVector<Symbol> CompletionIndex::parse(const Str &file,const Str &text) {
             if(sym.help.isEmpty()) sym.help=f.value(2);
         } else if(constants.contains(tag)) {
             sym.visible=f.value(2).contains("公开");
-            sym.type=(tag=="常量")?f.value(1).left(48):(tag=="长文本"?"文本型":"字节集");
+            sym.type=l.longText?"文本型":tag=="常量"?f.value(1).left(48):"字节集";
         } else saved=true;
         if(!saved) result.append(sym);
     }

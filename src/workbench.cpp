@@ -321,6 +321,20 @@ void Workbench::createActions() {
     command(insert,"局部变量","Ctrl+L",Editor::InsertLocal);
     command(insert,"程序集变量","",Editor::InsertMember);
     insert->addSeparator();
+    add(insert,"新长文本常量...",-1,{},[this]{
+        Str name,value;
+        if(!longTextDialog(this,name,value)) return;
+        sync();
+        for(const auto &file:project.editableSources())
+            for(const auto &symbol:symbols.fileSymbols(file))
+                if((symbol.category=="常量" || symbol.category=="图片" || symbol.category=="声音") &&
+                   symbol.name.compare(name,Qt::CaseInsensitive)==0) fail("常量或资源名称已存在 "+name);
+        const Str list="源码/常量资源.ecc";
+        if(!project.files.contains(list)) project.add("源码",list,".版本 2\n");
+        activate(list);
+        editor()->appendText(declaration("长文本",{name,quote(value)})+"\n");
+        dirty();refreshIndex();
+    })->setObjectName("newLongText");
     add(insert,"置入资源...",-1,{},[this]{addResource();});
     add(insert,"引入支持库...",-1,{},[this]{addLibrary();});
     add(insert,"引用源码支持库...",-1,{},[this]{addLibrary(true);})->setObjectName("importSourceLibrary");
