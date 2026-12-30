@@ -421,6 +421,7 @@ Object *e_native_string(const char *value,i32 ansiText) {
     return ansiText?text(decode(value)):text(value);
 }
 Object *e_arguments() {return stringArray(arguments);}
+Object *e_host_name() {return text(QSysInfo::machineHostName());}
 Object *e_directory(i32 kind) {
     if(kind==65) return text(QDir::toNativeSeparators(workingRoot.isEmpty()?program.absolutePath():workingRoot));
     if(kind==66) return text(program.fileName());

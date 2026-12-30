@@ -2,6 +2,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDirIterator>
+#include <QFile>
 #include <QProcess>
 #include <QTextStream>
 
@@ -48,6 +49,17 @@ void integration(const QStringList &args) {
     auto p=Project::read("examples/循环求和/循环求和.eproj");
     p.add("资源","资源/数字.bin","12");
     p.write(project);
+    auto invalidSource=root+"/错误汇总.ecc";
+    saveFile(invalidSource,Str(".版本 2\n.程序集 自检\n.子程序 _启动子程序, 整数型\n返回 (0)\n"
+                               ".子程序 首项\n缺少名称 ()\n不应出现 ()\n"
+                               ".子程序 次项\n取主机名 (1)\n").toUtf8());
+    auto errors=run(ecc,{"check",invalidSource,"--target","win32","--keep-going"},false);
+    require(errors.contains("找不到命令或子程序 缺少名称") && errors.contains("取主机名 参数数量") &&
+            errors.contains("2 个子程序检查失败") && !errors.contains("不应出现"),
+            "批量检查应显示多处错误并返回非零状态\n"+errors);
+    require(run(ecc,{"check",project,"--target","legacy","--keep-going"},false).contains("仅用于原生检查"),
+            "原格式检查不能与批量原生检查混用");
+    require(QFile::remove(invalidSource),"无法清理错误汇总测试源码");
     auto inventory=json(run(ecc,{"ports","--json"}).toUtf8());
     bool foundSource=false,foundComponent=false;
     for(auto entry:inventory["支持库"].toArray()) {

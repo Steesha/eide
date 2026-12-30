@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QDir>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -62,6 +63,9 @@ struct Project {
     // Populated only by the module linker. A path supplied in an .eproj
     // must never opt a local source file out of compiler diagnostics.
     QSet<Str> linkedSources;
+    // Maps qualified private names back to their original spelling for
+    // diagnostics. This map is never read from or written to disk.
+    QHash<Str,Str> linkedOriginalNames;
     // Explicitly selected share paths for this open document only. A path
     // from a project file cannot authorize its own network lookup.
     QSet<Str> selectedShareFiles;

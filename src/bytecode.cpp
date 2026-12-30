@@ -172,6 +172,10 @@ Id Symbols::find(const Str &s,Id owner,int category) const {
         if(category && int(id>>24)!=category) continue;
         auto o=item(id).owner;
         if(owner && o!=owner) continue;
+        // A bare call can use this class and its bases (resolved above),
+        // but a method on any other class requires an explicit instance.
+        // Otherwise it can steal a core command's ordinal on .e/.ec export.
+        if(!owner && category==4 && o!=unit && (o>>24)==0x49) continue;
         int score=o && o==method?4:o && o==unit?3:o==0?2:1;
         if(!category && isObject(id)) score+=8;
         if(score>best || (score==best && id<match)) {best=score;match=id;}

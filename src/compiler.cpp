@@ -730,7 +730,29 @@ void Generator::mainFunction() {
     if(debug) runtime("e_trace_end",type(Void));
     b.CreateRet(status.v);
 }
-void Generator::linkedBodies() {
+bool Generator::checkBody(Proc &f,QStringList *errors) {
+    try {
+        body(f);
+        return true;
+    } catch(const Error &error) {
+        if(!errors) throw;
+        // An incomplete caller must not pull in imported functions before
+        // unreachable blocks have been pruned. Keep its incoming uses for
+        // the diagnostic, but discard its outgoing uses and half-built CFG.
+        b.ClearInsertionPoint();
+        f.fn->deleteBody();
+        expanding.clear();
+        exprDepth=0;
+        statement=nullptr;
+        proc=nullptr;
+        self=nullptr;
+        const auto unit=project.linkedOriginalNames.value(f.unit,f.unit);
+        const auto method=f.method->name();
+        errors->append(error.message+"\n所在子程序  "+unit+"."+project.linkedOriginalNames.value(key(method),method));
+        return false;
+    }
+}
+void Generator::linkedBodies(QStringList *errors) {
     // Keep the same checks for the caller's own code. Lower imported bodies
     // on demand, like objects in a static archive. Direct calls and callback
     // addresses appear in LLVM use lists. An indirect call needs the target
@@ -753,9 +775,12 @@ void Generator::linkedBodies() {
     }
     // Only on failure, walk actual LLVM uses back to the nearest caller
     // outside the imported module. Avoid paths through dead source branches.
+    QHash<Function*,Str> names;
     auto pathTo=[&](Function *failed) {
-        QHash<Function*,Str> names;
-        for(const auto &f:methods) names.insert(f.fn,f.method->name());
+        if(names.isEmpty()) for(const auto &f:methods) {
+            auto name=f.method->name();
+            names.insert(f.fn,project.linkedOriginalNames.value(key(name),name));
+        }
         QVector<Function*> pending{failed};
         QHash<Function*,Function*> next;
         next.insert(failed,nullptr);
@@ -777,12 +802,21 @@ void Generator::linkedBodies() {
         }
         return names.value(failed);
     };
+    QSet<Function*> failedBodies;
     bool changed;
     do {
         changed=false;
         for(auto &f:methods) {
-            if(!f.fn->empty() || (f.fn->use_empty() && !roots.contains(f.fn) && !virtualCallers.contains(f.fn))) continue;
-            try {body(f);}
+            if(!f.fn->empty() || failedBodies.contains(f.fn) ||
+               (f.fn->use_empty() && !roots.contains(f.fn) && !virtualCallers.contains(f.fn))) continue;
+            try {
+                if(!checkBody(f,errors)) {
+                    failedBodies.insert(f.fn);
+                    if(project.linkedSources.contains(f.method->head.file))
+                        errors->last()+="\n模块调用  "+pathTo(f.fn);
+                    continue;
+                }
+            }
             catch(const Error &err) {
                 if(!project.linkedSources.contains(f.method->head.file)) throw;
                 fail(err.message+"\n模块调用  "+pathTo(f.fn));
@@ -829,11 +863,15 @@ void Generator::linkedBodies() {
         table->setInitializer(ConstantArray::get(cast<ArrayType>(table->getValueType()),entries));
     }
 }
-void Generator::generate() {
+void Generator::generate(bool keepGoing) {
     declarations();
+    QStringList errors;
+    auto collect=keepGoing?&errors:nullptr;
     if(project.linkedSources.isEmpty()) {
-        for(auto &f:methods) body(f);
-    } else linkedBodies();
+        for(auto &f:methods) checkBody(f,collect);
+    } else linkedBodies(collect);
+    if(!errors.isEmpty())
+        fail(errors.join("\n")+"\n"+Str::number(errors.size())+" 个子程序检查失败，每个仅显示首处错误。");
     mainFunction();
     defineWin32Callbacks();
     if(!project.linkedSources.isEmpty()) {
@@ -908,10 +946,10 @@ static Bytes compileProject(const Project &project,Output kind,bool debug,const 
     gen.module.setDataLayout(machine->createDataLayout());
     require(gen.module.getDataLayout().getPointerSizeInBits()==unsigned(platform.bits()),
             "LLVM 指针大小与目标不符 "+platform.name());
-    gen.generate();
+    gen.generate(kind==Output::CheckMethods);
     raw_string_ostream log(diagnostic);
     if(verifyModule(gen.module,&log)) fail("LLVM 校验失败\n"+Str::fromStdString(diagnostic));
-    if(kind==Output::Check) return {};
+    if(kind==Output::Check || kind==Output::CheckMethods) return {};
     SmallVector<char,0> data;
     raw_svector_ostream output(data);
     if(kind==Output::IR) gen.module.print(output,nullptr);

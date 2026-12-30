@@ -49,16 +49,28 @@ Str member(const Str &root, const Str &file) {
 
 Bytes readFile(const Str &path) {
     QFile f(path);
-    require(f.open(QIODevice::ReadOnly), "无法读取 " + path + " " + f.errorString());
+    if(!f.open(QIODevice::ReadOnly)) fail("无法读取 " + path + " " + f.errorString());
     require(f.size() <= maxFile, "文件过大 " + path);
     auto data = f.readAll();
     require(f.error() == QFileDevice::NoError, "读取失败 " + path);
     return data;
 }
 void saveFile(const Str &path, const Bytes &bytes) {
-    QSaveFile f(path);
-    require(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size() && f.commit(),
-            "写入失败 " + path + " " + f.errorString());
+    for(unsigned delay=10;;delay*=2) {
+        QSaveFile f(path);
+        if(!f.open(QIODevice::WriteOnly)) fail("写入失败 " + path + " 无法创建临时文件 " + f.errorString());
+        if(f.write(bytes)!=bytes.size()) fail("写入失败 " + path + " " + f.errorString());
+        if(f.commit()) return;
+#ifdef Q_OS_WIN
+        // A background module scan can briefly hold the old file without
+        // delete sharing. Keep the atomic replacement even on retries.
+        if(f.error()==QFileDevice::RenameError && delay<=160) {
+            QThread::msleep(delay);
+            continue;
+        }
+#endif
+        fail("写入失败 " + path + " 无法提交文件 " + f.errorString());
+    }
 }
 Str utf8(const Bytes &bytes) {
     auto b = bytes.startsWith("\xef\xbb\xbf") ? bytes.mid(3) : bytes;

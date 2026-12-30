@@ -1574,6 +1574,8 @@ void merge(Project &dest,Project src,const Str &folder,const Str &prefix,List &i
         }
     }
     if(!start.isEmpty()) init.append(names.value(start,start));
+    for(auto name=names.cbegin();name!=names.cend();++name)
+        dest.linkedOriginalNames.insert(name.value().toCaseFolded(),name.key());
     for(auto &file:src.paths("资源")) dest.add("资源",folder+"/"+file,src.files[file]);
     for(auto &file:src.paths("源码")) {
         Str text;

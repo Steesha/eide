@@ -325,6 +325,7 @@ NativeDefinition nativeDefinition(const Library &lib,int ordinal) {
             {422,"e_setting_read"},{423,"e_setting_number"},{424,"e_setting_read"},
             {425,"e_setting_write"},{426,"e_setting_remove"},{427,"e_setting_exists"},
             {428,"e_find_widget"},{429,"e_visit"},{430,"e_window_shape"},
+            {434,"e_host_name"},
             {450,"e_tray_icon"},{451,"e_popup"},{455,"e_window_snapshot"},{565,"e_platform_version"},
             {623,"e_feedback"},{647,"e_open_files"},{674,"e_platform_version"}
         };

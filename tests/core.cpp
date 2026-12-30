@@ -5,9 +5,15 @@
 #include "wire.hpp"
 #include "bytecode.hpp"
 #include <QCoreApplication>
+#include <QFile>
+#include <QFileInfo>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QTextStream>
+#ifdef Q_OS_WIN
+#include <chrono>
+#include <future>
+#endif
 
 using namespace e;
 namespace {
@@ -211,6 +217,21 @@ void testProject() {
     p.files[f]+="' 修改\n";
     p.write(file,true);
     test(p.files==Project::read(file).files,"保存修改");
+    reject([&]{saveFile(temp.filePath("缺少目录/源码.ecc"),"x");},"无法创建临时文件");
+#ifdef Q_OS_WIN
+    // Model the IDE's dependency scanner still reading when a module is saved.
+    const auto path=QFileInfo(file).dir().filePath(f);
+    QFile scan(path);
+    test(scan.open(QIODevice::ReadOnly),"后台打开模块源码");
+    const auto previous=p.files[f];
+    p.files[f]+="' 扫描期间修改\n";
+    auto saving=std::async(std::launch::async,[&]{p.write(file,true);});
+    saving.wait_for(std::chrono::milliseconds(45));
+    const auto snapshot=scan.readAll();
+    scan.close();
+    saving.get();
+    test(snapshot==previous && Project::read(file).files==p.files,"扫描读取完整旧稿，保存提交完整新稿");
+#endif
     reject([]{utf8(Bytes("\xfc\x00",2));},"UTF-8");
     p.add("资源","../逃逸",Bytes());
     reject([&]{p.write(temp.filePath("test.eproj"));},"工程路径无效");
@@ -411,6 +432,18 @@ void testInheritedNames() {
     test(symbols.find("属性")==0x05000011,"基类私有字段不会遮蔽可访问的全局变量");
     symbols.define(0x2500000e,"属性",symbols.method);
     test(symbols.find("属性")==0x2500000e,"局部变量仍优先于继承的字段");
+    Library core;
+    coreSymbols(core);
+    symbols.libs.append(core);
+    symbols.define(0x04000008,"写到文件",unrelated);
+    test(symbols.findCommand("写到文件",0)==qMakePair(0,Id(155)) &&
+         symbols.findCommand("写到文件",unrelated)==qMakePair(-2,Id(0x04000008)),
+         "未指定实例时不能把核心库命令编码为无关类方法");
+    symbols.unit=unrelated;
+    test(symbols.findCommand("写到文件",0)==qMakePair(-2,Id(0x04000008)),"当前类的同名方法仍然优先");
+    symbols.unit=0x09000009;
+    symbols.define(0x0400000a,"写到文件",0x0900000b);
+    test(symbols.findCommand("写到文件",0)==qMakePair(-2,Id(0x0400000a)),"普通程序集的同名子程序优先于核心库");
 }
 void testLongIntegers() {
     auto p=console(R"ecc(.局部变量 长值, 长整数型
@@ -543,6 +576,14 @@ void testArrayOperations() {
            "数组成员类型不匹配");
 }
 void testCorePrimitives() {
+    auto host=console("调试输出 (取主机名 () ＝ krnln.取主机名 (), 取文本长度 (取主机名 ()) ＞ 0)\n返回 (0)");
+    auto expectedHost=QSysInfo::machineHostName().isEmpty()?"真 假\n":"真 真\n";
+    auto hostBytes=encodeLegacy(host,{});
+    test(run(host)==expectedHost && run(decodeLegacy(hostBytes,{}))==expectedHost,
+         "取主机名的普通调用、核心库限定调用和原版往返");
+    for(auto target:{"win32","win64"})
+        test(compile(host,Output::IR,false,MacroTarget::parse(target)).contains("e_host_name"),
+             "本机名在两个 Windows 目标都由运行时读取");
     auto p=console(R"ecc(.局部变量 数, 整数型
 .局部变量 浮, 小数型
 .局部变量 列, 字节集
@@ -3284,6 +3325,88 @@ void testForeignLayout() {
     auto updated=run(refs);
     test(updated=="1\n42 -1.75 真 0 -7 300\n","参考成员的目标布局、读写、置空和指针替换 "+updated);
 }
+void testModuleDiagnostics() {
+    const auto win32=MacroTarget::parse("win32");
+    auto broken=console(R"ecc(返回 (0)
+.子程序 甲
+未提供甲 ()
+第二个错误 ()
+.子程序 乙
+.局部变量 次数, 整数型
+.计次循环首 (2, 次数)
+    未提供乙 ()
+.计次循环尾 ()
+.子程序 丙
+取文本长度 ()
+.子程序 正常, 整数型
+返回 (42))ecc");
+    auto failure=[&](const Project &p,Output kind) {
+        try {compile(p,kind,false,win32);}
+        catch(const Error &e) {return e.message;}
+        fail("编译错误不应生成代码");
+    };
+    auto errors=failure(broken,Output::CheckMethods);
+    test(errors.contains("未提供甲") && errors.contains("未提供乙") &&
+         errors.contains("取文本长度 参数数量") && errors.contains("3 个子程序检查失败") &&
+         !errors.contains("第二个错误"),"每个子程序只报告首个错误，未闭合的循环不影响其他子程序");
+    for(auto mode:{Output::Check,Output::IR,Output::Object}) {
+        auto first=failure(broken,mode);
+        test(!first.contains("个子程序检查失败") && first.count("程序集1.ecc:")==1,"构建仍在首个错误处停止");
+    }
+    QTemporaryDir temp;
+    auto lib=Project::createModule("依赖");
+    lib.files[lib.editableSources().first()]=R"ecc(.版本 2
+.程序集 计算
+.子程序 调用甲, , 公开
+.如果真 (假)
+    未用 ()
+.如果真结束
+缺少甲 ()
+.子程序 调用乙, , 公开
+内部乙 ()
+.子程序 内部乙
+缺少乙 ()
+.子程序 未用, , 公开
+缺少丙 ()
+)ecc";
+    const auto path=temp.filePath("模块/依赖.eproj");
+    lib.write(path);
+    auto app=console("调用甲 ()\n调用乙 ()\n返回 (0)");
+    app.root=temp.path();
+    Dependencies::addModule(app,path);
+    errors=failure(app,Output::CheckMethods);
+    test(errors.contains("缺少甲") && errors.contains("缺少乙") && !errors.contains("缺少丙") &&
+         errors.contains("模块调用  _启动子程序 → 调用甲") &&
+         errors.contains("模块调用  _启动子程序 → 调用乙 → 内部乙") &&
+         errors.contains("所在子程序  计算.内部乙") && !errors.contains("_易模块1_") &&
+         errors.contains("2 个子程序检查失败"),"汇总可达模块的错误并分别显示调用路径");
+    test(compile(console("返回 (0)"),Output::CheckMethods,false,win32).isEmpty(),"批量检查不输出目标文件");
+}
+void testNativeStartup() {
+    const Str root="examples/精易初始化/";
+    const auto win32=MacroTarget::parse("win32");
+    auto app=Project::read(root+"自检.eproj");
+    auto lib=Project::read(root+"模块/精易初始化.eproj");
+    auto program=decodeLegacy(encodeLegacy(app,{}),{});
+    auto bytes=encodeLegacy(lib,{},LegacyFormat::Module);
+    auto restored=decodeLegacy(bytes,{});
+    test(encodeLegacy(restored,{})==bytes && legacyX86Blocks(restored)==0 &&
+         legacyX86Blocks(program)==0,"初始化模块可无机器码地回写原格式");
+    QTemporaryDir dir;
+    auto entry=dir.filePath("初始化.ec");
+    saveFile(entry,bytes);
+    auto imported=app;
+    imported.index.remove("模块");
+    imported.root=dir.path();
+    Dependencies::addModule(imported,entry);
+    for(auto p:{app,program,imported}) {
+        auto ir=compile(p,Output::IR,false,win32);
+        test(ir.contains("RtlGetVersion") && ir.contains("1048576") &&
+             compile(p,Output::Object,false,win32).startsWith(QByteArray::fromHex("4c01")),
+             "引用、嵌入和回读的初始化子程序均生成 x86 目标代码");
+    }
+    compile(app,Output::CheckMethods,false,MacroTarget::parse("win64"));
+}
 void testSourceModules() {
     QTemporaryDir temp;
     const auto base=temp.filePath("项目/共享/底层.eproj");
@@ -3849,7 +3972,7 @@ int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);logOut.setCodec("UTF-8");
     try {
         testEnglishNames();testWizardSdk();testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
-        testProject();testModuleInterfaces();testNewModuleExports();testSourceModules();logOut<<Str("工程读写与校验通过")<<Qt::endl;
+        testProject();testModuleInterfaces();testNewModuleExports();testSourceModules();testModuleDiagnostics();testNativeStartup();logOut<<Str("工程读写与校验通过")<<Qt::endl;
         testMacros();testReferenceValues();testPointerValues();testForeignLayout();testArchitectureGuards();testInheritedNames();testLongIntegers();testArrayOperations();testCorePrimitives();testCompileTimeValues();testCode();testTypes();testBuildTypes();testPackageConstants();logOut<<Str("原生编译与运行通过")<<Qt::endl;
         testEditBoxes();testPreferences();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testAdjacentLibrary();testDependencies();testLegacyLocations();testVariableExtensions();testResourceExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;

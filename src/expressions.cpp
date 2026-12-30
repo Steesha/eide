@@ -384,12 +384,12 @@ Str Generator::programName(int kind) const {
 }
 V Generator::builtin(const Expr &call) {
     Str name=call.text;
+    static const auto known=[] {Library lib;coreSymbols(lib);return lib.commands;}();
     auto args=call.args.mid(1);
     const auto &receiver=call.args[0];
     bool qualifiedCore=receiver.kind==Expr::Name && key(receiver.text)=="krnln" && !lookup(receiver.text).addr;
     if(!receiver.empty() && !qualifiedCore) return command(call);
     if(qualifiedCore || name.startsWith("_命令_0_")) {
-        static const auto known=[] {Library lib;coreSymbols(lib);return lib.commands;}();
         if(qualifiedCore) {
             if(!known.contains(name)) return command(call);
         } else {
@@ -711,6 +711,14 @@ V Generator::builtin(const Expr &call) {
     if(name=="取操作系统类别" || name=="取操作系统类别2") {
         arity(0,0);
         return {Int,runtime("e_platform_version",type(Int),{b.getInt32(name.endsWith('2'))})};
+    }
+    if(name=="取主机名") {
+        arity(0,0);
+        return managedCall("e_host_name",{});
+    }
+    if(name=="取硬盘特征字") {
+        arity(0,0);
+        fail("核心库命令 取硬盘特征字 尚无兼容首块物理硬盘特征字的原生实现");
     }
     static const auto fileCommands=[] {
         Library core;coreSymbols(core);
@@ -1231,6 +1239,7 @@ V Generator::builtin(const Expr &call) {
     if(auto it=nativeCommands.constFind(key(name));it!=nativeCommands.cend()) return invokeNative(*it,args);
     if(unported.contains(key(name)))
         fail("支持库 "+unported[key(name)]+" 的命令 "+name+" 缺少原生实现，不能直接调用原版 x86 FNE");
-    fail("尚未实现命令或缺少子程序 "+name);
+    if(known.contains(name)) fail("核心库命令 "+name+" 不支持此调用方式，请检查所属组件或原生实现");
+    fail("找不到命令或子程序 "+name+"，请检查名称以及模块和支持库引用");
 }
 } // namespace e::ir

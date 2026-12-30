@@ -211,6 +211,7 @@ void usage() {
        <<Str("  ecc ports   [支持库目录] [--json]\n")
        <<Str("  ecc library <支持库.fne|包装库.npk|源码支持库.eproj> [--types|--json]\n")
        <<Str("  ecc check   <工程或源码> [--module 模块.eproj|模块.ec] [--support 支持库.eproj]\n")
+       <<Str("  ecc check   <工程或源码> --target win32 --keep-going  汇总各子程序的首处原生编译错误\n")
        <<Str("  Win32 易模块默认按 F7 检查 .ec，显式 --target win32 则检查原生 LLVM 代码。\n")
        <<Str("  ecc check   <工程或源码> --target legacy  按 Windows x86 生成并回读原版 .e 或 .ec\n")
        <<Str("  ecc ir      <工程或源码> [输出.ll] [--debug]\n")
@@ -224,7 +225,7 @@ struct Options {
     QStringList definitions,modules,arguments,supports;
     bool support=false;
     bool console=false,module=false,json=false,types=false,scan=false,disk=false;
-    bool debug=false,replaceOutput=false,targetSet=false;
+    bool debug=false,replaceOutput=false,targetSet=false,keepGoing=false;
 };
 Options parseOptions(const Str &cmd,const QStringList &args) {
     Options opt;
@@ -277,6 +278,7 @@ Options parseOptions(const Str &cmd,const QStringList &args) {
         else if(arg=="--types" && cmd=="library") opt.types=true;
         else if(arg=="--json" && (cmd=="library" || cmd=="ports" || cmd=="inputs" || cmd=="tokens" || cmd=="toolchain")) opt.json=true;
         else if(arg=="--scan" && cmd=="inputs") opt.scan=true;
+        else if(arg=="--keep-going" && cmd=="check") opt.keepGoing=true;
         else if(arg=="--disk" && cmd=="verify") opt.disk=true;
         else if(arg=="--debug" && emitFile) opt.debug=true;
         else if(arg=="--replace-output" && (cmd=="object" || cmd=="export" || cmd=="build")) opt.replaceOutput=true;
@@ -405,7 +407,7 @@ int run(const QStringList &args) {
         // With no override, check the same artifact that F7 builds. An
         // explicit CPU target always requests native validation (also used
         // by CMake source modules), even if it matches the project default.
-        if(cmd=="check" && opt.target.buildsLegacyModule(p)) opt.target=MacroTarget::original();
+        if(cmd=="check" && !opt.keepGoing && opt.target.buildsLegacyModule(p)) opt.target=MacroTarget::original();
         require(cmd!="run" || opt.target.runnableHere(),"本机不能运行 "+opt.target.name()+"，可改用 build 交叉编译。");
     }
     if(!opt.definitions.isEmpty()) {
@@ -505,11 +507,12 @@ int run(const QStringList &args) {
         for(const auto &file:modules) buildMessage(out,"配套易模块 "+file);
         buildMessage(out,(module?Str("已生成 Windows x86 易模块 "):Str("已导出 "))+dest);
     } else if(cmd=="check" && opt.target.originalFormat) {
+        require(!opt.keepGoing,"--keep-going 仅用于原生检查，请指定 --target win32 等编译目标。");
         const auto stats=checkLegacy(p,libraryPath(path));
         const Str kind=p.index["类型"]=="易模块"?".ec":".e";
         buildMessage(out,"原版 Windows x86 "+kind+" 生成和回读校验通过  "+stats.summary());
     } else if(cmd=="check") {
-        compile(p,Output::Check,false,opt.target,notice);
+        compile(p,opt.keepGoing?Output::CheckMethods:Output::Check,false,opt.target,notice);
         buildMessage(out,"LLVM 校验通过");
     } else if(cmd=="ir" || cmd=="object" || cmd=="build") {
         if(cmd=="ir" && dest.isEmpty()) out<<Str::fromUtf8(compile(p,Output::IR,opt.debug,opt.target,notice));

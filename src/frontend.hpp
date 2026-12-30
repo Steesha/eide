@@ -212,9 +212,10 @@ struct Generator {
     Value *recordScan(const NativeCommand &cmd,const QVector<Expr> &args,Value *alias);
     V invokeNative(const NativeCommand &command,const QVector<Expr> &args,Value *object=nullptr);
     void body(Proc &f);
+    bool checkBody(Proc &f,QStringList *errors);
     void mainFunction();
-    void linkedBodies();
-    void generate();
+    void linkedBodies(QStringList *errors);
+    void generate(bool keepGoing);
     V convert(V x,T t);
     V toText(V x);
     V literal(const Bytes &data,T t=Text);
