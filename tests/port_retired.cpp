@@ -47,6 +47,46 @@ void shadowedOuterVariables() {
     auto renamed=decodeLegacy(encodeLegacy(p,{}),{});
     require(renamed.files[file]==code,"显式改名应优先于导入时的重名处理");
 }
+void currentFormReferences() {
+    Symbols s;
+    s.libs.append(Library::load({},"krnln"));
+    s.unit=0x19010002;
+    s.method=0x04010003;
+    constexpr Id form=0x06010004,window=0x52010005,oldForm=0x06010104,oldWindow=0x52010105;
+    s.formOfUnit[s.unit]=form;
+    s.define(form,"本窗口",s.unit,window);
+    s.define(window,"主窗口",s.unit,0x10001);
+    s.define(0x25010006,"数值",s.method,0x80000301);
+    auto code=Code::encode({splitLine("数值 ＝ 本窗口.宽度",1,"窗口.ecc")},s);
+    code.data.replace(dword(form),dword(oldForm)).replace(dword(window),dword(oldWindow));
+    const auto unresolved=[&](const Symbols &symbols) {return decoded(code,symbols).contains("_符号_06010104");};
+    require(unresolved(s),"没有旧窗体记录不能直接替换为本窗口");
+    s.retiredNames[oldForm]="本窗口";
+    require(decoded(code,s)=="数值 ＝ 本窗口.宽度","从旧窗体及属性类型恢复当前窗口");
+    auto other=s;
+    other.formOfUnit[0x19010007]=0x06010008;
+    require(unresolved(other),"旧窗口类型失效且存在多个窗体时保留原编号");
+    auto liveType=code;
+    liveType.data.replace(dword(oldWindow),dword(window));
+    require(decoded(liveType,other)=="数值 ＝ 本窗口.宽度","多窗口时有效类型仍能指明当前窗体");
+    other=s;
+    other.retiredNames[oldWindow]="旧窗口";
+    require(unresolved(other),"不能将另有旧窗口名的类型视作当前窗体");
+    other=s;
+    other.define(oldWindow,"另一个窗口",0x19010007,0x10001);
+    require(unresolved(other),"不能覆盖仍指向其他窗口的类型编号");
+    other=s;
+    other.define(0x16010009,"宽度",s.unit,0x10005);
+    require(unresolved(other),"同名控件不能改变旧窗口属性的含义");
+    other=s;
+    other.items[form].owner=0x19010007;
+    require(unresolved(other),"窗体和当前程序集必须对应");
+    other=s;
+    other.retiredNames[oldForm]="其他名称";
+    require(unresolved(other),"实名记录不是当前窗体自身的匿名引用");
+    code.data.replace(dword(oldWindow),dword(0x10008));
+    require(unresolved(s),"控件属性不能替换为窗口属性");
+}
 void scopedReferences() {
     Symbols s;
     s.libs.append(Library::load({},"krnln"));
@@ -158,6 +198,25 @@ void scopedReferences() {
 void retiredTests() {
     scopedReferences();
     shadowedOuterVariables();
+    currentFormReferences();
+    const Str sample="installed/e/samples/常用工具/易容大师/ecom_src/PicRgn/透明复制.e";
+    if(QFileInfo::exists(sample)) {
+        const auto raw=readFile(sample);
+        auto p=decodeLegacy(raw,"installed/e/lib");
+        const Str file="源码/窗口程序集1.ecc";
+        auto &body=p.files[file];
+        require(body.contains("本窗口.宽度 ＋ 1") && encodeLegacy(p,{})==raw,"旧窗体宽度引用应保留原始字节");
+        compile(p,Output::Check);
+        body.replace("本窗口.宽度 ＋ 1","本窗口.宽度 ＋ 2");
+        auto layout=p.index["原格式"].toObject();
+        auto order=layout["段序"].toArray();
+        for(int i=order.size()-1;i>=0;--i) if(order.at(i).toObject()["段"]==5) order.removeAt(i);
+        layout["段序"]=order;
+        p.index["原格式"]=layout;
+        auto edited=decodeLegacy(encodeLegacy(p,{}),"installed/e/lib");
+        require(edited.files.value(file)==body && body.contains("本窗口.宽度 ＋ 2"),
+                "编辑后重新编码应使用当前窗体和窗口编号，无需旧编号表");
+    }
     const Str model="installed/e/lib/ogrelib/samples/DirectX3D例程6.e";
     if(QFileInfo::exists(model)) {
         auto raw=readFile(model);

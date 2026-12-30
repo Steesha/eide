@@ -77,6 +77,18 @@ Id Symbols::retiredTarget(Id id,Id tp,Id explicitWindow) const {
     case 0x04:case 0x15:owner=unit;break;
     case 0x25:owner=method;break;
     case 0x05:break; // global
+    case 0x06: {
+        // 06 denotes the current form's own control. A named reference
+        // to another window uses 52 instead. A stale pair can be rebound
+        // only inside the owning window module, never by a nearby ID.
+        if(old!="本窗口" || !unit || tp>>24!=0x52) return 0;
+        const auto self=formOfUnit.value(unit);
+        const auto form=item(self);
+        if(self>>24!=0x06 || form.owner!=unit || form.type>>24!=0x52 ||
+           item(form.type).owner!=unit || item(form.type).type!=0x10001) return 0;
+        if(tp!=form.type && (formOfUnit.size()!=1 || items.contains(tp) || retiredNames.contains(tp))) return 0;
+        return self;
+    }
     case 0x52:
         // In the member instruction the window's own ID is its wire type.
         if(tp && tp!=id) return 0;
@@ -485,6 +497,13 @@ struct Decoder {
                     else if(missing) symbols.missingTypes[id]=tp;
                 } else if(x.kind==Expr::Name && missing) {
                     auto target=(id>>24)==4?0:symbols.retiredTarget(id,tp);
+                    if(target && (id>>24)==0x06) {
+                        // Named controls and unresolved properties need their
+                        // own owner evidence. Only bind a round-trippable
+                        // built-in window property here.
+                        if(!member || member>>16 || symbols.items.contains(member) || property.startsWith("_属性_") ||
+                           symbols.findProperty(symbols.item(target).type,property)!=member) target=0;
+                    }
                     if(target) x.text=symbols.name(target);
                     else symbols.missingTypes[id]=tp;
                 }
