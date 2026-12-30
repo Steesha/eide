@@ -504,7 +504,11 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
             auto arg=p.t==Binary?binaryLiteral(x):
                      p.t==Dynamic && x.kind==Expr::Array?convert(binaryLiteral(x),Dynamic):convert(expr(x),p.t);
             require(arg.elem==p.elem,"数组参数类型不符合 "+p.name);
-            values.push_back(copyValue(arg).v);
+            // A DLL wrapper can return the address of its by-value byte
+            // argument. The caller owns the copy through this expression.
+            if(p.t==Binary && canReturnByteAddress(target))
+                values.push_back(managedCall("e_byte_argument",{arg.v},Binary).v);
+            else values.push_back(copyValue(arg).v);
         }
         if(p.optional) values.push_back(b.getInt1(!x.empty()));
     }
@@ -533,6 +537,31 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
     result.classTemporary=target.ret>=Named && aggregates[target.ret].isClass;
     return result;
 }
+bool Generator::canReturnByteAddress(const Proc &target) const {
+    return !imports.isEmpty() && !target.libraryCommand &&
+           (target.ret==Long || (target.ret==Int && buildTarget.bits()==32));
+}
+void Generator::keepReturnedBytes(Value *result) {
+    if(!canReturnByteAddress(*proc) || temps.isEmpty()) return;
+    // Caller-owned arguments outlive this frame, including assignments to
+    // the callee's local copies. One non-null copy suffices for one result.
+    Value *owner=nullptr;
+    unsigned index=proc->owner?1:0;
+    for(const auto &p:proc->params) {
+        if(p.t==Binary && !p.indirect) {
+            auto arg=fn->getArg(index);
+            owner=owner?b.CreateSelect(b.CreateIsNull(owner),arg,owner):arg;
+        }
+        index+=p.optional?2:1;
+    }
+    if(!owner) return;
+    for(auto temp:temps) {
+        auto call=llvm::dyn_cast<llvm::CallInst>(temp);
+        auto callee=call?call->getCalledFunction():nullptr;
+        if(callee && (callee->getName()=="e_native_begin" || callee->getName()=="e_byte_argument"))
+            runtime("e_keep_returned_bytes",type(Void),{owner,temp,b.CreateSExtOrTrunc(result,type(Long))});
+    }
+}
 void Generator::finish(V result) {
     auto ret=proc->ret;
     if(ret!=Void) {
@@ -546,6 +575,7 @@ void Generator::finish(V result) {
         // the same value snapshot as an assignment.
         result=copyValue(convert(result,ret));
         if(managed(ret)) runtime("e_retain",type(ret),{result.v});
+        else keepReturnedBytes(result.v);
     } else require(!result.v,"该子程序未声明返回值类型");
     // Destructors run in the returning frame. Popping it first would hide
     // the caller and turn a debugger step-over into a step into the destructor.

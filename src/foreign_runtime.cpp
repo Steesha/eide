@@ -290,6 +290,13 @@ struct Argument {
         }
     }
 };
+// A by-value byte parameter is a caller-owned copy. A DLL can return a
+// pointer into its scratch bytes (as in a zero-length lstrcpynA). Keep the
+// bytes, never the callee's stack slot or its write permission.
+struct ByteArgument final:Text {
+    using Text::Text;
+    QByteArray returned;
+};
 struct Arguments final:Object {
     struct Output {Object **slot;std::uint32_t kind;QByteArray data;};
     std::vector<Argument> entries;
@@ -400,6 +407,9 @@ extern "C" Object *e_pointer_text(i64 address) {
     }
     return nullptr;
 }
+extern "C" Object *e_byte_argument(Object *value) {
+    return value?new ByteArgument(bytes(value)):nullptr;
+}
 extern "C" Object *e_native_begin() {return new Arguments;}
 extern "C" void *e_native_input(Object *context,Object *value,std::uint32_t kind) {
     // A Win32 null string (e.g. 字符 (0)) requests different behavior
@@ -439,6 +449,22 @@ extern "C" void *e_native_arg(Object *context,Object *object,Layout layout) {
     if(array) args.back().writeDimensions(*array);
     args.back().copy(false);
     return args.back().payload();
+}
+extern "C" void e_keep_returned_bytes(Object *argument,Object *temp,i64 result) {
+    auto address=localAddress(result);
+    auto owner=dynamic_cast<ByteArgument*>(argument);
+    if(!owner || !address) return;
+    auto keep=[&](const QByteArray &data) {
+        auto start=quintptr(data.constData());
+        if(address>=start && address-start<size_t(data.size())) owner->returned=data;
+    };
+    // Match the actual returned address, including offsets. Only retain
+    // storage from the return expression, never a pointer to a local slot.
+    if(auto call=dynamic_cast<Arguments*>(temp)) {
+        for(auto &out:call->outputs) if(out.kind==abi::Bytes) keep(out.data);
+    } else if(auto child=dynamic_cast<ByteArgument*>(temp)) {
+        keep(child->returned);
+    }
 }
 extern "C" void e_native_end(Object *context) {
     auto &args=*static_cast<Arguments*>(context);

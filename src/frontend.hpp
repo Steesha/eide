@@ -246,6 +246,8 @@ struct Generator {
     void bind();
     void line(const Line &l);
     void controlFlow(const Line &l);
+    bool canReturnByteAddress(const Proc &target) const;
+    void keepReturnedBytes(Value *result);
     void finish(V result);
     BasicBlock *block(const char *name) {return BasicBlock::Create(ctx,name,fn);}
     void go(BasicBlock *target) {b.CreateBr(target);}
