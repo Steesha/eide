@@ -666,7 +666,7 @@ void Workbench::fillLibrary() {
         };
         auto cmd=[&](QTreeWidgetItem *parent,int i) {
             auto s=lib.commands.value(i);
-            if(s.isEmpty()) return;
+            if(s.isEmpty() || lib.group.value(i,1)==0) return;
             auto owner=lib.group.value(i)<0?parent->text(0):Str{};
             auto command=Symbol::command(lib,i,owner);
             auto child=node(parent,s,3,command.description());

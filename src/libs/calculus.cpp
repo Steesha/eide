@@ -187,16 +187,16 @@ public:
 } // namespace
 
 extern "C" {
-double e_sample_integral(Object*,Array *samples,double dx,i32 lo,i32 hi) {
+double e_sample_integral(Array *samples,double dx,i32 lo,i32 hi) {
     if(lo<0 || lo>=hi || hi>=length(samples)) return 0;
     return integrate(hi-lo,dx,[&](int k){return get(samples,lo+k);});
 }
-double e_exp_integral(Object*,i32 count,double lo,double hi) {
+double e_exp_integral(i32 count,double lo,double hi) {
     if(count<=0 || count>32000000 || lo>=hi) return 0;
     double dx=(hi-lo)/count;
     return integrate(count,dx,[&](int i){return std::exp(lo+i*dx);});
 }
-i32 e_first_order(Object*,double x,double y,double goal,double eps,double step,double minimum,double *result,bool *ok) {
+i32 e_first_order(double x,double y,double goal,double eps,double step,double minimum,double *result,bool *ok) {
     *ok=false;
     if(!(step>0 && minimum>0 && eps>0) || !std::isfinite(x+y+goal+step+minimum+eps)) return 0;
     *result=y;
@@ -217,7 +217,7 @@ i32 e_first_order(Object*,double x,double y,double goal,double eps,double step,d
     *ok=x==goal;
     return 1;
 }
-i32 e_integral_expression(Object*,Object *input,double hi,double lo,double eps,double *result) {
+i32 e_integral_expression(Object *input,double hi,double lo,double eps,double *result) {
     return Integrand{}.calculate(str(input),lo,hi,eps,result);
 }
 }

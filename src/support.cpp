@@ -332,15 +332,15 @@ Library sourceInterface(const Project &p,const Str &entry) {
             if(receivers.contains(int(sig.abi->result)))
                 sig.result=lib.types.value(int(sig.abi->result)-1)+((sig.abi->flags&64)?"[]":"");
             auto initial=defaults.value(name).toObject();
-            // Some original SDK labels start with digits (e.g. 3DS文件名).
-            // Preserve them in signature help without changing source identifiers.
+            // Some SDK labels start with digits, and hidden copy constructors
+            // may have an unnamed argument. Keep valid names in the source.
             auto params=labels.value(name).toObject();
             for(auto it=params.begin();it!=params.end();++it) {
                 bool valid=false;
                 int n=it.key().toInt(&valid);
                 auto label=it->toString();
                 if(!valid || n<0 || n>=method.params.size()-skip || it.key()!=Str::number(n) ||
-                   label.isEmpty() || label.contains(QRegularExpression("[,，\\s\\[\\]]")))
+                   !it->isString() || (!hidden && label.isEmpty()) || label.contains(QRegularExpression("[,，\\s\\[\\]]")))
                     head.error("参数名或下标无效 "+it.key());
             }
             auto slotsFor=[&](const Json &rules,const Str &kind) {
@@ -447,10 +447,19 @@ Library sourceInterface(const Project &p,const Str &entry) {
         publicNames.insert(qualified.toCaseFolded());
         while(lib.commands.size()<=i) {lib.commands<<Str{};lib.help<<Str{};lib.group<<0;}
         lib.commands[i]=name;
-        lib.group[i]=owner?-1:1;
+        // Some SDKs reserve names for hidden, non-callable members. Keep
+        // their ordinals for old files without advertising them in the IDE.
+        require(!item.contains("隐藏") || (owner && item["隐藏"].isBool()),"隐藏标记仅用于成员命令 "+name);
+        const bool hidden=item["隐藏"].toBool();
+        lib.group[i]=hidden?0:owner?-1:1;
         lib.help[i]=reason;
         lib.unavailableCommands[i]=reason;
-        if(owner) lib.members[owner].append(i);
+        if(owner) {
+            auto &members=lib.members[owner];
+            auto pos=members.size();
+            if(hidden) while(pos>0 && members[pos-1]>i) --pos;
+            members.insert(pos,i);
+        }
         require(!item.contains("共享类型") || (owner && item["共享类型"].isArray()),"共享类型需要成员命令和类型编号数组 "+name);
         for(const auto &entry:item["共享类型"].toArray()) {
             const int other=entry.toInt();

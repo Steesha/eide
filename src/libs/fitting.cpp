@@ -89,16 +89,16 @@ i32 fit(Array *x,Array *y,Array *coefficients,Array *fitted,Array *residual,doub
 } // namespace
 
 extern "C" {
-i32 e_regress(Object*,Array *x,Array *y,Array *coefficients,Array *fitted,Array *residual,double *se,
+i32 e_regress(Array *x,Array *y,Array *coefficients,Array *fitted,Array *residual,double *se,
               Array *errors,double *r2,double *r,i32 *singular) {
     return fit(x,y,coefficients,fitted,residual,se,errors,r2,r,singular,false);
 }
-i32 e_fit_curve(Object*,Array *x,Array *y,Array *coefficients,Array *fitted,Array *residual,double *se,
+i32 e_fit_curve(Array *x,Array *y,Array *coefficients,Array *fitted,Array *residual,double *se,
                 Array *errors,double *r2,double *r,i32 *singular) {
     return fit(x,y,coefficients,fitted,residual,se,errors,r2,r,singular,true);
 }
 
-i32 e_spline(Object*,Array *xs,Array *ys,Array *coefficients) {
+i32 e_spline(Array *xs,Array *ys,Array *coefficients) {
     int n=length(xs);
     if(n<2 || length(ys)!=n || rows(coefficients)!=n || cols(coefficients)!=4) return 0;
     auto x=read(xs),y=read(ys);
@@ -130,7 +130,7 @@ i32 e_spline(Object*,Array *xs,Array *ys,Array *coefficients) {
     }
     return 1;
 }
-i32 e_interpolate(Object*,Array *xs,Array *coefficients,double x,double *y) {
+i32 e_interpolate(Array *xs,Array *coefficients,double x,double *y) {
     int n=length(xs);
     if(n<2 || rows(coefficients)!=n || cols(coefficients)!=4 ||
        !(get(xs,0)<=x && x<=get(xs,n-1))) return 0;
@@ -146,7 +146,7 @@ i32 e_interpolate(Object*,Array *xs,Array *coefficients,double x,double *y) {
     return 1;
 }
 
-i32 e_statistics(Object*,Array *data,Array *minimum,Array *maximum,Array *range,Array *sum,Array *average,
+i32 e_statistics(Array *data,Array *minimum,Array *maximum,Array *range,Array *sum,Array *average,
                  Array *variance,Array *deviation,Array *errorOfMean,Array *mode) {
     int n=rows(data),m=cols(data);
     if(!n || m<2) return 0;

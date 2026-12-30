@@ -434,7 +434,7 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
                 require(!p.ref,"参考参数类型不符合 "+p.name);
                 auto value=p.t==Array && x.kind==Expr::Array?arrayLiteral(x,p.elem):
                     convert(actual.addr?load(actual):expr(x),p.t);
-                require(value.elem==p.elem,"数组参数类型不符合 "+p.name);
+                require(value.elem==p.elem,"数组参数类型不符合 "+p.name+" 需要 "+typeName(p.elem)+" 数组");
                 auto local=alloc(type(p.t),"argument");
                 b.CreateStore(runtime("e_retain",type(p.t),{value.v}),local);
                 values.push_back(local);

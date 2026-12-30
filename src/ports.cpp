@@ -520,16 +520,8 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
             values.push_back(convert(value,Dynamic).v);
         } else if(selector) {
             auto v=expr(args.at(i));
-            if(cmd.symbol=="e_calc_number") {
-                // The SDK's numeric import distinguishes integers (all 64 bits)
-                // from floating point inputs (13 significant decimal digits).
-                values.push_back(numeric(v.t) && !fp(v.t)?convert(v,Long).v:zero(Long));
-                values.push_back(fp(v.t)?convert(v,Real).v:zero(Real));
-                values.push_back(b.getInt32(!numeric(v.t)?0:fp(v.t)?2:1));
-            } else {
-                require(v.t==Text || numeric(v.t),message+" 需要索引或名称");
-                values.push_back(toText(v).v);
-            }
+            require(v.t==Text || numeric(v.t),message+" 需要索引或名称");
+            values.push_back(toText(v).v);
         } else {
             auto v=t==Binary?binaryLiteral(args.at(i)):convert(expr(args.at(i)),t);
             values.push_back(t==Bool?convert(v,Int).v:v.v);

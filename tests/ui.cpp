@@ -1619,6 +1619,21 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
             ctrl(Qt::Key_J);
             check(w.editor()==caller && caller->currentWord()=="弹出" && !w.modified,"从数据结构库返回原调用");
         }
+        saveFile(app,".版本 2\n.支持库 eCalc\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 运算, 矩阵运算\n.局部变量 输入, 双精度小数型, , \"2,3\"\n"
+                     "返回 (取数组成员数 (运算.矩阵转置 (输入)))\n");
+        w.open(app,false);
+        caller=w.editor();
+        locate(7,"矩阵转置");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("eCalc/矩阵.ecc") && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 矩阵运算_矩阵转置,"),
+              "矩阵的数组返回方法可定位到易语言实现");
+        librarySource=w.editor()->source();
+        locate(lineOf(".如果真 (矩阵_有效 (实数矩阵)"),"矩阵_有效");ctrl(Qt::Key_B);
+        check(w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 矩阵_有效,"),
+              "可继续查看矩阵的维度检查");
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        check(w.editor()==caller && caller->currentWord()=="矩阵转置" && !w.modified,"从矩阵操作返回原调用");
         saveFile(app,".版本 2\n.支持库 iext3\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      ".局部变量 菜, 卷帘式菜单\n.局部变量 页, 高级选择夹\n"
                      "菜.加入菜单 (“文件”)\n页.加入子夹 (“编辑”)\n返回 (0)\n");
@@ -3096,6 +3111,10 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         check(!contains(regexQuery("模式."),"对象匹配") && !contains(regexQuery("模式."),"释放字符串") &&
               contains(regexQuery("模式."),"搜索全部"),"源码支持库隐藏旧接口仍保留公开成员");
         index.reset(saved,{nativeLibrary("eCalc")});
+        index.update("查找.ecc",".程序集 计算\n.子程序 运行\n.局部变量 数, 大数\n.局部变量 算, 矩阵运算\n");
+        check(contains(regexQuery("数."),"四舍五入") && !contains(regexQuery("数."),"求次方") &&
+              !contains(regexQuery("数."),"大数复制构造") && contains(regexQuery("算."),"矩阵相乘") &&
+              !contains(regexQuery("算."),"复矩阵相乘"),"数值库只提示原版公开方法");
         index.update("查找.ecc",".程序集 使用\n.子程序 运行\n.局部变量 本地, 傅立叶变换\n"
             ".局部变量 来自库, eCalc.傅立叶变换\n\n.类 傅立叶变换\n.子程序 包装方法, , 公开\n");
         check(contains(regexQuery(".局部变量 库, eCALC.flybh"),"傅立叶变换") &&

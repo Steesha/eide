@@ -57,9 +57,8 @@ i32 transform1D(Array *x,Array *y,int n,bool inverse) {
 } // namespace
 
 extern "C" {
-i32 e_fft(Object*,Array *x,Array *y,i32 n) {return transform1D(x,y,n,false);}
-i32 e_fft_inverse(Object*,Array *x,Array *y,i32 n) {return transform1D(x,y,n,true);}
-i32 e_fft_2d(Object*,Array *x,Array *y,i32 inverse) {
+i32 e_fft(Array *x,Array *y,i32 n,i32 inverse) {return transform1D(x,y,n,inverse!=0);}
+i32 e_fft_2d(Array *x,Array *y,i32 inverse) {
     int h=rows(x),w=cols(x);
     if(x==y || !validSize(h,128) || !validSize(w,128) || rows(y)!=h || cols(y)!=w) return 0;
     auto data=samples(x,y,h*w);
@@ -68,7 +67,7 @@ i32 e_fft_2d(Object*,Array *x,Array *y,i32 inverse) {
     store(x,y,data);
     return 1;
 }
-i32 e_fft_window(Object*,Array *x,Array *y,i32 n,i32 window) {
+i32 e_fft_window(Array *x,Array *y,i32 n,i32 window) {
     if(!series(x,y,n) || window<0 || window>5) return 0;
     for(int i=0;i<n;++i) {
         double normalized=double(i)/(n-1),t=std::abs(2*normalized-1),a=2*pi*normalized;
@@ -85,7 +84,7 @@ i32 e_fft_window(Object*,Array *x,Array *y,i32 n,i32 window) {
     }
     return 1;
 }
-i32 e_fft_power(Object*,Array *x,Array *y,double dt) {
+i32 e_fft_power(Array *x,Array *y,double dt) {
     int n=length(x);
     if(!series(x,y,n) || length(y)!=n || !(dt>0) || !std::isfinite(dt)) return 0;
     auto data=samples(x,y,n);

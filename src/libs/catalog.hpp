@@ -73,6 +73,7 @@ struct Catalog : Library {
 void addXmlPlatform(Catalog &c);
 Library sqliteLibrary(bool modern);
 void addStructuresPlatform(Catalog &c);
+void addCalculationPlatform(Catalog &c);
 Library commobjLibrary();
 Library bitmapLibrary();
 void addZipPlatform(Catalog &c);

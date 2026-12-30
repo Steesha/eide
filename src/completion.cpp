@@ -488,7 +488,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
             if(name.isEmpty() || name=="构造函数" || name=="析构函数" || name=="复制构造函数" ||
                name=="构造" || name=="析构" || name=="复制构造") return;
             const auto &sig=lib.signatures.value(id);
-            if(sig.abi && (sig.abi->flags&12)) return;
+            if(lib.group.value(id,1)==0 || (sig.abi && (sig.abi->flags&12))) return;
             if(!legacy && sig.result=="对象" && lib.unavailableCommands.contains(id)) return;
             libraryCommands.insert(name.toCaseFolded());
             auto entry=Symbol::command(lib,id,owner);

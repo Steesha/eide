@@ -66,7 +66,7 @@ add_library(eproject STATIC
 target_link_libraries(eproject PUBLIC Qt5::Core)
 target_include_directories(eproject PUBLIC src)
 target_sources(eproject PRIVATE src/class_extensions.cpp src/support.cpp src/platform/catalog.cpp
-    src/platform/regex_catalog.cpp)
+    src/platform/regex_catalog.cpp src/libs/calc_catalog.cpp)
 add_library(ert STATIC
     src/runtime.cpp src/libs/items.cpp src/libs/images.cpp src/libs/window.cpp src/libs/filecontrols.cpp
     src/libs/files.cpp src/libs/regex.cpp src/libs/bytes.cpp src/libs/data.cpp src/libs/calendar.cpp
@@ -266,7 +266,7 @@ target_compile_definitions(efront PRIVATE
 # Build support libraries from their public Easy Language sources. This
 # compiler emits an object without needing a runtime archive to link it.
 set(ecc_source_ports
-    btdownload cncnv DeelxRegEx downlib eAPI eCompress EDataStructure EdirectX edroptarget eExcel2000 eImgConverter eMMedia ePPT2000 ESpeechEngine ewizard
+    btdownload cncnv DeelxRegEx downlib eAPI eCalc eCompress EDataStructure EdirectX edroptarget eExcel2000 eImgConverter eMMedia ePPT2000 ESpeechEngine ewizard
     eWord2000 EXMLParser Exmlrpc iconv internet isapi Javalib ogrelib OPenGL PhoneCortrol pop3 RegEx shellEx sock WNet
     xplib
 )

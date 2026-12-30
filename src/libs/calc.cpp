@@ -1,4 +1,4 @@
-#include "../rt.hpp"
+#include "variant.hpp"
 #include <boost/multiprecision/cpp_int.hpp>
 #include <complex>
 #include <limits>
@@ -171,13 +171,11 @@ struct Complex:NativeObject {
 
 extern "C" {
 Object *e_complex_new() {return new Complex;}
-Object *e_complex_add(Complex *,Complex *a,Complex *b) {return new Complex(a->z+b->z);}
-Object *e_complex_sub(Complex *,Complex *a,Complex *b) {return new Complex(a->z-b->z);}
-Object *e_complex_mul(Complex *,Complex *a,Complex *b) {return new Complex(a->z*b->z);}
-Object *e_complex_div(Complex *,Complex *a,Complex *b) {return new Complex(a->z/b->z);}
-Object *e_complex_exp(Complex *,Complex *a) {return new Complex(std::exp(a->z));}
-double e_complex_abs(Complex *,Complex *a) {return std::abs(a->z);}
-double e_complex_arg(Complex *,Complex *a) {return std::arg(a->z);}
+Object *e_complex_mul(Complex *a,Complex *b) {return new Complex(a->z*b->z);}
+Object *e_complex_div(Complex *a,Complex *b) {return new Complex(a->z/b->z);}
+Object *e_complex_exp(Complex *a) {return new Complex(std::exp(a->z));}
+double e_complex_abs(Complex *a) {return std::abs(a->z);}
+double e_complex_arg(Complex *a) {return std::arg(a->z);}
 double e_complex_real(Complex *a) {return a->z.real();}
 double e_complex_imag(Complex *a) {return a->z.imag();}
 i32 e_complex_set_real(Complex *a,double value) {a->z.real(value);return 1;}
@@ -209,9 +207,12 @@ i32 e_big_save(Big *a,Object *name,i32 overwrite) {
 }
 i32 e_big_read(Big *a,Object *value) {return a->n.read(bytes(value));}
 Object *e_big_text(Big *a) {return new Text(a->n.display());}
-i32 e_calc_number(Big *a,i64 integer,double real,i32 kind) {
-    if(kind==1) return a->n.read(QByteArray::number(qlonglong(integer)));
-    if(kind==2) return a->n.read(QByteArray::number(real,'g',13));
+i32 e_calc_number(Big *a,const ComponentValue *input) {
+    // Do not round integer arguments through a floating-point intermediate.
+    if(input && e::ir::numeric(input->kind())) {
+        if(e::ir::fp(input->kind())) return a->n.read(QByteArray::number(input->value.toDouble(),'g',13));
+        return a->n.read(QByteArray::number(input->value.toLongLong()));
+    }
     a->n={};return 0;
 }
 i32 e_big_type(Big *a) {return a->n.kind();}
@@ -234,19 +235,14 @@ i32 e_big_copy(Big *a,Big *b) {b->n=a->n;return 1;}
 i32 e_big_positive(Big *a) {return !a->n.negative;}
 i32 e_big_has_fraction(Big *a) {return bool(a->n.scale);}
 i32 e_big_is_zero(Big *a) {return !a->n.value;}
-i32 e_big_eq(Big *a,Big *b) {return a->n.compare(b->n)==0;}
-i32 e_big_gt(Big *a,Big *b) {return a->n.compare(b->n)>0;}
-i32 e_big_lt(Big *a,Big *b) {return a->n.compare(b->n)<0;}
-i32 e_big_ge(Big *a,Big *b) {return a->n.compare(b->n)>=0;}
-i32 e_big_le(Big *a,Big *b) {return a->n.compare(b->n)<=0;}
+i32 e_big_compare(Big *a,Big *b) {return a->n.compare(b->n);}
 Object *e_big_trunc(Big *a) {return new Big({a->n.whole(),0,a->n.negative});}
 Object *e_big_fraction(Big *a) {
     if(!a->n.scale) return new Big;
     a->n.value%=ten(a->n.scale);
     return a->clone();
 }
-Object *e_big_add(Big *a,Big *b) {return new Big(a->n.add(b->n));}
-Object *e_big_sub(Big *a,Big *b) {return new Big(a->n.add(b->n,true));}
+Object *e_big_add_sub(Big *a,Big *b,i32 subtract) {return new Big(a->n.add(b->n,subtract!=0));}
 Object *e_big_mul(Big *a,Big *b) {return new Big(a->n.product(b->n));}
 Object *e_big_div(Big *a,Big *b,i32 precision) {return new Big(a->n.divide(b->n,precision));}
 Object *e_big_quotient(Big *a,Big *b) {return new Big(a->n.divide(b->n,0,true));}

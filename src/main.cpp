@@ -124,7 +124,7 @@ int portInventory(const Str &path,bool machine) {
         for(int i=0;i<api.commands.size();++i) {
             const auto &command=api.commands.at(i);
             auto sig=api.signatures.constFind(i);
-            if(command.isEmpty() || command=="???" ||
+            if(command.isEmpty() || command=="???" || api.group.value(i,1)==0 ||
                (sig!=api.signatures.cend() && sig->abi && (sig->abi->flags&12))) continue;
             ++visible;
             if(port.commands.value(i)!=command) continue;

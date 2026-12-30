@@ -57,7 +57,7 @@ void rotate(double &x,double &y,double c,double s) {
 
 extern "C" {
 Object *e_science_new() {return new Calculator;}
-Array *e_matrix_mul(Object*,Array *a,Array *b) {
+Array *e_matrix_mul(Array *a,Array *b) {
     int n=rows(a),m=cols(a),p=cols(b);
     if(!n || !p || m!=rows(b) || i64(n)*p>32000000) return create();
     auto result=create(n,p);
@@ -67,13 +67,7 @@ Array *e_matrix_mul(Object*,Array *a,Array *b) {
     }
     return result;
 }
-Array *e_matrix_add(Object*,Array *a,Array *b) {
-    if(!rows(a) || !rows(b) || a->dims!=b->dims) return create();
-    auto result=create(rows(a),cols(a));
-    for(int i=0;i<int(a->data.size());++i) set(result,i,get(a,i)+get(b,i));
-    return result;
-}
-Array *e_matrix_inverse(Object*,Array *a,double*) {
+Array *e_matrix_inverse(Array *a) {
     int n=rows(a);
     Values result;
     double det;
@@ -82,20 +76,7 @@ Array *e_matrix_inverse(Object*,Array *a,double*) {
     write(out,result);
     return out;
 }
-Array *e_matrix_transpose(Object*,Array *a) {
-    int n=rows(a),m=cols(a);
-    if(!n) return create();
-    auto result=create(m,n);
-    for(int i=0;i<n;++i) for(int j=0;j<m;++j) set(result,j*n+i,get(a,i*m+j));
-    return result;
-}
-Array *e_matrix_scale(Object*,Array *a,double factor) {
-    if(!rows(a)) return create();
-    auto result=create(rows(a),cols(a));
-    for(int i=0;i<int(a->data.size());++i) set(result,i,get(a,i)*factor);
-    return result;
-}
-void e_matrix_eigen(Object*,Array *input,Array *values,Array *vectors,i32 *limit,bool *converged) {
+void e_matrix_eigen(Array *input,Array *values,Array *vectors,i32 *limit,bool *converged) {
     int n=rows(input),sweeps=*limit;
     *limit=0;
     *converged=false;
@@ -143,7 +124,7 @@ void e_matrix_eigen(Object*,Array *input,Array *values,Array *vectors,i32 *limit
     write(vectors,v);
     write(input,a);
 }
-i32 e_linear_solve(Object*,Array *a,Array *y,Array *x,Array *inverse,double *det) {
+i32 e_linear_solve(Array *a,Array *y,Array *x,Array *inverse,double *det) {
     int n=rows(a);
     if(!n || n>50 || n!=cols(a) || length(y)!=n || length(x)!=n ||
        rows(inverse)!=n || cols(inverse)!=n) return 0;

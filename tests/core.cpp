@@ -1796,6 +1796,35 @@ Project calculation(const Str &body) {
     return p;
 }
 void testMatrixAndFourier() {
+    auto edge=calculation(R"ecc(.局部变量 算, 矩阵运算
+.局部变量 向量, 双精度小数型, , "4"
+.局部变量 立方, 双精度小数型, , "2,2,2"
+.局部变量 结果, 双精度小数型, , "0"
+.局部变量 甲, 大数
+.局部变量 乙, 大数
+.局部变量 一, 复数运算
+.局部变量 二, 复数运算
+.局部变量 和, 复数运算
+.局部变量 差, 复数运算
+结果 ＝ 算.矩阵转置 (向量)
+调试输出 (取数组成员数 (结果), 取数组下标 (结果), 取数组下标 (结果, 2))
+结果 ＝ 算.矩阵标量乘积 (立方, 2)
+调试输出 (取数组成员数 (结果), 结果 [1])
+调试输出 (甲.导入数字 (9007199254740993), 甲.复制到 (乙), 乙.导出文本 ())
+甲.导入数字 (-1)
+调试输出 (甲.小于等于 (乙), 乙.大于 (甲), 乙.导出文本 ())
+调试输出 (甲.导入数字 (“文本”), 甲.是否为零 ())
+一.置实数 (5)
+一.置虚数 (-7)
+二.置实数 (1)
+二.置虚数 (2)
+和 ＝ 一.复数相加 (一, 二)
+差 ＝ 二.复数相减 (一, 二)
+调试输出 (和.取实数 (), 和.取虚数 (), 差.取实数 (), 差.取虚数 (), 一.取虚数 (), 二.取虚数 ())
+返回 (0))ecc");
+    auto edgeOutput=run(edge);
+    test(edgeOutput=="1 1 0\n1 0\n真 真 9007199254740993\n真 真 9007199254740993\n假 真\n6 -5 4 -9 -7 2\n",
+         "原版矩阵无效维度、长整数无损传递与复数分量计算\n"+edgeOutput);
     auto wrapper=calculation(R"ecc(.局部变量 包, 矩阵运算
 调试输出 (包.测试 ())
 返回 (0)
@@ -2620,18 +2649,26 @@ void testWizardSdk() {
 }
 void testCalcSdk() {
     auto port=nativeLibrary("eCalc");
-    test(port.nativeTypes.size()==11 && port.nativeSymbols.size()==97,"数值计算支持库的公开方法数量");
+    test(!port.sourceProject.isEmpty() && port.nativeTypes.size()==11 && port.nativeSymbols.size()==103 &&
+         port.group.count(-1)==97 && port.group.count(0)==15 && port.unavailableCommands.size()==9,
+         "数值计算源码库的公开方法、构造析构与隐藏保留项");
     auto path=Str("installed/e/lib/eCalc.fne");
     if(!QFileInfo::exists(path)) return;
     auto lib=Library::fromFile(path);
-    test(port.types==lib.types && port.commands.size()==lib.commands.size(),"原版数值计算支持库的类型编号");
+    test(port.types==lib.types && port.typeEnglish==lib.typeEnglish && port.commands==lib.commands &&
+         port.group==lib.group && port.members==lib.members && port.guid==lib.guid && port.major==lib.major && port.minor==lib.minor,
+         "原版数值计算支持库的类型、命令编号和可见性");
     for(int i=0;i<lib.commands.size();++i) {
         auto sdk=lib.signatures.value(i);
-        if(!sdk.abi || (sdk.abi->flags&12)) continue;
         auto method=port.signatures.value(i);
         auto msg=Str("原版方法签名 %1 %2").arg(i).arg(lib.commands[i]);
-        test(port.commands[i]==lib.commands[i] && port.nativeSymbols.contains(i) && method.abi &&
-             method.result==sdk.result && method.args==sdk.args && method.defaults==sdk.defaults,
+        if(port.unavailableCommands.contains(i)) {
+            test(!lib.group[i] && !port.nativeSymbols.contains(i) && !port.implementations.contains(i),msg+" 仅保留原型");
+        } else {
+            test(port.nativeSymbols.contains(i) && port.implementations.value(i).line>0 && method.abi && sdk.abi &&
+                 method.abi->result==sdk.abi->result && !((method.abi->flags^sdk.abi->flags)&68),msg+" 源码实现");
+        }
+        test(method.english==sdk.english && method.result==sdk.result && method.args==sdk.args && method.defaults==sdk.defaults,
              msg+"  "+method.args.join(", ")+" / "+sdk.args.join(", "));
         for(auto owner=lib.members.cbegin();owner!=lib.members.cend();++owner)
             if(owner.value().contains(i)) test(port.members.value(owner.key()).contains(i),msg+" 所属类型");
