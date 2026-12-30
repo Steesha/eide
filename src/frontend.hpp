@@ -199,6 +199,9 @@ struct Generator {
     V copyValue(V x);
     void declarations();
     void declareImports();
+    Function *win32Callbacks=nullptr;
+    Value *dllAddress(Value *pointer);
+    void defineWin32Callbacks();
     V invokeExternal(const Foreign &target,const QVector<Expr> &args);
     void addLibrary(const Library &lib);
     V special(const Str &name,const QVector<Expr> &args);

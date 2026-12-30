@@ -407,7 +407,11 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
                 values.push_back(p.indirect?slot.addr:b.CreateLoad(type(p.t),slot.addr));
                 if(managed(p.t)) omitted.push_back(slot.addr);
             } else values.push_back(zero(p.t));
-        } else if(p.t==Pointer && !p.indirect && target.fn->hasExternalLinkage()) {
+        } else if(p.t==Pointer && !p.indirect &&
+                  (target.libraryCommand || (isSupport(project) && target.fn->hasExternalLinkage()))) {
+            // A public method of an ordinary .ec / .eproj module can
+            // forward a stored pointer with its original source signature.
+            // Only support libraries prescribe a fixed callback prototype.
             values.push_back(p.threadEntry?checkedThreadEntry(x,!args.value(i+1).empty()):
                                            checkedCallback(x,p.integerCallback));
         } else if(p.t==Widget && (!p.indirect ||
@@ -801,6 +805,7 @@ void Generator::generate() {
         for(auto &f:methods) body(f);
     } else linkedBodies();
     mainFunction();
+    defineWin32Callbacks();
     if(!project.linkedSources.isEmpty()) {
         auto discard=[](Function *function) {
             if(!function || !function->empty()) return;

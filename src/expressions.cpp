@@ -444,6 +444,8 @@ V Generator::builtin(const Expr &call) {
         fail("置入代码依赖原版编译器的调用约定，不能直接用于 LLVM。请在 __ECC_NATIVE__ 分支提供源码实现，或编译为原版 .ec。");
     if(name=="压缩图片")
         fail("原版核心库已停止支持压缩图片，请使用图片格式转换命令。");
+    if(name=="取子程序地址")
+        fail("原版核心库不支持取子程序地址。传递回调请使用 &子程序名，参数类型需与回调声明一致。");
     if(name=="载入易包文件" || name=="载入易包数据" || name=="卸载易包" || name=="易包是否被载入")
         fail(name+" 不支持原版 .epk 易包，文件含 x86 机器码，请提供可重新编译的易语言源码");
     if(name=="复制易包常量") {
@@ -1011,7 +1013,7 @@ V Generator::builtin(const Expr &call) {
                     name=="到长整数"?Long:name=="到小数"?Float:Real;
         if(x.t==Pointer && (target==Int || target==Long)) {
             require(target==Long || buildTarget.bits()==32,"64 位子程序指针需要使用到长整数，以免截断地址");
-            return {target,b.CreatePtrToInt(x.v,type(target))};
+            return {target,b.CreatePtrToInt(dllAddress(x.v),type(target))};
         }
         if(x.t==Binary) return unpackScalar(x.v,target,b.getInt32(1),zero(Pointer));
         if(x.t==Text && target==Long) return {Long,runtime("e_parse_long",type(Long),{x.v})};

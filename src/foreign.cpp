@@ -114,6 +114,58 @@ void Generator::declareImports() {
         imports[name]=std::move(f);
     }
 }
+// A procedure pointer remains a C entry point inside the program and its
+// support libraries. Windows x86 API callbacks instead pop their arguments.
+// Legacy modules often store &procedure in a field before passing its numeric
+// address to a DLL, so the callee is not always known at the conversion site.
+Value *Generator::dllAddress(Value *pointer) {
+    if(buildTarget.system!="Windows" || buildTarget.cpu!="x86") return pointer;
+    if(!win32Callbacks) {
+        auto signature=FunctionType::get(type(Pointer),{type(Pointer)},false);
+        win32Callbacks=Function::Create(signature,Function::InternalLinkage,"win32.callback.address",module);
+    }
+    return b.CreateCall(win32Callbacks,{pointer});
+}
+
+void Generator::defineWin32Callbacks() {
+    if(!win32Callbacks) return;
+    if(win32Callbacks->use_empty()) {
+        win32Callbacks->eraseFromParent();
+        return;
+    }
+    // Wait until module reachability is settled. Only adapt procedures
+    // whose address was actually taken, with by-value scalar signatures.
+    IRBuilder<> lookup(BasicBlock::Create(ctx,"entry",win32Callbacks));
+    auto pointer=win32Callbacks->getArg(0);
+    Value *result=pointer;
+    auto scalar=[](T t){return numeric(t) || t==Bool || t==Date;};
+    auto abiType=[&](T t){return type(t==Bool?Int:t);};
+    for(const auto &f:methods) {
+        if(f.owner || f.fn->empty() || !f.fn->hasAddressTaken() || (f.ret!=Void && !scalar(f.ret))) continue;
+        SmallVector<Type*,8> types;
+        for(const auto &p:f.params) {
+            if(p.indirect || p.optional || !scalar(p.t)) break;
+            types.push_back(abiType(p.t));
+        }
+        if(int(types.size())!=f.params.size()) continue;
+        auto sig=FunctionType::get(abiType(f.ret),types,false);
+        auto entry=Function::Create(sig,Function::InternalLinkage,"win32.callback",module);
+        entry->setCallingConv(CallingConv::X86_StdCall);
+        IRBuilder<> call(BasicBlock::Create(ctx,"entry",entry));
+        SmallVector<Value*,8> args;
+        for(int i=0;i<f.params.size();++i) {
+            Value *arg=entry->getArg(i);
+            args.push_back(f.params[i].t==Bool?call.CreateIsNotNull(arg):arg);
+        }
+        auto value=call.CreateCall(f.fn,args);
+        if(f.ret==Void) call.CreateRetVoid();
+        else if(f.ret==Bool) call.CreateRet(call.CreateZExt(value,type(Int)));
+        else call.CreateRet(value);
+        result=lookup.CreateSelect(lookup.CreateICmpEQ(pointer,f.fn),entry,result);
+    }
+    lookup.CreateRet(result);
+}
+
 V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
     auto &head=target.head;
     auto &f=head.fields;
@@ -220,7 +272,8 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
                 // twice. Non-variable arguments need only a writable copy.
                 if(ansi) values.push_back(buffer(t,referenceable(args.at(i))?value.sourceSlot:nullptr,value.v));
                 else values.push_back(runtime("e_native_bytes",type(Pointer),{value.v}));
-            } else if(t==Bool) values.push_back(convert(value,Int).v);
+            } else if(t==Pointer && ansi) values.push_back(dllAddress(convert(value,Pointer).v));
+            else if(t==Bool) values.push_back(convert(value,Int).v);
             else values.push_back(value.v);
         }
     }

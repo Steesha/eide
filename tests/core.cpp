@@ -3036,6 +3036,34 @@ void testReferenceValues() {
     auto cb=console("返回 (到整数 (&回调) ≠ 0)\n.子程序 回调");
     test(compile(cb,Output::Object,false,MacroTarget::parse("win32")).left(2).toHex()=="4c01","Win32 子程序指针转换");
     reject([&]{compile(cb,Output::Check,false,MacroTarget::parse("win64"));},"截断");
+    auto stored=console(R"ecc(.局部变量 回调, 子程序指针
+回调 ＝ &接收
+返回 (到长整数 (回调) ＝ 到长整数 (&接收))
+.子程序 接收, 逻辑型
+.参数 参数, 整数型
+.参数 成功, 逻辑型
+返回 (成功))ecc");
+    auto win32=compile(stored,Output::IR,false,MacroTarget::parse("win32"));
+    test(win32.count("define internal x86_stdcallcc i32 @win32.callback(")==1 &&
+         win32.contains("i32 %0, i32 %1") && win32.contains("zext i1"),
+         "Win32 回调按值传递 32 位逻辑型，同一子程序只生成一个入口");
+    for(auto target:{"win64","linux-x86"})
+        test(!compile(stored,Output::IR,false,MacroTarget::parse(target)).contains("win32.callback"),
+             "非 Windows x86 目标保留本机调用约定");
+    auto forwarding=console(R"ecc(.局部变量 过程, 子程序指针
+过程 ＝ &定时
+返回 (转交 (过程))
+.子程序 转交, 整数型, 公开
+.参数 回调, 子程序指针
+返回 (到整数 (回调) ≠ 0)
+.子程序 定时
+.参数 数据, 整数型
+.参数 完成, 逻辑型)ecc");
+    forwarding.index["类型"]="易模块";
+    test(compile(forwarding,Output::IR,false,MacroTarget::parse("win32")).contains("x86_stdcallcc void"),
+         "易模块公开方法可转交已保存的双参数回调");
+    auto obsolete=console("返回 (取子程序地址 (&接收, 1))\n.子程序 接收");
+    reject([&]{compile(obsolete,Output::Check,false,MacroTarget::parse("win32"));},"原版核心库不支持取子程序地址");
 }
 void testPointerValues() {
     auto p=console(R"ecc(.局部变量 地址, 长整数型
