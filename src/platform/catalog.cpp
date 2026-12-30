@@ -81,6 +81,7 @@ Library platformLibrary() {
     addImageGroupPlatform(c);
     addFigurePlatform(c);
     addVectorFramePlatform(c);
+    addOaPlatform(c);
     return c;
 }
 } // namespace e::catalog

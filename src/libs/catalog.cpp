@@ -79,6 +79,7 @@ Library catalog::bundledWidgets(const Str &name) {
     if(name=="iext2") return widgets(2);
     if(name=="Figures") return figureWidgets();
     if(name=="EVectorAFrame") return vectorframeWidgets();
+    if(name=="eOALib") return oaWidgets();
     return {};
 }
 void catalog::addImageGroupPlatform(Catalog &c) {
@@ -152,7 +153,6 @@ static const QVector<Library> &ports() {
                                           catalog::jediLibrary(),
                                           catalog::captureLibrary(),
                                           catalog::extmenuLibrary(),
-                                          catalog::oaLibrary(),
                                           catalog::scriptLibrary()};
         return entries;
     }();

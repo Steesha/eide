@@ -1373,7 +1373,7 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               nativeDefinitionMatches(link.file,files.value(link.file),helper.symbol,helper.line),
               "多行参数的辅助函数定位首行");
         for(auto name:{"iext","iext2","iext3","iext5","script","CnCalendar","EChartBar",
-                       "eGrid","jedi","vclbase","CodeStyleEdit","EVectorAFrame","Figures"}) {
+                       "eGrid","jedi","vclbase","CodeStyleEdit","EVectorAFrame","Figures","eOALib"}) {
             auto lib=nativeLibrary(name);
             for(auto methods:lib.members) for(int op:methods)
                 if(!lib.commands.value(op).isEmpty() && lib.commands.value(op)!="???" &&
@@ -1800,6 +1800,25 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
                   "共享元件方法继续跳转到原生实现");
             ctrl(Qt::Key_J);ctrl(Qt::Key_J);
             check(w.editor()==caller && !w.modified,"从矢量元件实现返回调用处");
+        }
+        saveFile(app,".版本 2\n.支持库 eOALib\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 页面, 页面接口\n.局部变量 图元, 对象接口\n"
+                     "页面.取大小 ()\n图元.取大小 (“矩形”)\n返回 (0)\n");
+        w.open(app,false);caller=w.editor();
+        for(int line:{7,8}) {
+            const Str type=line==7?"页面":"对象";
+            locate(line,"取大小");ctrl(Qt::Key_B);
+            check(w.currentFile().endsWith(line==7?"eOALib/页面设置.ecc":"eOALib/对象操作.ecc") &&
+                  w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 "+type+"接口_取大小,"),
+                  "根据办公接口区分大小查询");
+            librarySource=w.editor()->source();
+            auto name="平台办公"+type+"取大小";
+            locate(lineOf(name),name);ctrl(Qt::Key_B);
+            check(w.currentFile().endsWith("libs/oa.cpp") &&
+                  w.editor()->textEdit()->textCursor().block().text().contains(line==7?"e_oa_27(":"e_oa_74("),
+                  "办公方法按接口跳转到本机实现");
+            ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+            check(w.editor()==caller && !w.modified,"从办公组件返回调用处");
         }
         saveFile(app,".版本 2\n.支持库 iext2\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      ".局部变量 图片组, 字节集\n删除图片组图片 (图片组, 0)\n返回 (0)\n");

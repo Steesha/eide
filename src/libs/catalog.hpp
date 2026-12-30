@@ -115,6 +115,7 @@ Library wedbLibrary();
 Library jediLibrary();
 Library captureLibrary();
 Library extmenuLibrary();
-Library oaLibrary();
+Library oaWidgets();
+void addOaPlatform(Catalog &c);
 Library scriptLibrary();
 } // namespace e::catalog

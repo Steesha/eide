@@ -45,18 +45,6 @@ QByteArray fontData(QFont font) {
     auto data=encodeFont(value);
     release(value);return data;
 }
-QVariant readMargins(Object *value) {
-    auto record=dynamic_cast<Record*>(value);
-    QVariantList margins;
-    if(record && record->fields.size()==4) for(auto &field:record->fields) margins.append(i32(field.value));
-    return margins;
-}
-Object *writeMargins(const QVariantList &values) {
-    const char kinds[4]{};
-    auto *record=new Record(4,kinds,nullptr,0,nullptr);
-    for(int i=0;i<4;++i) storeValue(&record->fields[size_t(i)],i32(values.value(i).toInt()));
-    return record;
-}
 class Editor;
 struct Handle final:NativeObject {
     QPointer<Editor> editor;
@@ -1906,8 +1894,16 @@ void e_oa_27(Handle *h,i32 *a0,i32 *a1) {
     if(a1) *a1=r.value(1).toInt();
 }
 void e_oa_28(Handle *h,i32 a0,i32 has0,i32 a1,i32 has1) {h->call(28,{has0?QVariant(a0):QVariant(),has1?QVariant(a1):QVariant()});}
-Object *e_oa_29(Handle *h) {return writeMargins(h->call(29).toList());}
-void e_oa_30(Handle *h,Object *a0) {h->call(30,{readMargins(a0)});}
+void e_oa_29(Handle *h,i32 *left,i32 *top,i32 *right,i32 *bottom) {
+    const auto margins=h->call(29).toList();
+    *left=margins.value(0).toInt();
+    *top=margins.value(1).toInt();
+    *right=margins.value(2).toInt();
+    *bottom=margins.value(3).toInt();
+}
+void e_oa_30(Handle *h,i32 left,i32 top,i32 right,i32 bottom) {
+    h->call(30,{QVariant::fromValue(QVariantList{left,top,right,bottom})});
+}
 i32 e_oa_31(Handle *h) {return h->call(31).toInt();}
 void e_oa_32(Handle *h,i32 a0) {h->call(32,{a0});}
 void e_oa_33(Handle *h,i32 a0) {h->call(33,{a0});}
