@@ -5,9 +5,10 @@ namespace {
 enum class Reference { Library, Legacy, Source, Module };
 Str choose(QWidget *parent,Reference kind,Str folder,const Str &name={}) {
     auto title=kind==Reference::Module?"选择易模块":kind==Reference::Source?"选择源码支持库工程":"选择支持库";
-    const Str source="源码支持库工程 (*.eproj *.EPROJ)",legacy="易语言支持库 (*.fne *.FNE *.npk *.NPK)";
+    const Str source="源码支持库工程 (*.eproj *.EPROJ)";
+    const Str legacy=name.endsWith(".npk",Qt::CaseInsensitive)?"原版 COM 包装库 (*.npk *.NPK)":"易语言支持库 (*.fne *.FNE)";
     auto filter=kind==Reference::Module?Str("易模块 (*.ec *.EC)"):kind==Reference::Source?source:
-                kind==Reference::Legacy?legacy:"所有支持库 (*.eproj *.EPROJ *.fne *.FNE *.npk *.NPK);;"+source+";;"+legacy;
+                kind==Reference::Legacy?legacy:"所有支持库 (*.eproj *.EPROJ *.fne *.FNE);;"+source+";;"+legacy;
     if(!name.isEmpty()) folder=QDir(folder).filePath(name);
     return QFileDialog::getOpenFileName(parent,title,folder,filter);
 }
@@ -151,7 +152,7 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &referenceKey) {
         if(!d.requested.isEmpty()) lines<<"所需文件    "+d.requested;
         if(!d.path.isEmpty()) lines<<QDir::toNativeSeparators(d.path);
         if(d.kind==DependencyKind::External) lines<<d.key;
-        if(d.name.endsWith(".npk",Qt::CaseInsensitive)) lines<<"COM 包装库需要 Windows 和已安装的 COM 组件。";
+        if(d.name.endsWith(".npk",Qt::CaseInsensitive)) lines<<"定位包装库可恢复原版接口名称。原生编译已排除 COM 自动化，安装 COM 组件也不会启用此依赖。";
         else if(d.kind==DependencyKind::Library && !source && !d.builtin && d.library.sourceProject.isEmpty())
             lines<<"原版 FNE 使用 Windows x86 接口。识别命令表可用于编辑，运行还需要目标平台的实现。";
         detail->setPlainText(lines.join("\n"));

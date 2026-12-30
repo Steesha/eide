@@ -7,9 +7,9 @@ using namespace e::rt;
 namespace {
 // Public type IDs are the 变体类型 enum. 创建数组 uses a different table
 // retaining the original numeric width for conversion on later writes.
-enum Kind {Empty=0,Numeric=1,String=2,Logical=3,Calendar=4,EmptyObject=5,
-           NumericList=7,StringList,LogicalList,CalendarList,ObjectList,VariantList=13};
-enum Element {Scalar=0,Octet,Int16,Int32,Single,Double,Chars,Truth,Day,Dispatch,Any,Int64};
+enum Kind {Empty=0,Numeric=1,String=2,Logical=3,Calendar=4,
+           NumericList=7,StringList,LogicalList,CalendarList,VariantList=13};
+enum Element {Scalar=0,Octet,Int16,Int32,Single,Double,Chars,Truth,Day,Any=10,Int64};
 constexpr double earliest=-657434.; // 100年1月1日
 constexpr int maxDepth=48;
 
@@ -114,7 +114,6 @@ struct Value {
         case Chars:kind=StringList;item={String,QString()};break;
         case Truth:kind=LogicalList;item={Logical,false};break;
         case Day:kind=CalendarList;item={Calendar,0.};break;
-        case Dispatch:kind=ObjectList;item={EmptyObject,{}};break;
         case Any:kind=VariantList;break;
         default:return false;
         }
@@ -134,7 +133,6 @@ struct Value {
         bool b=false;
         switch(element) {
         case Chars:
-            if(value.kind==EmptyObject) return false;
             members[slot]={String,value.string()};return true;
         case Truth:
             if(!value.logical(b)) return false;
@@ -142,7 +140,6 @@ struct Value {
         case Day:
             if(!value.date(n)) return false;
             members[slot]={Calendar,n};return true;
-        case Dispatch:return value.kind==EmptyObject;
         case Int64:
             if(value.scalar.type()==QVariant::LongLong) {members[slot]=value;return true;}
             break;
@@ -276,7 +273,7 @@ i32 e_variant_set(Variant *self,const void *slot,i32 tag,i32 index,i32 present) 
 }
 i32 e_variant_array(Variant *self,i32 kind,i32 count) {
     Value value;
-    if(kind<1 || kind>10 || !value.resize(Element(kind),count)) return false;
+    if(kind<1 || kind==9 || kind>10 || !value.resize(Element(kind),count)) return false;
     self->value=std::move(value);
     return true;
 }

@@ -200,7 +200,7 @@ void usage() {
        <<Str("  ecc inputs  <工程或源码> [--target 平台-架构] [--json] [--scan]\n")
        <<Str("  ecc cmake   <工程.eproj>\n")
        <<Str("  ecc toolchain --json\n")
-       <<Str("  ecc add     <工程.eproj> <内置库名|支持库.eproj|支持库.fne|包装库.npk|模块.ec>\n")
+       <<Str("  ecc add     <工程.eproj> <内置库名|支持库.eproj|支持库.fne|模块.ec>\n")
        <<Str("  ecc source  <工程或源码>\n")
        <<Str("  ecc tokens  <工程或源码> [--json]\n")
        <<Str("  ecc verify  <文件或目录> [--disk]\n")
@@ -316,15 +316,20 @@ int run(const QStringList &args) {
             spec["事件原型"]=events;
             describePlatforms(spec,lib);
             if(!lib.sourceProject.isEmpty()) {
-                Json definitions,unavailable;
+                Json definitions;
                 for(auto i=lib.implementations.cbegin();i!=lib.implementations.cend();++i)
                     definitions[Str::number(i.key())]=Json{{"源码",i->file},{"行号",i->line},
                         {"子程序",lib.sourceCommands.key(i.key())}};
-                for(auto i=lib.unavailableCommands.cbegin();i!=lib.unavailableCommands.cend();++i)
-                    unavailable[Str::number(i.key())]=i.value();
                 spec["实现位置"]=definitions;
-                if(!unavailable.isEmpty()) spec["不可用命令"]=unavailable;
             }
+            Json unavailable,types;
+            for(auto i=lib.unavailableCommands.cbegin();i!=lib.unavailableCommands.cend();++i)
+                unavailable[Str::number(i.key())]=i.value();
+            for(auto i=lib.unavailableTypes.cbegin();i!=lib.unavailableTypes.cend();++i)
+                types[lib.types.value(i.key()-1)]=i.value();
+            if(!unavailable.isEmpty()) spec["不可用命令"]=unavailable;
+            if(!types.isEmpty()) spec["不可用类型"]=types;
+            if(lib.name.endsWith(".npk",Qt::CaseInsensitive)) spec["实现"]="仅原版 COM 接口";
             out<<Str::fromUtf8(dump(spec));
             return 0;
         }
@@ -415,7 +420,8 @@ int run(const QStringList &args) {
         require(path.endsWith(".eproj",Qt::CaseInsensitive),"请指定 .eproj 工程");
         if(dest.endsWith(".ec",Qt::CaseInsensitive)) Dependencies::addModule(p,dest);
         else if(dest.endsWith(".eproj",Qt::CaseInsensitive)) addSupport(p,dest);
-        else if(dest.endsWith(".fne",Qt::CaseInsensitive) || dest.endsWith(".npk",Qt::CaseInsensitive)) Dependencies::addLibrary(p,dest);
+        else if(dest.endsWith(".npk",Qt::CaseInsensitive)) fail("COM 包装库只用于原格式编辑和导出。可以用 ecc library 查看原接口。");
+        else if(dest.endsWith(".fne",Qt::CaseInsensitive)) Dependencies::addLibrary(p,dest);
         else Dependencies::addNativeLibrary(p,dest);
         p.write(path,true);
         out<<Dependencies::inspect(p).summary()<<Qt::endl;

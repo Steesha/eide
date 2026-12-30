@@ -2577,7 +2577,8 @@ void testLegacy() {
     auto com=Dependencies::inspect(reports);
     test(com.problems().isEmpty() && com.items.last().name=="gregn45.npk" &&
          !com.items.last().library.completions.isEmpty() && com.targets==QStringList{"Windows"} &&
-         com.nativeTargets().isEmpty() && com.problems("Windows").join("").contains("COM 包接口"),
+         com.nativeTargets().isEmpty() && com.problems("Windows").join("").contains("COM 包接口") &&
+         !Dependencies::availableLibraries(reports).contains("gregn45.npk",Qt::CaseInsensitive),
          "原版相邻 NPK 的接口及平台");
     test(Library::fromFile("installed/e/lib/vclbase.fne").commands.contains("置单元格文本") &&
          Library::fromFile("installed/e/lib/jedi.fne").commands.size()==9,"动态登记的库命令表");

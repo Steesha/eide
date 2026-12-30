@@ -457,11 +457,15 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
     }
     // Keep the import order used by Generator::addLibrary. A short record
     // name binds to its first provider, even if a later record has extra fields.
+    const bool legacy=p.index.contains("原格式");
+    auto hiddenType=[&](const Library &lib,int id) {
+        return !legacy && eq(lib.name,"krnln") && id==48 && lib.unavailableTypes.contains(id);
+    };
     QHash<Str,QStringList> typeSources,constantSources,commandSources;
     for(const auto &lib:libs) {
         if(lib.name.isEmpty()) continue;
         for(int i=0;i<lib.types.size();++i)
-            if(!lib.types[i].isEmpty() && !lib.enums.contains(i+1))
+            if(!lib.types[i].isEmpty() && !lib.enums.contains(i+1) && !hiddenType(lib,i+1))
                 typeSources[lib.types[i].toCaseFolded()]<<lib.name;
         for(const auto &name:lib.constants)
             if(!name.isEmpty()) constantSources[name.toCaseFolded()]<<lib.name;
@@ -485,6 +489,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
                name=="构造" || name=="析构" || name=="复制构造") return;
             const auto &sig=lib.signatures.value(id);
             if(sig.abi && (sig.abi->flags&12)) return;
+            if(!legacy && sig.result=="对象" && lib.unavailableCommands.contains(id)) return;
             libraryCommands.insert(name.toCaseFolded());
             auto entry=Symbol::command(lib,id,owner);
             const auto providers=commandSources.value(name.toCaseFolded());
@@ -504,7 +509,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
         QSet<int> members;
         for(int i=0;i<lib.types.size();++i) {
             auto type=lib.types[i];
-            if(type.isEmpty()) continue;
+            if(type.isEmpty() || hiddenType(lib,i+1)) continue;
             auto memberAliases=lib.memberEnglish.value(i+1);
             if(lib.enums.contains(i+1)) {
                 auto group=make(type,"常量",type);
@@ -512,6 +517,7 @@ void CompletionIndex::reset(const Project &p,const QVector<Library> &libs,bool e
                 sdk<<group;
                 auto values=lib.enums.value(i+1);
                 for(auto e=values.cbegin();e!=values.cend();++e) {
+                    if(!legacy && coreLibrary && i+1==50 && (e.value()==5 || e.value()==11)) continue;
                     auto item=make(e.key(),"枚举项","整数型",type);
                     item.english=memberAliases.value(e.key());
                     item.help=type+"."+e.key()+" ＝ "+Str::number(e.value());

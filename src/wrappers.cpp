@@ -14,8 +14,8 @@ Library dynamicVcl(const Bytes &image) {
 
 
 // An NPK contains translations and COM dispatch IDs. Its member names are
-// useful for editing. It is not an FNE command table, and a Windows COM
-// installation is still required to access the objects at runtime.
+// retained for editing and legacy export only. No native target activates
+// these objects or attempts to dispatch calls through the wrapper.
 Library readNpk(const Str &path,const Bytes &data) {
     auto text=gb(data);
     require(text.startsWith("@@ 易语言COM包装支持库"),"无效的易语言 COM 包装库");

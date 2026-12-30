@@ -23,6 +23,8 @@ T Generator::resolve(const Str &name,bool result) const {
     if(name=="子程序指针" || name=="子程序指针型") return Pointer;
     if(userTypes.contains(key(name))) return userTypes.value(key(name));
     if(widgetTypes.contains(name)) return Widget;
+    if(name=="对象" || key(name)=="krnln.对象")
+        fail(catalog::wedbLibrary().unavailableTypes.value(48));
     int i=types.indexOf(name);
     require(i>0 && i<int(Array),"LLVM 暂不支持此类型 "+name);
     return T(i);

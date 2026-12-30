@@ -119,11 +119,13 @@ bool builtin(const Json &ref) {
 // Only declared types, controls and actual calls constrain a partial port.
 struct LibraryUse {
     QSet<Str> types,calls,constants,members;
+    Str comIssue;
     explicit LibraryUse(const Project &p) {
         QMap<Str,QSet<Str>> methods,requests;
         QMap<Str,Str> bases;
         QMap<Str,QSet<Str>> variables,memberUses;
-        QSet<Str> ownConstants;
+        QSet<Str> ownConstants,ownTypes;
+        Str qualifiedCom,shortCom;
         for(const auto &file:p.paths("窗口"))
             for(auto item:json(p.files.value(file))["组件"].toArray()) {
                 auto control=item.toObject();
@@ -134,7 +136,7 @@ struct LibraryUse {
         for(const auto &file:p.editableSources()) {
             Lexer lexer(utf8(p.files.value(file)));
             Token previous,before,receiver;
-            Str owner,declarationName;
+            Str owner,declarationName,tagName;
             bool classHead=false;
             bool declaration=false,disabled=false;
             int field=0;
@@ -149,11 +151,13 @@ struct LibraryUse {
                     if(token.spelling==".禁用") {disabled=true;continue;}
                     if(token.spelling==".程序集" || token.spelling==".类") owner.clear();
                     classHead=token.spelling==".类";
+                    tagName=token.spelling;
                     declaration=true;
                 }
                 if(token.kind==TokenKind::Identifier && previous.kind==TokenKind::Directive) {
                     const auto &tag=previous.spelling;
                     declarationName=token.spelling.toCaseFolded();
+                    if(tag==".类" || tag==".数据类型") ownTypes.insert(declarationName);
                     if(tag==".类") owner=token.spelling.toCaseFolded();
                     else if(tag==".子程序") methods[owner].insert(token.spelling.toCaseFolded());
                     else if(tag==".常量" || tag==".图片" || tag==".声音")
@@ -170,6 +174,15 @@ struct LibraryUse {
                 if(declaration && field==1 && token.kind==TokenKind::Identifier) {
                     types.insert(token.spelling.toCaseFolded());
                     variables[declarationName].insert(token.spelling.toCaseFolded());
+                    if(token.spelling=="对象" &&
+                       (tagName==".参数" || tagName==".局部变量" || tagName==".程序集变量" ||
+                        tagName==".全局变量" || tagName==".类变量" || tagName==".成员" || tagName==".子程序" ||
+                        tagName==".DLL命令" || tagName==".外部命令")) {
+                        auto place=file+":"+Str::number(token.line);
+                        if(previous.kind==TokenKind::Comma && shortCom.isEmpty()) shortCom=place;
+                        if(previous.kind==TokenKind::Dot && before.spelling.toCaseFolded()=="krnln" &&
+                           qualifiedCom.isEmpty()) qualifiedCom=place;
+                    }
                 }
                 if(token.kind==TokenKind::LeftParen && previous.kind==TokenKind::Identifier &&
                    before.kind==TokenKind::Dot)
@@ -183,11 +196,15 @@ struct LibraryUse {
         for(auto it=memberUses.cbegin();it!=memberUses.cend();++it)
             for(const auto &object:*it) {
                 auto owners=variables.value(object);
+                if(it.key()=="取对象" && owners.size()==1 && owners.contains("变体型") &&
+                   !ownTypes.contains("变体型")) comIssue="变体型.取对象";
                 // An indexed or returned object needs the full type checker.
                 // Only consider types that appear in this project.
                 if(owners.isEmpty()) owners=types;
                 for(const auto &kind:owners) members.insert(kind+"."+it.key());
             }
+        if(!qualifiedCom.isEmpty()) comIssue=qualifiedCom+"  krnln.对象";
+        else if(!shortCom.isEmpty() && !ownTypes.contains("对象")) comIssue=shortCom+"  对象";
         // Generator::function resolves the current class and its ancestors,
         // then top-level procedures, before considering support libraries.
         // A same-named method in an unrelated class must not hide a real call.
@@ -644,8 +661,8 @@ void externalItems(Dependencies &deps,const Project &p,const Str &owner,QVector<
 QStringList Dependencies::availableLibraries(const Project &p) {
     auto result=nativeLibraryNames();
     for(auto &folder:searchFolders(p,false))
-        for(auto &file:QDir(folder).entryList({"*.fne","*.npk"},QDir::Files)) {
-            auto name=file.endsWith(".fne",Qt::CaseInsensitive)?QFileInfo(file).completeBaseName():file;
+        for(auto &file:QDir(folder).entryList({"*.fne"},QDir::Files)) {
+            auto name=QFileInfo(file).completeBaseName();
             if(!result.contains(name,Qt::CaseInsensitive)) result<<name;
         }
     return result;
@@ -727,6 +744,15 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                         }
                     break;
                 }
+                for(const auto &file:project.editableSources()) {
+                    if(!project.files.value(file).contains("对象")) continue;
+                    if(!use) use.emplace(project);
+                    if(!use->comIssue.isEmpty()) {
+                        if(!d.nativeIssue.isEmpty()) d.nativeIssue+="  ";
+                        d.nativeIssue+=use->comIssue+"  "+d.library.unavailableTypes.value(48);
+                    }
+                    break;
+                }
                 // A saved .elib often contains every command. A portability
                 // note belongs only to projects actually using app settings.
                 for(const auto &file:project.editableSources()) {
@@ -793,7 +819,7 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                 use->restrictTargets(d,port);
             } else if(!d.builtin && !d.missing()) {
                 d.nativeIssue=d.name.endsWith(".npk",Qt::CaseInsensitive)
-                    ?"仅可读取 COM 包接口，缺少 64 位原生实现"
+                    ?"仅可读取 COM 包接口和导出原格式，所有原生目标均不支持 COM 自动化。"
                     :"仅可读取原版支持库接口，缺少 64 位原生实现";
             }
             if(!d.nativeIssue.isEmpty() && !ref.contains("平台")) d.platforms=QStringList{"Windows"};

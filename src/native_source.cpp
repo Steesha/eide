@@ -308,7 +308,7 @@ NativeDefinition nativeDefinition(const Library &lib,int ordinal) {
     // different receiver, signature or version. Check both the original
     // widget declarations and native ABI entries before exposing a location.
     const auto &prototype=core && database.signatures.contains(ordinal)?database:port;
-    if(!matchesNativeCommand(lib,prototype,ordinal)) return {};
+    if(prototype.unavailableCommands.contains(ordinal) || !matchesNativeCommand(lib,prototype,ordinal)) return {};
     auto symbol=(core?database:port).nativeSymbols.value(ordinal);
     if(core && symbol.isEmpty()) {
         static const QHash<int,Str> handlers{

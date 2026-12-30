@@ -2932,6 +2932,19 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
             "生成事件参数与返回值");
         check(w.save(false),"保存事件声明");
         CompletionIndex index;
+        for(bool legacy:{false,true}) {
+            auto demo=Project::create("变体补全",false);
+            if(legacy) demo.index["原格式"]=Json{};
+            auto core=Library::load({},"krnln");
+            index.reset(demo,{core});
+            index.update("查询.ecc",".程序集 示例\n.子程序 运行\n.局部变量 数据, 变体型\n");
+            auto query=[&](const Str &s){return index.lookup("查询.ecc",4,s,s.size(),true);};
+            check(contains(query("数据."),"取文本") && contains(query("数据."),"取对象")==legacy &&
+                  contains(query(".局部变量 甲, krnln."),"对象")==legacy,
+                  "COM 类型和取对象方法只在原格式工程中参与补全");
+            check(nativeDefinition(core,616).file.isEmpty() && libraryCommandHelp(core,616,"变体型").contains("COM"),
+                  "原版保留 COM 接口说明，避免跳入无关方法");
+        }
         index.reset(saved,{nativeLibrary("CnCalendar"),nativeLibrary("iext2")});
         Str prefix="取交节气时刻 (2024, #节气.";
         auto entries=index.lookup(saved.paths("源码").first(),3,prefix,prefix.size(),true);
