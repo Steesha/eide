@@ -317,9 +317,12 @@ NativeDefinition nativeDefinition(const Library &lib,int ordinal) {
             {156,"e_open"},{157,"e_open"},{165,"e_stream_read"},{166,"e_stream_write"},{167,"e_stream_read"},
             {168,"e_stream_write"},{169,"e_stream_read"},{170,"e_stream_write"},
             {171,"e_stream_value"},{172,"e_stream_value"},
+            {186,"e_pref_read"},{187,"e_pref_number"},{188,"e_pref_read"},{189,"e_pref_write"},{190,"e_pref_remove"},
             {215,"e_control_handle"},{229,"e_popup"},{231,"e_tab_text"},{233,"e_dialog"},
             {332,"e_command"},{333,"e_window_message"},{334,"e_window_message"},
             {418,"e_stream_insert"},{419,"e_stream_insert"},{420,"e_stream_insert"},{421,"e_stream_remove"},
+            {422,"e_setting_read"},{423,"e_setting_number"},{424,"e_setting_read"},
+            {425,"e_setting_write"},{426,"e_setting_remove"},{427,"e_setting_exists"},
             {428,"e_find_widget"},{429,"e_visit"},{430,"e_window_shape"},
             {450,"e_tray_icon"},{451,"e_popup"},{455,"e_window_snapshot"},{565,"e_platform_version"},
             {623,"e_feedback"},{647,"e_open_files"},{674,"e_platform_version"}

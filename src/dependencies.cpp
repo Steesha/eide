@@ -354,11 +354,11 @@ bool matchesNativeCommand(const Library &lib,const Library &port,int id,const St
     if(member) {
         if(!matched || lib.group.at(id)>0 || port.group.at(id)>0) return false;
     } else {
-        // A loop tail has an SDK signature and an LLVM branch, but is
-        // deliberately absent from the list of standalone commands.
-        const bool loopTail=owner.isNull() && port.name=="krnln" && (id==4 || id==6 || id==8 || id==10)
-            && !lib.group.at(id) && !port.group.at(id);
-        if(!loopTail && (!owner.isEmpty() || lib.group.at(id)<=0 || port.group.at(id)<=0)) return false;
+        // The SDK hides loop tails and the older three-part settings
+        // names. Both still have exact signatures and native implementations.
+        const bool hidden=owner.isNull() && port.name=="krnln" && !lib.group.at(id) && !port.group.at(id) &&
+            (id==4 || id==6 || id==8 || id==10 || (id>=186 && id<=190));
+        if(!hidden && (!owner.isEmpty() || lib.group.at(id)<=0 || port.group.at(id)<=0)) return false;
     }
     auto a=lib.signatures.constFind(id),b=port.signatures.constFind(id);
     if(a==lib.signatures.cend() || b==port.signatures.cend() ||
@@ -739,7 +739,7 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                 for(const auto &file:project.editableSources()) {
                     const auto &bytes=project.files.value(file);
                     if(!bytes.contains("易包") && !bytes.contains("对象") &&
-                       !bytes.contains("注册表项") && !bytes.contains("快照")) continue;
+                       !bytes.contains("注册表项") && !bytes.contains("注册项") && !bytes.contains("快照")) continue;
                     if(!use) use.emplace(project);
                     for(auto cmd:{"载入易包文件","载入易包数据","卸载易包","易包是否被载入"})
                         if(use->calls.contains(cmd)) {
@@ -752,11 +752,16 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                     }
                     if(use->calls.contains("快照"))
                         d.restrictions<<"快照仅绘制本程序中可见的窗口或组件，省略句柄时取本程序活动窗口或启动窗口";
-                    for(auto cmd:{"取文本注册表项","取数值注册表项","取字节集注册表项","写注册表项","删除注册表项"})
-                        if(use->calls.contains(cmd)) {
-                            d.restrictions<<"程序设置在 Windows 使用当前用户注册表，在 macOS 和 Linux 使用用户配置目录下的 ecc";
-                            break;
-                        }
+                    const auto settings=[&](int first,int last) {
+                        for(int id=first;id<=last;++id)
+                            if(use->calls.contains(d.library.commands.value(id))) return true;
+                        return false;
+                    };
+                    const bool fullPath=settings(422,427);
+                    if(fullPath || settings(186,190))
+                        d.restrictions<<"程序设置在 Windows 使用当前用户注册表，在 macOS 和 Linux 使用用户配置目录下的 ecc";
+                    if(fullPath)
+                        d.restrictions<<"注册项只支持 #现行用户 的 Software\\应用\\节\\项，末尾反斜杠表示节的默认值";
                     break;
                 }
             } else if(d.builtin) {

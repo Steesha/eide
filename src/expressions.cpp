@@ -729,6 +729,24 @@ V Generator::builtin(const Expr &call) {
         if(op==158 || op==159) return {};
         return op>=174?V{Int,value}:convert({Int,value},Bool);
     }
+    if(name=="取文本注册项" || name=="取数值注册项" || name=="取字节集注册项" ||
+       name=="写注册项" || name=="删除注册项" || name=="注册项是否存在") {
+        bool write=name=="写注册项",remove=name=="删除注册项",check=name=="注册项是否存在";
+        arity(write?3:2,remove || check?2:3);
+        require(exists(0) && exists(1),name+" 缺少根目录或注册项名称");
+        auto root=n(0),path=s(1);
+        if(remove || check) return convert({Int,runtime(remove?"e_setting_remove":"e_setting_exists",type(Int),
+                                                      {root,path})},Bool);
+        if(write) {
+            auto value=args[2].kind==Expr::Array?binaryLiteral(args[2]):arg(2);
+            if(value.t!=Dynamic && !numeric(value.t) && value.t!=Text && value.t!=Binary) return {Bool,b.getFalse()};
+            return convert({Int,runtime("e_setting_write",type(Int),{root,path,convert(value,Dynamic).v})},Bool);
+        }
+        if(name=="取数值注册项") return {Int,runtime("e_setting_number",type(Int),{root,path,n(2)})};
+        if(name=="取字节集注册项") return managedCall("e_setting_read",{root,path,b.getInt32(2),
+            exists(2)?binaryLiteral(args[2]).v:zero(Binary)},Binary);
+        return managedCall("e_setting_read",{root,path,b.getInt32(1),s(2)});
+    }
     if(name=="取文本注册表项" || name=="取数值注册表项" || name=="取字节集注册表项" ||
        name=="写注册表项" || name=="删除注册表项") {
         bool remove=name=="删除注册表项",write=name=="写注册表项";
@@ -738,8 +756,8 @@ V Generator::builtin(const Expr &call) {
         if(remove) return convert({Int,runtime("e_pref_remove",type(Int),{app,group,entry})},Bool);
         if(write) {
             auto value=args[3].kind==Expr::Array?binaryLiteral(args[3]):arg(3);
-            if(!numeric(value.t) && value.t!=Text && value.t!=Binary) return {Bool,b.getFalse()};
-            int kind=value.t==Text?1:value.t==Binary?2:3;
+            if(value.t!=Dynamic && !numeric(value.t) && value.t!=Text && value.t!=Binary) return {Bool,b.getFalse()};
+            int kind=value.t==Text?1:value.t==Binary?2:value.t==Dynamic?4:3;
             auto result=runtime("e_pref_write",type(Int),{app,group,entry,b.getInt32(kind),
                 kind==3?zero(Pointer):value.v,kind==3?convert(value,Int).v:zero(Int)});
             return convert({Int,result},Bool);

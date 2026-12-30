@@ -1256,6 +1256,8 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         auto core=Library::load({},"krnln");
         for(int op=0;op<=13;++op)
             check(verify(core,op).file.endsWith("/flow.cpp"),"控制语句应定位到 LLVM 控制流实现");
+        for(int op:{186,187,188,189,190,422,423,424,425,426,427})
+            check(verify(core,op).file.endsWith("/preferences.cpp"),"两代应用配置命令都应定位到程序设置实现");
         check(verify(core,455).symbol=="e_window_snapshot" && verify(core,647).symbol=="e_open_files",
               "窗口快照和多文件选择应定位到各自的运行库实现");
         for(int op:{608,609,610,611,612,613,614,615,617,618,619,627,628})
