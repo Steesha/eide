@@ -363,11 +363,20 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
             } else values.push_back(zero(p.t));
         } else if(p.t==Pointer && !p.indirect && target.fn->hasExternalLinkage()) {
             values.push_back(checkedCallback(x,p.integerCallback));
-        } else if(!p.widget.isEmpty() && !p.indirect) {
+        } else if(p.t==Widget && (!p.indirect ||
+                  ((x.kind==Expr::Name || x.kind==Expr::Member) && isControl(x) &&
+                   !(x.kind==Expr::Name && lookup(x.text).addr)))) {
             auto value=expr(x);
             require(value.t==Widget && (value.widget.isEmpty() || value.widget==p.widget),
                     p.name+" 需要 "+p.widget+" 组件");
-            values.push_back(value.v);
+            if(p.indirect) {
+                // A named control has a fixed identity and no variable slot.
+                // Its properties are shared, while rebinding the parameter
+                // is local to this call. Variables still pass by address.
+                auto slot=alloc(type(Widget),"control.reference");
+                b.CreateStore(value.v,slot);
+                values.push_back(slot);
+            } else values.push_back(value.v);
         } else if(!p.acceptedObjects.isEmpty()) {
             auto value=expr(x);
             require(nativeObject(value.t) && p.acceptedObjects.contains(value.t),
@@ -416,7 +425,11 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
             // 参考 flag. An expression needs its own slot for the call.
             Slot actual;
             if(p.ref || x.kind==Expr::Name || x.kind==Expr::Member || x.kind==Expr::Index) actual=address(x);
-            if(actual.addr && actual.t==p.t && actual.elem==p.elem) values.push_back(actual.addr);
+            if(actual.addr && actual.t==p.t && actual.elem==p.elem) {
+                if(p.t==Widget || p.elem==Widget)
+                    require(actual.widget.isEmpty() || actual.widget==p.widget,p.name+" 需要 "+p.widget+" 组件");
+                values.push_back(actual.addr);
+            }
             else {
                 require(!p.ref,"参考参数类型不符合 "+p.name);
                 auto value=p.t==Array && x.kind==Expr::Array?arrayLiteral(x,p.elem):
