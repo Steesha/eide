@@ -227,6 +227,30 @@ Value *Generator::checkedCallback(const Expr &arg,bool withInteger) {
     fail("支持库回调只接受可在编译时核对的子程序引用");
 }
 
+// The SDK distinguishes a literal {65, 0, 66} (three byte values) from
+// a 字节集 variable that contains the same bytes (one binary value).
+static bool byteElements(const Expr &arg) {
+    return arg.kind==Expr::Array && std::all_of(arg.args.cbegin(),arg.args.cend(),[](const Expr &e) {
+        bool ok=false;
+        auto n=e.text.toUInt(&ok);
+        return e.kind==Expr::Number && ok && n<256;
+    });
+}
+V Generator::collectValues(const Expr &list) {
+    auto dest=managedCall("e_array",{b.getInt32(1),b.getInt32(1),
+                          indices({b.getInt32(0)}),zero(Pointer)},Array,Dynamic);
+    for(const auto &arg:list.args) {
+        auto value=byteElements(arg)?arrayLiteral(arg,Byte):expr(arg);
+        auto kind=value.t==Array?value.elem:value.t;
+        require((kind>=Byte && kind<=Binary) || kind==Dynamic,"可变参数需要基本类型或其数组");
+        auto slot=alloc(type(value.t),"source.argument");
+        b.CreateStore(value.v,slot);
+        auto tag=b.getInt32(value.t==Array?256+kind:kind);
+        runtime("e_append_values",type(Void),{dest.v,slot,tag});
+    }
+    return dest;
+}
+
 V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args,Value *object) {
     // A source library uses exactly the same calling convention as a local
     // procedure, including i1 booleans, omitted arguments and array references.
@@ -256,6 +280,8 @@ V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args,Val
         if(arg.flags&32) {p.elem=p.t;p.t=Array;}
         p.indirect=p.ref || p.t>=Named || p.t==Array;
         p.flexible=arg.flags&64;
+        p.flatten=p.flexible && (cmd.abi.flags&32) && p.elem==Dynamic &&
+                  target.params.size()+1==cmd.abi.parameters.size();
         p.integerCallback=arg.flags&catalog::integerCallback;
         if(arg.type==0x1000a) p.widget="标签";
         p.selector=arg.flags&catalog::sourceSelector;
@@ -419,14 +445,7 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
                     b.CreateStore(zero(Pointer),dst);
                     continue;
                 }
-                // The original ABI distinguishes {65, 0, 66} (a byte array)
-                // from a 字节集 variable holding the same three bytes.
-                bool octets=arg.kind==Expr::Array && std::all_of(arg.args.cbegin(),arg.args.cend(),[](const Expr &e) {
-                    bool ok=false;
-                    auto n=e.text.toUInt(&ok);
-                    return e.kind==Expr::Number && ok && n<256;
-                });
-                auto v=octets?arrayLiteral(arg,Byte):expr(arg);
+                auto v=byteElements(arg)?arrayLiteral(arg,Byte):expr(arg);
                 auto kind=v.t==Array?v.elem:v.t;
                 require(((kind>=Byte && kind<=Binary) || (selector && !ref && v.t==Dynamic)) && (v.t!=Array || (p.flags&64)),
                         location+" 的可变参数需要基本类型或其数组");

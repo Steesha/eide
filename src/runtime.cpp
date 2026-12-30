@@ -1382,7 +1382,24 @@ Object *e_list_selection(const char *name) {
 ComponentValue *e_box(const void *slot,i32 type) {
     auto result=new ComponentValue(typedValue(slot,type));
     if(slot && type==e::ir::Date) result->originalDate=loadValue<double>(slot);
+    if(slot && type==e::ir::Text)
+        if(auto value=loadValue<Text*>(slot)) result->originalText=value->original;
     return result;
+}
+void e_append_values(Array *dest,const void *slot,i32 tag) {
+    // Materialize each argument before evaluating the next. The caller may
+    // reuse or resize the same input array in a subsequent expression.
+    const auto array=tag>=256?loadValue<const Array*>(slot):nullptr;
+    auto kind=tag>=256?tag-256:tag;
+    size_t count=array?array->data.size():size_t(tag<256);
+    auto start=dest->data.size();
+    if(start+count>32000000) error("通用型数组成员数超出范围");
+    dest->data.resize(start+count);
+    for(size_t i=0;i<count;++i) {
+        const void *item=array?&array->data[i]:slot;
+        dest->data[start+i].object=kind==e::ir::Dynamic?retain(loadValue<Object*>(item)):e_box(item,kind);
+    }
+    dest->dims[0]=i32(dest->data.size());
 }
 i32 e_value_kind(const ComponentValue *value) {
     return value?value->kind():e::ir::Void;
@@ -1402,6 +1419,12 @@ void e_unbox_record(const ComponentValue *value,Record *record,const char *layou
         if(!writeValue(&record->fields[size_t(i)],layout[i],fields.at(i))) error("组件返回的记录字段类型不符");
 }
 void e_unbox(const ComponentValue *value,void *slot,i32 type) {
+    if(value && type==e::ir::Text && !value->originalText.isNull()) {
+        auto old=loadValue<Object*>(slot);
+        storeValue(slot,fromAnsi(value->originalText));
+        release(old);
+        return;
+    }
     if(value && value->originalDate && (type==e::ir::Date || type==e::ir::Real)) {
         storeValue(slot,*value->originalDate);
         return;

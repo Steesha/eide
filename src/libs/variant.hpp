@@ -12,6 +12,8 @@ struct ComponentValue final: Object {
     // QDateTime rounds fractional days to milliseconds. Keep the original
     // number when a date passes through a source library and back unchanged.
     std::optional<double> originalDate;
+    // A text slice may end in the middle of a multibyte character.
+    QByteArray originalText;
     explicit ComponentValue(QVariant v):value(std::move(v)){}
     ir::T kind() const {
         switch(value.userType()) {

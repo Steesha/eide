@@ -165,10 +165,10 @@ void supportTests() {
     pending.append(Json{{"编号",22},{"所属类型",3},{"名称","构造函数"},{"说明","由原生运行时自动构造"}});
     lib.index["不可用命令"]=pending;
     lib.index["参数名"]=Json{{"向量累加",Json{{"0","3D数据"}}}};
-    lib.index["可变参数"]=List{"取参数项","计项"};
+    lib.index["可变参数"]=List{"取参数项","计项","混合项","混合项数"};
     lib.index["名称或索引"]=Json{{"按名称查找",List{0}}};
     lib.index["英文名"]=Json{{"向量累加","sum"}};
-    lib.index["值或数组"]=Json{{"向量累加",List{0}},{"更新首项",List{0}}};
+    lib.index["值或数组"]=Json{{"向量累加",List{0}},{"更新首项",List{0}},{"混合项",List{1}},{"混合项数",List{0}}};
     lib.files[lib.paths("源码").first()]=R"ecc(.版本 2
 .常量 库文本, “甲乙”, 公开
 .常量 计数基数, 10, 公开
@@ -245,6 +245,13 @@ void supportTests() {
 .如果真结束
 输出 ＝ 值
 返回 (输出)
+.子程序 混合项, 通用型, 公开
+.参数 序号, 整数型
+.参数 参数, 通用型, 数组
+返回 (参数 [序号])
+.子程序 混合项数, 整数型, 公开
+.参数 参数, 通用型, 可空 数组
+返回 (取数组成员数 (参数))
 .子程序 按名称查找, 文本型, 公开
 .参数 索引, 文本型
 返回 (索引 ＋ “号”)
@@ -319,13 +326,23 @@ void supportTests() {
 数据 ＝ 回填参数 ({66,0,67,255}, )
 调试输出 (数据 ＝ {66,0,67,255})
 调试输出 (任意, 数, 回填参数 (“字符串”, 内容), 内容, 回填参数 (4.5, ), 按名称查找 (22))
+调试输出 (混合项数 (), 混合项数 (组合, “初”, {65,0,66}, 数据), 混合项 (3, “初”, 组合, 真))
+数据 ＝ 混合项 (6, 组合, {7,0,8}, 数据)
+内容 ＝ 混合项 (2, 任意, 取文本左边 (“中”, 1))
+调试输出 (数据 ＝ {66,0,67,255}, 到字节集 (内容) ＝ 到字节集 (取文本左边 (“中”, 1)))
+调试输出 (混合项 (1, 组合, 改写后返回 (组合)), 组合 [1])
 返回 (0)
+.子程序 改写后返回, 整数型
+.参数 原组, 整数型, 数组
+重定义数组 (原组, 假, 1)
+原组 [1] ＝ 99
+返回 (5)
 )ecc";
     addSupport(app,file);
     addSupport(app,file);
     require(app.index["源码支持库"].toArray().size()==1 &&
             QDir::isRelativePath(app.index["源码支持库"].toArray().at(0).toString()),"支持库路径应该相对且去重");
-    expectNative(app,"1 2 6\n2 数组 4294967296\n真 1.5 65 97\n甲乙 10 20 后缀\n0 真\n65 12 10\n10 23 3 53 6\n甲 42 真 假\n真\n35 35 字符串 字符串 4.5 22号\n");
+    expectNative(app,"1 2 6\n2 数组 4294967296\n真 1.5 65 97\n甲乙 10 20 后缀\n0 真\n65 12 10\n10 23 3 53 6\n甲 42 真 假\n真\n35 35 字符串 字符串 4.5 22号\n0 7 30\n真 真\n23 99\n");
     auto invalid=[&](auto op,const Str &reason) {
         try {op();}
         catch(const Error &error) {
@@ -368,6 +385,9 @@ void supportTests() {
     }
     ordered.index["成员命令顺序"]=Json{{"不存在的类型",List{21,22}}};
     invalid([&]{sourceInterface(ordered,file);},"成员命令顺序");
+    auto wrongList=lib;
+    wrongList.index["可变参数"]=List{"向量累加"};
+    invalid([&]{sourceInterface(wrongList,file);},"值或数组只适用于通用型可变参数");
     auto wrongRef=lib;
     wrongRef.index["隐式参考"]=Json{{"生成名单",List{0}}};
     invalid([&]{sourceInterface(wrongRef,file);},"隐式参考需要声明参考参数");
