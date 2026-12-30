@@ -60,7 +60,8 @@ struct NativeCommand {
     Str symbol,lib,name;
     Library::Signature::Abi abi;
     QMap<Id,T> types;
-    bool source=false;
+    enum Binding {Runtime,Source,Intrinsic};
+    Binding binding=Runtime;
     int ordinal=-1;
 };
 struct NativeType {

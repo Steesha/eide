@@ -301,7 +301,7 @@ NativeDefinition nativeDefinition(const Library &lib,int ordinal) {
     bool core=!lib.name.compare("krnln",Qt::CaseInsensitive) && !lib.guid.compare(database.guid,Qt::CaseInsensitive);
     static const auto sdk=Library::load({},"krnln");
     const auto port=core?sdk:nativeLibrary(lib.name,lib.guid);
-    if((!port.sourceProject.isEmpty() && !port.nativeWidgetCommands.contains(ordinal)) ||
+    if((!port.sourceProject.isEmpty() && !port.compiledCompanion(ordinal)) ||
        port.unavailableCommands.contains(ordinal) ||
        port.commands.value(ordinal)!=lib.commands.value(ordinal)) return {};
     if(port.commands.value(ordinal).isEmpty()) return {};

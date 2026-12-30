@@ -91,15 +91,8 @@ Object *e_spec_text(i32 write,i32 count,const i32 *kinds,Object *const *values) 
     return text(write?parts.join(" | "):format(parts.value(0),parts.mid(1)));
 }
 i32 e_spec_set(Object *a,Object *b,Object *c,Object *d) {
-    auto next=tokens;
-    int i=0;
-    for(auto v:{a,b,c,d}) {
-        if(v) {
-            if(ansi(str(v)).size()>10) return 0;
-            next[i]=str(v);
-        }
-        ++i;
-    }
+    const QStringList next{str(a),str(b),str(c),str(d)};
+    for(const auto &v:next) if(ansi(v).size()>10) return 0;
     if(!next[0].isEmpty() && (next[0]==next[1] || next[0]==next[2])) return 0;
     tokens=next;
     return 1;

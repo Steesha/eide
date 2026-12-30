@@ -1055,6 +1055,20 @@ void testFiles() {
     test(result=="真 真\n真 真\n真 真 9 9\n真 中文123 真\n真 9 16\n真 真\n中文.txt\n2\n备份.bak\n真 真 假\n","磁盘文件和递归查找 "+result);
 }
 void testSpecial() {
+    const auto spec=nativeLibrary("spec");
+    test(!spec.sourceProject.isEmpty() && spec.compilerCommands==QSet<int>{4,5,12} &&
+         spec.nativeSymbols.size()==6 && spec.implementations.size()==3 && spec.implementations.contains(13) &&
+         spec.unavailableCommands.size()==10,"特殊功能库区分变参内建命令与易语言实现");
+    if(QFileInfo::exists("installed/e/lib/spec.fne")) {
+        const auto sdk=Library::fromFile("installed/e/lib/spec.fne");
+        test(spec.commands==sdk.commands && spec.categories==sdk.categories && spec.group==sdk.group,
+             "特殊功能支持库的命令、隐藏编号和分类");
+        for(int i=0;i<sdk.commands.size();++i) {
+            const auto &a=sdk.signatures.value(i),&b=spec.signatures.value(i);
+            test(a.args==b.args && a.result==b.result && a.variadic==b.variadic && a.english==b.english,
+                 "特殊功能支持库原版参数和英文名 "+sdk.commands.at(i));
+        }
+    }
     auto program=Project::create("格式化",false);
     program.files[program.paths("源码").first()]=R"ecc(.版本 2
 .支持库 spec
@@ -1072,6 +1086,16 @@ void testSpecial() {
 取文本_属性读取 (, , , 参数)
 调试输出 (参数, 取文本 (“(@s)”, “示例”))
 调试输出 (取文本_属性设置 (“12345678901”, , , ))
+调试输出 (取文本_属性设置 (, “|”, , ))
+调试输出 (取文本 (“|@s)”, “保留”))
+调试输出 (取文本_属性设置 (, , , “”))
+取文本_属性读取 (, , , 参数)
+调试输出 (取文本长度 (参数), 取文本 (“@s”, 8))
+调试输出 (取文本_属性设置 (“|”, , , “!”))
+取文本_属性读取 (, , , 参数)
+调试输出 (取文本长度 (参数))
+验证 (真, 1, 项)
+延迟 (0)
 返回 (0)
 )ecc";
     auto raw=encodeLegacy(program,{});
@@ -1079,7 +1103,8 @@ void testSpecial() {
     test(encodeLegacy(restored,{})==raw,"特殊功能支持库的变长参数往返");
     auto out=run(restored);
     test(out=="“易” | 字节集:3{0,127,255} | 数组:2{“甲”,“乙”}\n"
-              "““测试” 第8次\n“甲”和\"乙\"”\n真\n“@” | ““示例””\n假\n","取文本属性、数组与字节集 "+out);
+              "““测试” 第8次\n“甲”和\"乙\"”\n真\n“@” | ““示例””\n假\n"
+              "真\n““保留””\n真\n0 | “@s”\n假\n0\n","取文本属性、数组与字节集 "+out);
     auto config=console(R"ecc(.局部变量 路径, 文本型
 .局部变量 分组, 文本型, , "0"
 路径 ＝ 取运行目录 () ＋ “\中文.ini”

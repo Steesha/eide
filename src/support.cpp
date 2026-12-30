@@ -101,13 +101,18 @@ static Library buildSourceInterface(const Project &p,const Str &entry,Library li
     lib.sourceProject=entry;
     QSet<int> reserved;
     if(!lib.name.isEmpty()) {
-        // A compiled companion supplies only the Qt commands and properties.
-        // No project can register its own widget dispatcher or C symbol.
+        // Only a compiled companion can register a widget dispatcher or
+        // a compiler intrinsic. A project never supplies a C symbol.
         Library identity;
         supportIdentity(identity,p.index);
         require(lib.name==identity.name && lib.guid==identity.guid && lib.major==identity.major &&
-                lib.minor==identity.minor && lib.nativeSymbols.isEmpty() && lib.nativeTypes.isEmpty(),
-                "组件接口与内置支持库不一致 "+entry);
+                lib.minor==identity.minor && lib.nativeSymbols.size()==lib.compilerCommands.size() &&
+                lib.nativeTypes.isEmpty(),"内置接口与支持库工程不一致 "+entry);
+        for(int i:lib.compilerCommands) {
+            require(!lib.nativeSymbols.value(i).isEmpty() && lib.group.value(i)>0,
+                    "内建命令缺少原生实现 "+entry);
+            reserved.insert(i);
+        }
         for(auto it=lib.members.cbegin();it!=lib.members.cend();++it)
             for(int i:*it) {
                 // Reserved SDK slots must not get an implementation or be
@@ -346,6 +351,7 @@ static Library buildSourceInterface(const Project &p,const Str &entry,Library li
     };
     for(auto id:lib.nativeRecords) abiType(Id(id));
     QSet<Str> names,publicNames;
+    for(int i:lib.compilerCommands) publicNames.insert(lib.commands.at(i).toCaseFolded());
     int next=0;
     for(const auto &unit:source.units) {
         if(unit.head.directive=="类") continue;
@@ -720,7 +726,7 @@ Library sourceInterface(const Project &p,const Str &entry) {
     if(!entry.isEmpty() && Str(ECC_SUPPORT_NAMES).split(',').contains(name)) {
         const QFileInfo file(entry);
         for(const auto &path:bundledPaths(name))
-            if(file==QFileInfo(path)) return buildSourceInterface(p,entry,catalog::bundledWidgets(name));
+            if(file==QFileInfo(path)) return buildSourceInterface(p,entry,catalog::bundledCompanion(name));
     }
     return buildSourceInterface(p,entry,{});
 }
@@ -781,7 +787,7 @@ void addBundledSupport(QVector<Library> &ports) {
         }
         if(path.isEmpty()) continue;
         const auto project=preprocess(Project::read(path),MacroTarget::host());
-        auto lib=buildSourceInterface(project,path,catalog::bundledWidgets(name));
+        auto lib=buildSourceInterface(project,path,catalog::bundledCompanion(name));
         require(lib.name==name,"内置支持库名称不匹配 "+path);
         // Only bundled projects can register additional SDK identities.
         // Keep their GUIDs and versions distinct for lossless legacy export,

@@ -126,6 +126,12 @@ struct Library {
     // Only trusted compiled control declarations can populate these slots
     // alongside the .ecc commands of a bundled library.
     QSet<int> nativeWidgetCommands;
+    // Variadic commands implemented by the compiler for an installed SDK.
+    // These ordinals cannot be set by a project or an editing snapshot.
+    QSet<int> compilerCommands;
+    bool compiledCompanion(int id) const {
+        return nativeWidgetCommands.contains(id) || compilerCommands.contains(id);
+    }
     // Resolved from an actual source library, never copied from an .elib snapshot.
     struct Implementation { Str file; int line=0; Str note{}; };
     QMap<int,Implementation> implementations;

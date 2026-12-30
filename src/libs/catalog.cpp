@@ -29,36 +29,32 @@ Library widgets(int index) {
     if(index==3) lib.constantValues["支持库代号"]="iext3";
     return lib;
 }
-Catalog special() {
+Catalog compilerIntrinsics() {
     Catalog c("spec","A512548E76954B6E92C21055517615B0","特殊功能支持库",3,1,16);
+    // The compiler retains argument types and array dimensions for these
+    // three variadic commands. A normal source procedure cannot do that.
     constexpr Id any=0x80000000;
-    c.command(0,"置入代码",nullptr,0,{{"代码数据",any}});
-    c.command(1,"取变量地址",nullptr,integer,{{"欲获取其地址的变量",any}});
-    c.command(2,"取子程序地址",nullptr,integer,{{"欲获取其地址的子程序",0x80000006}});
-    c.command(3,"取变量数据地址",nullptr,integer,{{"变量",any}});
-    c.command(4,"调试输出","e_spec_text",0,{{"欲输出值",any,2}});
-    c.command(5,"验证","e_trace_break",0,{{"欲检查值",any,2}});
-    c.command(6,"调用子程序",nullptr,boolean,{{"子程序指针或子程序地址",any},{"保留参数",any,2},{"返回值",any,6},{"参数",any,2}});
-    c.command(7,"延迟","e_spec_delay",0,{{"等待时间",integer}});
-    c.command(8,"推迟调用子程序",nullptr,boolean,{{"推迟时间",integer},{"子程序指针或子程序地址",any},{"保留参数",any,2},{"返回值",any,6},{"参数",any,2}});
-    c.command(9,"申请内存",nullptr,integer,{{"欲申请的内存字节数",integer},{"是否清零",boolean,2}});
-    c.command(10,"释放内存",nullptr,0,{{"欲释放的内存地址",integer}});
-    c.command(11,"调用易系统功能",nullptr,integer,{{"功能号",integer},{"参数一",integer,2},{"参数二",integer,2}});
-    c.command(12,"取文本","e_spec_text",string,{{"原始文本",any},{"参数",any,2}});
-    c.command(13,"取文本_属性设置","e_spec_set",boolean,{{"半角双引号替换符",string,2},{"全角左引号替换符",string,2},{"全角右引号替换符",string,2},{"文本替换符前缀",string,2}});
-    c.command(14,"取文本_属性读取","e_spec_get",0,{{"半角双引号替换符",string,6},{"全角左引号替换符",string,6},{"全角右引号替换符",string,6},{"文本替换符前缀",string,6}});
-    c.command(15,"推迟调用子程序_高精度计时",nullptr,boolean,{{"推迟时间",integer},{"子程序指针或子程序地址",any},{"保留参数",any,2},{"返回值",any,6},{"参数",any,2}});
-    for(int i:{4,5,6,8,12,15}) c.signatures[i].variadic=true;
-    c.help[4]="在输出面板中显示一行，以 | 分隔多项数据。";
-    c.help[5]="计算全部实参，调试时遇到空值或零值暂停。";
-    c.help[7]="等待指定毫秒数，同时处理窗口事件。";
-    c.help[12]="格式化文本，支持 %s、%t、%T、%n、%N 和数组参数。";
+    c.command(4,"调试输出","e_spec_text",0,{{"欲输出值",any,optional}},
+              "在输出面板中显示一行，以 | 分隔多项数据。");
+    c.command(5,"验证","e_trace_break",0,{{"欲检查值",any,optional}},
+              "计算全部实参，调试时遇到空值或零值暂停。");
+    c.command(12,"取文本","e_spec_text",string,{{"原始文本",any},{"参数",any,optional}},
+              "格式化文本，支持 %s、%t、%T、%n、%N 和数组参数。");
+    c.compilerCommands={4,5,12};
+    for(int i:c.compilerCommands) {
+        c.group[i]=i==12?4:2;
+        auto &sig=c.signatures[i];
+        sig.english=i==4?"Trace":i==5?"Verify":"GetText";
+        sig.variadic=true;
+        sig.abi->flags|=32;
+    }
     return c;
 }
 Str compactGuid(Str s) {return s.remove('-').remove('{').remove('}').toLower();}
 } // namespace
 
-Library catalog::bundledWidgets(const Str &name) {
+Library catalog::bundledCompanion(const Str &name) {
+    if(name=="spec") return compilerIntrinsics();
     if(name=="CnCalendar") return calendarWidgets();
     if(name=="iext2") return widgets(2);
     if(name=="Figures") return figureWidgets();
@@ -124,7 +120,6 @@ LocalCatalogScope::~LocalCatalogScope() {--localDepth;}
 static const QVector<Library> &ports() {
     static const auto compiled=[] {
         QVector<Library> entries{widgets(1),widgets(3),
-                                          special(),
                                           catalog::platformLibrary(),
                                           catalog::gridLibrary(),
                                           catalog::chartLibrary(),

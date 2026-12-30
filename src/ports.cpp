@@ -40,6 +40,7 @@ void Generator::addLibrary(const Library &lib) {
     const Id libraryId=core?1:nextLibraryId++;
     require(libraryId<0x4000,"引用的支持库过多");
     const bool sourcePort=!port.sourceProject.isEmpty();
+    const auto binding=sourcePort?NativeCommand::Source:NativeCommand::Runtime;
     if(sourcePort) {
         const auto &module=port.sourceModule.isEmpty()?port.name:port.sourceModule;
         if(!sourceLibraries.contains(module)) sourceLibraries.append(module);
@@ -120,7 +121,7 @@ void Generator::addLibrary(const Library &lib) {
             auto name=port.commands.value(i);
             auto sig=port.signatures.value(i);
             require(sig.abi.has_value(),"支持库方法缺少命令原型 "+name);
-            members.insert(key(name),{symbol,port.name,name,*sig.abi,types,sourcePort,i});
+            members.insert(key(name),{symbol,port.name,name,*sig.abi,types,binding,i});
         }
     }
     for(int i=0;i<lib.commands.size();++i) {
@@ -130,7 +131,8 @@ void Generator::addLibrary(const Library &lib) {
         if(!symbol.isEmpty() && port.commands.value(i)==name) {
             auto sig=port.signatures.value(i);
             require(sig.abi.has_value(),"支持库缺少命令原型 "+name);
-            nativeCommands.insert(key(name),{symbol,lib.name,name,*sig.abi,types,sourcePort,i});
+            const auto target=port.compilerCommands.contains(i)?NativeCommand::Intrinsic:binding;
+            nativeCommands.insert(key(name),{symbol,lib.name,name,*sig.abi,types,target,i});
             if(!isSupport(project) && symbol=="e_thread_start") threads=true;
         } else if(lib.name.compare("krnln",Qt::CaseInsensitive)) unported.insert(key(name),lib.name);
     }
@@ -391,7 +393,8 @@ Value *Generator::recordScan(const NativeCommand &cmd,const QVector<Expr> &args,
 }
 
 V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Value *object) {
-    if(cmd.source) return invokeSource(cmd,args,object);
+    if(cmd.binding==NativeCommand::Source) return invokeSource(cmd,args,object);
+    if(cmd.binding==NativeCommand::Intrinsic) return special(cmd.name,args);
     const auto &params=cmd.abi.parameters;
     auto location=cmd.lib+"."+cmd.name;
     const bool repeated=(cmd.abi.flags&32) && !params.isEmpty();

@@ -182,6 +182,18 @@ void shellPathTests() {
 void supportTests() {
     commandHelpTests();
     shellPathTests();
+    const auto spec=nativeLibrary("spec");
+    auto special=Project::read(spec.sourceProject);
+    auto external=sourceInterface(special,"其他目录/spec.eproj");
+    require(external.compilerCommands.isEmpty() && external.nativeSymbols.size()==3 &&
+            !external.nativeSymbols.contains(4),"第三方工程不能通过同名注册内建命令");
+    auto specOrdinals=special.index.value("命令编号").toObject();
+    specOrdinals["延迟"]=4;
+    special.index["命令编号"]=specOrdinals;
+    bool intrinsicsProtected=false;
+    try {sourceInterface(special,spec.sourceProject);}
+    catch(const Error &err) {intrinsicsProtected=err.message.contains("编号无效或重复");}
+    require(intrinsicsProtected,"不能占用调试输出的内建编号");
     auto calendar=nativeLibrary("CnCalendar");
     auto direct=loadSupport(calendar.sourceProject,MacroTarget::host());
     require(direct.nativeWidgetCommands==calendar.nativeWidgetCommands && direct.nativeWidgetCommands.contains(50) &&

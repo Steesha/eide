@@ -1384,6 +1384,13 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
                     else verify(lib,op);
                 }
         }
+        auto spec=nativeLibrary("spec");
+        check(verify(spec,4).symbol=="e_spec_text" && verify(spec,5).symbol=="e_trace_break" &&
+              verify(spec,12).symbol=="e_spec_text" && nativeDefinition(spec,13).file.isEmpty(),
+              "特殊功能库变参命令跳到运行库，属性设置跳到易语言实现");
+        auto shadow=spec;
+        shadow.implementations[4]={"其他目录/例子.ecc",1,{}};
+        check(nativeDefinition(shadow,4).file.isEmpty(),"不能以同名命令冒充编译器内建实现");
         auto lunar=nativeLibrary("CnCalendar");
         check(verify(lunar,31).symbol=="e_calendar_cmd" && nativeDefinition(lunar,3).file.isEmpty(),
               "日期控件仍指向原生实现，日期算法使用易语言源码");
@@ -1799,6 +1806,20 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "跳转到原生数据压缩实现");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && !w.modified,"从压缩实现返回调用处");
+        saveFile(app,".版本 2\n.支持库 spec\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     "取文本_属性设置 (, , , “@”)\n调试输出 (取文本 (“@s”, 1))\n返回 (0)\n");
+        w.open(app,false);caller=w.editor();
+        locate(5,"取文本_属性设置");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("spec/延迟和文本.ecc") &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 取文本_属性设置,"),
+              "跳转到替换符的默认值处理");
+        ctrl(Qt::Key_J);
+        locate(6,"取文本");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("libs/special.cpp") &&
+              w.editor()->textEdit()->textCursor().block().text().contains("e_spec_text("),
+              "跳到变参格式化实现");
+        ctrl(Qt::Key_J);
+        check(w.editor()==caller && !w.modified,"从格式化实现返回调用处");
         saveFile(app,".版本 2\n.支持库 EVectorAFrame\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      ".局部变量 按钮图元, 矢量按钮\n.局部变量 图元, 矢量图形\n"
                      "按钮图元.置可视 (假)\n图元.置可视 (, 假)\n返回 (0)\n");
