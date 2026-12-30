@@ -371,6 +371,6 @@ endfunction()
 # Share the module's source graph between executables. Each consuming
 # executable compiles it for its own CPU and does not depend on a .ec.
 function(easy_add_source_module target)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT" "")
+  cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;OUTPUT_NAME" "")
   _easy_add(source_module "${target}")
 endfunction()

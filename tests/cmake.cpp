@@ -151,7 +151,7 @@ void integration(const QStringList &args) {
         auto file=calc.paths("源码").first();
         calc.files[file]=".版本 2\n.程序集 库\n.子程序 公开计算, 整数型, 公开\n返回 (41)\n";
         calc.write(child);
-        saveFile(root+"/子目录/CMakeLists.txt","easy_add_source_module(math_source PROJECT 计算.eproj)\n");
+        saveFile(root+"/子目录/CMakeLists.txt","easy_add_source_module(math_source PROJECT 计算.eproj OUTPUT_NAME 计算模块)\n");
         auto consumer=Project::create("使用源码",false);
         auto sourceProject=root+"/直接引用/调用.eproj";
         consumer.files[consumer.paths("源码").first()]=".版本 2\n.程序集 程序\n.子程序 _启动子程序, 整数型\n"
@@ -163,6 +163,9 @@ void integration(const QStringList &args) {
         auto target=program(build("source_client_ecc_path"),"source_client");
         require(run(target,{})=="42" && !QFileInfo::exists(root+"/out/modules/Release/math_source.ec"),
                 "CMake 子目录源码模块无需中间 .ec");
+        build("math_source");
+        QDirIterator archive(root+"/out",{"*计算模块.lib","*计算模块.a"},QDir::Files,QDirIterator::Subdirectories);
+        require(archive.hasNext(),"显式构建源码模块应按 OUTPUT_NAME 生成静态库");
         run(ecc,{"add",sourceProject,child});
         require(!readFile(sourceProject).contains(root.toUtf8()) && run(ecc,{"run",sourceProject})=="42",
                 "直接添加源码模块后，工程以相对路径引用并运行");
