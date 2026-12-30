@@ -52,6 +52,23 @@ void scopedReferences() {
     arity.define(0x04010007,"框架初始化",s.unit);
     require(decoded(invoke,arity).contains("_符号_04010206"),"同一程序集有重名方法时保留旧编号");
 
+    constexpr Id edit=0x16010051,oldEdit=0x16010052;
+    s.formOfUnit[s.unit]=0x06010053;
+    s.define(edit,"编辑框3",s.unit,0x10005);
+    s.retiredNames[oldEdit]="编辑框3";
+    auto append=encode("编辑框3.加入文本 (“测试”)");
+    append.data.replace(dword(edit),dword(oldEdit));
+    require(decoded(append,s)=="编辑框3.加入文本 (“测试”)","根据所属窗口和方法类型恢复旧编辑框");
+    auto other=s;
+    other.items[edit].type=0x10006;
+    require(decoded(append,other).contains("_符号_16010052"),"不能把编辑框方法恢复为图片框");
+    other=s;
+    other.define(0x25010054,"编辑框3",s.method,0x10005);
+    require(decoded(append,other).contains("_符号_16010052"),"旧控件名被局部变量遮蔽");
+    other=s;
+    other.libs[0].members[6].append(332);
+    require(decoded(append,other).contains("_符号_16010052"),"多种控件共用同一命令时不能据此推断类型");
+
     constexpr Id owner=0x19010008,window=0x52010009,child=0x1601000a;
     constexpr Id oldWindow=0x52010209,oldChild=0x1601020a;
     s.define(window,"_启动窗口",owner,0x10001);
@@ -72,6 +89,26 @@ void scopedReferences() {
 
 void retiredTests() {
     scopedReferences();
+    const Str regexExample="installed/e/samples/DEELX正则表达式/DEELX_取所有匹配文本.e";
+    if(QFileInfo::exists(regexExample)) {
+        auto raw=readFile(regexExample);
+        auto app=decodeLegacy(raw,"installed/e/lib");
+        auto code=app.files.value("源码/窗口程序集_启动窗口.ecc");
+        require(code.count("编辑框3.加入文本")==2 && !code.contains("_符号_16010018") &&
+                encodeLegacy(app,{})==raw,"旧编辑框调用按命令所属类型还原，保留原始指令");
+        compile(app,Output::Check);
+        auto path=Str("源码/窗口程序集_启动窗口.ecc");
+        app.files[path].replace("编辑框3.加入文本 (返回数组[i], #换行符)",
+                                "编辑框3.加入文本 (返回数组[i], “换行”, #换行符)");
+        auto layout=app.index["原格式"].toObject();
+        auto order=layout["段序"].toArray();
+        for(int i=order.size()-1;i>=0;--i) if(order.at(i).toObject()["段"]==5) order.removeAt(i);
+        layout["段序"]=order;
+        app.index["原格式"]=layout;
+        auto restored=decodeLegacy(encodeLegacy(app,{}),"installed/e/lib");
+        require(restored.files.value(path)==app.files[path] && app.files[path].count("“换行”")==2,
+                "编辑后两次控件调用都应使用现有编号，无需旧名称表");
+    }
     // Inspect the original bytecode in memory. Neither an OpenGL context nor
     // execution of the sample programs is required for the round trip.
     const Str dir="installed/e/lib/OPenGL/samples/";

@@ -404,7 +404,25 @@ struct Decoder {
     bool x86Only=false;
     int depth=0;
     explicit Decoder(const Bytes &data,const Symbols &s):r(data),symbols(s){}
-    Expr receiver() {
+    // A bare control in a method call has no property instruction carrying
+    // its type. Only a unique SDK receiver is sufficient evidence. Inherited
+    // window methods are shared by every kind of component.
+    Id controlType(int library,Id command) const {
+        if(library<0 || library>=symbols.libs.size()) return 0;
+        const auto &api=symbols.libs[library];
+        if(command>=Id(api.commands.size()) || api.commands.at(int(command)).isEmpty()) return 0;
+        int owner=0;
+        for(auto it=api.members.cbegin();it!=api.members.cend();++it) {
+            if(!it->contains(int(command))) continue;
+            if(owner || it.key()<1 || it.key()>api.types.size() || api.types.at(it.key()-1).isEmpty()) return 0;
+            owner=it.key();
+        }
+        if(!owner || (library==0 && owner==1)) return 0;
+        const Id type=(Id(library+1)<<16)|Id(owner);
+        if(symbols.findCommand(api.commands[int(command)],type)!=qMakePair(library,command)) return 0;
+        return type;
+    }
+    Expr receiver(int library=-1,Id command=0) {
         auto tag=r.u8();
         if(tag==0x36) return {};
         require(tag==0x38,"无效的对象引用");
@@ -414,7 +432,8 @@ struct Decoder {
         Expr x{Expr::Name,missing?placeholder(id):symbols.name(id)};
         if(id && symbols.formOfUnit.value(symbols.unit)==id) x.text="本窗口";
         if(missing && r.peek()!=0x39 && (id>>24)!=4) {
-            if(auto current=symbols.retiredTarget(id)) x.text=symbols.name(current);
+            const Id type=(id>>24)==0x16 && r.peek()==0x37?controlType(library,command):0;
+            if(auto current=symbols.retiredTarget(id,type)) x.text=symbols.name(current);
         }
         int count=0;
         while(r.peek()!=0x37) {
@@ -430,7 +449,8 @@ struct Decoder {
                         // If followed by a property it also supplies the
                         // component type, which must match the new control.
                         auto type=r.left()>=9 && r.peek()==0x39?
-                            qFromLittleEndian<Id>(r.data.constData()+r.pos+5):0;
+                            qFromLittleEndian<Id>(r.data.constData()+r.pos+5):
+                            r.peek()==0x37?controlType(library,command):0;
                         auto child=symbols.items.contains(member)?member:symbols.retiredTarget(member,type,window);
                         auto owner=symbols.item(window).owner;
                         auto value=symbols.item(child);
@@ -513,7 +533,7 @@ struct Decoder {
         int start=r.pos;
         auto comment=readNote(r);
         int commentBytes=r.pos-start-4;
-        auto object=receiver();
+        auto object=receiver(lib,cmd);
         QVector<Expr> args;
         while(r.peek()!=1) args.append(expr());
         r.skip(1);
