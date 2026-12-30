@@ -1733,6 +1733,23 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "跳转到线程注册与自动回收实现");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && !w.modified,"从线程实现返回调用处");
+        saveFile(app,".版本 2\n.支持库 mysql\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     "到尾行 (0)\n返回 (0)\n");
+        w.open(app,false);caller=w.editor();
+        locate(5,"到尾行");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("mysql/记录集.ecc") && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 到尾行,"),
+              "跳转到 MySQL 尾行定位");
+        librarySource=w.editor()->source();
+        locate(lineOf("返回 (到指定行 (记录集句柄, 取记录集行数"),"到指定行");ctrl(Qt::Key_B);
+        check(w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 到指定行,"),
+              "在 MySQL 内跳转到共用定位方法");
+        locate(lineOf("返回 (平台MySQL到指定行"),"平台MySQL到指定行");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("libs/mysql.cpp") &&
+              w.editor()->textEdit()->textCursor().block().text().contains("e_mysql_seek("),
+              "继续进入 MySQL 平台实现");
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        check(w.editor()==caller && !w.modified,"从 MySQL 返回调用处");
         for(const auto &name:{Str("sqlite3"),Str("SqliteDB")}) {
             saveFile(app,(".版本 2\n.支持库 "+name+"\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                          ".局部变量 结果, Sqlite记录集\n返回 (结果.读字段整数值 (2))\n").toUtf8());

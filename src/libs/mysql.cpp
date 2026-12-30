@@ -1,6 +1,7 @@
 #include "../rt_record.hpp"
 #include "variant.hpp"
 #include <QtSql>
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #ifdef Q_OS_WIN
@@ -95,11 +96,12 @@ struct Result {
             if(fields.at(i).name.compare(name,Qt::CaseInsensitive)==0) return i;
         return -1;
     }
-    int index(const void *slot,i32 kind) const {
-        auto key=readValue(slot,kind);
-        if(kind==ir::Text) return index(key.toString());
-        if(kind<i32(ir::Byte) || kind>i32(ir::Real)) return -1;
-        auto i=key.toDouble();
+    int index(const ComponentValue *selector) const {
+        if(!selector) return -1;
+        auto kind=selector->kind();
+        if(kind==ir::Text) return index(selector->value.toString());
+        if(!ir::numeric(kind)) return -1;
+        auto i=selector->value.toDouble();
         return i>=0 && i<fields.size() && int(i)==i?int(i):-1;
     }
     bool current(int col) const {return col>=0 && col<fields.size() && pos>=0 && pos<rows.size();}
@@ -108,10 +110,11 @@ struct Result {
         pos=int(row);
         return true;
     }
-    bool read(int column,void *target,i32 kind) const {
+    bool read(int column,ComponentValue **target) const {
         if(!current(column)) return false;
         auto v=rows.at(pos).at(column);
-        if(!v.isValid()) return writeValue(target,kind,{});
+        if(!v.isValid()) return writeBoxedValue(target,{});
+        const auto kind=target && *target?(*target)->kind():ir::Void;
         auto type=fields.at(column).type;
         if(kind==ir::Date) {
             if(type==11) v=civil(QDate(2000,1,1),v.toTime());
@@ -124,7 +127,7 @@ struct Result {
             else if(v.type()==QVariant::DateTime) v=dateString(v.toDateTime(),12);
             else if(v.type()==QVariant::Bool) v=v.toBool()?"1":"0";
         }
-        return writeValue(target,kind,v);
+        return writeBoxedValue(target,v);
     }
 };
 
@@ -255,6 +258,19 @@ QString enumValues(QString text) {
     return values.join(',');
 }
 
+// The platform command accepts a record from an .ecc implementation.
+// Check managed slots before reading them as text, even for a custom library.
+bool matchesRecord(const Record *record,size_t count,std::initializer_list<size_t> strings) {
+    if(!record || record->fields.size()!=count) return false;
+    for(size_t i=0;i<count;++i) {
+        const bool string=std::find(strings.begin(),strings.end(),i)!=strings.end();
+        if(string!=bool(record->kinds[i])) return false;
+        if(string && record->fields[i].object && !dynamic_cast<Text*>(record->fields[i].object)) return false;
+    }
+    return true;
+}
+bool fieldRecord(const Record *record) {return matchesRecord(record,10,{1,4,7,8,9});}
+
 QString definition(const Record *record) {
     static const QHash<int,QString> types{
         {0,"DECIMAL"},{101,"TINYINT"},{102,"BOOLEAN"},{2,"SMALLINT"},{3,"INT"},{4,"FLOAT"},
@@ -263,7 +279,7 @@ QString definition(const Record *record) {
         {25204,"BLOB"},{25205,"MEDIUMBLOB"},{25206,"MEDIUMTEXT"},{25207,"LONGBLOB"},
         {25208,"LONGTEXT"},{253,"VARCHAR"},{25401,"ENUM"},{25402,"SET"},{25403,"CHAR"}
     };
-    if(!record || record->fields.size()!=10) return {};
+    if(!fieldRecord(record)) return {};
     auto &f=record->fields;
     int type=i32(f[2].value),flags=i32(f[6].value);
     auto name=identifier(str(f[1].object)),extra=str(f[7].object).trimmed();
@@ -331,9 +347,9 @@ i32 e_mysql_store(i32 id) {
     return rid;
 }
 void e_mysql_free(i32 id) {results.remove(id);}
-i32 e_mysql_read(i32 id,const void *selector,i32 type,void *target,i32 kind) {
+i32 e_mysql_read(i32 id,const ComponentValue *selector,ComponentValue **target) {
     auto r=result(id);
-    return r && r->read(r->index(selector,type),target,kind);
+    return r && r->read(r->index(selector),target);
 }
 i64 e_mysql_count(i32 id) {
     auto r=result(id);
@@ -348,8 +364,6 @@ i32 e_mysql_seek(i32 id,i64 row) {
     auto r=result(id);
     return r && r->seek(row);
 }
-i32 e_mysql_first(i32 id) {return e_mysql_seek(id,0);}
-i32 e_mysql_last(i32 id) {return e_mysql_seek(id,e_mysql_count(id)-1);}
 i32 e_mysql_columns(i32 id) {
     auto r=result(id);
     return r?r->fields.size():0;
@@ -400,9 +414,9 @@ i32 e_mysql_width(i32 id,i32 index) {
     auto r=result(id);
     return r && index>=0 && index<r->fields.size()?r->fields.at(index).width:-1;
 }
-i32 e_mysql_type(i32 id,const void *selector,i32 kind) {
+i32 e_mysql_type(i32 id,const ComponentValue *selector) {
     auto r=result(id);
-    auto index=r?r->index(selector,kind):-1;
+    auto index=r?r->index(selector):-1;
     return index<0?-1:r->fields.at(index).type;
 }
 i32 e_mysql_server(i32 id,Object **out) {
@@ -450,7 +464,7 @@ i32 e_mysql_create_table(i32 id,Object *table,Array *fields) {
     const Record *extra=nullptr;
     for(const auto &slot:fields->data) {
         auto row=dynamic_cast<const Record*>(slot.object);
-        if(!row || row->fields.size()!=10) return c->fail("字段信息无效");
+        if(!fieldRecord(row)) return c->fail("字段信息无效");
         int type=i32(row->fields[0].value);
         if(type==2) {
             if(extra) return c->fail("只能使用一个字段附加类型");
@@ -484,7 +498,7 @@ i32 e_mysql_alter_table(i32 id,Object *table,Record *change,Record *field,i32 op
     auto c=connection(id);
     if(!c) return false;
     auto name=tableName(table);
-    if(name.isEmpty() || !change || change->fields.size()!=4) return c->fail("表更改信息无效");
+    if(name.isEmpty() || !matchesRecord(change,4,{0,1,2,3})) return c->fail("表更改信息无效");
     auto &f=change->fields;
     auto old=identifier(str(f[0].object)),index=identifier(str(f[2].object));
     auto keys=columns(str(f[1].object)),primary=columns(str(f[3].object));
@@ -551,10 +565,9 @@ i32 e_mysql_rollback(i32 id) {
     auto c=connection(id);
     return c && (c->db.rollback()?c->ok():c->fail(c->db.lastError().text()));
 }
-Object *e_mysql_text(const void *slot,i32 kind,i32 type) {
-    auto value=readValue(slot,kind);
-    if(kind==ir::Bool) return text(value.toBool()?"1":"0");
-    return text(kind==ir::Date?dateString(value.toDateTime(),type):QString{});
+Object *e_mysql_text(const ComponentValue *input,i32 type) {
+    if(input && input->kind()==ir::Bool) return text(input->value.toBool()?"1":"0");
+    return text(input && input->kind()==ir::Date?dateString(input->value.toDateTime(),type):QString{});
 }
 i32 e_mysql_write_binary(i32 id,Object *table,Object *field,Object *condition,Object *data,i32 supplied) {
     auto c=connection(id);
@@ -567,9 +580,9 @@ i32 e_mysql_write_binary(i32 id,Object *table,Object *field,Object *condition,Ob
     if(raw.isEmpty()) return c->execute(sql+"X''"+where);
     return c->execute(sql+'?'+where,{raw});
 }
-i32 e_mysql_null(i32 id,const void *selector,i32 kind) {
+i32 e_mysql_null(i32 id,const ComponentValue *selector) {
     auto r=result(id);
-    int index=r?r->index(selector,kind):-1;
+    int index=r?r->index(selector):-1;
     return r && r->current(index) && !r->rows.at(r->pos).at(index).isValid();
 }
 i32 e_mysql_use(i32 id,Object *database) {

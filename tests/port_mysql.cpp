@@ -3,6 +3,25 @@
 
 namespace e::test {
 void mysqlTests() {
+    const auto lib=nativeLibrary("mysql");
+    require(!lib.sourceProject.isEmpty() && lib.nativeSymbols.size()==42 && lib.implementations.size()==42 &&
+            lib.nativeRecords==QSet<int>{1,2} && lib.recordDefinitions.size()==2 && lib.constantValues.size()==57,
+            "MySQL 记录声明、常量和方法实现");
+    const Str file="installed/e/lib/mysql.fne";
+    if(QFileInfo::exists(file)) {
+        auto sdk=Library::fromFile(file);
+        require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor &&
+                lib.types==sdk.types && lib.typeEnglish==sdk.typeEnglish && lib.props==sdk.props &&
+                lib.propTypes==sdk.propTypes && lib.memberEnglish==sdk.memberEnglish,"MySQL 两个字段记录及类型别名");
+        require(lib.commands==sdk.commands && lib.constants==sdk.constants && lib.constantEnglish==sdk.constantEnglish,
+                "MySQL 命令和常量的编号与英文名");
+        for(int i=0;i<sdk.commands.size();++i) {
+            auto a=lib.signatures.value(i),b=sdk.signatures.value(i);
+            require(a.result==b.result && a.args==b.args && a.defaults==b.defaults && a.english==b.english &&
+                    a.variadic==b.variadic && (lib.group.value(i)==0)==(sdk.group.value(i)==0),
+                    "MySQL 原版签名 "+Str::number(i)+" "+lib.commands.value(i));
+        }
+    }
     // The default suite must not open a connection, including localhost.
     expectRun("mysql",R"ecc(.局部变量 文, 文本型
 .局部变量 数, 整数型
@@ -31,6 +50,15 @@ void mysqlTests() {
         "1 0 0 0\n2025-06-03 02:01:04 2025-06-03 02:01:04 2025\n真\n"
         "假 0 0 0 -1 -1 -1\n假 假 假 假 假 假\n假 假 真 真\n3 真 编号 假 假\n假 假 假 假 0\n");
 
+    expectRun("mysql",R"ecc(.局部变量 数, 整数型
+.局部变量 文, 文本型
+数 ＝ 42
+文 ＝ “保留”
+调试输出 (读字段值 (0, “0”, 数), 数, 读字段值 (0, 0, 文), 文)
+调试输出 (到MYSQL文本 (真, 0), 取文本长度 (到MYSQL文本 ([2025年6月3日], 0)), 取文本长度 (到MYSQL文本 (“0”)))
+调试输出 (#MYSQL24位整型, #MYSQL字节集型, #MYSQL文本型, #MYSQL长整型)
+返回 (0))ecc","假 42 假 保留\n1 0 0\n9 25204 25403 8\n");
+
     // Opt in only inside the disposable MariaDB fixture. The server uses a
     // Unix socket and has networking disabled. Never reuse an existing table.
     if(qgetenv("ECC_TEST_MYSQL")!="1") return;
@@ -53,6 +81,11 @@ void mysqlTests() {
 返回 (0)
 .如果真结束
 调试输出 (查找库 (库, “ecc_native_test”), 选择库 (库, “ecc_native_test”), 取服务器版本 (库, 文), 取文本长度 (文) ＞ 0)
+调试输出 (执行SQL语句 (库, “SELECT 17 AS a, 29 AS `0`, 'bad' AS t, NULL AS z”))
+集 ＝ 取记录集 (库)
+调试输出 (读字段值 (集, 0, 数), 数, 读字段值 (集, “0”, 数), 数, 读字段值 (集, 0.5, 数), 读字段值 (集, 真, 数), 数)
+调试输出 (读字段值 (集, “t”, 数), 数, 字段是否为空 (集, “z”), 读字段值 (集, “z”, 数), 数)
+释放记录集 (集)
 调试输出 (取库名列表 (库))
 集 ＝ 取记录集 (库)
 调试输出 (集 ＞ 0, 取记录集行数 (集) ＞ 0)
@@ -117,7 +150,8 @@ void mysqlTests() {
 调试输出 (取影响行数 (库))
 返回 (0))ecc").replace("@table@",unique);
     expectRun("mysql",body,
-        "真 真 真 真\n真\n真 真\n真 真\n真 0\n真 真\n真\n真\n真\n真 真 真\n真 真 真\n真 真 1\n"
+        "真 真 真 真\n真\n真 17 真 29 假 假 29\n假 29 真 真 0\n"
+        "真\n真 真\n真 真\n真 0\n真 真\n真\n真\n真\n真 真 真\n真 真 真\n真 真 1\n"
         "真 真\n真\n真 真 2 4 3 真\n真 label 真 1\n真 第一 真 真 真 真\n真 真 2 真 第二 假 假\n"
         "真 真 真 假\n假 真\n2 真 真 0\n假 真 真\n真 1 真 假\n-1\n");
 }
