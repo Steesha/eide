@@ -1,9 +1,9 @@
 #pragma once
 // Private data model and codec for the version 1 EVA container.
 #include "../rt.hpp"
+#include "data.hpp"
 #include <QtGui>
 #include <QtEndian>
-#include <boost/beast/zlib/inflate_stream.hpp>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -150,31 +150,12 @@ struct Movie {
     }
 };
 
-// No unbounded qUncompress on file data. The expected output size is checked
-// before inflation, then both lengths and the zlib Adler-32 are verified.
 inline QByteArray inflate(const QByteArray &src,int expected) {
-    namespace z=boost::beast::zlib;
     check(expected>0 && expected<=maxBytes && src.size()>=8 && src.size()<=maxBytes);
-    const auto header=qFromBigEndian<quint16>(src.constData());
-    check(header%31==0 && (header&0x0f20)==0x0800 && header<0x8000);
-    QByteArray out(expected+1,Qt::Uninitialized);
-    z::inflate_stream decoder;
-    z::z_params data{};
-    data.next_in=src.constData()+2;
-    data.avail_in=size_t(src.size()-5); // one look-ahead byte from the trailer
-    data.next_out=out.data();
-    data.avail_out=size_t(out.size());
-    boost::beast::error_code error;
-    decoder.write(data,z::Flush::none,error);
-    check(error==z::error::end_of_stream && data.avail_out==1 &&
-          data.avail_in+(data.data_type&63)/8==1,"动画解压失败");
-    out.chop(1);
-    quint32 s1=1,s2=0;
-    for(uchar c:std::as_const(out)) {
-        s1=(s1+c)%65521;
-        s2=(s2+s1)%65521;
-    }
-    check(qFromBigEndian<quint32>(src.constData()+src.size()-4)==(s2<<16|s1),"动画校验失败");
+    QByteArray out;
+    const auto result=inflateZlib(src,expected,out);
+    check(result!=InflateResult::ChecksumMismatch,"动画校验失败");
+    check(result==InflateResult::Ok,"动画解压失败");
     return out;
 }
 

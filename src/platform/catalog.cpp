@@ -82,6 +82,9 @@ Library platformLibrary() {
     addFigurePlatform(c);
     addVectorFramePlatform(c);
     addOaPlatform(c);
+    c.command(2790,"平台压缩ZLIB","e_zlib_compress",binary,{{"原始数据",binary}});
+    c.command(2791,"平台解压ZLIB","e_zlib_uncompress",binary,{{"压缩数据",binary},{"原始长度",integer}});
+    c.command(2792,"平台取数据摘要","e_md5",string,{{"字节集数据",binary}});
     return c;
 }
 } // namespace e::catalog

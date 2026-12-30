@@ -29,22 +29,6 @@ Library widgets(int index) {
     if(index==3) lib.constantValues["支持库代号"]="iext3";
     return lib;
 }
-Catalog dataProcessing() {
-    Catalog lib("dp1","4BB4003860154917BC7D8230BF4FA58A","数据操作支持库一",2,0,7);
-    lib.constants<<"DES算法"<<"RC4算法";
-    lib.constantValues["DES算法"]=1;
-    lib.constantValues["RC4算法"]=2;
-    Parameter data{"字节集数据",binary},password{"密码文本",string},algorithm{"加密算法",integer,optional};
-    lib.command(0,"压缩数据","e_compress",binary,{data});
-    lib.command(1,"解压数据","e_uncompress",binary,{data});
-    lib.command(2,"取数据摘要","e_md5",string,{data},"返回与原版兼容的 MD5 十六进制文本。");
-    lib.command(3,"加密数据",nullptr,binary,{data,password,algorithm});
-    lib.command(4,"解密数据",nullptr,binary,{data,password,algorithm});
-    lib.command(5,"数字签名",nullptr,string,{{"待签署字节集数据",binary},{"签署者私钥文本",string},{"签署者公共模数",string}});
-    lib.command(6,"签名验证",nullptr,boolean,{{"待验证被签署字节集",binary},{"签署结果文本",string},
-                                            {"签署者公钥文本",string},{"签署者公共模数",string}});
-    return lib;
-}
 Catalog special() {
     Catalog c("spec","A512548E76954B6E92C21055517615B0","特殊功能支持库",3,1,16);
     constexpr Id any=0x80000000;
@@ -139,7 +123,7 @@ LocalCatalogScope::~LocalCatalogScope() {--localDepth;}
 
 static const QVector<Library> &ports() {
     static const auto compiled=[] {
-        QVector<Library> entries{widgets(1),widgets(3),dataProcessing(),
+        QVector<Library> entries{widgets(1),widgets(3),
                                           special(),
                                           catalog::platformLibrary(),
                                           catalog::gridLibrary(),

@@ -2107,7 +2107,10 @@ void testNativeLibraries() {
         const auto symbol=iconv.nativeSymbols.value(index).toLatin1();
         return !symbol.isEmpty() && ir.contains("@"+symbol+"(");
     };
-    test(usesEncoding(content,2) && content.contains("@e_compress(") &&
+    const auto dp1=nativeLibrary("dp1");
+    const auto compress=dp1.nativeSymbols.value(0).toLatin1();
+    test(!dp1.sourceProject.isEmpty() && dp1.implementations.size()==3 && !compress.isEmpty() &&
+         content.contains("@"+compress+"(") && usesEncoding(content,2) &&
          !content.contains("@e_native_symbol(") && !content.contains(".fne"),"支持库使用本机 ABI");
     auto output=run(data);
     test(output=="abc 真 900150983cd24fb0d6963f7d28e17f72\n8 0\n真 真\n真 真\n真 假\n0 假\n真\nA易 真\n0 假\n0 假\n-1\n",

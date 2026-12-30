@@ -1784,6 +1784,21 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "图形操作接口继续跳转到绘制属性更新");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && !w.modified,"从图形实现返回调用处");
+        saveFile(app,".版本 2\n.支持库 dp1\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     "返回 (取字节集长度 (压缩数据 ({1,2})))\n");
+        w.open(app,false);caller=w.editor();
+        check(category("压缩数据")=="数据压缩解压" && category("取数据摘要")=="数据完整性校验","数据操作的原版命令分类");
+        locate(5,"压缩数据");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("dp1/数据处理.ecc") &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 压缩数据,"),
+              "从压缩命令跳转到原版包头和长度处理");
+        librarySource=w.editor()->source();
+        locate(lineOf("压缩块 ＝ 平台压缩ZLIB"),"平台压缩ZLIB");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("libs/data.cpp") &&
+              w.editor()->textEdit()->textCursor().block().text().contains("e_zlib_compress("),
+              "跳转到原生数据压缩实现");
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        check(w.editor()==caller && !w.modified,"从压缩实现返回调用处");
         saveFile(app,".版本 2\n.支持库 EVectorAFrame\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      ".局部变量 按钮图元, 矢量按钮\n.局部变量 图元, 矢量图形\n"
                      "按钮图元.置可视 (假)\n图元.置可视 (, 假)\n返回 (0)\n");

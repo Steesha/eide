@@ -33,6 +33,55 @@ Bytes zipFixture(const Bytes &name,quint32 attrs=0,quint32 size=3,quint32 crc=0x
 }
 
 void zipTests() {
+    const auto data=nativeLibrary("dp1");
+    require(data.implementations.size()==3 && data.unavailableCommands.size()==4 && data.constantDefinitions.size()==2,
+            "数据处理方法和保留接口");
+    if(QFileInfo::exists("installed/e/lib/dp1.fne")) {
+        auto sdk=Library::fromFile("installed/e/lib/dp1.fne");
+        require(data.guid==sdk.guid && data.commands==sdk.commands && data.group==sdk.group &&
+                data.constants==sdk.constants && data.constantValues==sdk.constantValues,
+                "数据处理库原版方法、分组和常量");
+        for(int i=0;i<sdk.commands.size();++i) {
+            auto a=data.signatures.value(i),b=sdk.signatures.value(i);
+            require(a.english==b.english && a.args==b.args && a.result==b.result && a.defaults==b.defaults,
+                    "数据处理签名 "+data.commands[i]);
+        }
+    }
+    expectRun("dp1",R"ecc(.局部变量 原文, 字节集
+.局部变量 包, 字节集
+.局部变量 截断, 字节集
+.局部变量 长度, 整数型
+.局部变量 下标, 整数型
+调试输出 (压缩数据 ({}) ＝ {13, 15, 62, 3, 0, 0, 0, 0}, 解压数据 (压缩数据 ({})) ＝ {})
+.计次循环首 (3, 下标)
+    长度 ＝ 65534 ＋ 下标
+    原文 ＝ 取空白字节集 (长度)
+    原文 [长度] ＝ 177
+    包 ＝ 压缩数据 (原文)
+    调试输出 (取字节集长度 (包) ＜ 长度, 解压数据 (包) ＝ 原文)
+.计次循环尾 ()
+原文 ＝ 取重复字节集 (32769, {0, 1, 255, 2})
+包 ＝ 压缩数据 (原文)
+截断 ＝ 取字节集左边 (包, 取字节集长度 (包) － 1)
+调试输出 (解压数据 (包) ＝ 原文, 解压数据 (截断) ＝ {}, 解压数据 (包 ＋ {1}) ＝ {})
+包 [5] ＝ 3
+调试输出 (解压数据 (包) ＝ {})
+包 [5] ＝ 5
+调试输出 (解压数据 (包) ＝ {})
+包 ＝ {13, 15, 62, 3, 3, 0, 0, 0, 120, 156, 75, 76, 74, 6, 0, 2, 77, 1, 39}
+调试输出 (到文本 (解压数据 (包)))
+包 [19] ＝ 0
+调试输出 (解压数据 (包) ＝ {})
+包 [19] ＝ 39
+包 [5] ＝ 0
+包 [8] ＝ 32
+调试输出 (解压数据 (包) ＝ {})
+包 [5] ＝ 3
+包 [8] ＝ 0
+包 [1] ＝ 0
+调试输出 (解压数据 (包) ＝ {})
+返回 (0)
+)ecc","真 真\n真 真\n真 真\n真 真\n真 真 真\n真\n真\nabc\n真\n真\n真\n");
     const auto api=nativeLibrary("eCompress");
     require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==5 &&
             api.nativeTypes.value(1)=="e_zip_new" && api.nativeComponents.contains(1) &&
