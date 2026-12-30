@@ -3,6 +3,7 @@
 #include <optional>
 
 namespace e::rt {
+QByteArray sizedBitmap(const QImage &pixels,int width,int height);
 class Canvas final : public QFrame {
 public:
     explicit Canvas(const QJsonObject &props,QWidget *parent);

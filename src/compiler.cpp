@@ -232,6 +232,7 @@ void Generator::store(const Expr &dest,V x) {
             return;
         }
         if(binaryProperty(target.widget,dest.text)) {
+            if(x.t==Dynamic) x=convert(x,Binary);
             require(x.t==Binary,dest.text+" 需要字节集");
             runtime("e_put_bytes",type(Void),{target.v,str(dest.text),x.v});
             return;
@@ -583,7 +584,9 @@ void Generator::mainFunction() {
     fn=Function::Create(sig,Function::ExternalLinkage,"main",module);
     at(block("entry"));
     runtime("e_start",type(Void),{fn->getArg(0),fn->getArg(1)});
-    if(!forms.isEmpty()) {
+    // A console program can still request the native file picker. Choose
+    // the Qt application class once, before the event dispatcher starts.
+    if(!forms.isEmpty() || module.getFunction("e_open_files")) {
         auto json=QJsonDocument(forms).toJson(QJsonDocument::Compact);
         runtime("e_ui_init",type(Void),{fn->getArg(0),fn->getArg(1),b.CreateGlobalString(json.toStdString())});
     } else runtime("e_core_init",type(Void),{fn->getArg(0),fn->getArg(1)});

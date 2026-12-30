@@ -11,7 +11,7 @@ void Generator::initForms() {
         auto name=f["名称"].toString(),unit=key(f["程序集"].toString());
         require(!name.isEmpty() && !windows.contains(key(name)),"缺少窗口名称或窗口名重复 "+path);
         windows[key(name)]=unit;
-        controls[key(name)]={name,"窗口",unit};
+        controls[key(name)]={name,"窗口",unit,{},{}};
         require(Hierarchy(f["组件"].toArray()).valid,path+" 组件父子关系循环");
         List widgets;
         auto components=f["组件"].toArray();
@@ -22,7 +22,7 @@ void Generator::initForms() {
             auto k=key(name+"."+n);
             require(!n.isEmpty() && !controls.contains(k),path+" 缺少组件名称或名称重复 "+n);
             auto &cinfo=controls[k];
-            cinfo={name+"."+n,type,unit};
+            cinfo={name+"."+n,type,unit,{},{}};
             // Nonvisual components (e.g. ZIP压缩) participate in the same
             // naming and event model, without a placeholder QWidget.
             auto t=userTypes.value(key(type));

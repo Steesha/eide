@@ -19,6 +19,13 @@ void blit(QImage &dest,QRect area,QImage input,int mode) {
     blitImage(p,area,std::move(input),mode);
 }
 }
+QByteArray sizedBitmap(const QImage &pixels,int width,int height) {
+    const QSize target(dimension(width,pixels.width()),dimension(height,pixels.height()));
+    if(pixels.isNull() || target.isEmpty() || target.width()>32768 || target.height()>32768 ||
+       qint64(target.width())*target.height()>32000000) return {};
+    if(target==pixels.size()) return bitmap(pixels,24);
+    return bitmap(pixels.scaled(target,Qt::IgnoreAspectRatio,Qt::SmoothTransformation),24);
+}
 QImage loadedImage(int handle) {return images.value(handle);}
 void blitImage(QPainter &p,QRect area,QImage input,int mode) {
     if(mode<0) {
@@ -184,13 +191,7 @@ QVariant Canvas::invoke(int op,QVariantList args) {
     auto coords=[&](int first,int count) {
         for(int i=0;i<count;++i) if(args[first+i].isValid()) args[first+i]=bound(convert(n(first+i),i%2+1));
     };
-    if(op==454) {
-        QSize target(dimension(n(0),pixels.width()),dimension(n(1),pixels.height()));
-        if(target==pixels.size()) return bitmap(pixels,24);
-        if(target.isEmpty() || target.width()>32768 || target.height()>32768 ||
-           qint64(target.width())*target.height()>32000000) return QByteArray{};
-        return bitmap(pixels.scaled(target,Qt::IgnoreAspectRatio,Qt::SmoothTransformation),24);
-    }
+    if(op==454) return sizedBitmap(pixels,n(0),n(1));
     if(op==282) {
         coords(0,2);
         auto point=QPoint(n(0),n(1));

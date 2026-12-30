@@ -30,7 +30,15 @@ struct Array: Object {
         auto previous=data.size();
         data.resize(size_t(length));
         if(make) for(size_t i=previous;i<data.size();++i) data[i].object=make();
-        dims.assign(sizes,sizes+count);
+        if(count==1) dims.assign(1,*sizes);
+        else dims.assign(sizes,sizes+count);
     }
 };
+inline Object *stringArray(const QStringList &values) {
+    auto out=new Array(true);
+    out->dims={values.size()};
+    out->data.resize(values.size());
+    for(int i=0;i<values.size();++i) out->data[i].object=text(values[i]);
+    return out;
+}
 } // namespace e::rt

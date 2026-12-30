@@ -429,6 +429,20 @@ V Generator::builtin(const Expr &call) {
         }
         return convert({Int,runtime("e_load_window",type(Int),{target.v,owner,n(2,1)})},Bool);
     }
+    if(name=="快照") {
+        arity(0,3);
+        return managedCall("e_window_snapshot",{n(0),n(1),n(2)},Binary);
+    }
+    if(name=="多文件对话框") {
+        arity(0,6);
+        auto title=s(0),filter=s(1),initial=n(2),path=s(3),keep=n(4);
+        Value *parent=zero(Int);
+        if(exists(5)) {
+            auto owner=arg(5);
+            parent=owner.t==Widget?runtime("e_control_handle",type(Int),{owner.v}):convert(owner,Int).v;
+        }
+        return managedCall("e_open_files",{title,filter,initial,path,keep,parent},Array,Text);
+    }
     if(name=="取事件组件") {
         arity(0,0);
         return {Widget,runtime("e_event_source",type(Widget))};

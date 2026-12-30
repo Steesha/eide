@@ -734,30 +734,24 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
             }
             d.library.applyReferences(ref["引用"].toObject());
             if(core(ref)) {
+                // Saved SDK snapshots usually contain every command. Determine
+                // portability from calls in active sources, not the snapshot.
                 for(const auto &file:project.editableSources()) {
-                    if(!project.files.value(file).contains("易包")) continue;
+                    const auto &bytes=project.files.value(file);
+                    if(!bytes.contains("易包") && !bytes.contains("对象") &&
+                       !bytes.contains("注册表项") && !bytes.contains("快照")) continue;
                     if(!use) use.emplace(project);
                     for(auto cmd:{"载入易包文件","载入易包数据","卸载易包","易包是否被载入"})
                         if(use->calls.contains(cmd)) {
                             d.nativeIssue=Str(cmd)+" 依赖包含 x86 机器码的 .epk 易包，需要提供可重新编译的易语言源码";
                             break;
                         }
-                    break;
-                }
-                for(const auto &file:project.editableSources()) {
-                    if(!project.files.value(file).contains("对象")) continue;
-                    if(!use) use.emplace(project);
                     if(!use->comIssue.isEmpty()) {
                         if(!d.nativeIssue.isEmpty()) d.nativeIssue+="  ";
                         d.nativeIssue+=use->comIssue+"  "+d.library.unavailableTypes.value(48);
                     }
-                    break;
-                }
-                // A saved .elib often contains every command. A portability
-                // note belongs only to projects actually using app settings.
-                for(const auto &file:project.editableSources()) {
-                    if(!project.files.value(file).contains("注册表项")) continue;
-                    if(!use) use.emplace(project);
+                    if(use->calls.contains("快照"))
+                        d.restrictions<<"快照仅绘制本程序中可见的窗口或组件，省略句柄时取本程序活动窗口或启动窗口";
                     for(auto cmd:{"取文本注册表项","取数值注册表项","取字节集注册表项","写注册表项","删除注册表项"})
                         if(use->calls.contains(cmd)) {
                             d.restrictions<<"程序设置在 Windows 使用当前用户注册表，在 macOS 和 Linux 使用用户配置目录下的 ecc";

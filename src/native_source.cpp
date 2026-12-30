@@ -321,8 +321,8 @@ NativeDefinition nativeDefinition(const Library &lib,int ordinal) {
             {332,"e_command"},{333,"e_window_message"},{334,"e_window_message"},
             {418,"e_stream_insert"},{419,"e_stream_insert"},{420,"e_stream_insert"},{421,"e_stream_remove"},
             {428,"e_find_widget"},{429,"e_visit"},{430,"e_window_shape"},
-            {450,"e_tray_icon"},{451,"e_popup"},{565,"e_platform_version"},
-            {623,"e_feedback"},{674,"e_platform_version"}
+            {450,"e_tray_icon"},{451,"e_popup"},{455,"e_window_snapshot"},{565,"e_platform_version"},
+            {623,"e_feedback"},{647,"e_open_files"},{674,"e_platform_version"}
         };
         symbol=handlers.value(ordinal);
     }

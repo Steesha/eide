@@ -776,6 +776,33 @@ void testExamples() {
         "1/存储/无标题/1/txt/假/真/*.eproj;*.ecc/真\n通讯录.eproj\n","文件选择及事件、取消对话框");
     auto pick=run(controls,{"--ecc-test","--file=文本示例","--click=按钮1","--read=标签1.标题"});
     test(QDir::fromNativeSeparators(pick).endsWith("/文本示例.txt\n"),"默认后缀与完整文件名");
+    auto many=windowWithControls("文件多选");
+    many.files[many.paths("源码").first()]=R"ecc(.版本 2
+.程序集 窗口程序集1
+.子程序 _按钮1_被单击
+.局部变量 选择, 文本型, , "0"
+选择 ＝ 多文件对话框 (“选取文档”, “源文件|*.ecc;*.cpp|文档|*.md;*.txt|所有文件|*.*”, 1, “.”, 真, _启动窗口)
+调试输出 (取数组成员数 (选择))
+.如果真 (取数组成员数 (选择) ＝ 2)
+    调试输出 (选择 [1], 选择 [2])
+.如果真结束
+选择 ＝ 多文件对话框 (, , , , , -1)
+调试输出 (取数组成员数 (选择))
+)ecc";
+    auto wire=encodeLegacy(many,{});
+    many=decodeLegacy(wire,{});
+    test(encodeLegacy(many,{})==wire,"多文件对话框选择窗口参数往返");
+    QStringList openFiles{"--ecc-test","--click=按钮1"};
+    auto paths=run(many,openFiles+QStringList{"--file=README.md","--file=CMakeLists.txt"});
+    test(QDir::fromNativeSeparators(paths)=="2\n"+QFileInfo("README.md").absoluteFilePath()+" "+
+         QFileInfo("CMakeLists.txt").absoluteFilePath()+"\n0\n","多选应保持顺序、完整路径且拒绝无效父窗口 "+paths);
+    test(run(many,openFiles)=="0\n0\n" && run(many,openFiles+QStringList{"--file=README.md","--file=."})=="0\n0\n",
+         "取消或无效文件返回空数组");
+    test(Dependencies::inspect(console("调试输出 (取字节集长度 (快照 ()))")).summary().contains("快照仅绘制") &&
+         !Dependencies::inspect(console("调试输出 (“快照”)")).summary().contains("快照仅绘制"),
+         "只对实际使用快照的工程说明窗口范围");
+    test(run(console(".局部变量 选择, 文本型, , \"0\"\n选择 ＝ 多文件对话框 ()\n调试输出 (取数组成员数 (选择), 取字节集长度 (快照 ()))"),
+             {"--ecc-test","--file=README.md"})=="1 0\n","无窗口的程序也可选取文件，快照为空");
     auto contacts=Project::read("examples/通讯录/通讯录.eproj");
     auto book=encodeLegacy(contacts,{});
     auto reopened=decodeLegacy(book,{});
@@ -1129,6 +1156,31 @@ void testPictures() {
 标签1.标题 ＝ 标签1.标题 ＋ “/” ＋ 到文本 (取字节集长度 (图片框1.图片)) ＋ “/” ＋ 到文本 (取字节集长度 (图形按钮1.按下图片))
 )ecc",R"json([{"类型":"图片框","名称":"图片框1","左边":8,"顶边":50,"宽度":85,"高度":40,"图片":"资源/样图.bmp","显示方式":1},{"类型":"画板","名称":"甲板","左边":103,"顶边":50,"宽度":85,"高度":40,"底图":"资源/样图.bmp","自动重画":true},{"类型":"图形按钮","名称":"图形按钮1","左边":198,"顶边":50,"宽度":85,"高度":40,"正常图片":"资源/样图.bmp"},{"类型":"标签","名称":"标签2","左边":293,"顶边":50,"宽度":85,"高度":40,"底图":"资源/样图.bmp"},{"类型":"按钮","名称":"按钮2","左边":388,"顶边":50,"宽度":85,"高度":40,"图片":"资源/样图.bmp"},{"类型":"超级链接框","名称":"超级链接框1","左边":483,"顶边":50,"宽度":85,"高度":40,"标题":"开发文档","Internet地址":"https://example.invalid"}])json",{"--pixel=甲板,0,0","--pixel=甲板,1,1"});
     test(result=="70/70/70/70/70/开发文档/0/70\n255\n16777215\n","五种组件的图像资源与超级链接 "+result);
+    result=runWith(R"ecc(.子程序 _按钮1_被单击
+.局部变量 值, 字节集
+.局部变量 号, 整数型
+值 ＝ 快照 (甲板.取窗口句柄 (), -50, -50)
+图片框1.图片 ＝ 值
+号 ＝ 载入图片 (图片框1.图片)
+调试输出 (甲板.取图片宽度 (号), 甲板.取图片高度 (号))
+卸载图片 (号)
+调试输出 (取字节集长度 (快照 (_启动窗口.取窗口句柄 (), 15, 12)), 取字节集长度 (快照 (, 3, 2)))
+调试输出 (取字节集长度 (快照 (-1, , )), 取字节集长度 (快照 (, 32769, 3)))
+标签1.标题 ＝ “完毕”
+)ecc",R"json([{"名称":"甲板","类型":"画板","左边":8,"顶边":52,"宽度":150,"高度":120,"自动重画":true},{"类型":"图片框","名称":"图片框1","左边":160,"顶边":52,"宽度":75,"高度":60}])json",{});
+    test(result=="75 60\n630 78\n0 0\n完毕\n","程序内窗口和控件快照与尺寸校验 "+result);
+    // 通用型 is an .ecc declaration. In a legacy program this value is
+    // usually produced by 读() on a WEDB binary field.
+    auto boxed=windowWithControls("通用型图片");
+    boxed.files[boxed.paths("源码").first()]=R"ecc(.版本 2
+.程序集 窗口程序集1
+.子程序 _按钮1_被单击
+.局部变量 值, 通用型
+值 ＝ 快照 (, 3, 2)
+标签1.底图 ＝ 值
+调试输出 (取字节集长度 (标签1.底图))
+)ecc";
+    test(run(boxed,{"--ecc-test","--click=按钮1"})=="78\n","通用型返回的字节集可写入图像属性");
     result=runWith(R"ecc(.子程序 _按钮1_被单击
 .局部变量 图, 字节集
 .局部变量 号, 整数型

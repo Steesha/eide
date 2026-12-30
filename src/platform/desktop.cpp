@@ -12,18 +12,6 @@ QApplication *gui() {
     auto app=qobject_cast<QApplication *>(QCoreApplication::instance());
     return app && app->thread()==QThread::currentThread()?app:nullptr;
 }
-QWidget *projectWidget(int handle) {
-    if(!gui() || handle<=0) return nullptr;
-    auto w=qobject_cast<QWidget *>(controlFromHandle(handle));
-    return w && projectControlHandle(w)==handle?w:nullptr;
-}
-Object *stringArray(const QStringList &values) {
-    auto out=new Array(true);
-    out->dims={values.size()};
-    out->data.resize(values.size());
-    for(int i=0;i<values.size();++i) out->data[i].object=text(values[i]);
-    return out;
-}
 QSize imageExtent(QString path) {
 #ifdef Q_OS_WIN
     path=winfile::localPath(path);

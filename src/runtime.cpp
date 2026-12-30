@@ -143,6 +143,13 @@ struct Interface {
         items.clear();
         app.reset();
     }
+    QWidget *activeForm() const {
+        if(!app || app->thread()!=QThread::currentThread()) return nullptr;
+        auto active=QApplication::activeWindow();
+        if(active && forms.contains(items.key(active))) return active;
+        if(auto window=forms.value(start)) return window;
+        return forms.isEmpty()?nullptr:forms.first();
+    }
     QObject *get(const QString &name) {
         auto *object=items.value(name);
         if(!object) error("未知组件 "+name);
@@ -336,13 +343,7 @@ Object *e_native_string(const char *value,i32 ansiText) {
     if(!value) return new Text({});
     return ansiText?text(decode(value)):text(value);
 }
-Object *e_arguments() {
-    auto a=new Array(true);
-    a->dims.push_back(arguments.size());
-    a->data.resize(arguments.size());
-    for(int i=0;i<arguments.size();++i) a->data[i].object=text(arguments[i]);
-    return a;
-}
+Object *e_arguments() {return stringArray(arguments);}
 Object *e_directory(i32 kind) {
     if(kind==65) return text(QDir::toNativeSeparators(workingRoot.isEmpty()?program.absolutePath():workingRoot));
     if(kind==66) return text(program.fileName());
@@ -1178,6 +1179,26 @@ const char *e_find_widget(const char *target,i32 tag) {
     }
     error("取标记组件找不到标记 "+QString::number(tag));
 }
+Object *e_window_snapshot(i32 handle,i32 width,i32 height) {
+    // Render only a live program widget, never a native handle or the desktop.
+    auto w=handle?projectWidget(handle):ui.activeForm();
+    static bool rendering=false;
+    if(!w || rendering || !w->isVisible() || w->size().isEmpty() ||
+       w->width()>32768 || w->height()>32768 || qint64(w->width())*w->height()>32000000)
+        return new Text({});
+    QScopedValueRollback<bool> guard(rendering,true);
+    QImage surface(w->size(),QImage::Format_RGB32);
+    if(surface.isNull()) return new Text({});
+    surface.fill(Qt::white);
+    w->render(&surface);
+    return new Text(sizedBitmap(surface,width,height));
+}
+Object *e_open_files(Object *title,Object *filter,i32 selected,Object *directory,i32 keep,i32 handle) {
+    if(!ui.app || ui.app->thread()!=QThread::currentThread()) return stringArray({});
+    auto parent=handle?projectWidget(handle):ui.activeForm();
+    if(handle && !parent) return stringArray({});
+    return stringArray(chooseFiles(parent,str(title),str(filter),selected,str(directory),keep,ui.options));
+}
 i32 e_dialog(const char *target) {return openDialog(ui.get(QString::fromUtf8(target)),ui.options);}
 i32 e_created(const char *name) {return name && ui.items.contains(QString::fromUtf8(name));}
 i32 e_load_window(const char *target,const char *owner,i32 modal) {
@@ -1630,6 +1651,11 @@ i32 e_ui_run() {
 
 int e::rt::projectControlHandle(QObject *object) {
     return object && !ui.items.key(object).isEmpty()?controlHandle(object):0;
+}
+QWidget *e::rt::projectWidget(int handle) {
+    if(!ui.app || ui.app->thread()!=QThread::currentThread() || handle<=0) return nullptr;
+    auto w=qobject_cast<QWidget *>(controlFromHandle(handle));
+    return w && projectControlHandle(w)==handle?w:nullptr;
 }
 int e::rt::controlFeedback(int handle,int first,int second) {
     auto object=controlFromHandle(handle);

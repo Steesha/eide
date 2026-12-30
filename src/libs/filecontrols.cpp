@@ -42,21 +42,21 @@ struct Settings {
         return true;
     }
 };
-class Common final:public QWidget,public Settings {
-    QStringList filters() const {
-        QStringList result;
-        auto words=str("过滤器").split('|');
-        for(int i=0;i+1<words.size();i+=2) {
-            QString name=words[i];
-            auto patterns=words[i+1].split(';',Qt::SkipEmptyParts);
-            if(patterns.isEmpty()) continue;
-            for(auto &p:patterns) if(p=="*.*") p="*";
-            name.remove(QRegularExpression(R"(\s*[(（][^()（）]*[*?][^()（）]*[)）]\s*$)"));
-            result<<name+" ("+patterns.join(' ')+")";
-        }
-        if(result.isEmpty()) result<<"所有文件 (*)";
-        return result;
+QStringList fileFilters(const QString &filter) {
+    QStringList result;
+    auto words=filter.split('|');
+    for(int i=0;i+1<words.size();i+=2) {
+        QString name=words[i];
+        auto patterns=words[i+1].split(';',Qt::SkipEmptyParts);
+        if(patterns.isEmpty()) continue;
+        for(auto &p:patterns) if(p=="*.*") p="*";
+        name.remove(QRegularExpression(R"(\s*[(（][^()（）]*[*?][^()（）]*[)）]\s*$)"));
+        result<<name+" ("+patterns.join(' ')+")";
     }
+    if(result.isEmpty()) result<<"所有文件 (*)";
+    return result;
+}
+class Common final:public QWidget,public Settings {
     bool chooseFont(const QStringList &args) {
         QFont f=font();
         if(!str("字体名称").isEmpty()) f.setFamily(str("字体名称"));
@@ -97,7 +97,7 @@ public:
         if(kind!=0 && kind!=1) return false;
         bool save=kind==1,testing=args.contains("--ecc-test");
         auto file=str("文件名");
-        auto options=filters();
+        auto options=fileFilters(str("过滤器"));
         int filter=qBound(0,number("初始过滤器"),options.size()-1);
         auto suffix=str("默认文件后缀");
         if(suffix.startsWith('.')) suffix.remove(0,1);
@@ -316,6 +316,32 @@ public:
     }
 };
 } // namespace
+QStringList chooseFiles(QWidget *parent,const QString &title,const QString &filter,int selected,
+                        const QString &directory,bool keepDirectory,const QStringList &args) {
+    const bool testing=args.contains("--ecc-test");
+    const auto before=QDir::currentPath();
+    QStringList files;
+    if(testing) {
+        for(const auto &arg:args) if(arg.startsWith("--file=")) files<<arg.mid(7);
+    } else {
+        const auto options=fileFilters(filter);
+        QFileDialog dialog(parent,title,norm(directory));
+        dialog.setAcceptMode(QFileDialog::AcceptOpen);
+        dialog.setFileMode(QFileDialog::ExistingFiles);
+        dialog.setNameFilters(options);
+        dialog.selectNameFilter(options.at(qBound(0,selected,options.size()-1)));
+        if(dialog.exec()==QDialog::Accepted) files=dialog.selectedFiles();
+        if(QDir::currentPath()!=before) QDir::setCurrent(before);
+    }
+    for(auto &file:files) {
+        QFileInfo info(norm(file));
+        if(file.isEmpty() || !info.isFile()) return {};
+        file=native(info.absoluteFilePath());
+    }
+    if(!files.isEmpty() && !keepDirectory && !testing)
+        QDir::setCurrent(QFileInfo(files.first()).absolutePath());
+    return files;
+}
 QWidget *makeFileControl(const QString &kind,const QJsonObject &c,QWidget *parent) {
     if(kind=="通用对话框") return new Common(c,parent);
     if(kind=="驱动器框") return new Drives(c,parent);

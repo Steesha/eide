@@ -20,5 +20,6 @@ const Extension *extension(QObject *object);
 int controlHandle(QObject *object);
 QObject *controlFromHandle(int handle);
 int projectControlHandle(QObject *object);
+QWidget *projectWidget(int handle);
 int controlFeedback(int handle,int first,int second);
 } // namespace e::rt
