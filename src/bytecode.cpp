@@ -113,6 +113,22 @@ Symbols::Item Symbols::retired(Id id,Id tp) const {
     auto target=retiredTarget(id,tp);
     return target?item(target):Item{};
 }
+Id Symbols::retiredMember(Id id,Id owner) const {
+    // A record member instruction carries the exact declaring record. A
+    // method call instead needs the proven type of the receiving variable.
+    const auto kind=id>>24;
+    if(!((kind==0x35 && owner>>24==0x41) || (kind==4 && owner>>24==0x49)) ||
+       !items.contains(owner) || items.contains(id)) return 0;
+    auto old=retiredNames.value(id);
+    if(old.isEmpty()) return 0;
+    Id candidate=0;
+    for(auto n:lookup.values(old.toCaseFolded())) {
+        if((n>>24)!=kind || item(n).owner!=owner || !matches(item(n).name,old)) continue;
+        if(candidate || (owner!=unit && privateMethods.contains(n))) return 0;
+        candidate=n;
+    }
+    return candidate && find(old,owner,kind==4?4:0)==candidate?candidate:0;
+}
 Str Symbols::name(Id id) const {
     auto s=item(id).name;
     return s.isEmpty()?placeholder(id):s;
@@ -189,6 +205,7 @@ Id Symbols::findType(const Str &s) const {
 }
 Str Symbols::property(Id tp,Id prop) const {
     if(items.contains(prop)) return name(prop);
+    if(auto current=retiredMember(prop,tp)) return name(current);
     int lib=int(tp>>16)-1;
     if((tp>>24)==0x52) {lib=0;tp=0x10001;}
     if(lib>=0 && lib<libs.size()) {
@@ -422,12 +439,13 @@ struct Decoder {
         if(symbols.findCommand(api.commands[int(command)],type)!=qMakePair(library,command)) return 0;
         return type;
     }
-    Expr receiver(int library=-1,Id command=0) {
+    Expr receiver(int library=-1,Id command=0,Id *root=nullptr) {
         auto tag=r.u8();
         if(tag==0x36) return {};
         require(tag==0x38,"无效的对象引用");
         require(++depth<=96,"对象引用过深");
         auto id=r.u32();
+        if(root) *root=id;
         bool missing=!symbols.items.contains(id);
         Expr x{Expr::Name,missing?placeholder(id):symbols.name(id)};
         if(id && symbols.formOfUnit.value(symbols.unit)==id) x.text="本窗口";
@@ -533,7 +551,8 @@ struct Decoder {
         int start=r.pos;
         auto comment=readNote(r);
         int commentBytes=r.pos-start-4;
-        auto object=receiver(lib,cmd);
+        Id root=0;
+        auto object=receiver(lib,cmd,&root);
         QVector<Expr> args;
         while(r.peek()!=1) args.append(expr());
         r.skip(1);
@@ -552,8 +571,12 @@ struct Decoder {
                 return {Expr::Operator,op,args};
         }
         auto name=symbols.command(lib,cmd);
-        if(lib==-2 && object.empty() && (cmd>>24)==4 && !symbols.items.contains(cmd)) {
-            auto target=symbols.retiredTarget(cmd);
+        if(lib==-2 && (cmd>>24)==4 && !symbols.items.contains(cmd)) {
+            Id target=0;
+            if(object.empty()) target=symbols.retiredTarget(cmd);
+            else if(object.kind==Expr::Name && symbols.items.contains(root) &&
+                    isObject(root) && symbols.find(object.text)==root)
+                target=symbols.retiredMember(cmd,symbols.item(root).type);
             auto signature=symbols.optionalParameters.constFind(target);
             if(target && signature!=symbols.optionalParameters.cend() && args.size()<=signature->size()) {
                 bool valid=true;

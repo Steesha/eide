@@ -52,6 +52,40 @@ void scopedReferences() {
     arity.define(0x04010007,"框架初始化",s.unit);
     require(decoded(invoke,arity).contains("_符号_04010206"),"同一程序集有重名方法时保留旧编号");
 
+    constexpr Id record=0x41010030,field=0x35010031,oldField=0x35010032;
+    s.define(record,"顶点");
+    s.define(0x25010033,"点",s.method,record);
+    s.define(field,"X",record,0x80000501);
+    s.retiredNames[oldField]="x";
+    auto assignField=encode("点.X ＝ 增量");
+    assignField.data.replace(dword(field),dword(oldField));
+    require(decoded(assignField,s)=="点.X ＝ 增量","按旧字段编号和所属类型恢复当前大小写");
+    auto ambiguous=s;
+    ambiguous.define(0x35010034,"X",record,0x80000501);
+    require(decoded(assignField,ambiguous).contains("_属性_"),"同一类型有重名成员时保留旧编号");
+    ambiguous=s;
+    ambiguous.items[field].owner=0x41010035;
+    require(decoded(assignField,ambiguous).contains("_属性_"),"不借用其他记录的同名成员");
+
+    constexpr Id cls=0x49010040,member=0x04010041,oldMember=0x04010042;
+    s.define(cls,"计数器");
+    s.define(0x15010043,"对象",s.unit,cls);
+    s.define(member,"更新",cls);
+    s.optionalParameters[member]={false};
+    s.retiredNames[oldMember]="更新";
+    auto update=encode("对象.更新 (1)");
+    update.data.replace(dword(member),dword(oldMember));
+    require(decoded(update,s)=="对象.更新 (1)","通过接收对象的类和参数表恢复旧方法编号");
+    ambiguous=s;
+    ambiguous.privateMethods.insert(member);
+    require(decoded(update,ambiguous).contains("_符号_"),"不调用其他类的私有方法");
+    ambiguous=s;
+    ambiguous.optionalParameters[member]={false,false};
+    require(decoded(update,ambiguous).contains("_符号_"),"类方法参数数目不匹配时保留旧编号");
+    ambiguous=s;
+    ambiguous.items[member].owner=0x49010044;
+    require(decoded(update,ambiguous).contains("_符号_"),"不借用另一类的同名方法");
+
     constexpr Id edit=0x16010051,oldEdit=0x16010052;
     s.formOfUnit[s.unit]=0x06010053;
     s.define(edit,"编辑框3",s.unit,0x10005);
@@ -89,6 +123,19 @@ void scopedReferences() {
 
 void retiredTests() {
     scopedReferences();
+    const Str vertices="installed/e/lib/ogrelib/samples/DirectX3D例程3.e";
+    if(QFileInfo::exists(vertices)) {
+        auto raw=readFile(vertices);
+        auto p=decodeLegacy(raw,"installed/e/lib");
+        auto &code=p.files["源码/窗口程序集1.ecc"];
+        require(code.contains("顶点[1].X") && code.contains("参顶点数据[记数].Z") && !code.contains("_属性_") &&
+                encodeLegacy(p,{})==raw,"旧顶点成员按同一类型恢复并保留原始字节");
+        compile(p,Output::Check);
+        code.replace("顶点[1].X ＝ -1","顶点[1].X ＝ -3");
+        auto changed=decodeLegacy(encodeLegacy(p,{}),"installed/e/lib");
+        require(changed.files["源码/窗口程序集1.ecc"]==code && code.contains("顶点[1].X ＝ -3"),
+                "修改顶点坐标后使用当前成员编号");
+    }
     const Str regexExample="installed/e/samples/DEELX正则表达式/DEELX_取所有匹配文本.e";
     if(QFileInfo::exists(regexExample)) {
         auto raw=readFile(regexExample);

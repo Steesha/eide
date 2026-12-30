@@ -152,7 +152,7 @@ void readRetiredNames(State &st,const Bytes &data) {
     for(Id j=0;j<count;++j) {
         auto n=r.u32();
         switch(n>>24) {
-        case 0x04:case 0x05:case 0x15:case 0x16:case 0x25:case 0x52:break;
+        case 0x04:case 0x05:case 0x15:case 0x16:case 0x25:case 0x35:case 0x52:break;
         default:continue;
         }
         if(st.names.items.contains(n)) continue;

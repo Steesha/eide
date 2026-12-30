@@ -20,6 +20,7 @@ struct Symbols {
     QMap<Id,QVector<bool>> optionalParameters;
     Id retiredTarget(Id id,Id type=0,Id explicitWindow=0) const;
     Item retired(Id id,Id type=0) const;
+    Id retiredMember(Id id,Id owner) const;
     QVector<Library> libs;
     mutable QSet<Str> used;
     // For folding source-level macro queries on Win32 export only. An
