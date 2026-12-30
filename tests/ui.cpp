@@ -549,7 +549,7 @@ class UiTest {
 返回 (0)
 
 .子程序 ReadVersion_Get, 文本型, 公开
-.参数 NeedServer, 文本型, 可空, 测试说明
+.参数 NeedServer, 文本型, 可空, 测试，甲, 乙
 .参数 版本号, 文本型, 参考
 .参数 条目, 整数型, 数组
 .局部变量 sr, 文本型
@@ -626,9 +626,16 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         page.showSource(false);flush();
         check(page.source()==source && joined(6)==initial,"切换源码视图不改变字体间距和声明");
         click((initial[3]+initial[4])/2,7);
-        check(line(7).text()==".参数 NeedServer, 文本型, , 测试说明","点击参数表的可空列");
+        check(line(7).text()==".参数 NeedServer, 文本型, , 测试，甲, 乙","点击参数表的可空列");
         key(Qt::Key_Space);
         check(page.source()==source,"空格切换可空不影响备注");
+        click(initial[5]+6,7);key(Qt::Key_End);
+        check(edit->textCursor().blockNumber()==6 && edit->textCursor().atBlockEnd(),
+              "备注中的中英文逗号仍在同一个可编辑单元格中");
+        QTest::keyClick(edit,Qt::Key_X);flush();
+        check(line(7).text().endsWith("测试，甲, 乙x"),"在参数备注末尾追加内容");
+        page.undo();flush();
+        check(page.source()==source,"备注撤销保留原始逗号与空格");
         click(7,9);key(Qt::Key_End);
         QInputMethodEvent ime;
         ime.setCommitString("这是一个很长的测试参数名称");

@@ -156,7 +156,10 @@ Row tableRow(const Line &l,const Str &text,const QFontMetrics &metrics,bool clas
     };
     for(auto &t:l.tokens) {
         if(t.kind==TokenKind::Directive) begin=t.column-1+t.length;
-        if(t.kind==TokenKind::Comma) {append(t.column-1);begin=t.column-1+t.length;}
+        if(t.kind==TokenKind::Comma && fields.size()+1<l.fields.size()) {
+            append(t.column-1);
+            begin=t.column-1+t.length;
+        }
         if(t.kind==TokenKind::Comment) {end=t.column-1;break;}
     }
     append(end);

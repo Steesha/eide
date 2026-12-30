@@ -208,11 +208,24 @@ Expr Line::parse() const {
 }
 
 namespace {
+// The final declaration column is free-form text. It may contain either
+// kind of comma, including whitespace that belongs to the note itself.
+// Flag checkboxes share one source field even if the IDE draws several cells.
+int noteIndex(const Str &tag) {
+    static const QHash<Str,int> columns{
+        {"数据类型",2},
+        {"程序集",3},{"类",3},{"子程序",3},{"参数",3},{"常量",3},
+        {"图片",3},{"声音",3},{"长文本",3},{"外部文件",3},
+        {"成员",4},{"类变量",4},{"程序集变量",4},{"全局变量",4},{"局部变量",4},
+        {"DLL命令",5},{"外部命令",6}
+    };
+    return columns.value(tag,INT_MAX);
+}
 Line fromTokens(QVector<Token> list,int n,const Str &file) {
     Line line;
     line.file=file;line.number=n;
     line.tokens=std::move(list);
-    int first=-1;
+    int first=-1,note=INT_MAX;
     Str field;
     for(int i=0;i<line.tokens.size();++i) {
         auto &t=line.tokens.at(i);
@@ -226,9 +239,11 @@ Line fromTokens(QVector<Token> list,int n,const Str &file) {
         if(t.trivia() && first<0) continue;
         if(first<0) first=i;
         line.text+=t.kind==K::Directive?t.spelling:t.raw;
-        if(i==first && t.kind==K::Directive) line.directive=t.spelling.mid(1);
-        else if(!line.directive.isEmpty()) {
-            if(t.kind==K::Comma) {line.fields<<field.trimmed();field.clear();}
+        if(i==first && t.kind==K::Directive) {
+            line.directive=t.spelling.mid(1);
+            note=noteIndex(line.directive);
+        } else if(!line.directive.isEmpty()) {
+            if(t.kind==K::Comma && line.fields.size()<note) {line.fields<<field.trimmed();field.clear();}
             else field+=t.raw;
         }
     }

@@ -84,6 +84,17 @@ void testLexer() {
     test(lines.size()==4 && lines[0].fields==QStringList{"例子","整数型"},"全角声明与换行");
     test(lines[1].parse().format()=="宽度 ＝ 12.5 × (3 ＋ 4)","表达式优先级");
     test(lines[2].comment=="备注" && lines[2].parse().args.last().text.endsWith("😀"),"引号和注释");
+    for(const auto &head:{Str(".子程序 获取, 文本型, 公开, "),Str(".参数 参数名, 整数型, 参考, "),
+                          Str(".程序集 窗口程序集1, , , "),Str(".类 计数, 基类, 终结, "),
+                          Str(".数据类型 数据, 公开, "),Str(".成员 项目, 整数型, , \"2,3\", "),
+                          Str(".DLL命令 名称, , \"lib\", \"entry\", , "),
+                          Str(".外部命令 名称, , \"lib\", \"entry\", linux, , "),
+                          Str(".常量 数值, 1, 公开, ")}) {
+        const Str note="首段，第二段,  第三段，";
+        const auto line=splitLine(head+note+"  ' 行注释",1,{});
+        test(line.fields.last()==note && line.comment=="行注释" &&
+             declaration(line.directive,line.fields)==head+note,"备注中的逗号不产生新字段 "+head);
+    }
     auto args=lines[3].parse().args;
     test(args.size()==8 && args[2].empty() && args[4].kind==Expr::Pointer,"省略参数与子程序指针");
     test(expression("“字” ＋ \"a\\\"b\"").args.last().text=="a\"b","双引号转义");
@@ -91,9 +102,10 @@ void testLexer() {
     auto condition=statement("选中[1] = 数量 >= 2 且 计数 = 4");
     test(condition.text=="＝" && condition.args[1].text=="且" && condition.args[1].args[0].text=="≥" &&
          expression("a = b 且 c = d").text=="且","赋值应保留整个逻辑表达式，条件中的等号仍是比较");
-    auto compare=console(".局部变量 通过, 逻辑型\n通过 = 1 < 2 且 4 = 2 + 2\n调试输出 (通过)\n返回 (0)");
+    auto compare=console(".局部变量 通过, 逻辑型, , , 兼容，保留, 全文\n通过 = 1 < 2 且 4 = 2 + 2\n调试输出 (通过)\n返回 (0)");
     auto original=encodeLegacy(compare,{});
     auto decoded=decodeLegacy(original,{});
+    test(decoded.files.value(decoded.paths("源码").first()).contains("兼容，保留, 全文"),"声明备注无损写入原版格式");
     test(run(compare)=="真\n" && run(decoded)=="真\n" && encodeLegacy(decoded,{})==original,
          "赋值右侧的比较和逻辑表达式运行及原格式往返");
     reject([]{expression("1 + )");},"第 5 列");
