@@ -1501,6 +1501,26 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "从平台实现返回 .ecc 调用点");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && caller->currentWord()=="编码转换" && !w.modified,"沿库内调用链退回工程且未改动");
+        saveFile(app,".版本 2\n.支持库 EXMLParser\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 树, XML树\n返回 (取字节集长度 (树.取XML数据 ()))\n");
+        w.open(app,false);
+        caller=w.editor();
+        locate(6,"取XML数据");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("EXMLParser/取值.ecc") && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 XML树_取XML数据,"),
+              "XML树的成员命令应定位到易语言源码");
+        librarySource=w.editor()->source();
+        locate(lineOf("数据 ＝ XML_生成文档"),"XML_生成文档");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("EXMLParser/文档.ecc") && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 XML_生成文档,"),
+              "XML树两种导出方式共用文档格式处理");
+        librarySource=w.editor()->source();
+        locate(lineOf("返回 (平台XML序列化"),"平台XML序列化");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("/xml.cpp") && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().contains("e_xml_data("),
+              "从 XML 源码跳转到平台序列化函数");
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        check(w.editor()==caller && caller->currentWord()=="取XML数据" && !w.modified,"从 XML 库逐层返回原调用");
         saveFile(app,".版本 2\n.支持库 iext3\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      ".局部变量 菜, 卷帘式菜单\n.局部变量 页, 高级选择夹\n"
                      "菜.加入菜单 (“文件”)\n页.加入子夹 (“编辑”)\n返回 (0)\n");

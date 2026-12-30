@@ -195,9 +195,7 @@ struct Writer {
 
 QByteArray serialize(Tree *tree,Object *encoding,Object *newline,Object *indent) {
     if(!tree->valid()) return {};
-    auto charset=encoding?str(encoding):"gb18030";
-    Writer writer{"<?xml version=\"1.0\" encoding=\""+charset.toHtmlEscaped()+"\"?>",
-                  newline?str(newline):"\r\n",indent?str(indent):"\t"};
+    Writer writer{"<?xml version=\"1.0\" encoding=\""+str(encoding).toHtmlEscaped()+"\"?>",str(newline),str(indent)};
     writer.write(tree->root,0);
     return ansi(writer.output);
 }
@@ -206,17 +204,6 @@ void fill(Array *result,const QStringList &items) {
     i32 size=items.size();
     result->resize(false,1,&size);
     for(int i=0;i<size;++i) result->data[i].object=text(items.at(i));
-}
-
-bool names(Tree *tree,Object *path,Array *result,bool attributes) {
-    auto node=tree->lookup(path);
-    QStringList items;
-    if(node) {
-        if(attributes) for(const auto &a:node->attributes) items<<a.name;
-        else for(const auto &child:node->children) items<<child.name;
-    }
-    fill(result,items);
-    return node!=nullptr;
 }
 
 bool readAttr(Tree *tree,Object *path,Object *attribute,QString &result) {
@@ -237,27 +224,16 @@ i32 e_xml_create(Tree *tree,Object *name) {
     return tree->valid();
 }
 
-i32 e_xml_load(Tree *tree,Object *source,i32 binary) {
+i32 e_xml_load(Tree *tree,Object *source) {
     tree->root=Node{};
-    QByteArray data;
-    if(binary) data=bytes(source);
-    else {
-        QFile file(str(source));
-        if(!file.open(QIODevice::ReadOnly)) return false;
-        data=file.readAll();
-        if(file.error()!=QFile::NoError) return false;
-    }
     Node root;
-    if(!parse(root,data)) return false;
+    if(!parse(root,bytes(source))) return false;
     tree->root=std::move(root);
     return true;
 }
 
-i32 e_xml_save(Tree *tree,Object *name,Object *encoding,Object *newline,Object *indent) {
-    auto data=serialize(tree,encoding,newline,indent);
-    if(data.isEmpty()) return false;
-    QSaveFile file(str(name));
-    return file.open(QIODevice::WriteOnly) && file.write(data)==data.size() && file.commit();
+Object *e_xml_data(Tree *tree,Object *encoding,Object *newline,Object *indent) {
+    return new Text(serialize(tree,encoding,newline,indent));
 }
 
 void e_xml_clear(Tree *tree) {tree->root=Node{};}
@@ -273,8 +249,15 @@ i32 e_xml_get_count(Tree *tree,Object *path,i32 *result) {
     return node!=nullptr;
 }
 
-i32 e_xml_get_children(Tree *tree,Object *path,Array *result) {
-    return names(tree,path,result,false);
+i32 e_xml_names(Tree *tree,Object *path,Array *result,i32 attributes) {
+    auto node=tree->lookup(path);
+    QStringList items;
+    if(node) {
+        if(attributes) for(const auto &a:node->attributes) items<<a.name;
+        else for(const auto &child:node->children) items<<child.name;
+    }
+    fill(result,items);
+    return node!=nullptr;
 }
 
 i32 e_xml_get_value(Tree *tree,Object *path,Object **result) {
@@ -297,10 +280,6 @@ i32 e_xml_get_binary(Tree *tree,Object *path,Object **result) {
     release(*result);
     *result=new Text(QByteArray::fromBase64(encoded));
     return node!=nullptr;
-}
-
-i32 e_xml_get_attrs(Tree *tree,Object *path,Array *result) {
-    return names(tree,path,result,true);
 }
 
 i32 e_xml_get_attr(Tree *tree,Object *path,Object *attribute,Object **result) {
@@ -329,7 +308,7 @@ i32 e_xml_insert_attr(Tree *tree,Object *path,Object *name,Object *value) {
     return true;
 }
 
-i32 e_xml_remove(Tree *tree,Object *path) {return tree->remove(path,false);}
+i32 e_xml_remove(Tree *tree,Object *path,i32 batch) {return tree->remove(path,batch);}
 
 i32 e_xml_remove_attr(Tree *tree,Object *path,Object *attribute) {
     auto node=tree->lookup(path);
@@ -347,11 +326,11 @@ i32 e_xml_rename(Tree *tree,Object *path,Object *name) {
     return true;
 }
 
-i32 e_xml_set(Tree *tree,Object *path,Object *value,i32 cdata) {
-    auto node=tree->lookup(path);
-    if(!node) return false;
-    node->set(str(value),cdata);
-    return true;
+i32 e_xml_set(Tree *tree,Object *path,Object *value,i32 cdata,i32 batch) {
+    const auto replacement=str(value);
+    const auto nodes=tree->select(str(path).split('/'),batch);
+    for(auto node:nodes) node->set(replacement,cdata);
+    return batch?tree->valid():!nodes.isEmpty();
 }
 
 i32 e_xml_set_binary(Tree *tree,Object *path,Object *value) {
@@ -380,8 +359,6 @@ i32 e_xml_set_attr(Tree *tree,Object *path,Object *attribute,Object *value) {
     return true;
 }
 
-i32 e_xml_remove_all(Tree *tree,Object *path) {return tree->remove(path,true);}
-
 i32 e_xml_get_all(Tree *tree,Object *path,Array *result) {
     QStringList items;
     for(auto node:tree->select(str(path).split('/'),true)) items<<node->value;
@@ -389,68 +366,13 @@ i32 e_xml_get_all(Tree *tree,Object *path,Array *result) {
     return tree->valid();
 }
 
-i32 e_xml_set_all(Tree *tree,Object *path,Object *value,i32 cdata) {
-    const auto replacement=str(value);
-    for(auto node:tree->select(str(path).split('/'),true)) node->set(replacement,cdata);
-    return tree->valid();
-}
-
 i32 e_xml_wildcard(Object *pattern,Object *value) {
     return wildcard(ansi(str(pattern)),ansi(str(value)));
-}
-
-Object *e_xml_root(Tree *tree,bool *ok) {
-    if(ok) *ok=tree->valid();
-    return text(tree->root.name);
-}
-
-i32 e_xml_count(Tree *tree,Object *path,bool *ok) {
-    auto node=tree->lookup(path,ok);
-    return node?node->children.size():0;
-}
-
-Object *e_xml_children(Tree *tree,Object *path,bool *ok) {
-    auto result=new Array(true);
-    bool success=names(tree,path,result,false);
-    if(ok) *ok=success;
-    return result;
-}
-
-Object *e_xml_value(Tree *tree,Object *path,bool *ok) {
-    auto node=tree->lookup(path,ok);
-    return text(node?node->value:QString{});
-}
-
-Object *e_xml_binary(Tree *tree,Object *path,bool *ok) {
-    Object *result=nullptr;
-    bool success=e_xml_get_binary(tree,path,&result);
-    if(ok) *ok=success;
-    return result;
 }
 
 i32 e_xml_attr_count(Tree *tree,Object *path,bool *ok) {
     auto node=tree->lookup(path,ok);
     return node?node->attributes.size():0;
-}
-
-Object *e_xml_attrs(Tree *tree,Object *path,bool *ok) {
-    auto result=new Array(true);
-    bool success=names(tree,path,result,true);
-    if(ok) *ok=success;
-    return result;
-}
-
-Object *e_xml_attr(Tree *tree,Object *path,Object *attribute,bool *ok) {
-    QString result;
-    bool success=readAttr(tree,path,attribute,result);
-    if(ok) *ok=success;
-    return text(result);
-}
-
-Object *e_xml_data(Tree *tree,Object *encoding,bool *ok,Object *newline,Object *indent) {
-    auto data=serialize(tree,encoding,newline,indent);
-    if(ok) *ok=!data.isEmpty();
-    return new Text(std::move(data));
 }
 
 Object *e_xml_name(Tree *tree,Object *path,bool *ok) {

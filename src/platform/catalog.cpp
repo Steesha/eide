@@ -27,7 +27,7 @@ void addMixerPlatform(Catalog &c);
 void addRecordingPlatform(Catalog &c);
 void addRegexPlatform(Catalog &c);
 Library platformLibrary() {
-    Catalog c("ePlatform","A2476A081CB741D89575F86A0FB77B7B","跨平台系统接口",1,0,1536);
+    Catalog c("ePlatform","A2476A081CB741D89575F86A0FB77B7B","跨平台系统接口",1,0,2048);
     c.command(0,"系统转换字形","e_os_script",string,{{"文本",string},{"转为繁体",boolean}},
               "按当前系统的中文转换规则简繁互转。");
     c.command(1,"系统编码文本","e_os_encode",binary,{{"文本",string},{"编码",string}},
@@ -66,6 +66,7 @@ Library platformLibrary() {
     addImageConvertPlatform(c);
     addRecordingPlatform(c);
     addRegexPlatform(c);
+    addXmlPlatform(c);
     return c;
 }
 } // namespace e::catalog

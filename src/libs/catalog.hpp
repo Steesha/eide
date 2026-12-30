@@ -67,7 +67,7 @@ struct Catalog : Library {
         }
     }
 };
-Library xmlLibrary();
+void addXmlPlatform(Catalog &c);
 Library sqliteLibrary(bool modern);
 Library structuresLibrary();
 Library commobjLibrary();

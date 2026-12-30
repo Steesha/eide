@@ -338,8 +338,7 @@ static const QVector<Library> &ports() {
                                           catalog::captureLibrary(),
                                           catalog::extmenuLibrary(),
                                           catalog::oaLibrary(),
-                                          catalog::scriptLibrary(),
-                                          catalog::xmlLibrary()};
+                                          catalog::scriptLibrary()};
         return entries;
     }();
     if(localDepth) return compiled;
