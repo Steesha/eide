@@ -1149,7 +1149,7 @@ V Generator::builtin(const Expr &call) {
         arity(part?1:2,part?1:2);
         return {Int,runtime("e_date_part",type(Int),{real(0),part?b.getInt32(part):n(1)})};
     }
-    if(name=="取代码") {arity(1,2);return {Byte,b.CreateTrunc(runtime("e_code",type(Int),{s(0),n(1,1)}),type(Byte))};}
+    if(name=="取代码") {arity(1,2);return {Int,runtime("e_code",type(Int),{s(0),n(1,1)})};}
     if(name=="文本比较") {arity(2,3);return {Int,runtime("e_compare",type(Int),{s(0),s(1),n(2,1)})};}
     if(name=="寻找文本" || name=="倒找文本") {
         arity(2,4);return {Int,runtime("e_find",type(Int),{s(0),s(1),n(2),b.getInt32(name=="倒找文本"),n(3)})};

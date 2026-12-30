@@ -685,7 +685,9 @@ Object *e_string(i32 op,Object *s,i32 count) {
 }
 i32 e_code(Object *s,i32 pos) {
     auto data=ansiBytes(s);
-    return pos<1 || pos>data.size()?0:uchar(data[pos-1]);
+    // krnln Asc returns a signed byte promoted to a 32-bit integer, even
+    // on targets whose plain char type is unsigned.
+    return pos<1 || pos>data.size()?0:qint8(data.at(pos-1));
 }
 i32 e_compare(Object *s,Object *t,i32 sensitive) {
     return sensitive?e_cmp(s,t):ansi(str(s).toUpper()).compare(ansi(str(t).toUpper()));
