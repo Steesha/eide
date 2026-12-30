@@ -132,7 +132,8 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
     Value *buffers=nullptr;
     auto buffer=[&](T t,Value *address,Value *input=nullptr) {
         if(!buffers) buffers=managedCall("e_native_begin",{},Binary).v;
-        auto kind=t==Binary?abi::Bytes:ansi?abi::AnsiText:abi::Utf8Text;
+        std::uint32_t kind=t==Binary?abi::Bytes:ansi?abi::AnsiText:abi::Utf8Text;
+        if(ansi) kind|=abi::nullIfUnset;
         if(!address) return runtime("e_native_input",type(Pointer),{buffers,input,b.getInt32(kind)});
         return runtime("e_native_buffer",type(Pointer),{buffers,address,b.getInt32(kind)});
     };

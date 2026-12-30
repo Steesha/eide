@@ -1081,8 +1081,15 @@ V Generator::builtin(const Expr &call) {
         arity(blank?1:2,blank?1:2);
         return managedCall("e_byte_repeat",{n(0),blob(1),b.getInt32(blank)},Binary);
     }
-    if(name=="分割字节集") {
-        arity(1,3);return managedCall("e_split_bytes",{blob(0),blob(1),n(2)},Array,Binary);
+    if(name=="分割字节集" || name=="分割文本") {
+        arity(1,3);
+        require(exists(0),name+" 缺少第 1 个参数");
+        const bool binary=name=="分割字节集";
+        auto item=binary?Binary:Text;
+        auto source=binary?blob(0):s(0);
+        auto separator=exists(1)?(binary?blob(1):s(1)):
+            literal(binary?Bytes(1,'\0'):Bytes(","),item).v;
+        return managedCall(binary?"e_split_bytes":"e_split",{source,separator,n(2,INT32_MAX)},Array,item);
     }
     if(name=="取文本长度" || name=="取字节集长度") {
         arity(1,1);auto x=arg(0);
@@ -1152,9 +1159,6 @@ V Generator::builtin(const Expr &call) {
     }
     if(name=="子文本替换") {
         arity(2,6);return managedCall("e_replace",{s(0),s(1),s(2),n(3,1),n(4,-1),n(5,1)});
-    }
-    if(name=="分割文本") {
-        arity(2,3);return managedCall("e_split",{s(0),s(1),n(2)},Array,Text);
     }
     if(name=="取数组成员数" || name=="取数组下标") {
         arity(1,2);auto a=arg(0);

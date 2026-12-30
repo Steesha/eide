@@ -402,6 +402,10 @@ extern "C" Object *e_pointer_text(i64 address) {
 }
 extern "C" Object *e_native_begin() {return new Arguments;}
 extern "C" void *e_native_input(Object *context,Object *value,std::uint32_t kind) {
+    // A Win32 null string (e.g. 字符 (0)) requests different behavior
+    // from a non-null empty literal in the profile APIs.
+    if(!value && (kind&abi::nullIfUnset)) return nullptr;
+    kind&=~abi::nullIfUnset;
     // Constants and call results have no location to write back into. Keep
     // the scratch bytes alive for a returned pointer, never a local slot.
     auto &outputs=static_cast<Arguments*>(context)->outputs;
@@ -409,6 +413,8 @@ extern "C" void *e_native_input(Object *context,Object *value,std::uint32_t kind
     return outputs.back().data.data();
 }
 extern "C" void *e_native_buffer(Object *context,Object **slot,std::uint32_t kind) {
+    if(!*slot && (kind&abi::nullIfUnset)) return nullptr;
+    kind&=~abi::nullIfUnset;
     auto &outputs=static_cast<Arguments*>(context)->outputs;
     for(auto &o:outputs) if(o.slot==slot && o.kind==kind) return o.data.data();
     outputs.push_back({slot,kind,makeBuffer(*slot,kind)});

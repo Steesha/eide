@@ -2260,6 +2260,31 @@ void testDesktopLibrary() {
     test(Dependencies::inspect(missing).nativeTargets().isEmpty(),"未移植的命令应在编译前报告");
     reject([&]{compile(desktop("进度复制文件 (“目录”, 123)"),Output::Check);},"需要文本或文本数组");
 }
+void testSplitCommands() {
+    auto p=console(R"ecc(.局部变量 文, 文本型, , "0"
+.局部变量 数, 字节集, , "0"
+.局部变量 空串, 文本型
+.局部变量 空码, 字节集
+文 ＝ 分割文本 (“甲,乙,”)
+调试输出 (取数组成员数 (文), 文[1], 文[2])
+文 ＝ 分割文本 (“::甲::::乙::”, “::”, )
+调试输出 (取数组成员数 (文), 文[1] ＝ “”, 文[2], 文[3] ＝ “”, 文[4])
+调试输出 (取数组成员数 (分割文本 (“甲,乙”, “”, )), 取数组成员数 (分割文本 (“甲,乙”, 空串, )), 取数组成员数 (分割文本 (“”, , )))
+调试输出 (取数组成员数 (分割文本 (“a,b,c”, , 0)), 取数组成员数 (分割文本 (“a,b,c”, , -1)), 取数组成员数 (分割文本 (“a,b,c”, , 2)))
+数 ＝ 分割字节集 ({0,65,0,0,66,0})
+调试输出 (取数组成员数 (数), 数[1] ＝ {}, 数[2] ＝ {65}, 数[3] ＝ {}, 数[4] ＝ {66})
+数 ＝ 分割字节集 ({1,2,3,1,2,4,1,2}, {1,2}, )
+调试输出 (取数组成员数 (数), 数[1] ＝ {}, 数[2] ＝ {3}, 数[3] ＝ {4})
+调试输出 (取数组成员数 (分割字节集 ({1,0,2}, {}, )), 取数组成员数 (分割字节集 ({1,0,2}, 空码, )), 取数组成员数 (分割字节集 ({}, , )))
+调试输出 (取数组成员数 (分割字节集 ({1,0,2}, , 0)), 取数组成员数 (分割字节集 ({1,0,2}, , -1)), 取数组成员数 (分割字节集 ({1,0,2}, , 1)))
+返回 (0))ecc");
+    const Str expected="2 甲 乙\n4 真 甲 真 乙\n1 1 0\n0 0 2\n"
+                       "4 真 真 真 真\n3 真 真 真\n1 1 0\n0 0 1\n";
+    test(run(p)==expected,"分割命令保留开头和中间空项，区分省略、空分隔符和显式数量");
+    auto raw=encodeLegacy(p,{});
+    auto restored=decodeLegacy(raw,{});
+    test(run(restored)==expected && encodeLegacy(restored,{})==raw,"分割命令省略参数经过 .e 往返");
+}
 void testBinaryCursors() {
     auto strings=console(R"ecc(.局部变量 数据, 字节集
 .局部变量 列, 字节型, , "5"
@@ -2339,6 +2364,7 @@ void testNativeLibraries() {
     test(empty.isValid(),"空库目录");
     auto previous=qgetenv("ECC_LIB");
     qputenv("ECC_LIB",empty.path().toUtf8());
+    testSplitCommands();
     testBinaryCursors();
     testRegularExpressions();testSpecial();testCalc();testMatrixAndFourier();testCalculus();testCurveFitting();testDesktopLibrary();
     auto binary=console(R"ecc(.局部变量 数据, 字节集
@@ -3033,6 +3059,7 @@ void testPointerValues() {
 .局部变量 文字, 文本型
 .局部变量 颜色, 整数型, , "2,3"
 .局部变量 样本, 双精度小数型, , "3,2,1"
+调试输出 (数据起点 (数据) ≠ 0, 文本起点 (文字) ≠ 0)
 数据 ＝ {9, 9, 9, 9, 9, 9}
 文字 ＝ “12345678”
 写到内存 ({1, 0, 2, 3, 4, 5}, 数组起点 (字节) ＋ 1)
@@ -3069,7 +3096,7 @@ void testPointerValues() {
 .参数 错误码, 整数型
 )ecc";
     writable.add("源码","缓冲.ecc",pointers.arg(quote(ECC_FOREIGN_FIXTURE),hostPlatform()).toUtf8());
-    test(run(writable)=="真 真 abc\n真 ab\n1 5\n2 2 3 1729\n33 2 3\n真\n0 3 -4.25\nok 543 543\n0\n",
+    test(run(writable)=="真 真\n真 真 abc\n真 ab\n1 5\n2 2 3 1729\n33 2 3\n真\n0 3 -4.25\nok 543 543\n0\n",
          "外部命令缓冲区保留数组维数、对齐和错误码，写入按元素区长度截断");
     auto readonly=writable;
     readonly.files[readonly.paths("源码").first()].replace("颜色起点 (颜色) ＋ 20)\n调试输出 (颜色[2]",

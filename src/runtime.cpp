@@ -301,6 +301,24 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
     }
     error("组件属性不可写 "+name+"."+key);
 }
+
+// Both SDK split commands keep a leading or interior empty field. A
+// delimiter at the end finishes the preceding field without adding one.
+template<class String,class Make>
+Object *splitFields(const String &input,const String &separator,i32 limit,Make make) {
+    auto list=new Array(true);
+    int start=0;
+    while(start<input.size() && int(list->data.size())<limit) {
+        if(list->data.size()>=32000000) error("分割结果的成员过多");
+        int end=separator.isEmpty()?-1:input.indexOf(separator,start);
+        list->data.emplace_back();
+        if(end!=start) list->data.back().object=make(input.mid(start,end<0?-1:end-start));
+        if(end<0) break;
+        start=end+separator.size();
+    }
+    list->dims.push_back(int(list->data.size()));
+    return list;
+}
 } // namespace
 
 extern "C" {
@@ -651,22 +669,27 @@ void e_check(i32 failed,const char *location) {
 i32 e_len(Object *s,i32 binary) {return binary?bytes(s).size():ansiBytes(s).size();}
 Object *e_slice(Object *s,i32 pos,i32 length,i32 op) {
     auto x=ansiBytes(s);
+    if(length<=0 || pos<=0 || x.isEmpty()) return nullptr;
     if(op==78) pos=qMax(1,x.size()-length+1);
-    if(length<=0 || pos<=0) return text("");
+    if(pos>x.size()) return nullptr;
     return fromAnsi(x.mid(pos-1,length));
 }
 // Legacy 到文本 reads a zero-terminated byte string, even for a boxed
 // byte set. Keep the original bytes up to that point for split GBK pairs.
 static Object *binaryAsText(const QByteArray &data) {
     int end=data.indexOf('\0');
+    if(end==0 || data.isEmpty()) return nullptr;
     return fromAnsi(end<0?data:data.left(end));
 }
 Object *e_string(i32 op,Object *s,i32 count) {
     if(op==90) return binaryAsText(bytes(s));
-    if(op==102) return new Text(ansiBytes(s));
+    if(op==102) {
+        auto data=ansiBytes(s);
+        return data.isEmpty()?nullptr:new Text(std::move(data));
+    }
     auto x=str(s);
     switch(op) {
-    case 80: return fromAnsi(QByteArray(quint8(count)?1:0,char(count)));
+    case 80: return quint8(count)?fromAnsi(QByteArray(1,char(count))):nullptr;
     case 84: return text(x.toUpper());
     case 85: return text(x.toLower());
     case 86:case 87:
@@ -678,16 +701,18 @@ Object *e_string(i32 op,Object *s,i32 count) {
             else if(op==87 && code==0x3000) c=' ';
         }
         return text(x);
-    case 91: while(x.startsWith(' ')) x.remove(0,1);return text(x);
-    case 92: while(x.endsWith(' ')) x.chop(1);return text(x);
-    case 93: return text(x.trimmed());
-    case 94: return text(x.remove(' '));
+    case 91: while(x.startsWith(' ')) x.remove(0,1);break;
+    case 92: while(x.endsWith(' ')) x.chop(1);break;
+    case 93: x=x.trimmed();break;
+    case 94: x.remove(' ');break;
     case 97:case 98:
         if(op==97) x=" ";
+        if(count<=0 || x.isEmpty()) return nullptr;
         if(qint64(x.size())*count>100000000) error("重复文本过长");
-        return text(x.repeated(qMax(0,count)));
+        return text(x.repeated(count));
     default:error("未知文本命令");
     }
+    return x.isEmpty()?nullptr:text(x);
 }
 i32 e_code(Object *s,i32 pos) {
     auto data=ansiBytes(s);
@@ -776,22 +801,7 @@ i32 e_sound_compare(Object *a,Object *b,i32 southern,i32 option,i32 input) {
     return e::pinyin::sameSound(str(a),str(b),southern,option);
 }
 Object *e_split_bytes(Object *s,Object *sep,i32 limit) {
-    auto input=bytes(s);
-    auto part=sep?bytes(sep):QByteArray(1,0);
-    auto list=new Array(true);
-    if(!input.isEmpty()) {
-        int start=0;
-        while(limit<=0 || int(list->data.size())<limit) {
-            if(list->data.size()>=32000000) error("分割字节集的成员过多");
-            int end=part.isEmpty()?-1:input.indexOf(part,start);
-            list->data.emplace_back();
-            list->data.back().object=new Text(input.mid(start,end<0?-1:end-start));
-            if(end<0) break;
-            start=end+part.size();
-        }
-    }
-    list->dims.push_back(int(list->data.size()));
-    return list;
+    return splitFields(bytes(s),bytes(sep),limit,[](QByteArray part){return new Text(std::move(part));});
 }
 void e_clear_array(Object *o) {
     if(auto a=dynamic_cast<Array*>(o);a && !a->managed)
@@ -885,13 +895,7 @@ void e_sort(Object *o,i32 kind,i32 asc) {
     });
 }
 Object *e_split(Object *s,Object *sep,i32 limit) {
-    auto a=new Array(true);
-    auto values=str(s).split(str(sep));
-    if(limit>0) values=values.mid(0,limit);
-    a->data.resize(values.size());
-    a->dims.push_back(values.size());
-    for(int i=0;i<values.size();++i) a->data[i].object=text(values[i]);
-    return a;
+    return splitFields(str(s),str(sep),limit,[](const QString &part){return text(part);});
 }
 void e_exit(i32 code) {endProgram(code);}
 
