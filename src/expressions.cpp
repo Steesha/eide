@@ -1069,8 +1069,11 @@ V Generator::builtin(const Expr &call) {
     }
     if(name=="取数组成员数" || name=="取数组下标") {
         arity(1,2);auto a=arg(0);
-        bool bound=name=="取数组下标";
+        require(a.t!=Void,name+" 需要变量或数组值");
+        const bool bound=name=="取数组下标";
         auto dim=n(1,bound?1:0);
+        if(bound) if(auto index=dyn_cast<ConstantInt>(dim))
+            require(index->getSExtValue()>=1,"数组维索引必须大于或等于 1");
         if(a.t!=Array) return integer(bound?0:-1);
         return {Int,runtime(bound?"e_bound":"e_count",type(Int),{a.v,dim})};
     }

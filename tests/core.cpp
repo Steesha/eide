@@ -329,7 +329,8 @@ void testArrayOperations() {
 .计次循环尾 ()
 一行 [1] ＝ 5
 一行 [2] ＝ 6
-调试输出 (取数组成员数 (矩阵), 取数组下标 (矩阵), 取数组下标 (矩阵, 2), 取数组下标 (矩阵, 3), 取数组下标 (矩阵, 0))
+索引 ＝ 0
+调试输出 (取数组成员数 (矩阵), 取数组下标 (矩阵), 取数组下标 (矩阵, 2), 取数组下标 (矩阵, 3), 取数组下标 (矩阵, 索引))
 调试输出 (取数组成员数 (索引), 取数组下标 (索引))
 加入成员 (矩阵, 一行)
 一行 [2] ＝ -1
@@ -370,12 +371,16 @@ void testArrayOperations() {
 .成员 名字, 文本型)ecc");
     auto binary=encodeLegacy(p,{});
     auto old=decodeLegacy(binary,{});
-    const Str expected="4 2 2 0 0\n-1 0\n6 6 0 5 6\n12 1 1 6 2 6\n6 2 4 4\n1 3 3\n2 7\n4 改 甲 乙\n2 真\n周 许 林\n1 255 2 -1 -0.75 0.5\n";
+    const Str expected="4 2 2 0 2\n-1 0\n6 6 0 5 6\n12 1 1 6 2 6\n6 2 4 4\n1 3 3\n2 7\n4 改 甲 乙\n2 真\n周 许 林\n1 255 2 -1 -0.75 0.5\n";
     for(auto &project:{p,old}) {
         auto output=run(project);
         test(output==expected,"数组整批插入、展开、复制和删除数量\n"+output);
     }
     test(encodeLegacy(old,{})==binary,"数组操作旧格式重编码");
+    reject([]{compile(console(".局部变量 行, 整数型, , \"2\"\n返回 (取数组下标 (行, 0))"),Output::Check);},
+           "数组维索引必须大于或等于 1");
+    reject([]{compile(console(".局部变量 行, 整数型, , \"2\"\n.局部变量 列, 短整数型, , \"1\"\n加入成员 (行, 列)"),Output::Check);},
+           "数组成员类型不匹配");
 }
 void testCorePrimitives() {
     auto p=console(R"ecc(.局部变量 数, 整数型

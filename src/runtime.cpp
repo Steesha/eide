@@ -756,6 +756,8 @@ void e_resize(Object *o,i32 preserve,i32 count,i32 *dims) {
 }
 i32 e_bound(Object *o,i32 dim) {
     auto a=static_cast<Array*>(o);
+    // A runtime zero uses the same first dimension as an omitted index.
+    if(!dim) dim=1;
     return a && dim>=1 && dim<=int(a->dims.size())?a->dims[dim-1]:0;
 }
 i32 e_count(Object *o,i32 dim) {
