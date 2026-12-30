@@ -1,6 +1,7 @@
 #include "workbench.hpp"
 #include "native_source.hpp"
 #include "edit_language.hpp"
+#include "argument_rows.hpp"
 #include "libs/advancedtabs.hpp"
 #include "libs/extensions.hpp"
 #include <QCryptographicHash>
@@ -833,6 +834,15 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         shortPage.unfoldAll();
         shortPage.resize(760,255);shortPage.show();flush();
         bottom(tail,"在后台页展开再切回");
+        const auto range=bar->maximum();
+        edit->moveCursor(QTextCursor::End);
+        edit->insertPlainText(Str("\n调试输出 (2)").repeated(25));flush();
+        check(bar->maximum()==range+25,"展开后在末尾继续编辑应增加实际行数");
+        bottom(edit->document()->lastBlock(),"展开后追加代码");
+        shortPage.undo();flush();
+        check(bar->maximum()==range && edit->document()->lastBlock().text()=="返回 ()",
+              "撤销追加的代码后恢复展开时的滚动范围");
+        bottom(edit->document()->lastBlock(),"撤销末尾编辑");
         // Table headers have no corresponding text line. Check different
         // partial rows at the top, including a last block with no newline.
         Str tables=".版本 2\n";
@@ -2981,16 +2991,37 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         auto files=w.project.editableSources();
         if(!files.isEmpty()) check(w.editor()!=nullptr,"程序应在编辑器中打开");
         auto entry=w.currentFile();
-        int dragged=0,expanded=0;
+        int dragged=0,expanded=0,restored=0;
         for(auto &file:files) {
             w.activate(file);
             flush();
             check(w.editor() && w.currentFile()==file,"切换源码页失败");
             auto edit=w.editor()->textEdit();
-            // Exercise the scrollbar itself before a cursor jump can adjust it.
-            w.editor()->unfoldAll();flush();
             auto bar=edit->verticalScrollBar();
             auto doc=edit->document();
+            auto clickExpand=[&](const QTextBlock &b) {
+                bar->setValue(b.firstLineNumber());flush();
+                auto gutter=w.editor()->findChild<QWidget*>("lineNumbers");
+                auto point=QPoint(gutter->width()-16,edit->cursorRect(QTextCursor(b)).center().y());
+                check(gutter->rect().contains(point),"子程序展开标记在可视区域内 "+file);
+                const int before=doc->lineCount();
+                QTest::mouseClick(gutter,Qt::LeftButton,Qt::NoModifier,point);flush();
+                auto data=BlockView::get(b);
+                check((!data || !data->folded) && doc->lineCount()>=before &&
+                      bar->maximum()+bar->pageStep()==doc->lineCount(),
+                      Str("展开后滚动范围应覆盖全部可见行 %1:%2，最大值 %3，页长 %4，可见行 %5")
+                      .arg(file).arg(b.blockNumber()+1).arg(bar->maximum()).arg(bar->pageStep()).arg(doc->lineCount()));
+            };
+            // Open each saved procedure directly, before a command like
+            // Unfold All or a cursor jump can reset the actual imported state.
+            for(auto b=doc->firstBlock();b.isValid();b=b.next()) {
+                auto data=BlockView::get(b);
+                if(b.isVisible() && data && data->folded && b.text().trimmed().startsWith(".子程序 ")) {
+                    clickExpand(b);
+                    ++restored;
+                }
+            }
+            w.editor()->unfoldAll();flush();
             if(bar->maximum()>0) {
                 const int full=bar->maximum();
                 // Repeat the user's workflow on the last substantial
@@ -3003,11 +3034,7 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
                     if(lines<2) {lines=0;continue;}
                     w.editor()->restoreFolds({{b.blockNumber()+1,0}});flush();
                     if(doc->lineCount()<visible) {
-                        bar->setValue(b.firstLineNumber());flush();
-                        auto gutter=w.editor()->findChild<QWidget*>("lineNumbers");
-                        auto point=QPoint(gutter->width()-16,edit->cursorRect(QTextCursor(b)).center().y());
-                        check(gutter->rect().contains(point),"子程序展开标记在可视区域内 "+file);
-                        QTest::mouseClick(gutter,Qt::LeftButton,Qt::NoModifier,point);flush();
+                        clickExpand(b);
                         check(doc->lineCount()==visible && bar->maximum()==full,
                               "点击子程序展开标记恢复整页滚动范围 "+file);
                         ++expanded;
@@ -3048,9 +3075,9 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
                 cached+=methods("#"+QFileInfo(d.requested).fileName());
         std::printf("IDE 打开成功，%d 个源码文件，%d 个窗口，%d 项未解析依赖，文档未修改\n"
                     "本地子程序 %d，当前页子程序 %d，保存的模块子程序签名 %d\n"
-                    "鼠标展开 %d 页，拖动滚动条到底 %d 页\n",
+                    "按原文件展开 %d 个子程序，重新收放 %d 页，拖动滚动条到底 %d 页\n",
                     files.size(),w.project.paths("窗口").size(),w.dependencies.problems().size(),
-                    local,methods(w.currentFile()),cached,expanded,dragged);
+                    local,methods(w.currentFile()),cached,restored,expanded,dragged);
     }
     static void originalFolds() {
         auto p=Project::create("收缩测试",false);
