@@ -1685,6 +1685,27 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "从控制台源库定位到终端写入");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && !w.modified,"从终端写入返回调用位置");
+        for(const auto &name:{Str("sqlite3"),Str("SqliteDB")}) {
+            saveFile(app,(".版本 2\n.支持库 "+name+"\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                         ".局部变量 结果, Sqlite记录集\n返回 (结果.读字段整数值 (2))\n").toUtf8());
+            w.open(app,false);
+            caller=w.editor();
+            locate(6,"读字段整数值");ctrl(Qt::Key_B);
+            check(w.currentFile().endsWith("sqlite3/记录集.ecc") && w.editor()->textEdit()->isReadOnly() &&
+                  w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 Sqlite记录集_读字段整数值,"),
+                  name+" 共用的记录集实现应可定位 "+w.hint->toPlainText());
+            librarySource=w.editor()->source();
+            locate(lineOf("执行结果 ＝ Sqlite记录集_读取"),"Sqlite记录集_读取");ctrl(Qt::Key_B);
+            check(w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 Sqlite记录集_读取,"),
+                  "进入共用的字段值转换");
+            locate(lineOf("返回 (平台Sqlite记录集读字段值"),"平台Sqlite记录集读字段值");ctrl(Qt::Key_B);
+            check(w.currentFile().endsWith("/sqlite.cpp") &&
+                  w.editor()->textEdit()->textCursor().block().text().contains("e_sqlite_read("),
+                  "进入 SQLite 平台实现");
+            ctrl(Qt::Key_J);ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+            check(w.editor()==caller && caller->currentWord()=="读字段整数值" && !w.modified,
+                  name+" 从共用源码返回调用位置");
+        }
         saveFile(app,".版本 2\n.支持库 commobj\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      ".局部变量 字串, 快速文本对象\n.局部变量 数据, 快速字节集对象\n"
                      "字串.添加 (“文字”, 1)\n数据.添加 ({1, 2}, 3)\n返回 (0)\n");

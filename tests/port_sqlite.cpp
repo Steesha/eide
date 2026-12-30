@@ -1,7 +1,63 @@
 #include "port_test.hpp"
 
 namespace e::test {
+namespace {
+void sqliteInterfaceTests() {
+    auto base=nativeLibrary("sqlite3");
+    auto compatible=nativeLibrary("SqliteDB");
+    require(!base.sourceProject.isEmpty() && base.sourceProject==compatible.sourceProject &&
+            base.nativeSymbols==compatible.nativeSymbols && base.nativeSymbols.size()==83 &&
+            base.name!=compatible.name && base.guid!=compatible.guid && compatible.sourceModule==base.name,
+            "两版 SQLite 应共用实现并保留各自标识");
+    for(const auto &lib:{base,compatible}) {
+        require(lib.nativeTypes.size()==3 && lib.nativeRecords==QSet<int>{10} &&
+                lib.implementations.size()==83 && lib.signatures.size()==95 &&
+                lib.commands.size()==230 && lib.group[47]==0 && lib.nativeSymbols.contains(47),
+                "SQLite 的对象、记录、命令空槽和隐藏的结束事务");
+        const auto file="installed/e/lib/"+lib.name+".fne";
+        if(!QFileInfo::exists(file)) continue;
+        auto sdk=Library::fromFile(file);
+        require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor &&
+                lib.typeEnglish==sdk.typeEnglish && lib.types==sdk.types &&
+                lib.props.value(10)==sdk.props.value(10) && lib.propTypes.value(10)==sdk.propTypes.value(10) &&
+                lib.memberEnglish.value(10)==sdk.memberEnglish.value(10),lib.name+" 类型与字段");
+        require(lib.commands==sdk.commands && lib.group==sdk.group && lib.members==sdk.members,
+                lib.name+" 原版命令表和所属类型");
+        for(auto it=lib.signatures.cbegin();it!=lib.signatures.cend();++it) {
+            auto original=sdk.signatures.value(it.key());
+            require(it->result==original.result && it->args==original.args && it->defaults==original.defaults &&
+                    it->english==original.english && it->variadic==original.variadic,
+                    lib.name+" 原版方法 "+Str::number(it.key())+" "+lib.commands.value(it.key()));
+        }
+    }
+}
+}
 void sqliteTests() {
+    sqliteInterfaceTests();
+    expectRun("SqliteDB",R"ecc(.局部变量 库, Sqlite数据库
+.局部变量 游标, Sqlite记录集
+.局部变量 列, Sqlite字段信息
+.局部变量 值, 整数型
+.局部变量 成功, 逻辑型
+.局部变量 空块, 字节集
+.局部变量 内容, 文本型
+调试输出 (库.打开 (, 真), 库.创建表 (“表”, 列), 库.取错误码 () ≠ 0)
+列.名称 ＝ “a” ＋ #引号 ＋ “b”
+列.类型 ＝ 99
+调试输出 (库.创建表 (“表”, 列), 库.表是否存在 (“表”))
+列.类型 ＝ 10
+调试输出 (库.创建表 (“表”, 列), 库.表是否存在 (“表”))
+调试输出 (库.执行SQL语句 (“INSERT INTO 表 VALUES ('无效整数')”))
+调试输出 (库.读字段值 (“表”, 列.名称, , 内容), 内容)
+值 ＝ 81
+调试输出 (库.读字段值 (“表”, 列.名称, , 值), 值, 库.取错误码 () ≠ 0)
+游标 ＝ 库.取记录集 (“SELECT 10 AS '2', 20 AS 二, '文字' AS 三, typeof(?), typeof(?), typeof(?), ?”)
+调试输出 (游标.绑定参数 (1, ), 游标.绑定参数 (2, “”), 游标.绑定参数 (3, 空块), 游标.绑定参数 (4, 到长整数 (4294967299)))
+调试输出 (游标.打开 (), 游标.到下一记录 (), 游标.读字段整数值 (“2”), 游标.读字段整数值 (2))
+调试输出 (游标.读字段文本值 (4), 游标.读字段文本值 (5), 游标.读字段文本值 (6), 游标.读字段长整数值 (7))
+调试输出 (游标.读字段值 (3, 值), 值, 游标.读字段整数值 (3, 成功), 成功, 游标.读字段整数值 (1, 成功), 成功)
+返回 (0))ecc",
+        "真 假 真\n假 假\n真 真\n真\n真 无效整数\n假 81 真\n真 真 真 真\n真 真 10 20\nnull text blob 4294967299\n假 81 0 假 10 真\n");
     expectRun("sqlite3",R"ecc(.局部变量 库, Sqlite数据库
 .局部变量 查询, Sqlite记录集
 .局部变量 表单, 文本型, , "0"

@@ -582,8 +582,14 @@ CompletionIndex Workbench::librarySymbols(const Str &file,const Str &library,con
     require(manifest.isAbsolute() && manifest.suffix().compare("eproj",Qt::CaseInsensitive)==0 &&
             manifest.isFile() && !manifest.isSymLink(),"无法读取支持库工程 "+entry);
     auto p=Project::read(entry);
-    require(isSupport(p) && !p.index.value("名称").toString().trimmed().compare(library,Qt::CaseInsensitive),
-            "支持库工程与命令来源不符 "+entry);
+    const auto name=p.index.value("名称").toString().trimmed();
+    bool sameProject=!name.compare(library,Qt::CaseInsensitive);
+    if(!sameProject) {
+        // Compatibility names may only point back to their registered project.
+        const auto port=nativeLibrary(library);
+        sameProject=!name.isEmpty() && port.sourceModule==name && port.sourceProject==entry;
+    }
+    require(isSupport(p) && sameProject,"支持库工程与命令来源不符 "+entry);
     auto member=QDir(p.root).relativeFilePath(file);
     require(p.editableSources().contains(member),"支持库 "+library+" 未登记此源码文件 "+file);
     if(text.isNull()) text=utf8(p.files.value(member));

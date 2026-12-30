@@ -40,7 +40,10 @@ void Generator::addLibrary(const Library &lib) {
     const Id libraryId=core?1:nextLibraryId++;
     require(libraryId<0x4000,"引用的支持库过多");
     const bool sourcePort=!port.sourceProject.isEmpty();
-    if(sourcePort && !sourceLibraries.contains(port.name)) sourceLibraries.append(port.name);
+    if(sourcePort) {
+        const auto &module=port.sourceModule.isEmpty()?port.name:port.sourceModule;
+        if(!sourceLibraries.contains(module)) sourceLibraries.append(module);
+    }
     for(const auto i:port.widgetTypes) {
         auto name=port.types.value(i-1);
         require(!name.isEmpty() && !widgetLibraries.contains(name),"支持库组件名重复 "+name);

@@ -779,6 +779,7 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                     d.library.unavailableCommands=port.unavailableCommands;
                     d.library.unavailableTypes=port.unavailableTypes;
                     d.library.sourceProject=port.sourceProject;
+                    d.library.sourceModule=port.sourceModule;
                     d.library.sourceCommands=port.sourceCommands;
                     d.library.sourceOwners=port.sourceOwners;
                     d.library.extensionCommands=port.extensionCommands;

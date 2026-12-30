@@ -55,6 +55,20 @@ QStringList readList(const Json &index,const Str &key) {
     }
     return result;
 }
+void supportIdentity(Library &lib,const Json &spec) {
+    lib.name=spec["名称"].toString().trimmed();
+    require(!lib.name.isEmpty() && lib.name.size()<=128 && safeName(lib.name)==lib.name &&
+            !lib.name.contains(QRegularExpression("[,，\\s]")),"支持库名称无效 "+lib.name);
+    lib.caption=spec["说明"].toString(lib.name);
+    lib.guid=spec["标识"].toString("ecc-"+Str::fromLatin1(lib.name.toCaseFolded().toUtf8().toHex()));
+    const auto version=spec["库版本"].toString("1.0").split('.');
+    bool major=false,minor=false;
+    lib.major=version.value(0).toInt(&major);
+    lib.minor=version.value(1).toInt(&minor);
+    require(version.size()==2 && major && minor && lib.major>=0 && lib.minor>=0,
+            "支持库版本应为 主版本.次版本");
+    lib.categories=QStringList{lib.caption};
+}
 }
 
 Library sourceInterface(const Project &p,const Str &entry) {
@@ -62,18 +76,7 @@ Library sourceInterface(const Project &p,const Str &entry) {
     require(p.paths("窗口").isEmpty(),"支持库工程不支持启动窗口");
     Library lib;
     lib.sourceProject=entry;
-    lib.name=p.index["名称"].toString().trimmed();
-    require(!lib.name.isEmpty() && lib.name.size()<=128 && safeName(lib.name)==lib.name &&
-            !lib.name.contains(QRegularExpression("[,，\\s]")),"支持库名称无效 "+lib.name);
-    lib.caption=p.index["说明"].toString(lib.name);
-    lib.guid=p.index["标识"].toString("ecc-"+Str::fromLatin1(lib.name.toCaseFolded().toUtf8().toHex()));
-    const auto version=p.index["库版本"].toString("1.0").split('.');
-    bool major=false,minor=false;
-    lib.major=version.value(0).toInt(&major);
-    lib.minor=version.value(1).toInt(&minor);
-    require(version.size()==2 && major && minor && lib.major>=0 && lib.minor>=0,
-            "支持库版本应为 主版本.次版本");
-    lib.categories<<lib.caption;
+    supportIdentity(lib,p.index);
     const auto ordinals=p.index["命令编号"].toObject();
     const auto aliases=p.index["英文名"].toObject();
     const auto defaults=p.index["默认值"].toObject();
@@ -357,7 +360,8 @@ Library sourceInterface(const Project &p,const Str &entry) {
                 int n=it.key().toInt(&valid);
                 auto label=it->toString();
                 if(!valid || n<0 || n>=method.params.size()-skip || it.key()!=Str::number(n) ||
-                   !it->isString() || (!hidden && label.isEmpty()) || label.contains(QRegularExpression("[,，\\s\\[\\]]")))
+                   !it->isString() || (!hidden && label.isEmpty()) ||
+                   (!label.isEmpty() && !QRegularExpression("^[^,，\\s\\[\\]]+(?:\\([^,，\\[\\]\\r\\n]+\\))?$").match(label).hasMatch()))
                     head.error("参数名或下标无效 "+it.key());
             }
             auto slotsFor=[&](const Json &rules,const Str &kind) {
@@ -471,7 +475,7 @@ Library sourceInterface(const Project &p,const Str &entry) {
         lib.commands[i]=name;
         // Some SDKs reserve names for hidden, non-callable members. Keep
         // their ordinals for old files without advertising them in the IDE.
-        require(!item.contains("隐藏") || (owner && item["隐藏"].isBool()),"隐藏标记仅用于成员命令 "+name);
+        require(!item.contains("隐藏") || item["隐藏"].isBool(),"隐藏标记必须为逻辑值 "+name);
         const bool hidden=item["隐藏"].toBool();
         lib.group[i]=hidden?0:owner?-1:1;
         lib.help[i]=reason;
@@ -496,6 +500,12 @@ Library sourceInterface(const Project &p,const Str &entry) {
         sig.result=item["返回"].toString();
         sig.english=item["英文名"].toString();
         sig.args=readList(item,"参数");
+        // Hidden SDK prototypes can have unnamed arguments. A leading
+        // space separates the empty name from the declared type.
+        if(hidden) {
+            auto args=item["参数"].toArray();
+            for(int n=0;n<args.size();++n) sig.args[n]=args.at(n).toString();
+        }
         sig.variadic=item["可变参数"].toBool();
         require(!item.contains("默认值") || item["默认值"].isObject(),"不可用命令的默认值应为参数映射 "+qualified);
         const auto defaults=item["默认值"].toObject();
@@ -630,9 +640,28 @@ void addBundledSupport(QVector<Library> &ports) {
         auto file=QDir(base+"/support").absoluteFilePath(relative);
         if(!QFileInfo::exists(file)) file=QDir(ECC_SUPPORT_ROOT).absoluteFilePath(relative);
         if(!QFileInfo::exists(file)) continue;
-        auto lib=loadSupport(file,MacroTarget::host());
+        const auto path=QFileInfo(file).canonicalFilePath();
+        const auto project=preprocess(Project::read(path),MacroTarget::host());
+        auto lib=sourceInterface(project,path);
         require(lib.name==name,"内置支持库名称不匹配 "+file);
-        ports.append(std::move(lib));
+        // Only bundled projects can register additional SDK identities.
+        // Keep their GUIDs and versions distinct for lossless legacy export,
+        // while sharing the one compiled object and read-only source tree.
+        auto add=[&](const Library &item) {
+            // Some unrelated original SDKs (MySQL and xplib) share a GUID.
+            for(const auto &existing:ports)
+                require(existing.name.compare(item.name,Qt::CaseInsensitive),"内置支持库名称重复 "+item.name);
+            ports.append(item);
+        };
+        add(lib);
+        const auto others=project.index.value("兼容支持库");
+        require(others.isUndefined() || others.isArray(),"兼容支持库必须是数组 "+file);
+        for(auto entry:others.toArray()) {
+            auto other=lib;
+            other.sourceModule=lib.name;
+            supportIdentity(other,entry.toObject());
+            add(other);
+        }
     }
 }
 } // namespace e

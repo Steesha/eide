@@ -1,4 +1,4 @@
-#include "../rt_record.hpp"
+#include "../rt_array.hpp"
 #include "variant.hpp"
 #include "sqlite_values.hpp"
 #include <utility>
@@ -14,8 +14,10 @@ QString quoted(QString name) {
 
 // A field name such as "2" is distinct from position 2. Positions in the
 // language start at one, whereas the runtime stores rows from zero.
-int indexOf(const QStringList &names,const void *slot,i32 type) {
-    auto value=readValue(slot,type);
+int indexOf(const QStringList &names,const ComponentValue *selector) {
+    if(!selector) return -1;
+    const auto &value=selector->value;
+    const auto type=selector->kind();
     if (type==ir::Text) {
         auto name=value.toString();
         if (name.isEmpty()) return -1;
@@ -23,7 +25,7 @@ int indexOf(const QStringList &names,const void *slot,i32 type) {
         if (exact>=0) return exact;
         for (int i=0;i<names.size();++i)
             if (!names.at(i).compare(name,Qt::CaseInsensitive)) return i;
-    } else if (type>=i32(ir::Byte) && type<=i32(ir::Real)) {
+    } else if (ir::numeric(type)) {
         auto index=value.toLongLong();
         if (index>=1 && index<=names.size() && value.toDouble()==double(index)) return int(index)-1;
     }
@@ -175,11 +177,11 @@ struct Cursor: NativeObject {
         position=int(qBound<i64>(0,target,i64(grid.rows.size())+1));
         return current();
     }
-    bool read(const void *selector,i32 type,void *out,i32 outType) {
+    bool read(const ComponentValue *selector,ComponentValue **out) {
         if (!sync() || !current()) return false;
-        int index=indexOf(grid.fields,selector,type);
+        int index=indexOf(grid.fields,selector);
         if (index<0) return conn->status(SQLITE_RANGE,"无效的字段名称或位置");
-        if (!writeValue(out,outType,grid.rows.at(position-1).at(index)))
+        if (!writeBoxedValue(out,grid.rows.at(position-1).at(index)))
             return conn->status(SQLITE_MISMATCH,"字段值类型转换失败");
         return conn->status(SQLITE_OK);
     }
@@ -389,28 +391,6 @@ struct Table: Cursor {
     }
 };
 
-bool addField(QStringList &definitions,Object *object) {
-    auto record=dynamic_cast<Record *>(object);
-    if (!record || record->fields.size()!=3) return false;
-    auto name=str(record->fields[0].object);
-    if (name.isEmpty()) return false;
-    auto definition=quoted(name);
-    auto length=i32(record->fields[2].value);
-    switch (i32(record->fields[1].value)) {
-    case -1: definition+=" INTEGER PRIMARY KEY AUTOINCREMENT";break;
-    case 0: break;
-    case 1: case 2: case 3: case 4: case 7: definition+=" INTEGER";break;
-    case 5: case 6: definition+=" NUMERIC";break;
-    case 8: definition+=" DATETIME";break;
-    case 10: definition+=length>0?" VARCHAR("+QString::number(length)+")":QString(" TEXT");break;
-    case 11: definition+=" BLOB";break;
-    case 12: definition+=" TEXT";break;
-    default: return false;
-    }
-    definitions<<definition;
-    return true;
-}
-
 bool transaction(Database *db,const char *op,Object *name) {
     auto sql=QString(op)+" TRANSACTION";
     auto token=str(name);
@@ -418,12 +398,6 @@ bool transaction(Database *db,const char *op,Object *name) {
     return db->conn->run(sql);
 }
 
-template<typename T> T fieldAs(Cursor *cursor,const void *selector,i32 type,quint8 *success,i32 target) {
-    T value{};
-    auto ok=cursor->read(selector,type,&value,target);
-    if (success) *success=ok;
-    return value;
-}
 } // namespace
 
 extern "C" {
@@ -478,29 +452,25 @@ Object *e_sqlite_contents(Database *db,Object *name,i32 header) {
 Object *e_sqlite_schema(Database *db,Object *name) {
     return text(schema(*db->conn,str(name)).value(1).toString());
 }
-i32 e_sqlite_db_read(Database *db,Object *name,const void *selector,i32 type,Object *condition,
-                     void *out,i32 outType) {
+i32 e_sqlite_db_read(Database *db,Object *name,const ComponentValue *selector,Object *condition,
+                     ComponentValue **out) {
     auto sql="SELECT * FROM "+quoted(str(name));
     auto filter=str(condition).trimmed();
     if (!filter.isEmpty()) sql+=" WHERE ("+filter+")";
     Grid result;
     auto &c=*db->conn;
     if (!c.run(sql+" LIMIT 1",{},&result) || result.rows.isEmpty()) return false;
-    int index=indexOf(result.fields,selector,type);
+    int index=indexOf(result.fields,selector);
     if (index<0) return c.status(SQLITE_RANGE,"无效的字段名称或位置");
-    if (!writeValue(out,outType,result.rows.first().at(index)))
+    if (!writeBoxedValue(out,result.rows.first().at(index)))
         return c.status(SQLITE_MISMATCH,"字段值类型转换失败");
     return true;
 }
-i32 e_sqlite_create(Database *db,Object *name,Object *fields,i32 array) {
-    QStringList definitions;
-    auto invalid=[&]{return db->conn->status(SQLITE_MISMATCH,"无效的字段信息");};
-    if (array) {
-        auto items=static_cast<Array *>(fields);
-        if (!items || items->data.empty()) return invalid();
-        for (auto &item:items->data) if (!addField(definitions,item.object)) return invalid();
-    } else if (!addField(definitions,fields)) return invalid();
-    return db->conn->run("CREATE TABLE "+quoted(str(name))+" ("+definitions.join(',')+")");
+Object *e_sqlite_quote(Object *name) {return text(quoted(str(name)));}
+i32 e_sqlite_create(Database *db,Object *name,Object *fields) {
+    auto columns=str(fields);
+    if(columns.isEmpty()) return db->conn->status(SQLITE_MISMATCH,"无效的字段信息");
+    return db->conn->run("CREATE TABLE "+quoted(str(name))+" ("+columns+")");
 }
 i32 e_sqlite_drop(Database *db,Object *name) {return db->conn->run("DROP TABLE "+quoted(str(name)));}
 i32 e_sqlite_clear(Database *db,Object *name) {return db->conn->run("DELETE FROM "+quoted(str(name)));}
@@ -508,9 +478,7 @@ i32 e_sqlite_vacuum(Database *db) {return db->conn->run("VACUUM");}
 
 i32 e_sqlite_table_open(Table *t,Object *name,Database *db) {return t->open(str(name),db);}
 i32 e_sqlite_table_close(Table *t) {t->close();return true;}
-i32 e_sqlite_first(Table *t) {return t->move(1);}
 i32 e_sqlite_last(Table *t) {return t->sync() && t->move(t->grid.rows.size());}
-i32 e_sqlite_previous(Table *t) {return t->move(i64(t->position)-1);}
 i32 e_sqlite_skip(Table *t,i32 delta) {return t->move(i64(t->position)+delta);}
 i32 e_sqlite_goto(Table *t,i32 position) {return t->move(position);}
 i32 e_sqlite_edit(Table *t) {
@@ -532,11 +500,11 @@ i32 e_sqlite_cancel(Table *t) {
 }
 i32 e_sqlite_refresh(Table *t) {return t->refresh();}
 i32 e_sqlite_locate(Table *t,Object *condition) {return t->locate(str(condition));}
-i32 e_sqlite_write(Table *t,const void *selector,i32 type,const void *slot,i32 valueType) {
+i32 e_sqlite_write(Table *t,const ComponentValue *selector,const ComponentValue *value) {
     if (!t->opened() || t->mode==Table::Idle) return false;
-    int index=indexOf(t->grid.fields,selector,type);
+    int index=indexOf(t->grid.fields,selector);
     if (index<0) return t->conn->status(SQLITE_RANGE,"无效的字段名称或位置");
-    t->changes[t->grid.fields.at(index)]=readValue(slot,valueType);
+    t->changes[t->grid.fields.at(index)]=value?value->value:QVariant{};
     return t->conn->status(SQLITE_OK);
 }
 Object *e_sqlite_name(Table *t) {return text(t->opened()?t->name:QString{});}
@@ -548,11 +516,11 @@ Object *e_sqlite_table_contents(Table *t,i32 header) {
 i32 e_sqlite_set_sql(Dataset *d,Object *sql,Database *db) {return d->setSql(str(sql),db);}
 i32 e_sqlite_parameter_count(Dataset *d) {return d->parameters.size();}
 Object *e_sqlite_parameters(Dataset *d) {return strings(d->parameters);}
-i32 e_sqlite_bind(Dataset *d,const void *selector,i32 type,const void *slot,i32 valueType) {
+i32 e_sqlite_bind(Dataset *d,const ComponentValue *selector,const ComponentValue *value) {
     if (!d->conn || !d->conn->ready()) return false;
-    int index=indexOf(d->parameters,selector,type);
+    int index=indexOf(d->parameters,selector);
     if (index<0) return d->conn->status(SQLITE_RANGE,"无效的 SQL 参数名称或位置");
-    d->values[index]=readValue(slot,valueType);
+    d->values[index]=value?value->value:QVariant{};
     return d->conn->status(SQLITE_OK);
 }
 i32 e_sqlite_dataset_open(Dataset *d) {return d->open();}
@@ -570,37 +538,7 @@ i32 e_sqlite_eof(Cursor *c) {return c->sync() && (c->grid.rows.isEmpty() || c->p
 i32 e_sqlite_count(Cursor *c) {return c->count();}
 i32 e_sqlite_field_count(Cursor *c) {return c->sync()?c->grid.fields.size():0;}
 Object *e_sqlite_fields(Cursor *c) {return c->sync()?strings(c->grid.fields):strings();}
-i32 e_sqlite_read(Cursor *c,const void *sel,i32 type,void *out,i32 outType) {
-    return c->read(sel,type,out,outType);
-}
-Object *e_sqlite_text(Cursor *c,const void *sel,i32 type,quint8 *ok) {
-    return fieldAs<Object *>(c,sel,type,ok,ir::Text);
-}
-Object *e_sqlite_binary(Cursor *c,const void *sel,i32 type,quint8 *ok) {
-    return fieldAs<Object *>(c,sel,type,ok,ir::Binary);
-}
-i32 e_sqlite_int(Cursor *c,const void *sel,i32 type,quint8 *ok) {
-    return fieldAs<i32>(c,sel,type,ok,ir::Int);
-}
-i64 e_sqlite_long(Cursor *c,const void *sel,i32 type,quint8 *ok) {
-    return fieldAs<i64>(c,sel,type,ok,ir::Long);
-}
-qint16 e_sqlite_short(Cursor *c,const void *sel,i32 type,quint8 *ok) {
-    return fieldAs<qint16>(c,sel,type,ok,ir::Short);
-}
-quint8 e_sqlite_byte(Cursor *c,const void *sel,i32 type,quint8 *ok) {
-    return fieldAs<quint8>(c,sel,type,ok,ir::Byte);
-}
-i32 e_sqlite_bool(Cursor *c,const void *sel,i32 type,quint8 *ok) {
-    return fieldAs<quint8>(c,sel,type,ok,ir::Bool);
-}
-float e_sqlite_float(Cursor *c,const void *sel,i32 type,quint8 *ok) {
-    return fieldAs<float>(c,sel,type,ok,ir::Float);
-}
-double e_sqlite_double(Cursor *c,const void *sel,i32 type,quint8 *ok) {
-    return fieldAs<double>(c,sel,type,ok,ir::Real);
-}
-double e_sqlite_date(Cursor *c,const void *sel,i32 type,quint8 *ok) {
-    return fieldAs<double>(c,sel,type,ok,ir::Date);
+i32 e_sqlite_read(Cursor *c,const ComponentValue *selector,ComponentValue **out) {
+    return c->read(selector,out);
 }
 } // extern "C"

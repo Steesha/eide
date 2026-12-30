@@ -89,6 +89,14 @@ void commandHelpTests() {
         if(!QFileInfo::exists(file)) return;
         auto lib=Library::fromFile(file);
         auto sdkHelp=lib.help.value(id);
+        if(!nativeLibrary(name).sourceProject.isEmpty()) {
+            // Resolve the real SDK and its source implementation as in the IDE.
+            auto app=Project::create("原版命令帮助",false);
+            Dependencies::addLibrary(app,QFileInfo(file).absoluteFilePath());
+            auto deps=Dependencies::inspect(app);
+            for(const auto &item:deps.items) if(item.library.name==name) lib=item.library;
+            require(!lib.sourceProject.isEmpty(),"未关联新版源码 "+name);
+        }
         auto text=libraryCommandHelp(lib,id,owner,&extra);
         require(!sdkHelp.isEmpty() && lib.help.value(id)==sdkHelp && text==sdkHelp+"\n"+extra &&
                 extra.startsWith("当前实现") && extra.contains(fragment) && text.count(extra)==1,

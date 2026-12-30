@@ -1,0 +1,550 @@
+{
+  "格式": "易工程",
+  "版本": 1,
+  "类型": "支持库",
+  "名称": "sqlite3",
+  "说明": "Sqlite3数据库支持库",
+  "标识": "{E5D631FE-E3C9-4eb3-A687-C89598FE6691}",
+  "库版本": "2.1",
+  "源码": [
+    "数据库.ecc",
+    "表.ecc",
+    "记录集.ecc"
+  ],
+  "对象类型": {
+    "Sqlite数据库": {
+      "编号": 1,
+      "平台类型": "平台Sqlite数据库"
+    },
+    "Sqlite表": {
+      "编号": 2,
+      "平台类型": "平台Sqlite表"
+    },
+    "Sqlite记录集": {
+      "编号": 3,
+      "平台类型": "平台Sqlite记录集"
+    }
+  },
+  "类型英文名": {
+    "Sqlite数据库": "SqliteDB",
+    "Sqlite表": "SqliteTable",
+    "Sqlite记录集": "SqliteDataset",
+    "Sqlite字段信息": "SqliteFieldInfo"
+  },
+  "成员命令": {
+    "Sqlite数据库_是否已打开": "Sqlite数据库.是否已打开",
+    "Sqlite数据库_打开": "Sqlite数据库.打开",
+    "Sqlite数据库_关闭": "Sqlite数据库.关闭",
+    "Sqlite数据库_执行SQL语句": "Sqlite数据库.执行SQL语句",
+    "Sqlite数据库_取记录集": "Sqlite数据库.取记录集",
+    "Sqlite数据库_置最大等待时间": "Sqlite数据库.置最大等待时间",
+    "Sqlite数据库_取错误码": "Sqlite数据库.取错误码",
+    "Sqlite数据库_取错误文本": "Sqlite数据库.取错误文本",
+    "Sqlite数据库_取最新插入ID": "Sqlite数据库.取最新插入ID",
+    "Sqlite数据库_开始事务": "Sqlite数据库.开始事务",
+    "Sqlite数据库_提交事务": "Sqlite数据库.提交事务",
+    "Sqlite数据库_回滚事务": "Sqlite数据库.回滚事务",
+    "Sqlite数据库_结束事务": "Sqlite数据库.结束事务",
+    "Sqlite数据库_表是否存在": "Sqlite数据库.表是否存在",
+    "Sqlite数据库_取所有表": "Sqlite数据库.取所有表",
+    "Sqlite数据库_取表内容": "Sqlite数据库.取表内容",
+    "Sqlite数据库_取表定义": "Sqlite数据库.取表定义",
+    "Sqlite数据库_读字段值": "Sqlite数据库.读字段值",
+    "Sqlite数据库_创建表": "Sqlite数据库.创建表",
+    "Sqlite数据库_删除表": "Sqlite数据库.删除表",
+    "Sqlite数据库_清空表": "Sqlite数据库.清空表",
+    "Sqlite数据库_收缩数据库": "Sqlite数据库.收缩数据库",
+    "Sqlite表_是否已打开": "Sqlite表.是否已打开",
+    "Sqlite表_打开": "Sqlite表.打开",
+    "Sqlite表_关闭": "Sqlite表.关闭",
+    "Sqlite表_到首记录": "Sqlite表.到首记录",
+    "Sqlite表_到尾记录": "Sqlite表.到尾记录",
+    "Sqlite表_到下一记录": "Sqlite表.到下一记录",
+    "Sqlite表_到上一记录": "Sqlite表.到上一记录",
+    "Sqlite表_跳过": "Sqlite表.跳过",
+    "Sqlite表_跳到": "Sqlite表.跳到",
+    "Sqlite表_首记录前": "Sqlite表.首记录前",
+    "Sqlite表_尾记录后": "Sqlite表.尾记录后",
+    "Sqlite表_编辑": "Sqlite表.编辑",
+    "Sqlite表_插入": "Sqlite表.插入",
+    "Sqlite表_删除": "Sqlite表.删除",
+    "Sqlite表_提交": "Sqlite表.提交",
+    "Sqlite表_取消": "Sqlite表.取消",
+    "Sqlite表_刷新": "Sqlite表.刷新",
+    "Sqlite表_查找": "Sqlite表.查找",
+    "Sqlite表_读字段值": "Sqlite表.读字段值",
+    "Sqlite表_写字段值": "Sqlite表.写字段值",
+    "Sqlite表_读字段文本值": "Sqlite表.读字段文本值",
+    "Sqlite表_读字段整数值": "Sqlite表.读字段整数值",
+    "Sqlite表_读字段小数值": "Sqlite表.读字段小数值",
+    "Sqlite表_读字段双精度小数值": "Sqlite表.读字段双精度小数值",
+    "Sqlite表_读字段字节集值": "Sqlite表.读字段字节集值",
+    "Sqlite表_读字段逻辑值": "Sqlite表.读字段逻辑值",
+    "Sqlite表_读字段日期时间值": "Sqlite表.读字段日期时间值",
+    "Sqlite表_读字段长整数值": "Sqlite表.读字段长整数值",
+    "Sqlite表_读字段短整数值": "Sqlite表.读字段短整数值",
+    "Sqlite表_读字段字节值": "Sqlite表.读字段字节值",
+    "Sqlite表_取表名": "Sqlite表.取表名",
+    "Sqlite表_取记录号": "Sqlite表.取记录号",
+    "Sqlite表_取记录个数": "Sqlite表.取记录个数",
+    "Sqlite表_取所有记录": "Sqlite表.取所有记录",
+    "Sqlite表_取字段个数": "Sqlite表.取字段个数",
+    "Sqlite表_取所有字段": "Sqlite表.取所有字段",
+    "Sqlite记录集_置SQL语句": "Sqlite记录集.置SQL语句",
+    "Sqlite记录集_取参数个数": "Sqlite记录集.取参数个数",
+    "Sqlite记录集_取所有参数": "Sqlite记录集.取所有参数",
+    "Sqlite记录集_绑定参数": "Sqlite记录集.绑定参数",
+    "Sqlite记录集_是否已打开": "Sqlite记录集.是否已打开",
+    "Sqlite记录集_打开": "Sqlite记录集.打开",
+    "Sqlite记录集_关闭": "Sqlite记录集.关闭",
+    "Sqlite记录集_读字段值": "Sqlite记录集.读字段值",
+    "Sqlite记录集_到下一记录": "Sqlite记录集.到下一记录",
+    "Sqlite记录集_首记录前": "Sqlite记录集.首记录前",
+    "Sqlite记录集_尾记录后": "Sqlite记录集.尾记录后",
+    "Sqlite记录集_取记录个数": "Sqlite记录集.取记录个数",
+    "Sqlite记录集_取所有记录": "Sqlite记录集.取所有记录",
+    "Sqlite记录集_取字段个数": "Sqlite记录集.取字段个数",
+    "Sqlite记录集_取所有字段": "Sqlite记录集.取所有字段",
+    "Sqlite记录集_读字段文本值": "Sqlite记录集.读字段文本值",
+    "Sqlite记录集_读字段整数值": "Sqlite记录集.读字段整数值",
+    "Sqlite记录集_读字段小数值": "Sqlite记录集.读字段小数值",
+    "Sqlite记录集_读字段双精度小数值": "Sqlite记录集.读字段双精度小数值",
+    "Sqlite记录集_读字段字节集值": "Sqlite记录集.读字段字节集值",
+    "Sqlite记录集_读字段逻辑值": "Sqlite记录集.读字段逻辑值",
+    "Sqlite记录集_读字段日期时间值": "Sqlite记录集.读字段日期时间值",
+    "Sqlite记录集_读字段长整数值": "Sqlite记录集.读字段长整数值",
+    "Sqlite记录集_读字段短整数值": "Sqlite记录集.读字段短整数值",
+    "Sqlite记录集_读字段字节值": "Sqlite记录集.读字段字节值"
+  },
+  "隐藏成员命令": [
+    "Sqlite数据库_结束事务"
+  ],
+  "命令编号": {
+    "Sqlite数据库_是否已打开": 29,
+    "Sqlite数据库_打开": 30,
+    "Sqlite数据库_关闭": 31,
+    "Sqlite数据库_执行SQL语句": 32,
+    "Sqlite数据库_取记录集": 33,
+    "Sqlite数据库_置最大等待时间": 36,
+    "Sqlite数据库_取错误码": 37,
+    "Sqlite数据库_取错误文本": 38,
+    "Sqlite数据库_取最新插入ID": 39,
+    "Sqlite数据库_开始事务": 44,
+    "Sqlite数据库_提交事务": 45,
+    "Sqlite数据库_回滚事务": 46,
+    "Sqlite数据库_结束事务": 47,
+    "Sqlite数据库_表是否存在": 50,
+    "Sqlite数据库_取所有表": 51,
+    "Sqlite数据库_取表内容": 52,
+    "Sqlite数据库_取表定义": 53,
+    "Sqlite数据库_读字段值": 54,
+    "Sqlite数据库_创建表": 61,
+    "Sqlite数据库_删除表": 63,
+    "Sqlite数据库_清空表": 64,
+    "Sqlite数据库_收缩数据库": 80,
+    "Sqlite表_是否已打开": 104,
+    "Sqlite表_打开": 105,
+    "Sqlite表_关闭": 106,
+    "Sqlite表_到首记录": 107,
+    "Sqlite表_到尾记录": 108,
+    "Sqlite表_到下一记录": 109,
+    "Sqlite表_到上一记录": 110,
+    "Sqlite表_跳过": 111,
+    "Sqlite表_跳到": 112,
+    "Sqlite表_首记录前": 113,
+    "Sqlite表_尾记录后": 114,
+    "Sqlite表_编辑": 120,
+    "Sqlite表_插入": 121,
+    "Sqlite表_删除": 122,
+    "Sqlite表_提交": 123,
+    "Sqlite表_取消": 124,
+    "Sqlite表_刷新": 125,
+    "Sqlite表_查找": 126,
+    "Sqlite表_读字段值": 135,
+    "Sqlite表_写字段值": 136,
+    "Sqlite表_读字段文本值": 137,
+    "Sqlite表_读字段整数值": 138,
+    "Sqlite表_读字段小数值": 139,
+    "Sqlite表_读字段双精度小数值": 140,
+    "Sqlite表_读字段字节集值": 141,
+    "Sqlite表_读字段逻辑值": 142,
+    "Sqlite表_读字段日期时间值": 143,
+    "Sqlite表_读字段长整数值": 144,
+    "Sqlite表_读字段短整数值": 145,
+    "Sqlite表_读字段字节值": 146,
+    "Sqlite表_取表名": 148,
+    "Sqlite表_取记录号": 149,
+    "Sqlite表_取记录个数": 150,
+    "Sqlite表_取所有记录": 151,
+    "Sqlite表_取字段个数": 152,
+    "Sqlite表_取所有字段": 153,
+    "Sqlite记录集_置SQL语句": 184,
+    "Sqlite记录集_取参数个数": 185,
+    "Sqlite记录集_取所有参数": 186,
+    "Sqlite记录集_绑定参数": 187,
+    "Sqlite记录集_是否已打开": 189,
+    "Sqlite记录集_打开": 190,
+    "Sqlite记录集_关闭": 191,
+    "Sqlite记录集_读字段值": 192,
+    "Sqlite记录集_到下一记录": 198,
+    "Sqlite记录集_首记录前": 200,
+    "Sqlite记录集_尾记录后": 201,
+    "Sqlite记录集_取记录个数": 208,
+    "Sqlite记录集_取所有记录": 209,
+    "Sqlite记录集_取字段个数": 210,
+    "Sqlite记录集_取所有字段": 211,
+    "Sqlite记录集_读字段文本值": 215,
+    "Sqlite记录集_读字段整数值": 216,
+    "Sqlite记录集_读字段小数值": 217,
+    "Sqlite记录集_读字段双精度小数值": 218,
+    "Sqlite记录集_读字段字节集值": 219,
+    "Sqlite记录集_读字段逻辑值": 220,
+    "Sqlite记录集_读字段日期时间值": 221,
+    "Sqlite记录集_读字段长整数值": 222,
+    "Sqlite记录集_读字段短整数值": 223,
+    "Sqlite记录集_读字段字节值": 224
+  },
+  "英文名": {
+    "Sqlite数据库_是否已打开": "IsOpen",
+    "Sqlite数据库_打开": "Open",
+    "Sqlite数据库_关闭": "Close",
+    "Sqlite数据库_执行SQL语句": "ExecuteSQL",
+    "Sqlite数据库_取记录集": "GetDataset",
+    "Sqlite数据库_置最大等待时间": "SetBusyTimeout",
+    "Sqlite数据库_取错误码": "GetLastErrorCode",
+    "Sqlite数据库_取错误文本": "GetLastErrorText",
+    "Sqlite数据库_取最新插入ID": "GetLastInsertRowId",
+    "Sqlite数据库_开始事务": "BeginTransaction",
+    "Sqlite数据库_提交事务": "CommitTransaction",
+    "Sqlite数据库_回滚事务": "RollbackTransaction",
+    "Sqlite数据库_结束事务": "EndTransaction",
+    "Sqlite数据库_表是否存在": "IsTableExist",
+    "Sqlite数据库_取所有表": "GetTables",
+    "Sqlite数据库_取表内容": "GetTableContent",
+    "Sqlite数据库_取表定义": "GetTableSql",
+    "Sqlite数据库_读字段值": "GetFieldValue",
+    "Sqlite数据库_创建表": "CreateTable",
+    "Sqlite数据库_删除表": "DropTable",
+    "Sqlite数据库_清空表": "ClearTable",
+    "Sqlite数据库_收缩数据库": "ShrinkDB",
+    "Sqlite表_是否已打开": "IsOpen",
+    "Sqlite表_打开": "Open",
+    "Sqlite表_关闭": "Close",
+    "Sqlite表_到首记录": "First",
+    "Sqlite表_到尾记录": "Last",
+    "Sqlite表_到下一记录": "Next",
+    "Sqlite表_到上一记录": "Prior",
+    "Sqlite表_跳过": "Skip",
+    "Sqlite表_跳到": "Goto",
+    "Sqlite表_首记录前": "Bof",
+    "Sqlite表_尾记录后": "eof",
+    "Sqlite表_编辑": "Edit",
+    "Sqlite表_插入": "Insert",
+    "Sqlite表_删除": "Delete",
+    "Sqlite表_提交": "Post",
+    "Sqlite表_取消": "Cancel",
+    "Sqlite表_刷新": "Refresh",
+    "Sqlite表_查找": "Locate",
+    "Sqlite表_读字段值": "GetFieldValue",
+    "Sqlite表_写字段值": "SetFieldValue",
+    "Sqlite表_读字段文本值": "GetFieldTextValue",
+    "Sqlite表_读字段整数值": "GetFieldIntValue",
+    "Sqlite表_读字段小数值": "GetFieldFloatValue",
+    "Sqlite表_读字段双精度小数值": "GetFieldDoubleValue",
+    "Sqlite表_读字段字节集值": "GetFieldBinValue",
+    "Sqlite表_读字段逻辑值": "GetFieldBoolValue",
+    "Sqlite表_读字段日期时间值": "GetFieldDatetimeValue",
+    "Sqlite表_读字段长整数值": "GetFieldInt64Value",
+    "Sqlite表_读字段短整数值": "GetFieldShortValue",
+    "Sqlite表_读字段字节值": "GetFieldByteValue",
+    "Sqlite表_取表名": "GetTableName",
+    "Sqlite表_取记录号": "GetRecordNO",
+    "Sqlite表_取记录个数": "GetRecordCount",
+    "Sqlite表_取所有记录": "GetContent",
+    "Sqlite表_取字段个数": "GetFieldCount",
+    "Sqlite表_取所有字段": "GetFields",
+    "Sqlite记录集_置SQL语句": "SetSQL",
+    "Sqlite记录集_取参数个数": "GetParameterCount",
+    "Sqlite记录集_取所有参数": "GetParameters",
+    "Sqlite记录集_绑定参数": "BindParameter",
+    "Sqlite记录集_是否已打开": "IsOpen",
+    "Sqlite记录集_打开": "Open",
+    "Sqlite记录集_关闭": "Close",
+    "Sqlite记录集_读字段值": "GetFieldValue",
+    "Sqlite记录集_到下一记录": "Next",
+    "Sqlite记录集_首记录前": "Bof",
+    "Sqlite记录集_尾记录后": "Eof",
+    "Sqlite记录集_取记录个数": "GetRecordCount",
+    "Sqlite记录集_取所有记录": "GetContent",
+    "Sqlite记录集_取字段个数": "GetFieldCount",
+    "Sqlite记录集_取所有字段": "GetFields",
+    "Sqlite记录集_读字段文本值": "GetFieldTextValue",
+    "Sqlite记录集_读字段整数值": "GetFieldIntValue",
+    "Sqlite记录集_读字段小数值": "GetFieldFloatValue",
+    "Sqlite记录集_读字段双精度小数值": "GetFieldDoubleValue",
+    "Sqlite记录集_读字段字节集值": "GetFieldBinValue",
+    "Sqlite记录集_读字段逻辑值": "GetFieldBoolValue",
+    "Sqlite记录集_读字段日期时间值": "GetFieldDatetimeValue",
+    "Sqlite记录集_读字段长整数值": "GetFieldInt64Value",
+    "Sqlite记录集_读字段短整数值": "GetFieldShortValue",
+    "Sqlite记录集_读字段字节值": "GetFieldByteValue"
+  },
+  "默认值": {
+    "Sqlite数据库_取所有表": {
+      "0": true,
+      "1": false,
+      "2": false
+    },
+    "Sqlite数据库_取表内容": {
+      "1": false
+    },
+    "Sqlite表_取所有记录": {
+      "0": false
+    },
+    "Sqlite记录集_取所有记录": {
+      "0": false
+    }
+  },
+  "参数名": {
+    "Sqlite数据库_置最大等待时间": {
+      "0": "最大等待时间(单位: 秒)"
+    },
+    "Sqlite表_打开": {
+      "1": "Sqlite数据库"
+    },
+    "Sqlite记录集_置SQL语句": {
+      "1": "Sqlite数据库"
+    }
+  },
+  "不可用命令": [
+    {
+      "编号": 0,
+      "名称": "全局命令一",
+      "隐藏": true,
+      "说明": "原版保留的全局命令。",
+      "参数": [
+        "参数一 文本型"
+      ],
+      "返回": "逻辑型"
+    },
+    {
+      "编号": 20,
+      "名称": "构造函数",
+      "所属类型": 1,
+      "隐藏": true,
+      "说明": "运行库自动构造实例。",
+      "英文名": "Constructor"
+    },
+    {
+      "编号": 21,
+      "名称": "复制构造函数",
+      "所属类型": 1,
+      "隐藏": true,
+      "说明": "赋值时由运行库复制。",
+      "英文名": "CopyConstructor"
+    },
+    {
+      "编号": 22,
+      "名称": "析构函数",
+      "所属类型": 1,
+      "隐藏": true,
+      "说明": "运行库自动释放实例。",
+      "英文名": "Destructor"
+    },
+    {
+      "编号": 40,
+      "名称": "创建SQL函数todo",
+      "所属类型": 1,
+      "隐藏": true,
+      "说明": "原版保留的 SQL 函数注册接口。",
+      "参数": [
+        " 整数型"
+      ],
+      "英文名": "CreateSqlFunction",
+      "返回": "逻辑型"
+    },
+    {
+      "编号": 62,
+      "名称": "修改表(暂时不提供本函数)",
+      "所属类型": 1,
+      "隐藏": true,
+      "说明": "原版未开放此方法。",
+      "参数": [
+        " 整数型"
+      ],
+      "返回": "逻辑型"
+    },
+    {
+      "编号": 100,
+      "名称": "构造函数",
+      "所属类型": 2,
+      "隐藏": true,
+      "说明": "运行库自动构造实例。",
+      "英文名": "Constructor"
+    },
+    {
+      "编号": 101,
+      "名称": "复制构造函数",
+      "所属类型": 2,
+      "隐藏": true,
+      "说明": "赋值时由运行库复制。",
+      "英文名": "CopyConstructor"
+    },
+    {
+      "编号": 102,
+      "名称": "析构函数",
+      "所属类型": 2,
+      "隐藏": true,
+      "说明": "运行库自动释放实例。",
+      "英文名": "Destructor"
+    },
+    {
+      "编号": 180,
+      "名称": "构造函数",
+      "所属类型": 3,
+      "隐藏": true,
+      "说明": "运行库自动构造实例。",
+      "英文名": "Constructor"
+    },
+    {
+      "编号": 181,
+      "名称": "复制构造函数",
+      "所属类型": 3,
+      "隐藏": true,
+      "说明": "赋值时由运行库复制。",
+      "英文名": "CopyConstructor"
+    },
+    {
+      "编号": 182,
+      "名称": "析构函数",
+      "所属类型": 3,
+      "隐藏": true,
+      "说明": "运行库自动释放实例。",
+      "英文名": "Destructor"
+    }
+  ],
+  "兼容支持库": [
+    {
+      "名称": "SqliteDB",
+      "说明": "Sqlite数据库支持库",
+      "标识": "{295DD8F2-3584-4780-818D-9569AC5BC9D8}",
+      "库版本": "2.0"
+    }
+  ],
+  "类型编号": {
+    "Sqlite字段信息": 10
+  },
+  "成员英文名": {
+    "Sqlite字段信息": {
+      "名称": "Name",
+      "最大文本长度": "MaxTextLength",
+      "类型": "Datatype"
+    }
+  },
+  "保留命令区间": [
+    {
+      "起始编号": 1,
+      "数量": 19
+    },
+    {
+      "起始编号": 23,
+      "数量": 6,
+      "所属类型": 1
+    },
+    {
+      "起始编号": 34,
+      "数量": 2,
+      "所属类型": 1
+    },
+    {
+      "起始编号": 41,
+      "数量": 3,
+      "所属类型": 1
+    },
+    {
+      "起始编号": 48,
+      "数量": 2,
+      "所属类型": 1
+    },
+    {
+      "起始编号": 55,
+      "数量": 6,
+      "所属类型": 1
+    },
+    {
+      "起始编号": 65,
+      "数量": 15,
+      "所属类型": 1
+    },
+    {
+      "起始编号": 81,
+      "数量": 19,
+      "所属类型": 1
+    },
+    {
+      "起始编号": 103,
+      "数量": 1,
+      "所属类型": 2
+    },
+    {
+      "起始编号": 115,
+      "数量": 5,
+      "所属类型": 2
+    },
+    {
+      "起始编号": 127,
+      "数量": 8,
+      "所属类型": 2
+    },
+    {
+      "起始编号": 147,
+      "数量": 1,
+      "所属类型": 2
+    },
+    {
+      "起始编号": 154,
+      "数量": 26,
+      "所属类型": 2
+    },
+    {
+      "起始编号": 183,
+      "数量": 1,
+      "所属类型": 3
+    },
+    {
+      "起始编号": 188,
+      "数量": 1,
+      "所属类型": 3
+    },
+    {
+      "起始编号": 193,
+      "数量": 5,
+      "所属类型": 3
+    },
+    {
+      "起始编号": 199,
+      "数量": 1,
+      "所属类型": 3
+    },
+    {
+      "起始编号": 202,
+      "数量": 6,
+      "所属类型": 3
+    },
+    {
+      "起始编号": 212,
+      "数量": 3,
+      "所属类型": 3
+    },
+    {
+      "起始编号": 225,
+      "数量": 5,
+      "所属类型": 3
+    }
+  ],
+  "值或数组": {
+    "Sqlite数据库_创建表": [
+      1
+    ]
+  }
+}

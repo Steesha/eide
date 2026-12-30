@@ -132,6 +132,7 @@ struct Library {
     // Set only by the .ecc support library loader. Imported FNEs and editing
     // snapshots cannot supply native entry points or link options.
     Str sourceProject;
+    Str sourceModule; // Compatibility names share initialization and exported symbols.
     QMap<Str,int> sourceCommands; // Internal .ecc procedure -> public ordinal.
     QMap<int,int> sourceOwners;  // Public method ordinal -> one-based receiver type.
     QSet<Str> extensionCommands;

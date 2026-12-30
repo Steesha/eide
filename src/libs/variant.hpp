@@ -130,4 +130,24 @@ inline bool writeValue(void *slot,i32 type,const QVariant &value) {
     default: return false;
     }
 }
+// A 通用型 参考 argument may borrow a caller's typed variable. Validate
+// conversion before replacing the value, so a failed read leaves it intact.
+inline bool writeBoxedValue(ComponentValue **out,const QVariant &value) {
+    if(!out) return false;
+    const auto kind=*out?(*out)->kind():ir::Void;
+    ComponentValue *next;
+    if(kind==ir::Void) next=new ComponentValue(value);
+    else if(kind==ir::Text) next=new ComponentValue(valueString(value));
+    else if(kind==ir::Binary)
+        next=new ComponentValue(value.type()==QVariant::ByteArray?value.toByteArray():ansi(valueString(value)));
+    else {
+        i64 slot=0;
+        if(!writeValue(&slot,kind,value)) return false;
+        next=new ComponentValue(typedValue(&slot,kind));
+        if(kind==ir::Date) next->originalDate=loadValue<double>(&slot);
+    }
+    release(*out);
+    *out=next;
+    return true;
+}
 } // namespace e::rt

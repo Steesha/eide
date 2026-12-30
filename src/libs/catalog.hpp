@@ -71,7 +71,7 @@ struct Catalog : Library {
     }
 };
 void addXmlPlatform(Catalog &c);
-Library sqliteLibrary(bool modern);
+void addSqlitePlatform(Catalog &c);
 void addStructuresPlatform(Catalog &c);
 void addCalculationPlatform(Catalog &c);
 void addCommobjPlatform(Catalog &c);
