@@ -1,6 +1,8 @@
 #include "workbench.hpp"
+#include "platform/display.hpp"
 #include <cstdio>
 int main(int argc,char **argv) {
+    e::configureDisplay();
     e::ide::Application app(argc,argv);
     app.setApplicationName("易语言");
     e::ide::classicStyle(app);

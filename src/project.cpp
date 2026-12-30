@@ -269,6 +269,16 @@ Str libraryPath(const Str &input) {
                 if (QFileInfo::exists(d.filePath(Str(sub)+"/krnln.fne"))) return d.absoluteFilePath(sub);
         } while (d.cdUp());
     }
+#ifdef Q_OS_WIN
+    // An Explorer-launched installation has no checkout in its parent
+    // directories. Read the original SDK in place if it is installed.
+    for(auto key:{"ProgramFiles(x86)","ProgramFiles"}) {
+        auto root=qEnvironmentVariable(key);
+        if(root.isEmpty()) continue;
+        QDir lib(QDir(root).filePath("e/lib"));
+        if(lib.exists("krnln.fne")) return lib.absolutePath();
+    }
+#endif
     return {};
 }
 Project open(const Str &path, Stats *stats) {

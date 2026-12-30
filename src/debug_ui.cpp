@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "program_environment.hpp"
 
 namespace e::ide {
 namespace {
@@ -194,7 +195,7 @@ void Workbench::listenForDebugger() {
         connect(debugSocket,&QLocalSocket::readyRead,this,&Workbench::onDebugMessage);
         onDebugMessage();
     });
-    auto env=QProcessEnvironment::systemEnvironment();
+    auto env=programEnvironment();
     env.insert("ECC_DEBUG_PIPE",name);
     env.insert("ECC_RUN_DIRECTORY",process.workingDirectory());
     process.setProcessEnvironment(env);

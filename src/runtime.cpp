@@ -1,6 +1,7 @@
 // Runtime calls have a stable C ABI. No Qt types are exposed in generated IR.
 #include <QtWidgets>
 #include "hierarchy.hpp"
+#include "platform/display.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -315,6 +316,7 @@ i32 e_platform_version(i32 detail) {
 #endif
 }
 void e_start(i32 argc,char **argv) {
+    e::configureDisplay();
 #ifdef Q_OS_WIN
     _setmode(_fileno(stdout),_O_BINARY);
 #endif

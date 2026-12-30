@@ -355,6 +355,9 @@ target_link_libraries(eclassic PUBLIC eproject Qt5::Widgets Qt5::Network PRIVATE
 add_executable(eide src/ide.cpp)
 target_link_libraries(eide PRIVATE eclassic)
 add_dependencies(eide ecc)
+if(WIN32)
+  include(cmake/WindowsIDE.cmake)
+endif()
 if(APPLE)
   add_executable(eide_app MACOSX_BUNDLE src/ide.cpp)
   target_link_libraries(eide_app PRIVATE eclassic)
@@ -442,6 +445,13 @@ if(BUILD_TESTING)
   add_test(NAME cmake_ide COMMAND e_ui_tests --cmake "${CMAKE_GENERATOR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
   set_tests_properties(cmake_ide PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240)
   set_tests_properties(ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+  if(WIN32 AND MSVC AND TARGET Qt5::QOffscreenIntegrationPlugin)
+    add_test(NAME windows_install COMMAND "${CMAKE_COMMAND}"
+        "-DBUILD=${CMAKE_BINARY_DIR}" "-DCONFIG=$<CONFIG>"
+        "-DUI_TEST=$<TARGET_FILE:e_ui_tests>" "-DQT_TEST=$<TARGET_FILE:Qt5::Test>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_install.cmake")
+    set_tests_properties(windows_install PROPERTIES TIMEOUT 150)
+  endif()
   if(EXISTS "${CMAKE_SOURCE_DIR}/installed/e")
     add_test(NAME original_files COMMAND ecc verify installed/e --disk WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
     set_tests_properties(original_files PROPERTIES TIMEOUT 240)

@@ -22,6 +22,16 @@ build/ecc run examples/循环求和/循环求和.eproj
 
 直接运行 `build/eide` 会进入空白工作区。可以拖入一个 `.eproj`、`.e`、`.ec`、`.ecc` 文件，或直接包含一个 `.eproj` 的文件夹。通过“程序 → 关闭项目”或 Ctrl+Shift+W 回到空白工作区。切换或关闭项目时会询问是否保存修改。
 
+Windows x64 使用 MSVC 和 Windows SDK 构建后，可在 PowerShell 中运行以下命令安装到当前用户目录。
+
+```powershell
+$kit = Join-Path $env:LOCALAPPDATA 'Programs\EasyLanguageIDE'
+cmake --install build --config Release --prefix $kit
+Start-Process (Join-Path $kit 'eide.exe')
+```
+
+安装目录包含编译器、运行库、Qt 动态库和插件、链接库、CMake 配置和支持库源码。双击 `eide.exe` 即可启动。IDE 和生成的窗口程序跟随 Windows 显示缩放，窗体文件仍使用原来的坐标。F5 和 `ecc run` 会为子进程设置 Qt 搜索路径。单独分发生成的程序时仍需部署 Qt 动态库和插件。本机编译使用构建时的 MSVC 和 Windows SDK，更新工具链路径后需重新配置并安装。已安装原版易语言时会自动查找 Program Files 下的 `e\lib`，也可设置 `ECC_LIB`。
+
 macOS 也可打开 `build/易语言.app`。在 Finder 的“打开方式”中选取该应用即可直接打开 `.e`、`.ec`、`.ecc` 或 `.eproj`。再次打开当前文件会保留未保存的内容。开发构建使用本机的 Qt、LLVM 和 C++ 链接器。拷贝工具链时请一起保留与 `ecc` 配套的运行库、工程静态库、`EasyLanguageConfig.cmake` 和 `support/`。支持库源码和原生实现都从这里读取。IDE 可切换表格式编辑和源码编辑，双击设计器中的控件进入事件子程序，F5 构建并运行当前编辑内容。
 
 ## 从 CMake 构建易工程

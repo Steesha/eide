@@ -717,6 +717,11 @@ Toolchain toolchain(bool debug) {
 #endif
     kit.libraries<<Str(ECC_QT_WIDGETS)<<Str(ECC_QT_GUI)<<Str(ECC_QT_CORE);
 #ifdef Q_OS_WIN
+    const QDir installed(QCoreApplication::applicationDirPath()+"/lib");
+    for(auto &path:kit.libraries) {
+        const auto name=QFileInfo(path).fileName();
+        if(name.startsWith("Qt5") && installed.exists(name)) path=installed.filePath(name);
+    }
     kit.libraries<<"user32.lib"<<"shell32.lib"<<"ole32.lib"<<"uuid.lib"<<"advapi32.lib"<<"sapi.lib"<<"mpr.lib"<<"winmm.lib"<<"setupapi.lib"<<"xinput9_1_0.lib";
 #else
     QDir folder=QFileInfo(ECC_QT_CORE).absoluteDir();
@@ -747,6 +752,11 @@ void build(const Project &project,const Str &output,bool debug) {
     args<<kit.libraries;
 #ifdef Q_OS_WIN
     args<<"/Fe:"+dest;
+#ifdef ECC_MSVC_LIB_DIRS
+    args<<"/link";
+    for(const auto &path:Str(ECC_MSVC_LIB_DIRS).split('|',Qt::SkipEmptyParts))
+        args<<"/LIBPATH:"+QDir::toNativeSeparators(path);
+#endif
 #else
     args<<"-Wl,-rpath,"+kit.rpath<<"-o"<<dest;
 #endif

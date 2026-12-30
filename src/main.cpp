@@ -1,4 +1,5 @@
 #include "project.hpp"
+#include "program_environment.hpp"
 #include "compiler.hpp"
 #include "support.hpp"
 #include "libs/catalog.hpp"
@@ -485,7 +486,7 @@ int run(const QStringList &args) {
         QProcess process;
         process.setProcessChannelMode(QProcess::ForwardedChannels);
         process.setInputChannelMode(QProcess::ForwardedInputChannel);
-        auto env=QProcessEnvironment::systemEnvironment();
+        auto env=programEnvironment();
         env.insert("ECC_RUN_DIRECTORY",QFileInfo(path).absolutePath());
         process.setProcessEnvironment(env);
         process.start(exe,opt.arguments);

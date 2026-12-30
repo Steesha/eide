@@ -80,7 +80,16 @@ Workbench::Workbench() {
     setObjectName("workbench");
     setWindowIcon(art().strip(619,0));
     setAcceptDrops(true);
-    resize(1250,815);
+    QSize initial(1250,815);
+#ifdef Q_OS_WIN
+    if(auto display=screen()) {
+        // availableGeometry excludes the taskbar, but includes the title
+        // bar and resize borders around the client area passed to resize().
+        const auto title=style()->pixelMetric(QStyle::PM_TitleBarHeight,nullptr,this);
+        initial=initial.boundedTo(display->availableGeometry().size()-QSize(32,32+title));
+    }
+#endif
+    resize(initial);
     menuBar()->setNativeMenuBar(false);
     symbols.settings=EditorSettings::load();
     createActions();

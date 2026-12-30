@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "platform/display.hpp"
 #include "native_source.hpp"
 #include "edit_language.hpp"
 #include "argument_rows.hpp"
@@ -2983,6 +2984,26 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
               QFileInfo(archives.next()).size()>0,"支持库 CMake 构建生成静态库\n"+log);
         w.close();
     }
+    static void installedKit(const Str &path) {
+        Workbench w;
+        w.show();flush();
+        check(!w.projectOpen && !w.docs->count(),"安装版启动时应为空白工作区");
+#ifdef Q_OS_WIN
+        check(QCoreApplication::testAttribute(Qt::AA_EnableHighDpiScaling) &&
+              QGuiApplication::highDpiScaleFactorRoundingPolicy()==Qt::HighDpiScaleFactorRoundingPolicy::PassThrough &&
+              w.size().boundedTo(w.screen()->availableSize())==w.size(),
+              "安装版应按系统缩放，初始窗口应在工作区内");
+#endif
+        w.open(path,false);
+        w.runArguments=QStringList{"--ecc-test","--set=编辑框1.内容=小易","--click=按钮1","--read=标签1.标题"};
+        QApplication::setActiveWindow(&w);flush();
+        QTest::keyClick(&w,Qt::Key_F5);
+        QElapsedTimer timer;timer.start();
+        while(w.stopAction->isEnabled() && timer.elapsed()<45000) QTest::qWait(15);
+        const auto log=w.log->toPlainText();
+        check(log.contains("你好，小易！") && log.contains("退出码 0") && !w.modified,
+              "安装版 F5 未能运行窗口事件\n"+log);
+    }
     static void openOnly(const Str &path,bool prompt) {
         // Exercise the same editor and designer as a user opening an external
         // sample. Do not save, build or execute anything from the project.
@@ -3707,12 +3728,14 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
 };
 }
 int main(int argc,char **argv) {
+    e::configureDisplay();
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     e::ide::Application app(argc,argv);
     e::ide::classicStyle(app);
     try {
         auto args=app.arguments();
         if(args.size()==3 && args[1]=="--cmake") e::ide::UiTest::cmakeProject(args[2]);
+        else if(args.size()==3 && args[1]=="--installed-kit") e::ide::UiTest::installedKit(args[2]);
         else if(args.size()==3 && (args[1]=="--open-only" || args[1]=="--open-prompt"))
             e::ide::UiTest::openOnly(args[2],args[1]=="--open-prompt");
         else {e::ide::UiTest::run();std::puts("窗口设计、表格、事件、编译运行通过");}
