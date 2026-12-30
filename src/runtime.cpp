@@ -754,12 +754,13 @@ void e_resize(Object *o,i32 preserve,i32 count,i32 *dims) {
     if(!o) error("没有数组");
     static_cast<Array*>(o)->resize(preserve,count,dims);
 }
-i32 e_count(Object *o,i32 dim) {
-    if(!o) return 0;
+i32 e_bound(Object *o,i32 dim) {
     auto a=static_cast<Array*>(o);
-    if(dim==0) return i32(a->data.size());
-    if(dim<1 || dim>int(a->dims.size())) error("数组维度越界");
-    return a->dims[dim-1];
+    return a && dim>=1 && dim<=int(a->dims.size())?a->dims[dim-1]:0;
+}
+i32 e_count(Object *o,i32 dim) {
+    if(dim) return e_bound(o,dim);
+    return o?i32(static_cast<Array*>(o)->data.size()):0;
 }
 void *e_slot(Object *o,i32 count,i32 *indices) {
     if(!o) error("没有数组");
@@ -774,35 +775,64 @@ void *e_slot(Object *o,i32 count,i32 *indices) {
     }
     return &a->data[pos];
 }
-void *e_insert(Object *o,i32 pos) {
-    auto a=static_cast<Array*>(o);
-    if(!a || a->dims.size()!=1) error("加入成员需要一维数组");
+static size_t insertSlots(Array *a,i32 pos,size_t count) {
+    if(!a) error("没有数组");
     if(pos==0) pos=int(a->data.size())+1;
     if(pos<1 || pos>int(a->data.size())+1) error("插入位置越界");
-    a->data.insert(a->data.begin()+pos-1,Array::Slot{});
-    ++a->dims[0];
-    return &a->data[pos-1];
+    if(a->data.size()+count>32000000) error("数组成员数超出范围");
+    auto start=size_t(pos-1);
+    a->data.insert(a->data.begin()+start,count,Array::Slot{});
+    a->dims.assign(1,i32(a->data.size()));
+    return start;
 }
-void e_remove(Object *o,i32 pos,i32 count) {
+void *e_insert(Object *o,i32 pos) {
     auto a=static_cast<Array*>(o);
-    if(!a || a->dims.size()!=1 || pos<1 || pos>int(a->data.size())+1) error("删除位置越界");
+    auto start=insertSlots(a,pos,1);
+    return &a->data[start];
+}
+void e_insert_array(Array *a,i32 pos,const Array *source) {
+    if(!source || !a || source->managed!=a->managed) error("数组成员类型不匹配");
+    const size_t count=source->data.size();
+    const size_t start=insertSlots(a,pos,count);
+    // For self-insertion the original suffix now follows the gap. Read
+    // from the two intact ranges, never from a slot we just filled.
+    for(size_t i=0;i<count;++i) {
+        const auto &item=source->data[source==a && i>=start?i+count:i];
+        auto &dest=a->data[start+i];
+        if(a->managed) dest.object=copyObject(item.object);
+        else dest=item;
+    }
+}
+i32 e_remove(Object *o,i32 pos,i32 count) {
+    auto a=static_cast<Array*>(o);
+    if(!a || pos<1 || pos>int(a->data.size())+1) error("删除位置越界");
     int first=pos-1;
     int n=std::clamp<int>(count,0,int(a->data.size())-first);
     a->releaseRange(size_t(first),size_t(first+n));
     a->data.erase(a->data.begin()+first,a->data.begin()+first+n);
-    a->dims[0]-=n;
+    a->dims.assign(1,i32(a->data.size()));
+    return n;
 }
 void e_sort(Object *o,i32 kind,i32 asc) {
     auto a=static_cast<Array*>(o);
     if(!a) error("没有数组");
-    std::sort(a->data.begin(),a->data.end(),[&](Array::Slot p,Array::Slot q) {
-        if(!asc) std::swap(p,q);
-        if(a->managed) return e_cmp(p.object,q.object)<0;
-        if(kind==1) return i32(p.value)<i32(q.value);
-        if(kind==2) return p.value<q.value;
-        double x,y;
-        std::memcpy(&x,&p.value,8);std::memcpy(&y,&q.value,8);
-        return x<y;
+    const auto less=[kind](const Array::Slot &p,const Array::Slot &q) {
+        switch(kind) {
+        case e::ir::Text:return e_cmp(p.object,q.object)<0;
+        case e::ir::Byte:return loadValue<quint8>(&p)<loadValue<quint8>(&q);
+        case e::ir::Short:return loadValue<qint16>(&p)<loadValue<qint16>(&q);
+        case e::ir::Int:return loadValue<i32>(&p)<loadValue<i32>(&q);
+        case e::ir::Long:return p.value<q.value;
+        default:{
+            // Keep a strict ordering even when an expression produced NaN.
+            double x=kind==e::ir::Float?loadValue<float>(&p):loadValue<double>(&p);
+            double y=kind==e::ir::Float?loadValue<float>(&q):loadValue<double>(&q);
+            return x<y || (std::isnan(y) && !std::isnan(x));
+        }
+        }
+    };
+    std::sort(a->data.begin(),a->data.end(),[&](const Array::Slot &p,const Array::Slot &q) {
+        return asc?less(p,q):less(q,p);
     });
 }
 Object *e_split(Object *s,Object *sep,i32 limit) {

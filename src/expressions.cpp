@@ -370,7 +370,7 @@ V Generator::builtin(const Expr &call) {
         return invokeNative(*it,args);
     }
     static const QSet<Str> implicitWindow{"销毁","取窗口句柄","获取焦点","可有焦点","取用户区宽度","取用户区高度","禁止重画",
-        "允许重画","重画","部分重画","取消重画","刷新显示","移动","调整层次","弹出菜单","置托盘图标","弹出托盘菜单","激活","置外形图片"};
+        "允许重画","重画","部分重画","取消重画","刷新显示","移动","调整层次","弹出菜单","置托盘图标","弹出托盘菜单","激活","置外形图片","取标记组件"};
     if(proc && implicitWindow.contains(name) && windows.values().contains(proc->unit)) {
         auto member=call;
         member.args[0].kind=Expr::Name;
@@ -1069,8 +1069,10 @@ V Generator::builtin(const Expr &call) {
     }
     if(name=="取数组成员数" || name=="取数组下标") {
         arity(1,2);auto a=arg(0);
-        require(a.t==Array,"需要数组");
-        return {Int,runtime("e_count",type(Int),{a.v,n(1)})};
+        bool bound=name=="取数组下标";
+        auto dim=n(1,bound?1:0);
+        if(a.t!=Array) return integer(bound?0:-1);
+        return {Int,runtime(bound?"e_bound":"e_count",type(Int),{a.v,dim})};
     }
     if(name=="复制数组") {
         arity(2,2);auto a=arg(1);
@@ -1101,19 +1103,25 @@ V Generator::builtin(const Expr &call) {
         auto a=arg(0);
         require(a.t==Array,"需要数组");
         auto pos=k==1?integer(0).v:n(1);
-        auto value=arg(k);
+        auto value=args[k].kind!=Expr::Array?arg(k):
+            a.elem==Binary?binaryLiteral(args[k]):arrayLiteral(args[k],a.elem);
+        if(value.t==Array) {
+            require(a.elem==value.elem,name+" 的数组成员类型不匹配");
+            runtime("e_insert_array",type(Void),{a.v,pos,value.v});
+            return {};
+        }
         auto ptr=runtime("e_insert",type(Text),{a.v,pos});
         assign({a.elem,ptr},value);return {};
     }
     if(name=="删除成员") {
         arity(2,3);auto a=arg(0);
         require(a.t==Array,"需要数组");
-        runtime("e_remove",type(Void),{a.v,n(1),n(2,1)});return {};
+        return {Int,runtime("e_remove",type(Int),{a.v,n(1),n(2,1)})};
     }
     if(name=="数组排序") {
         arity(1,2);auto a=arg(0);
-        require(a.t==Array && (a.elem==Text || a.elem==Real || a.elem==Date || a.elem==Int || a.elem==Long),"数组排序需要整数、长整数、双精度、日期或文本数组");
-        runtime("e_sort",type(Void),{a.v,b.getInt32(a.elem==Int?1:a.elem==Long?2:3),n(1,1)});
+        require(a.t==Array && (a.elem==Text || a.elem==Date || numeric(a.elem)),"数组排序需要数值、日期或文本数组");
+        runtime("e_sort",type(Void),{a.v,b.getInt32(a.elem),n(1,1)});
         return {};
     }
     static const QStringList commands{"如果","如果真","判断","判断循环首","判断循环尾","循环判断首","循环判断尾","计次循环首",

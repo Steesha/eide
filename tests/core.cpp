@@ -312,6 +312,71 @@ void testLongIntegers() {
     test(run(restored)==expected && encodeLegacy(restored,{})==raw,"导出 .e 时长整数不经过双精度舍入");
     reject([&]{encodeLiteral(expression("12345678901234567"));},"无法精确保存长整数");
 }
+void testArrayOperations() {
+    auto p=console(R"ecc(.局部变量 矩阵, 整数型, , "2,2"
+.局部变量 一行, 整数型, , "2"
+.局部变量 空行, 整数型, , "0"
+.局部变量 索引, 整数型
+.局部变量 文本, 文本型, , "0"
+.局部变量 片段, 字节集, , "0"
+.局部变量 人, 人员, , "1"
+.局部变量 名单, 人员, , "0"
+.局部变量 字节组, 字节型, , "0"
+.局部变量 短数组, 短整数型, , "0"
+.局部变量 浮点组, 小数型, , "2,2"
+.计次循环首 (4, 索引)
+    矩阵 [索引] ＝ 索引
+.计次循环尾 ()
+一行 [1] ＝ 5
+一行 [2] ＝ 6
+调试输出 (取数组成员数 (矩阵), 取数组下标 (矩阵), 取数组下标 (矩阵, 2), 取数组下标 (矩阵, 3), 取数组下标 (矩阵, 0))
+调试输出 (取数组成员数 (索引), 取数组下标 (索引))
+加入成员 (矩阵, 一行)
+一行 [2] ＝ -1
+调试输出 (取数组成员数 (矩阵), 取数组下标 (矩阵), 取数组下标 (矩阵, 2), 矩阵 [5], 矩阵 [6])
+插入成员 (矩阵, 2, 矩阵)
+调试输出 (取数组成员数 (矩阵), 矩阵 [1], 矩阵 [2], 矩阵 [7], 矩阵 [8], 矩阵 [12])
+加入成员 (矩阵, 空行)
+调试输出 (删除成员 (矩阵, 2, 6), 删除成员 (矩阵, 5, 100), 取数组成员数 (矩阵), 矩阵 [4])
+重定义数组 (矩阵, 真, 2, 2)
+调试输出 (删除成员 (矩阵, 2), 取数组下标 (矩阵), 矩阵 [2])
+重定义数组 (矩阵, 假, 1, 1)
+加入成员 (矩阵, 7)
+调试输出 (取数组下标 (矩阵), 矩阵 [2])
+加入成员 (文本, 分割文本 (“甲/乙”, “/”, ))
+加入成员 (文本, 文本)
+文本 [1] ＝ “改”
+调试输出 (取数组成员数 (文本), 文本 [1], 文本 [3], 文本 [4])
+加入成员 (片段, {0, 255, 2})
+加入成员 (片段, 片段)
+调试输出 (取数组成员数 (片段), 片段 [2] ＝ {0, 255, 2})
+人 [1].名字 ＝ “林”
+加入成员 (名单, 人)
+人 [1].名字 ＝ “周”
+插入成员 (名单, 1, 名单)
+名单 [1].名字 ＝ “许”
+调试输出 (人 [1].名字, 名单 [1].名字, 名单 [2].名字)
+加入成员 (字节组, {255, 1, 128})
+数组排序 (字节组, )
+插入成员 (短数组, 1, {2, -1, 0})
+数组排序 (短数组, 假)
+浮点组 [1] ＝ -0.75
+浮点组 [2] ＝ 0.5
+浮点组 [3] ＝ -0.125
+数组排序 (浮点组, 真)
+调试输出 (字节组 [1], 字节组 [3], 短数组 [1], 短数组 [3], 浮点组 [1][1], 浮点组 [2][2])
+返回 (0)
+.数据类型 人员
+.成员 名字, 文本型)ecc");
+    auto binary=encodeLegacy(p,{});
+    auto old=decodeLegacy(binary,{});
+    const Str expected="4 2 2 0 0\n-1 0\n6 6 0 5 6\n12 1 1 6 2 6\n6 2 4 4\n1 3 3\n2 7\n4 改 甲 乙\n2 真\n周 许 林\n1 255 2 -1 -0.75 0.5\n";
+    for(auto &project:{p,old}) {
+        auto output=run(project);
+        test(output==expected,"数组整批插入、展开、复制和删除数量\n"+output);
+    }
+    test(encodeLegacy(old,{})==binary,"数组操作旧格式重编码");
+}
 void testCorePrimitives() {
     auto p=console(R"ecc(.局部变量 数, 整数型
 .局部变量 浮, 小数型
@@ -1111,11 +1176,11 @@ void testEventTransfer() {
 .子程序 _按钮1_被单击
 .局部变量 当前, 按钮
 .局部变量 按钮组, 按钮, , "2"
-当前 ＝ _启动窗口.取标记组件 (33)
+当前 ＝ 取标记组件 (33)
 复制窗口组件 (当前, 按钮组 [2])
 按钮组 [2].标记 ＝ “88”
 按钮组 [2].发送信息 (245, , )
-标签1.标题 ＝ 轨迹 ＋ 到文本 (当前 ＝ 普通) ＋ 到文本 (当前 ≠ 按钮组 [2]) ＋ 到文本 (按钮1 ＝ 取事件组件 ())
+标签1.标题 ＝ 轨迹 ＋ 到文本 (当前 ＝ 普通 且 当前 ＝ _启动窗口.取标记组件 (33)) ＋ 到文本 (当前 ≠ 按钮组 [2]) ＋ 到文本 (按钮1 ＝ 取事件组件 ())
 .子程序 _普通_被单击
 .局部变量 当前, 按钮
 当前 ＝ 取事件组件 ()
@@ -2685,7 +2750,7 @@ int main(int argc,char **argv) {
     try {
         testEnglishNames();testWizardSdk();testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
         testProject();testModuleInterfaces();testNewModuleExports();logOut<<Str("工程读写与校验通过")<<Qt::endl;
-        testMacros();testArchitectureGuards();testInheritedNames();testLongIntegers();testCorePrimitives();testCompileTimeValues();testCode();testTypes();testBuildTypes();testPackageConstants();logOut<<Str("原生编译与运行通过")<<Qt::endl;
+        testMacros();testArchitectureGuards();testInheritedNames();testLongIntegers();testArrayOperations();testCorePrimitives();testCompileTimeValues();testCode();testTypes();testBuildTypes();testPackageConstants();logOut<<Str("原生编译与运行通过")<<Qt::endl;
         testEditBoxes();testPreferences();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testAdjacentLibrary();testDependencies();testLegacyLocations();testVariableExtensions();testResourceExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;
