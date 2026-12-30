@@ -1704,6 +1704,14 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         saveFile(app,".版本 2\n.支持库 shell\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      "进度复制文件 (“目录”, “名称甲”, “名称乙”)\n返回 (0)\n");
         w.open(app,false);caller=w.editor();
+        auto category=[&](const Str &word) {
+            const auto items=w.libraries->findItems(word,Qt::MatchExactly|Qt::MatchRecursive);
+            for(auto *entry:items)
+                if(entry->parent() && w.libraryCommands.contains(entry)) return entry->parent()->text(0);
+            return Str{};
+        };
+        check(category("创建快捷方式")=="快捷方式操作" && category("进度复制文件")=="文件操作" &&
+              category("取特定目录")=="杂类","支持库树按原版分组显示 shell 的全局命令");
         locate(5,"进度复制文件");ctrl(Qt::Key_B);
         check(w.currentFile().endsWith("shell/文件与目录.ecc") && w.editor()->textEdit()->isReadOnly() &&
               w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 进度复制文件,"),
@@ -1745,6 +1753,7 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         saveFile(app,".版本 2\n.支持库 CnCalendar\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      "返回 (取农历年总天数 (2024))\n");
         w.open(app,false);caller=w.editor();
+        check(category("取农历年总天数")=="农历日期处理","混合支持库保留日期命令分类");
         locate(5,"取农历年总天数");ctrl(Qt::Key_B);
         check(w.currentFile().endsWith("CnCalendar/农历换算.ecc") && w.editor()->textEdit()->isReadOnly() &&
               w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 取农历年总天数,"),

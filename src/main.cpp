@@ -312,6 +312,13 @@ int run(const QStringList &args) {
                     types[s.key()]=Json{{"返回",s->result},{"参数",List::fromStringList(s->args)}};
                 events[Str::number(it.key())]=types;
             }
+            List categories;
+            for(const auto &group:lib.commandGroups()) {
+                List entries;
+                for(int i:group.ordinals) entries.append(lib.commands.at(i));
+                categories.append(Json{{"名称",group.name},{"命令",entries}});
+            }
+            if(!categories.isEmpty()) spec["命令分类"]=categories;
             spec["属性类型"]=properties;
             spec["事件原型"]=events;
             describePlatforms(spec,lib);

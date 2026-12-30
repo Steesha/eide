@@ -652,12 +652,6 @@ void Workbench::fillLibrary() {
             root->setText(0,label+" （未定位）");root->setForeground(0,Qt::darkRed);
             root->setToolTip(0,dependency.problem);
         }
-        QVector<QTreeWidgetItem*> groups;
-        for(auto name:lib.categories) {
-            name.remove(QRegularExpression("^[0-9]{4}"));
-            groups<<node(root,name,2);
-        }
-        if(groups.isEmpty()) groups<<node(root,"命令",2);
         auto link=[&](QTreeWidgetItem *item,const Symbol &symbol) {
             if(symbol.file.isEmpty()) return;
             libraryCommands.insert(item,symbol);
@@ -678,9 +672,9 @@ void Workbench::fillLibrary() {
             if(pairs.contains(s)) text="."+(s=="判断"?"判断开始":s)+Str(" ()\n\n.")+pairs[s];
             child->setData(0,Qt::UserRole+2,text);
         };
-        for(int i=0;i<lib.commands.size();++i) {
-            auto group=lib.group.value(i,1);
-            if(group>0 && group<=groups.size()) cmd(groups[group-1],i);
+        for(const auto &group:lib.commandGroups()) {
+            auto parent=node(root,group.name,2);
+            for(int id:group.ordinals) cmd(parent,id);
         }
         auto types=node(root,"数据类型",4);
         for(int i=0;i<lib.types.size();++i) {

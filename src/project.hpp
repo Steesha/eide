@@ -150,6 +150,8 @@ struct Library {
     QMap<int, QStringList> props, propTypes, events;
     QMap<int,QMap<Str,Signature>> eventSignatures;
     QMap<int, QVector<int>> members;
+    struct CommandGroup {Str name;QVector<int> ordinals;};
+    QVector<CommandGroup> commandGroups() const;
     static const QStringList &commonEvents();
     static Str primaryEvent(const Str &type);
     Signature eventSignature(int type,const Str &name) const;

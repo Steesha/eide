@@ -122,6 +122,11 @@ void shellPathTests() {
     const auto shell=nativeLibrary("shell");
     require(!shell.sourceProject.isEmpty() && shell.implementations.size()==8 && shell.nativeSymbols.size()==8 &&
             shell.unavailableCommands.contains(8),"shell 的易语言源码和保留的系统命令");
+    const auto categories=shell.commandGroups();
+    require(categories.size()==3 && categories[0].name=="快捷方式操作" &&
+            categories[1].name=="文件操作" && categories[2].name=="杂类" &&
+            categories[0].ordinals==QVector<int>{0,1} && categories[1].ordinals==QVector<int>{2,3,4,5} &&
+            categories[2].ordinals==QVector<int>{6,7,8},"shell 离线分类、命令顺序及不可用项");
     const Str file="installed/e/lib/shell.fne";
     if(QFileInfo::exists(file)) {
         const auto sdk=Library::fromFile(file);
@@ -460,6 +465,19 @@ void supportTests() {
     }
     ordered.index["成员命令顺序"]=Json{{"不存在的类型",List{21,22}}};
     invalid([&]{sourceInterface(ordered,file);},"成员命令顺序");
+    auto grouped=lib;
+    grouped.index["命令分类"]=List{Json{{"名称","常规"}},Json{{"名称","空组"}},
+                                 Json{{"名称","向量"},{"命令",List{"更新首项","向量累加"}}}};
+    auto groups=sourceInterface(grouped,file).commandGroups();
+    require(groups.size()==2 && groups[0].name=="常规" && groups[0].ordinals.contains(2) &&
+            !groups[0].ordinals.contains(21) && groups[1].name=="向量" &&
+            groups[1].ordinals==QVector<int>{19,20},"省略空目录并按 SDK 编号展示全局命令");
+    grouped.index["命令分类"]=List{Json{{"名称","同名"}},Json{{"名称","同名"}}};
+    invalid([&]{sourceInterface(grouped,file);},"命令分类名称无效或重复");
+    for(auto names:{List{"向量累加","向量累加"},List{"未知全局命令"},List{"打开"}}) {
+        grouped.index["命令分类"]=List{Json{{"名称","测试"},{"命令",names}}};
+        invalid([&]{sourceInterface(grouped,file);},"重复或未知的全局命令");
+    }
     auto wrongList=lib;
     wrongList.index["可变参数"]=List{"向量累加"};
     invalid([&]{sourceInterface(wrongList,file);},"值或数组只适用于通用型和文本型可变参数");

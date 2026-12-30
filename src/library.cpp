@@ -580,6 +580,21 @@ public:
 Str Library::property(int type,int index) const {
     return props.value(type).value(index-1);
 }
+QVector<Library::CommandGroup> Library::commandGroups() const {
+    QVector<CommandGroup> groups;
+    static const QRegularExpression prefix("^[0-9]{4}");
+    for(auto name:categories) groups.append(CommandGroup{name.remove(prefix),{}});
+    if(groups.isEmpty()) groups.append(CommandGroup{"命令",{}});
+    for(int i=0;i<commands.size();++i) {
+        const int n=group.value(i,1);
+        if(n>0 && n<=groups.size() && !commands.at(i).isEmpty() && commands.at(i)!="???")
+            groups[n-1].ordinals.append(i);
+    }
+    // Keep SDK index order and omit empty headings in the IDE and CLI.
+    for(int i=groups.size()-1;i>=0;--i) if(groups.at(i).ordinals.isEmpty()) groups.removeAt(i);
+    return groups;
+}
+
 const QStringList &Library::commonEvents() {
     static const auto list=Str("鼠标左键被按下 鼠标左键被放开 被双击 鼠标右键被按下 鼠标右键被放开 鼠标位置被移动 获得焦点 失去焦点 按下某键 放开某键 字符输入 滚轮被滚动").split(' ');
     return list;

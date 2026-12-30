@@ -774,6 +774,8 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                 if(!port.sourceProject.isEmpty() || !port.extensionCommands.isEmpty()) {
                     // Keep SDK-only ordinals for reading old projects, and
                     // supplement the interface with source-defined additions.
+                    if(d.library.categories.isEmpty()) d.library.categories=port.categories;
+                    d.library.nativeWidgetCommands=port.nativeWidgetCommands;
                     d.library.implementations=port.implementations;
                     d.library.constantDefinitions=port.constantDefinitions;
                     d.library.recordDefinitions=port.recordDefinitions;
@@ -803,7 +805,11 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                         }
                         d.library.commands[i]=port.commands[i];
                         if(d.library.group.size()<=i) d.library.group.resize(i+1);
-                        d.library.group[i]=port.group[i];
+                        // An installed SDK may have different headings. Retain
+                        // its existing global group where the command matches.
+                        const auto group=d.library.group.at(i);
+                        if(port.group.at(i)<=0 || group<=0 || group>d.library.categories.size())
+                            d.library.group[i]=port.group.at(i);
                         while(d.library.help.size()<=i) d.library.help<<Str{};
                         if(d.library.help.at(i).isEmpty()) d.library.help[i]=port.help.value(i);
                         auto signature=port.signatures.value(i);

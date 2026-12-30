@@ -55,6 +55,30 @@ QStringList readList(const Json &index,const Str &key) {
     }
     return result;
 }
+void commandCategories(Library &lib,const QJsonValue &value) {
+    if(value.isUndefined()) return;
+    const auto groups=value.toArray();
+    require(!groups.isEmpty(),"命令分类必须是非空数组");
+    QMap<Str,int> globals;
+    for(int id=0;id<lib.commands.size();++id)
+        if(lib.group.value(id)>0) globals.insert(lib.commands[id],id);
+    lib.categories.clear();
+    for(auto group:groups) {
+        const auto item=group.toObject();
+        const auto label=item["名称"].toString().trimmed();
+        require(!label.isEmpty() && !lib.categories.contains(label,Qt::CaseInsensitive),"命令分类名称无效或重复 "+label);
+        lib.categories<<label;
+        // Unlisted global commands keep their default of group 1. Methods,
+        // lifecycle slots and reserved ordinal holes are not globals.
+        for(const auto &name:readList(item,"命令")) {
+            const int id=globals.value(name,-1);
+            require(id>=0,"命令分类包含重复或未知的全局命令 "+name);
+            globals.remove(name);
+            lib.group[id]=lib.categories.size();
+        }
+    }
+}
+
 void supportIdentity(Library &lib,const Json &spec) {
     lib.name=spec["名称"].toString().trimmed();
     require(!lib.name.isEmpty() && lib.name.size()<=128 && safeName(lib.name)==lib.name &&
@@ -623,6 +647,7 @@ static Library buildSourceInterface(const Project &p,const Str &entry,Library li
     }
     for(auto it=implicitRefs.constBegin();it!=implicitRefs.constEnd();++it)
         require(lib.sourceCommands.contains(it.key()),"隐式参考找不到公开命令 "+it.key());
+    commandCategories(lib,p.index["命令分类"]);
     require(threadEntries.isEmpty(),"线程入口找不到公开命令 "+threadEntries.keys().join("、"));
     require(acceptedObjects.isEmpty(),"通用对象找不到公开命令 "+acceptedObjects.keys().join("、"));
     require(sharedMethods.isEmpty(),"共享成员命令找不到原方法 "+sharedMethods.keys().join("、"));
