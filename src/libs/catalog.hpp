@@ -28,6 +28,16 @@ struct Catalog : Library {
         group.resize(count);
         for(int i=0;i<count;++i) {commands<<Str{};help<<Str{};}
     }
+    // Type IDs are one-based. Some SDK objects keep unnamed property slots
+    // so serialized property indices stay stable across architectures.
+    Id object(const char *name,const char *factory,int hidden=0) {
+        require(!types.contains(name,Qt::CaseInsensitive),this->name+" 平台对象重复 "+name);
+        types<<name;
+        const Id id=types.size();
+        nativeTypes[id]=factory;
+        for(int i=0;i<hidden;++i) {props[id]<<Str{};propTypes[id]<<Str{};}
+        return id;
+    }
     void command(int ordinal,const char *name,const char *symbol,Id result,
                  std::initializer_list<Parameter> args={},const char *description="") {
         require(ordinal>=0 && ordinal<commands.size(),this->name+" 命令编号越界 "+Str::number(ordinal));
@@ -94,7 +104,8 @@ Library chartLibrary();
 Library logoLibrary();
 Library iext6Library();
 Library iext5Library();
-Library figuresLibrary();
+Library figureWidgets();
+void addFigurePlatform(Catalog &c);
 Library codeeditLibrary();
 Library vectorframeLibrary();
 Library htmlviewLibrary();

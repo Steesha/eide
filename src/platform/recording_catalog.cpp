@@ -2,13 +2,8 @@
 
 namespace e::catalog {
 void addRecordingPlatform(Catalog &c) {
-    auto object=[&](const char *type,const char *symbol) {
-        c.types<<type;
-        c.nativeTypes[c.types.size()]=symbol;
-        return Parameter{"实例",Id(c.types.size())};
-    };
-    auto recorder=object("平台本地录音","e_record_new");
-    auto wave=object("平台录音音波","e_waveform_new");
+    Parameter recorder{"实例",c.object("平台本地录音","e_record_new")};
+    Parameter wave{"实例",c.object("平台录音音波","e_waveform_new")};
     c.command(1476,"平台开始本地录音","e_record_start",boolean,{recorder});
     c.command(1477,"平台正在本地录音","e_record_active",boolean,{recorder});
     c.command(1478,"平台暂停本地录音","e_record_pause",boolean,{recorder});

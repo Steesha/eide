@@ -77,6 +77,7 @@ Str compactGuid(Str s) {return s.remove('-').remove('{').remove('}').toLower();}
 Library catalog::bundledWidgets(const Str &name) {
     if(name=="CnCalendar") return calendarWidgets();
     if(name=="iext2") return widgets(2);
+    if(name=="Figures") return figureWidgets();
     return {};
 }
 void catalog::addImageGroupPlatform(Catalog &c) {
@@ -144,7 +145,6 @@ static const QVector<Library> &ports() {
                                           catalog::logoLibrary(),
                                           catalog::iext6Library(),
                                           catalog::iext5Library(),
-                                          catalog::figuresLibrary(),
                                           catalog::codeeditLibrary(),
                                           catalog::vectorframeLibrary(),
                                           catalog::htmlviewLibrary(),

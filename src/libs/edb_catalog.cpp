@@ -2,14 +2,8 @@
 
 namespace e::catalog {
 void addEdbPlatform(Catalog &c) {
-    auto object=[&](const char *name,const char *factory) {
-        c.types<<name;
-        const Id id=c.types.size();
-        c.nativeTypes[id]=factory;
-        return id;
-    };
-    const auto connection=object("平台数据库连接","e_edb_connection");
-    const auto records=object("平台记录集","e_edb_records");
+    const auto connection=c.object("平台数据库连接","e_edb_connection");
+    const auto records=c.object("平台记录集","e_edb_records");
     constexpr Id any=0x80000000;
     c.props[connection]=QStringList{"左边","顶边","宽度","高度","标记","可视","禁止","鼠标指针",
         "最后错误","是否已连接","对象提供者","引擎版本"};

@@ -38,7 +38,7 @@ struct Parameter {
     bool indirect=false; // Explicit references, arrays and user-defined types.
     bool flexible=false; // Public SDK argument accepts one value or an array.
     bool flatten=false;  // Collect repeated values and arrays in argument order.
-    bool integerCallback=false,selector=false,threadEntry=false;
+    bool integerCallback=false,selector=false,threadEntry=false,textOrBinary=false;
     QVector<T> acceptedObjects{};
     Str widget{};
 };

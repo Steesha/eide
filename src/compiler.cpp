@@ -315,6 +315,7 @@ void Generator::declarations() {
                     param.integerCallback=arg.flags&catalog::integerCallback;
                     param.threadEntry=arg.flags&catalog::threadEntry;
                     param.selector=arg.flags&catalog::sourceSelector;
+                    param.textOrBinary=arg.flags&catalog::textOrBinary;
                 }
             }
             require(!symbol.isEmpty(),"找不到公开命令 "+name);
@@ -384,6 +385,10 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
             require(nativeObject(value.t) && p.acceptedObjects.contains(value.t),
                     p.name+" 不支持对象类型 "+typeName(value.t));
             values.push_back(value.v);
+        } else if(p.textOrBinary) {
+            auto value=x.kind==Expr::Array?binaryLiteral(x):expr(x);
+            require(value.t==Text || value.t==Binary || value.t==Dynamic,p.name+" 需要文本或字节集");
+            values.push_back(copyValue(convert(value,Dynamic)).v);
         } else if(p.selector) {
             auto v=expr(x);
             require(v.t==Text || numeric(v.t),p.name+" 需要索引或名称");

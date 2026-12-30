@@ -2,15 +2,8 @@
 
 namespace e::catalog {
 void addWebformPlatform(Catalog &c) {
-    auto object=[&](const char *name,const char *factory,int slots) {
-        c.types<<name;
-        auto id=Id(c.types.size());
-        c.nativeTypes[id]=factory;
-        for(int i=0;i<slots;++i) {c.props[id]<<Str{};c.propTypes[id]<<Str{};}
-        return id;
-    };
-    auto type=object("平台内存表单","e_webform_new",3);
-    object("平台保留筛选器","e_webform_reserved",1);
+    auto type=c.object("平台内存表单","e_webform_new",3);
+    c.object("平台保留筛选器","e_webform_reserved",1);
     Parameter item{"实例",type},value{"文本",string},separator{"分隔符",integer};
     c.command(540,"平台准备本地表单","e_webform_prepare",boolean,
         {item,{"方法",string},{"路径",string},{"查询串",string},{"类型",string},{"正文",binary}});

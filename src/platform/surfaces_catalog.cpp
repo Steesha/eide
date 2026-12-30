@@ -3,18 +3,13 @@
 namespace e::catalog {
 void addSurfacesPlatform(Catalog &c) {
     constexpr Id real=0x80000601,single=0x80000501,byteKind=0x80000101;
-    auto object=[&](const char *name,const char *symbol) {
-        c.types<<name;
-        c.nativeTypes[c.types.size()]=symbol;
-        return Id(c.types.size());
-    };
-    auto input=object("平台输入设备","e_surface_new_input");
-    auto layer=object("平台滚动图层","e_surface_new_layer");
-    auto screen=object("平台绘图屏幕","e_surface_new_screen");
-    auto audio=object("平台声场","e_surface_new_audio");
-    auto wave=object("平台声音缓冲","e_surface_new_wave");
-    auto sprite=object("平台绘图精灵","e_surface_new_sprite");
-    auto page=object("平台绘图表面","e_surface_new_page");
+    auto input=c.object("平台输入设备","e_surface_new_input");
+    auto layer=c.object("平台滚动图层","e_surface_new_layer");
+    auto screen=c.object("平台绘图屏幕","e_surface_new_screen");
+    auto audio=c.object("平台声场","e_surface_new_audio");
+    auto wave=c.object("平台声音缓冲","e_surface_new_wave");
+    auto sprite=c.object("平台绘图精灵","e_surface_new_sprite");
+    auto page=c.object("平台绘图表面","e_surface_new_page");
     c.command(306,"平台读入滚动图","e_surface_layer_file",boolean,{{"图层",layer},{"屏幕",screen},{"文件",string},
         {"存储",integer}});
     c.command(307,"平台关联滚动图","e_surface_layer_use",boolean,{{"图层",layer},{"来源",page}});

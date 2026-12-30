@@ -79,6 +79,7 @@ Library platformLibrary() {
     addMysqlPlatform(c);
     addCalendarPlatform(c);
     addImageGroupPlatform(c);
+    addFigurePlatform(c);
     return c;
 }
 } // namespace e::catalog

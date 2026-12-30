@@ -2,18 +2,9 @@
 
 namespace e::catalog {
 void addTransportPlatform(Catalog &c) {
-    auto endpoint=[&](const char *name,const char *factory) {
-        c.types.append(name);
-        auto id=Id(c.types.size());
-        c.nativeTypes[id]=factory;
-        // Preserve the hidden SDK field. Socket ownership stays in C++.
-        c.props[id]<<Str{};
-        c.propTypes[id]<<Str{};
-        return Parameter{"实例",id};
-    };
-    auto server=endpoint("平台网络服务器","e_transport_server");
-    auto client=endpoint("平台网络客户端","e_transport_client");
-    auto udp=endpoint("平台网络数据报","e_transport_udp");
+    Parameter server{"实例",c.object("平台网络服务器","e_transport_server",1)};
+    Parameter client{"实例",c.object("平台网络客户端","e_transport_client",1)};
+    Parameter udp{"实例",c.object("平台网络数据报","e_transport_udp",1)};
     c.objectFamilies["平台网络客户端"]="网络端口";
     c.objectFamilies["平台网络数据报"]="网络端口";
     Parameter port{"端口",integer},id{"客户",integer},wait{"等待毫秒",integer};

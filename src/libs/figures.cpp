@@ -1,6 +1,7 @@
 #include "figures.hpp"
 #include "drawing.hpp"
 #include "fonts.hpp"
+#include "variant.hpp"
 #include "../rt.hpp"
 #include <algorithm>
 #include <cmath>
@@ -1319,23 +1320,24 @@ i32 e_figure_color(Interface *c,i32 color,i32 hasColor,i32 background,i32 hasBac
         if(hasBackground) s.patternColor=background;
     });
 }
-i32 e_figure_image(Interface *c,i32 mode,i32 present,Object *source,i32 binary) {
+i32 e_figure_image(Interface *c,i32 mode,i32 present,const ComponentValue *source,i32 supplied) {
     if(present && (mode<0 || mode>12)) return false;
     QByteArray data;
     QImage image;
-    if(source) {
-        if(binary) data=bytes(source);
-        else {
-            QFile file(str(source).replace('\\','/'));
+    if(supplied) {
+        if(!source) return false;
+        if(source->kind()==ir::Binary) data=source->value.toByteArray();
+        else if(source->kind()==ir::Text) {
+            QFile file(source->value.toString().replace('\\','/'));
             if(!file.open(QIODevice::ReadOnly) || file.size()>128*1024*1024) return false;
             data=file.readAll();
-        }
+        } else return false;
         image=decodeImage(data);
         if(image.isNull()) return false;
     }
     return c->apply([&](Figure &s){
         if(present) s.imageMode=mode;
-        if(source) {s.imageBytes=data;s.image=image;}
+        if(supplied) {s.imageBytes=data;s.image=image;}
     });
 }
 i32 e_figure_get_fill(Interface *c,i32 *style,i32 *color,i32 *pattern,i32 *background,i32 *mode) {

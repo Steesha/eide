@@ -327,6 +327,7 @@ V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args,Val
         p.threadEntry=arg.flags&catalog::threadEntry;
         if(arg.type==0x1000a) p.widget="标签";
         p.selector=arg.flags&catalog::sourceSelector;
+        p.textOrBinary=arg.flags&catalog::textOrBinary;
         for(auto accepted:arg.acceptedObjects) p.acceptedObjects<<typeOf(accepted);
         types.push_back(p.indirect?b.getPtrTy():type(p.t));
         if(p.optional) types.push_back(type(Bool));
@@ -545,7 +546,17 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
             auto v=t==Binary?binaryLiteral(args.at(i)):convert(expr(args.at(i)),t);
             values.push_back(t==Bool?convert(v,Int).v:v.v);
         }
-        if(p.flags&catalog::presence) values.push_back(b.getInt32(!absent));
+        if(p.flags&catalog::presence) {
+            // A directly forwarded optional value must carry the original
+            // presence bit. An expression (including 0 or false) is supplied.
+            Value *provided=b.getInt32(!absent);
+            if(!absent && isSupport(project) && args.at(i).kind==Expr::Name) {
+                const auto param=locals.constFind(key(args.at(i).text));
+                if(param!=locals.cend() && param->present)
+                    provided=b.CreateZExt(param->present,type(Int));
+            }
+            values.push_back(provided);
+        }
     }
     auto ret=nativeType(cmd.abi.result);
     auto symbol=cmd.symbol.toLatin1();

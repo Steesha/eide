@@ -6,9 +6,7 @@ void addScenePlatform(Catalog &c) {
     constexpr Id any=0x80000000;
     Id objectTypes[41]{};
     auto object=[&](const char *name,const char *factory,const char *members="") {
-        c.types<<name;
-        Id type=c.types.size();
-        c.nativeTypes[type]=factory;
+        Id type=c.object(name,factory);
         if(*members) {
             c.props[type]=Str::fromUtf8(members).split('|');
             for(const auto &member:std::as_const(c.props[type])) {

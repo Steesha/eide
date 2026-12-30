@@ -3,9 +3,7 @@
 namespace e::catalog {
 void addOfficePlatform(Catalog &c) {
     auto component=[&](const char *name,const char *factory,const char *fields,const char *kinds) {
-        c.types<<name;
-        int id=c.types.size();
-        c.nativeTypes[id]=factory;
+        int id=c.object(name,factory);
         if(!*fields) return Id(id);
         c.props[id]=Str::fromUtf8(fields).split('|');
         const QSet<Str> readOnly{"是否已创建","版本","表格数量","文档数量","内容总长度","幻灯片数量","字体可否嵌入","字体已嵌入"};

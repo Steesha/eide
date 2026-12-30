@@ -2,15 +2,9 @@
 
 namespace e::catalog {
 void addSqlitePlatform(Catalog &c) {
-    auto object=[&](const char *name,const char *factory) {
-        c.types<<name;
-        const Id id=c.types.size();
-        c.nativeTypes[id]=factory;
-        return id;
-    };
-    const auto db=object("平台Sqlite数据库","e_sqlite_db_new");
-    const auto table=object("平台Sqlite表","e_sqlite_table_new");
-    const auto dataset=object("平台Sqlite记录集","e_sqlite_dataset_new");
+    const auto db=c.object("平台Sqlite数据库","e_sqlite_db_new");
+    const auto table=c.object("平台Sqlite表","e_sqlite_table_new");
+    const auto dataset=c.object("平台Sqlite记录集","e_sqlite_dataset_new");
     constexpr Id any=0x80000000,longType=0x80000401;
     Parameter d{"实例",db},t{"实例",table},s{"实例",dataset};
     Parameter field{"字段名称或位置",any,boxed},out{"字段值",any,boxed|ref};

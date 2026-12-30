@@ -2,13 +2,8 @@
 
 namespace e::catalog {
 void addPlaybackPlatform(Catalog &c) {
-    auto object=[&](const char *type,const char *symbol) {
-        c.types<<type;
-        c.nativeTypes[c.types.size()]=symbol;
-        return Parameter{"实例",Id(c.types.size())};
-    };
-    auto media=object("平台本地媒体","e_media_new");
-    auto encoder=object("平台波形编码","e_media_encoder_new");
+    Parameter media{"实例",c.object("平台本地媒体","e_media_new")};
+    Parameter encoder{"实例",c.object("平台波形编码","e_media_encoder_new")};
     c.command(384,"平台读入本地媒体","e_media_open",boolean,{media,{"文件名",string}});
     c.command(385,"平台释放本地媒体","e_media_close",boolean,{media});
     c.command(386,"平台本地媒体参数","e_media_info",integer,{media,{"项目",integer}});

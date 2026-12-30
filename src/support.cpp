@@ -99,6 +99,7 @@ static Library buildSourceInterface(const Project &p,const Str &entry,Library li
     require(isSupport(p),"需要支持库工程 "+entry);
     require(p.paths("窗口").isEmpty(),"支持库工程不支持启动窗口");
     lib.sourceProject=entry;
+    QSet<int> reserved;
     if(!lib.name.isEmpty()) {
         // A compiled companion supplies only the Qt commands and properties.
         // No project can register its own widget dispatcher or C symbol.
@@ -108,7 +109,13 @@ static Library buildSourceInterface(const Project &p,const Str &entry,Library li
                 lib.minor==identity.minor && lib.nativeSymbols.isEmpty() && lib.nativeTypes.isEmpty(),
                 "组件接口与内置支持库不一致 "+entry);
         for(auto it=lib.members.cbegin();it!=lib.members.cend();++it)
-            for(int i:*it) if(!lib.commands.value(i).isEmpty()) lib.nativeWidgetCommands.insert(i);
+            for(int i:*it) {
+                // Reserved SDK slots must not get an implementation or be
+                // reused when source commands receive automatic ordinals.
+                reserved.insert(i);
+                const auto name=lib.commands.value(i);
+                if(!name.isEmpty() && name!="???") lib.nativeWidgetCommands.insert(i);
+            }
     }
     supportIdentity(lib,p.index);
     const auto ordinals=p.index["命令编号"].toObject();
@@ -129,6 +136,8 @@ static Library buildSourceInterface(const Project &p,const Str &entry,Library li
     require(!p.index.contains("线程入口") || p.index["线程入口"].isObject(),"线程入口必须是命令名和参数下标的映射");
     auto threadEntries=p.index["线程入口"].toObject();
     const auto selectors=p.index["名称或索引"].toObject();
+    require(!p.index.contains("文本或字节集") || p.index["文本或字节集"].isObject(),"文本或字节集必须是命令名和参数下标的映射");
+    auto blobs=p.index["文本或字节集"].toObject();
     require(!p.index.contains("通用对象") || p.index["通用对象"].isObject(),"通用对象必须是命令名和参数的映射");
     auto acceptedObjects=p.index["通用对象"].toObject();
     const auto objectTypes=p.index["对象类型"].toObject();
@@ -166,7 +175,6 @@ static Library buildSourceInterface(const Project &p,const Str &entry,Library li
     auto variadic=readList(p.index,"可变参数");
     auto hiddenMethods=readList(p.index,"隐藏成员命令");
     auto extensions=readList(p.index,"扩展命令");
-    QSet<int> reserved=lib.nativeWidgetCommands;
     for(auto it=ordinals.constBegin();it!=ordinals.constEnd();++it) {
         int ordinal=it.value().toInt(-1);
         require(ordinal>=0 && ordinal<65536 && !reserved.contains(ordinal),"命令编号无效或重复 "+it.key());
@@ -432,6 +440,8 @@ static Library buildSourceInterface(const Project &p,const Str &entry,Library li
             if(threadEntries.contains(name) && entries.size()!=1) head.error("每个线程启动命令只能指定一个线程入口");
             threadEntries.remove(name);
             auto choices=slotsFor(selectors,"名称或索引");
+            auto sources=slotsFor(blobs,"文本或字节集");
+            blobs.remove(name);
             const auto rule=acceptedObjects.take(acceptedObjects.contains(name)?name:exposed);
             auto objectArgs=rule.toObject();
             if(!rule.isUndefined() && (objectArgs.isEmpty() || !rule.isObject()))
@@ -457,6 +467,10 @@ static Library buildSourceInterface(const Project &p,const Str &entry,Library li
                 if(entries.contains(n)) {
                     if(t!=0x80000006 || flags) param.error("线程入口需要独立的必选子程序指针值参数");
                     flags|=catalog::integerCallback|catalog::threadEntry;
+                }
+                if(sources.contains(n)) {
+                    if(t!=0x80000000 || (flags&~catalog::optional)) param.error("文本或字节集需要通用型值参数");
+                    flags|=catalog::textOrBinary;
                 }
                 if(choices.contains(n)) {
                     if(t!=catalog::string || (flags&~catalog::optional)) param.error("名称或索引需要文本型值参数");
@@ -655,6 +669,7 @@ static Library buildSourceInterface(const Project &p,const Str &entry,Library li
     for(auto it=implicitRefs.constBegin();it!=implicitRefs.constEnd();++it)
         require(lib.sourceCommands.contains(it.key()),"隐式参考找不到公开命令 "+it.key());
     commandCategories(lib,p.index["命令分类"]);
+    require(blobs.isEmpty(),"文本或字节集找不到公开命令 "+blobs.keys().join("、"));
     require(threadEntries.isEmpty(),"线程入口找不到公开命令 "+threadEntries.keys().join("、"));
     require(acceptedObjects.isEmpty(),"通用对象找不到公开命令 "+acceptedObjects.keys().join("、"));
     require(sharedMethods.isEmpty(),"共享成员命令找不到原方法 "+sharedMethods.keys().join("、"));

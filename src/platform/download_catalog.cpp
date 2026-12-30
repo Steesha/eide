@@ -2,17 +2,9 @@
 
 namespace e::catalog {
 void addDownloadPlatform(Catalog &c) {
-    auto type=[&](const char *name,const char *factory) {
-        c.types<<name;
-        auto id=Id(c.types.size());
-        c.nativeTypes[id]=factory;
-        c.props[id]<<Str{};
-        c.propTypes[id]<<Str{};
-        return id;
-    };
-    auto task=type("平台单文件下载","e_download_new");
-    type("平台保留上传对象","e_download_reserved");
-    type("平台保留FTP对象","e_download_reserved");
+    auto task=c.object("平台单文件下载","e_download_new",1);
+    c.object("平台保留上传对象","e_download_reserved",1);
+    c.object("平台保留FTP对象","e_download_reserved",1);
     Parameter item{"实例",task},rate{"每秒字节数",integer},field{"字段",integer},token{"快照",binary};
     c.command(450,"平台下载选项","e_download_options",boolean,
         {{"写入字节数",integer},{"重试间隔",integer},{"重试次数",integer}});

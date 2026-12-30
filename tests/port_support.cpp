@@ -481,6 +481,11 @@ void supportTests() {
     auto wrongList=lib;
     wrongList.index["可变参数"]=List{"向量累加"};
     invalid([&]{sourceInterface(wrongList,file);},"值或数组只适用于通用型和文本型可变参数");
+    auto image=lib;
+    image.index["文本或字节集"]=Json{{"不存在",List{0}}};
+    invalid([&]{sourceInterface(image,file);},"文本或字节集找不到公开命令");
+    image.index["文本或字节集"]=Json{{"接收通知",List{0}}};
+    invalid([&]{sourceInterface(image,file);},"文本或字节集需要通用型值参数");
     auto thread=lib;
     thread.index["线程入口"]=Json{{"未知入口",List{0}}};
     invalid([&]{sourceInterface(thread,file);},"线程入口找不到公开命令");

@@ -2,16 +2,10 @@
 
 namespace e::catalog {
 void addIpcPlatform(Catalog &c) {
-    auto object=[&](const char *name,const char *factory) {
-        c.types<<name;
-        const Id id=c.types.size();
-        c.nativeTypes[id]=factory;
-        return id;
-    };
     constexpr Id longInt=0x80000401;
-    Parameter server{"实例",object("平台邮槽服务器","e_ipc_mail_server")};
-    Parameter client{"实例",object("平台邮槽客户机","e_ipc_mail_client")};
-    Parameter map{"实例",object("平台内存映射文件","e_ipc_map_new")};
+    Parameter server{"实例",c.object("平台邮槽服务器","e_ipc_mail_server")};
+    Parameter client{"实例",c.object("平台邮槽客户机","e_ipc_mail_client")};
+    Parameter map{"实例",c.object("平台内存映射文件","e_ipc_map_new")};
     Parameter pipe{"命名管道句柄",integer},data{"数据",binary},output{"数据",binary,ref};
     Parameter name{"名称",string},mail{"邮槽名称",string},start{"起始位置",longInt};
     c.command(2050,"平台创建命名管道","e_ipc_create",integer,{name});

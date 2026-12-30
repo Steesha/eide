@@ -26,6 +26,27 @@ Str run(const Project &p,const Bytes &input) {
     return text;
 }
 }
+void checkWidgetLibrary(const Library &lib,int methods,int controls) {
+    require(!lib.sourceProject.isEmpty() && lib.implementations.size()==methods &&
+            lib.nativeSymbols.size()==methods && lib.nativeWidgetCommands.size()==controls,
+            lib.name+" 源码与控件命令数量不符");
+    for(int i:lib.nativeWidgetCommands)
+        require(lib.commands.value(i)!="???" && !lib.implementations.contains(i),lib.name+" 控件命令编号冲突");
+    const auto file="installed/e/lib/"+lib.name+".fne";
+    if(!QFileInfo::exists(file)) return;
+    const auto sdk=Library::fromFile(file);
+    require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor && lib.types==sdk.types &&
+            lib.typeEnglish==sdk.typeEnglish && lib.commands==sdk.commands && lib.group==sdk.group &&
+            lib.members==sdk.members && lib.enums==sdk.enums && lib.enumOrder==sdk.enumOrder &&
+            lib.constants==sdk.constants,lib.name+" 类型、成员、枚举或命令编号与原版不符");
+    for(int i=0;i<sdk.commands.size();++i) {
+        const auto original=sdk.signatures.value(i),port=lib.signatures.value(i);
+        if(sdk.commands.at(i)=="???") continue;
+        require(port.result==original.result && port.args==original.args && port.english==original.english &&
+                port.variadic==original.variadic && port.defaults==original.defaults,
+                lib.name+" 方法参数与原版不符 "+Str::number(i)+" "+sdk.commands.at(i));
+    }
+}
 void expectRun(const Str &libraries,const Str &body,const Str &expected,const Bytes &input) {
     auto p=Project::create(libraries,false);
     Str source=".版本 2\n";

@@ -1373,12 +1373,16 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               nativeDefinitionMatches(link.file,files.value(link.file),helper.symbol,helper.line),
               "多行参数的辅助函数定位首行");
         for(auto name:{"iext","iext2","iext3","iext5","script","CnCalendar","EChartBar",
-                       "eGrid","jedi","vclbase","CodeStyleEdit","EVectorAFrame"}) {
+                       "eGrid","jedi","vclbase","CodeStyleEdit","EVectorAFrame","Figures"}) {
             auto lib=nativeLibrary(name);
             for(auto methods:lib.members) for(int op:methods)
                 if(!lib.commands.value(op).isEmpty() && lib.commands.value(op)!="???" &&
-                   !lib.unavailableCommands.contains(op))
-                    verify(lib,op);
+                   !lib.unavailableCommands.contains(op)) {
+                    if(lib.implementations.contains(op))
+                        check(lib.implementations.value(op).file.endsWith(".ecc") && nativeDefinition(lib,op).file.isEmpty(),
+                              "源码方法优先跳转到易语言实现 "+lib.name+"."+lib.commands.at(op));
+                    else verify(lib,op);
+                }
         }
         auto lunar=nativeLibrary("CnCalendar");
         check(verify(lunar,31).symbol=="e_calendar_cmd" && nativeDefinition(lunar,3).file.isEmpty(),
@@ -1766,6 +1770,20 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "通过农历库内部方法定位到平台历表");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && !w.modified,"从农历库返回调用处");
+        saveFile(app,".版本 2\n.支持库 Figures\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 画面, 图形操作接口\n画面.置边线 (, 0)\n返回 (0)\n");
+        w.open(app,false);caller=w.editor();
+        locate(6,"置边线");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("Figures/位置和线条.ecc") && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 图形操作接口_置边线,"),
+              "从图形方法进入易语言实现");
+        librarySource=w.editor()->source();
+        locate(lineOf("返回 (平台图形置边线"),"平台图形置边线");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("libs/figures.cpp") &&
+              w.editor()->textEdit()->textCursor().block().text().contains("e_figure_set_line("),
+              "图形操作接口继续跳转到绘制属性更新");
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        check(w.editor()==caller && !w.modified,"从图形实现返回调用处");
         saveFile(app,".版本 2\n.支持库 iext2\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      ".局部变量 图片组, 字节集\n删除图片组图片 (图片组, 0)\n返回 (0)\n");
         w.open(app,false);caller=w.editor();
