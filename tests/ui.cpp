@@ -1706,6 +1706,19 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "复制和移动共用文件操作实现");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && !w.modified,"从文件操作返回工程");
+        saveFile(app,".版本 2\n.支持库 EInterProcess\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 收件, 邮槽服务器\n.局部变量 发件, 邮槽客户机\n"
+                     "收件.创建 (“测试”)\n发件.创建 (“.”, “测试”)\n返回 (0)\n");
+        w.open(app,false);caller=w.editor();
+        for(int line:{7,8}) {
+            locate(line,"创建");ctrl(Qt::Key_B);
+            const Str type=line==7?"邮槽服务器":"邮槽客户机";
+            check(w.currentFile().endsWith("EInterProcess/邮槽.ecc") &&
+                  w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 "+type+"_创建,"),
+                  "同名的隐藏构造方法不能抢占公开的 "+type+".创建");
+            ctrl(Qt::Key_J);
+            check(w.editor()==caller && !w.modified,"从邮槽方法返回调用处");
+        }
         for(const auto &name:{Str("sqlite3"),Str("SqliteDB")}) {
             saveFile(app,(".版本 2\n.支持库 "+name+"\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                          ".局部变量 结果, Sqlite记录集\n返回 (结果.读字段整数值 (2))\n").toUtf8());

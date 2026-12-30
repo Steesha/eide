@@ -460,6 +460,7 @@ Library sourceInterface(const Project &p,const Str &entry) {
     }
     // Keep unimplemented SDK slots for import and help without inventing
     // a callable symbol, body or ABI. Only actual uses restrict compilation.
+    QSet<Str> hiddenNames;
     for(const auto &value:unavailable) {
         const auto item=value.toObject();
         const int i=item["编号"].toInt(),owner=item["所属类型"].toInt();
@@ -468,19 +469,30 @@ Library sourceInterface(const Project &p,const Str &entry) {
                 (receivers.contains(owner) || lib.nativeRecords.contains(owner) || lib.unavailableTypes.contains(owner))),
                 "不可用命令所属类型无效 "+name);
         auto qualified=owner?lib.types[owner-1]+"."+name:name;
-        require(!name.isEmpty() && !name.contains('.') && !publicNames.contains(qualified.toCaseFolded()),
-                "不可用命令名称无效或重复 "+qualified);
-        require(!reason.isEmpty(),"不可用命令缺少说明 "+qualified);
-        publicNames.insert(qualified.toCaseFolded());
-        while(lib.commands.size()<=i) {lib.commands<<Str{};lib.help<<Str{};lib.group<<0;}
-        lib.commands[i]=name;
-        // Some SDKs reserve names for hidden, non-callable members. Keep
-        // their ordinals for old files without advertising them in the IDE.
         require(!item.contains("隐藏") || item["隐藏"].isBool(),"隐藏标记必须为逻辑值 "+name);
         const bool hidden=item["隐藏"].toBool();
+        const auto key=qualified.toCaseFolded();
+        // Some SDKs name both their implicit constructor and a public method
+        // 创建. Only an existing public method of this exact type may share
+        // the name. The hidden slot retains its number and original prototype.
+        bool lifecycle=false;
+        if(hidden && owner && publicNames.contains(key) && !item.contains("共享类型")) {
+            for(int ordinal:lib.members.value(owner))
+                if(lib.group.value(ordinal)<0 && lib.nativeSymbols.contains(ordinal) &&
+                   lib.commands.value(ordinal)==name) {lifecycle=true;break;}
+        }
+        require(!name.isEmpty() && !name.contains('.') && !hiddenNames.contains(key) &&
+                (lifecycle || !publicNames.contains(key)),"不可用命令名称无效或重复 "+qualified);
+        require(!reason.isEmpty(),"不可用命令缺少说明 "+qualified);
+        if(hidden) hiddenNames.insert(key);
+        publicNames.insert(key);
+        while(lib.commands.size()<=i) {lib.commands<<Str{};lib.help<<Str{};lib.group<<0;}
+        lib.commands[i]=name;
         lib.group[i]=hidden?0:owner?-1:1;
         lib.help[i]=reason;
-        lib.unavailableCommands[i]=reason;
+        // Unsupported operations are looked up by name, so a lifecycle slot
+        // must not make the public method with the same name unavailable.
+        if(!lifecycle) lib.unavailableCommands[i]=reason;
         if(owner) {
             auto &members=lib.members[owner];
             auto pos=members.size();

@@ -3,15 +3,28 @@
 namespace e::test {
 void ipcTests() {
     auto lib=nativeLibrary("EInterProcess");
-    require(lib.nativeTypes.size()==3 && lib.nativeSymbols.size()==20,"进程通讯支持库的公开方法数量");
+    require(!lib.sourceProject.isEmpty() && lib.nativeTypes.size()==3 && lib.nativeSymbols.size()==20 &&
+            lib.implementations.size()==20,"进程通讯支持库的公开方法数量");
+    for(int i:{7,12}) {
+        require(lib.commands[i]=="创建" && lib.commands[i+2]==lib.commands[i] && lib.group[i]==0 &&
+                !lib.nativeSymbols.contains(i) && !lib.implementations.contains(i) &&
+                lib.group[i+2]<0 && lib.nativeSymbols.contains(i+2) && lib.implementations.contains(i+2),
+                "隐藏构造函数和公开创建方法同名时只显示后者");
+    }
     const auto file=Str("installed/e/lib/EInterProcess.fne");
     if(QFileInfo::exists(file)) {
         auto sdk=Library::fromFile(file);
         require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor &&
-                lib.types==sdk.types && lib.typeEnglish==sdk.typeEnglish,"进程通讯支持库原版类型编号");
+                lib.types==sdk.types && lib.typeEnglish==sdk.typeEnglish &&
+                lib.commands==sdk.commands && lib.members==sdk.members,"进程通讯支持库原版类型和全部命令编号");
         for(int i=0;i<sdk.commands.size();++i) {
             auto original=sdk.signatures.value(i);
-            if(!original.abi || (original.abi->flags&12)) continue;
+            if(!original.abi || (original.abi->flags&12)) {
+                auto hidden=lib.signatures.value(i);
+                require(!lib.nativeSymbols.contains(i) && lib.group[i]==0 &&
+                        hidden.english==original.english && hidden.args==original.args,"隐式生命周期命令保留声明");
+                continue;
+            }
             auto port=lib.signatures.value(i);
             auto label=Str("进程通讯支持库原版命令 %1 %2").arg(i).arg(sdk.commands[i]);
             require(lib.nativeSymbols.contains(i) && lib.commands[i]==sdk.commands[i] && lib.group[i]==sdk.group[i] &&
@@ -50,6 +63,7 @@ void ipcTests() {
 调试输出 (邮局.创建 (名称), 发信.创建 (“*”, 名称), 发信.创建 (“.”, 名称))
 调试输出 (发信.写数据 (到字节集 (“一”)), 发信.写数据 (到字节集 (“二”)), 发信.写数据 (取空白字节集 (425)))
 调试输出 (邮局.读数据 (包), 到文本 (包), 邮局.读数据 (包), 到文本 (包))
+调试输出 (发信.写数据 (取空白字节集 (423)), 发信.写数据 (取空白字节集 (424)), 邮局.读数据 (包), 取字节集长度 (包))
 发信.关闭 ()
 邮局.关闭 ()
 调试输出 (发信.写数据 (包), 邮局.读数据 (包))
@@ -57,7 +71,7 @@ void ipcTests() {
 调试输出 (发送.创建映射文件 (“映射数据.bin”, 真, 65552, 名称), 接收.打开映射文件 (名称))
 调试输出 (发送.映射到内存 (1, 8), 发送.映射到内存 (65536, 0), 接收.映射到内存 (0, 0))
 调试输出 (发送.写数据 (12, 到字节集 (197121)), 接收.读数据 (65548, 4, 包), 取字节集数据 (包, #整数型))
-调试输出 (发送.写数据 (13, 包), 发送.读数据 (-1, 1, 包), 接收.读数据 (65550, 4, 包))
+调试输出 (发送.写数据 (13, 包), 发送.读数据 (-1, 1, 包), 接收.读数据 (65550, 4, 包), 取字节集数据 (包, #整数型))
 调试输出 (接收.写数据 (65536, 到字节集 (“易”)), 发送.读数据 (0, 2, 包), 到文本 (包))
 调试输出 (发送.解除映射 (), 发送.读数据 (0, 1, 包))
 发送.关闭映射文件 ()
@@ -69,7 +83,7 @@ void ipcTests() {
     body.replace("@key@",QUuid::createUuid().toString(QUuid::WithoutBraces));
     expectRun("EInterProcess",body,
         "0 假\n真 真 真\n4 262144\n真 65537 真 262144\n2 真 答\n0 假\n真 真\n0\n"
-        "真 假 真\n真 真 假\n真 一 真 二\n假 假\n真 真\n假 真 真\n真 真 197121\n"
-        "假 假 假\n真 真 易\n真 假\n假 真 真\n真 易 真\n");
+        "真 假 真\n真 真 假\n真 一 真 二\n真 假 真 423\n假 假\n真 真\n假 真 真\n真 真 197121\n"
+        "假 假 假 197121\n真 真 易\n真 假\n假 真 真\n真 易 真\n");
 }
 } // namespace e::test

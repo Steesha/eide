@@ -280,6 +280,8 @@ build/ecc verify installed/e --disk
 
 [eDB 数据库连接](support/eDB/数据库连接.ecc) 和 [记录集](support/eDB/记录集.ecc) 保留原版的 56 个方法和 64 个常量。eDB 字段序号从 0 开始，文本参数按字段名查找。传入 `0` 读取第一列，传入 `“0”` 读取名为 0 的列。对 `记录集1.保存到ADTG (“订单.adtg”)` 跳转可依次查看易语言方法、原生入口和行集编码函数。
 
+进程通讯支持库 `EInterProcess` 的 [管道](support/EInterProcess/命名管道.ecc) 和 [邮槽](support/EInterProcess/邮槽.ecc) 限本机当前用户使用。邮槽单条消息最多 423 字节。[内存映射文件](support/EInterProcess/内存映射文件.ecc) 支持按名称打开，映射起点须对齐到 64 KiB。越界读取返回假且保留输出变量。
+
 [快速文本对象](support/commobj/快速文本.ecc) 和 [快速字节集对象](support/commobj/快速字节集.ecc) 都有 `添加` 和 `插入`。从调用点跳转时，IDE 会按变量类型打开对应的实现。文本位置按原版编码的字节数计算。两者的分割方法省略分隔符时分别按半角逗号和字节 0 分割，传入空内容则保留整段。使用 32 位地址的 `取缓冲区` 和 `释放缓冲区` 只保留声明。
 
 [位图操作](support/BmpOperate/像素与复制.ecc) 的 `复制到` 支持同图重叠复制和负高度位图。省略透明色会复制全部像素，传入 `0` 会跳过黑色。[转换位深度](support/BmpOperate/图像转换.ecc) 可以直接处理 BMP 字节集。原版的 32 位指针和 Windows GDI 句柄接口仅保留声明。

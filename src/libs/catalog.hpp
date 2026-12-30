@@ -73,6 +73,7 @@ struct Catalog : Library {
 void addXmlPlatform(Catalog &c);
 void addSqlitePlatform(Catalog &c);
 void addEdbPlatform(Catalog &c);
+void addIpcPlatform(Catalog &c);
 void addStructuresPlatform(Catalog &c);
 void addCalculationPlatform(Catalog &c);
 void addCommobjPlatform(Catalog &c);
@@ -81,7 +82,6 @@ void addZipPlatform(Catalog &c);
 void addConsolePlatform(Catalog &c);
 void addImageConvertPlatform(Catalog &c);
 Library platformLibrary();
-Library ipcLibrary();
 Library threadsLibrary();
 Library mysqlLibrary();
 Library gridLibrary();
