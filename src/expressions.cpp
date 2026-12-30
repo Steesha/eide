@@ -221,11 +221,48 @@ V Generator::arrayLiteral(const Expr &x,T elem) {
     require(elem!=Void && elem!=Array,"不支持此数组成员");
     auto array=managedCall("e_array",{b.getInt32(managed(elem)),b.getInt32(1),
                            indices({b.getInt32(x.args.size())}),zero(Pointer)},Array,elem);
+    if(fillIntegerTable(x,array)) return array;
     for(int i=0;i<x.args.size();++i) {
         auto slot=runtime("e_slot",type(Text),{array.v,b.getInt32(1),indices({b.getInt32(i+1)})});
         assign({elem,slot},i?element(x.args[i]):first);
     }
     return array;
+}
+bool Generator::fillIntegerTable(const Expr &x,V array) {
+    // Large lookup tables otherwise allocate a stack index and emit a call
+    // for every entry. Never speculate on calls or other nonliteral values.
+    if(x.args.size()<16 || array.elem<Byte || array.elem>Long) return false;
+    SmallVector<Constant*,32> values;
+    unsigned bits=0;
+    for(const auto &arg:x.args) {
+        if(arg.kind!=Expr::Number && !(arg.kind==Expr::Operator && arg.text=="负" &&
+                arg.args.size()==1 && arg.args.first().kind==Expr::Number)) return false;
+        auto value=expr(arg);
+        if(fp(value.t)) return false; // Rounding to an integer is a runtime operation.
+        auto item=cast<ConstantInt>(convert(value,array.elem).v);
+        bits=std::max(bits,item->getValue().getActiveBits());
+        values.push_back(item);
+    }
+    // Narrow only after applying the ordinary destination type conversion.
+    auto stored=b.getIntNTy(bits<=8?8:bits<=16?16:bits<=32?32:64);
+    for(auto &item:values) item=ConstantExpr::getTruncOrBitCast(item,stored);
+    auto layout=ArrayType::get(stored,values.size());
+    auto data=new GlobalVariable(module,layout,true,GlobalValue::PrivateLinkage,
+                                 ConstantArray::get(layout,values),"integer.table");
+    data->setUnnamedAddr(GlobalValue::UnnamedAddr::Global);
+    auto start=b.GetInsertBlock(),loop=block("table.copy"),done=block("table.end");
+    go(loop);
+    at(loop);
+    auto index=b.CreatePHI(type(Int),2);
+    index->addIncoming(b.getInt32(0),start);
+    auto next=b.CreateAdd(index,b.getInt32(1));
+    auto src=b.CreateInBoundsGEP(layout,data,{b.getInt32(0),index});
+    auto dst=runtime("e_slot",type(Pointer),{array.v,b.getInt32(1),indices({next})});
+    b.CreateStore(b.CreateZExtOrTrunc(b.CreateLoad(stored,src),type(array.elem)),dst);
+    index->addIncoming(next,loop);
+    b.CreateCondBr(b.CreateICmpULT(next,b.getInt32(values.size())),loop,done);
+    at(done);
+    return true;
 }
 namespace {
 // 易语言的数值宽度由数据类型决定，逻辑型的文件表示固定为四字节。

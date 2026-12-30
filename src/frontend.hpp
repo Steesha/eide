@@ -224,6 +224,7 @@ struct Generator {
     V toBinary(V value);
     V binaryLiteral(const Expr &value);
     V arrayLiteral(const Expr &value,T elem=Void);
+    bool fillIntegerTable(const Expr &value,V array);
     V collectValues(const Expr &list,T element,const Str &name);
     V readBinary(const QVector<Expr> &args);
     V unpackScalar(Value *data,T result,Value *pos,Value *index);

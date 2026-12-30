@@ -43,12 +43,13 @@ void Generator::line(const Line &l) {
             } else a=address(target);
             if(a.t==Binary) return assign(a,binaryLiteral(value));
             require(a.t==Array,"数组初值必须赋给数组或字节集变量");
-            auto ptr=load(a).v;
+            auto array=load(a);
             if(a.dims.size()==1 && a.dims[0]==0)
-                runtime("e_resize",type(Void),{ptr,b.getInt32(0),b.getInt32(1),indices({b.getInt32(value.args.size())})});
+                runtime("e_resize",type(Void),{array.v,b.getInt32(0),b.getInt32(1),indices({b.getInt32(value.args.size())})});
+            if(fillIntegerTable(value,array)) return;
             for(int i=0;i<value.args.size();++i) {
                 auto v=expr(value.args[i]);
-                auto p=runtime("e_slot",type(Text),{ptr,b.getInt32(1),indices({b.getInt32(i+1)})});
+                auto p=runtime("e_slot",type(Text),{array.v,b.getInt32(1),indices({b.getInt32(i+1)})});
                 assign({a.elem,p},v);
             }
         } else if(target.kind==Expr::Name) {
