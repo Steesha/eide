@@ -276,7 +276,7 @@ target_compile_definitions(efront PRIVATE
 # compiler emits an object without needing a runtime archive to link it.
 set(ecc_source_ports
     BmpOperate btdownload cncnv commobj console DeelxRegEx downlib eAPI eCalc eCompress EDataStructure eDB EdirectX edroptarget eExcel2000 eImgConverter eMMedia ePPT2000 ESpeechEngine ewizard
-    eWord2000 EXMLParser Exmlrpc iconv internet isapi Javalib ogrelib OPenGL PhoneCortrol pop3 RegEx shellEx sock sqlite3 WNet
+    eWord2000 EXMLParser Exmlrpc iconv internet isapi Javalib ogrelib OPenGL PhoneCortrol pop3 RegEx shell shellEx sock sqlite3 WNet
     xplib
 )
 list(JOIN ecc_source_ports "," ecc_support_names)

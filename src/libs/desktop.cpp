@@ -18,14 +18,11 @@ namespace {
 QString path(const Object *value) {
     return str(value).replace('\\','/');
 }
-QStringList expandSources(Object *sources,i32 array) {
-    QStringList requested,result;
+QStringList expandSources(const Array *sources) {
+    QStringList result;
     if(!sources) return {};
-    if(array) {
-        auto a=static_cast<Array*>(sources);
-        for(auto &v:a->data) requested<<path(v.object);
-    } else requested<<path(sources);
-    for(auto &s:requested) {
+    for(const auto &item:sources->data) {
+        auto s=path(item.object);
         if(s.isEmpty() || s.contains(QChar::Null)) return {};
         QFileInfo info(s);
         auto name=info.fileName();
@@ -58,8 +55,8 @@ bool copyItem(const QFileInfo &from,const QString &to,QProgressDialog *progress,
     return true;
 }
 enum class Action {Copy,Move,Trash};
-i32 transfer(Action action,Object *destination,Object *sources,i32 array,i32 flags) {
-    auto files=expandSources(sources,array);
+i32 transfer(Action action,Object *destination,const Array *sources,i32 flags) {
+    auto files=expandSources(sources);
     if(files.isEmpty()) return 0;
     QDir folder(path(destination));
     bool trash=action==Action::Trash;
@@ -162,14 +159,11 @@ Object *e_browse_folder(Object *title,i32 includeFiles) {
     if(dialog.exec()!=QDialog::Accepted) return text("");
     return text(QDir::toNativeSeparators(dialog.selectedFiles().value(0)));
 }
-i32 e_recycle(i32 flags,Object *files,i32 array) {
-    return transfer(Action::Trash,nullptr,files,array,flags);
+i32 e_recycle(i32 flags,const Array *files) {
+    return transfer(Action::Trash,nullptr,files,flags);
 }
-i32 e_copy_progress(Object *dest,Object *files,i32 array) {
-    return transfer(Action::Copy,dest,files,array,0);
-}
-i32 e_move_progress(Object *dest,Object *files,i32 array) {
-    return transfer(Action::Move,dest,files,array,0);
+i32 e_desktop_transfer(Object *dest,const Array *files,i32 move) {
+    return transfer(move?Action::Move:Action::Copy,dest,files,0);
 }
 void e_desktop_open(i32 command,Object *target,Object *parameters,Object *cwd,i32 display) {
     auto name=path(target);

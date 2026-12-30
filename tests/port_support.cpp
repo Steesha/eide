@@ -120,11 +120,24 @@ void commandHelpTests() {
 }
 void shellPathTests() {
     const auto shell=nativeLibrary("shell");
+    require(!shell.sourceProject.isEmpty() && shell.implementations.size()==8 && shell.nativeSymbols.size()==8 &&
+            shell.unavailableCommands.contains(8),"shell 的易语言源码和保留的系统命令");
+    const Str file="installed/e/lib/shell.fne";
+    if(QFileInfo::exists(file)) {
+        const auto sdk=Library::fromFile(file);
+        require(shell.guid==sdk.guid && shell.major==sdk.major && shell.minor==sdk.minor &&
+                shell.commands==sdk.commands && shell.constants==sdk.constants,"shell 命令、常量和版本");
+        for(int id=0;id<shell.commands.size();++id) {
+            auto a=shell.signatures.value(id),b=sdk.signatures.value(id);
+            require(a.result==b.result && a.args==b.args && a.english==b.english && a.variadic==b.variadic &&
+                    a.defaults==b.defaults,"shell 原版声明 "+shell.commands.value(id));
+        }
+    }
     for(int id:{3,4,5}) {
         auto signature=shell.signatures.value(id);
         require(signature.variadic && signature.abi && (signature.abi->flags&32) &&
-                signature.abi->parameters.size()==2 && signature.abi->parameters.last().flags==64 &&
-                matchesNativeCommand(shell,shell,id,Str("")) && !matchesNativeCommand(shell,shell,id,"记录集"),
+                signature.abi->parameters.size()==2 && signature.abi->parameters.last().flags==(32|64) &&
+                shell.group.at(id)>0 && shell.sourceCommands.value(shell.commands.at(id))==id,
                 "shell 可重复路径参数和全局命令类型");
     }
     // The recycle-bin API is checked at compile time only.
@@ -181,10 +194,11 @@ void supportTests() {
     pending.append(Json{{"编号",22},{"所属类型",3},{"名称","构造函数"},{"说明","由原生运行时自动构造"}});
     lib.index["不可用命令"]=pending;
     lib.index["参数名"]=Json{{"向量累加",Json{{"0","3D数据"}}}};
-    lib.index["可变参数"]=List{"取参数项","计项","混合项","混合项数"};
+    lib.index["可变参数"]=List{"取参数项","计项","混合项","混合项数","合并文字"};
     lib.index["名称或索引"]=Json{{"按名称查找",List{0}}};
     lib.index["英文名"]=Json{{"向量累加","sum"}};
-    lib.index["值或数组"]=Json{{"向量累加",List{0}},{"更新首项",List{0}},{"混合项",List{1}},{"混合项数",List{0}}};
+    lib.index["值或数组"]=Json{{"向量累加",List{0}},{"更新首项",List{0}},{"混合项",List{1}},{"混合项数",List{0}},
+                              {"合并文字",List{0}}};
     lib.files[lib.paths("源码").first()]=R"ecc(.版本 2
 .常量 库文本, “甲乙”, 公开
 .常量 计数基数, 10, 公开
@@ -268,6 +282,14 @@ void supportTests() {
 .子程序 混合项数, 整数型, 公开
 .参数 参数, 通用型, 可空 数组
 返回 (取数组成员数 (参数))
+.子程序 合并文字, 文本型, 公开
+.参数 文字, 文本型, 数组
+.局部变量 结果, 文本型
+.局部变量 项, 整数型
+.计次循环首 (取数组成员数 (文字), 项)
+    结果 ＝ 结果 ＋ 文字 [项]
+.计次循环尾 ()
+返回 (结果)
 .子程序 按名称查找, 文本型, 公开
 .参数 索引, 文本型
 返回 (索引 ＋ “号”)
@@ -347,7 +369,13 @@ void supportTests() {
 内容 ＝ 混合项 (2, 任意, 取文本左边 (“中”, 1))
 调试输出 (数据 ＝ {66,0,67,255}, 到字节集 (内容) ＝ 到字节集 (取文本左边 (“中”, 1)))
 调试输出 (混合项 (1, 组合, 改写后返回 (组合)), 组合 [1])
+文本数组 ＝ 生成名单 (设置, “乙”)
+调试输出 (合并文字 (“首”, 文本数组, 清空后返回 (文本数组), 文本数组, “尾”), 取数组成员数 (文本数组))
 返回 (0)
+.子程序 清空后返回, 文本型
+.参数 原组, 文本型, 数组
+重定义数组 (原组, 假, 0)
+返回 (“丙”)
 .子程序 改写后返回, 整数型
 .参数 原组, 整数型, 数组
 重定义数组 (原组, 假, 1)
@@ -358,7 +386,7 @@ void supportTests() {
     addSupport(app,file);
     require(app.index["源码支持库"].toArray().size()==1 &&
             QDir::isRelativePath(app.index["源码支持库"].toArray().at(0).toString()),"支持库路径应该相对且去重");
-    expectNative(app,"1 2 6\n2 数组 4294967296\n真 1.5 65 97\n甲乙 10 20 后缀\n0 真\n65 12 10\n10 23 3 53 6\n甲 42 真 假\n真\n35 35 字符串 字符串 4.5 22号\n0 7 30\n真 真\n23 99\n");
+    expectNative(app,"1 2 6\n2 数组 4294967296\n真 1.5 65 97\n甲乙 10 20 后缀\n0 真\n65 12 10\n10 23 3 53 6\n甲 42 真 假\n真\n35 35 字符串 字符串 4.5 22号\n0 7 30\n真 真\n23 99\n首甲乙乙丙尾 0\n");
     auto invalid=[&](auto op,const Str &reason) {
         try {op();}
         catch(const Error &error) {
@@ -373,6 +401,9 @@ void supportTests() {
     auto partial=app;
     partial.files[partial.paths("源码").first()].replace("计项 (1)", "计项 (1, , 2)");
     invalid([&]{compile(partial,Output::Check);},"可变参数中不能包含空项");
+    auto mixed=app;
+    mixed.files[mixed.paths("源码").first()].replace("合并文字 (“首”, 文本数组","合并文字 (“首”, 组合");
+    invalid([&]{compile(mixed,Output::Check);},"需要文本或文本数组");
     auto unavailable=app;
     unavailable.files[unavailable.paths("源码").first()].replace(".局部变量 设置, 定长参数",
         ".局部变量 连接, 离线设备\n.局部变量 设置, 定长参数");
@@ -417,7 +448,7 @@ void supportTests() {
     invalid([&]{sourceInterface(ordered,file);},"成员命令顺序");
     auto wrongList=lib;
     wrongList.index["可变参数"]=List{"向量累加"};
-    invalid([&]{sourceInterface(wrongList,file);},"值或数组只适用于通用型可变参数");
+    invalid([&]{sourceInterface(wrongList,file);},"值或数组只适用于通用型和文本型可变参数");
     auto wrongRef=lib;
     wrongRef.index["隐式参考"]=Json{{"生成名单",List{0}}};
     invalid([&]{sourceInterface(wrongRef,file);},"隐式参考需要声明参考参数");

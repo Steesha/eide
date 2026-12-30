@@ -37,7 +37,7 @@ struct Parameter {
     bool ref,optional;
     bool indirect=false; // Explicit references, arrays and user-defined types.
     bool flexible=false; // Public SDK argument accepts one value or an array.
-    bool flatten=false;  // Collect repeated values and arrays into a 通用型 array.
+    bool flatten=false;  // Collect repeated values and arrays in argument order.
     bool integerCallback=false,selector=false;
     QVector<T> acceptedObjects{};
     Str widget{};
@@ -211,7 +211,7 @@ struct Generator {
     V toBinary(V value);
     V binaryLiteral(const Expr &value);
     V arrayLiteral(const Expr &value,T elem=Void);
-    V collectValues(const Expr &list);
+    V collectValues(const Expr &list,T element,const Str &name);
     V readBinary(const QVector<Expr> &args);
     V invoke(Proc &target,const QVector<Expr> &args,Value *object=nullptr);
     Proc *function(const Str &name);

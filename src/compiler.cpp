@@ -393,7 +393,7 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
                 values.push_back(dst.addr);
             } else {
                 if(p.ref) require(dst.t==p.elem,"参考参数类型不符合 "+p.name);
-                auto value=p.ref?load(dst):p.flatten?collectValues(x):
+                auto value=p.ref?load(dst):p.flatten?collectValues(x,p.elem,p.name):
                            x.kind==Expr::Array?arrayLiteral(x,p.elem):expr(x);
                 if(value.t!=Array) {
                     auto array=managedCall("e_array",{b.getInt32(managed(p.elem)),b.getInt32(1),

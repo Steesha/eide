@@ -1692,6 +1692,20 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "从控制台源库定位到终端写入");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && !w.modified,"从终端写入返回调用位置");
+        saveFile(app,".版本 2\n.支持库 shell\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     "进度复制文件 (“目录”, “名称甲”, “名称乙”)\n返回 (0)\n");
+        w.open(app,false);caller=w.editor();
+        locate(5,"进度复制文件");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("shell/文件与目录.ecc") && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().block().text().startsWith(".子程序 进度复制文件,"),
+              "文件操作跳转至支持库源码");
+        librarySource=w.editor()->source();
+        locate(lineOf("平台传送文件 (目的目录, 源文件, 假)"),"平台传送文件");ctrl(Qt::Key_B);
+        check(w.currentFile().endsWith("libs/desktop.cpp") &&
+              w.editor()->textEdit()->textCursor().block().text().contains("e_desktop_transfer("),
+              "复制和移动共用文件操作实现");
+        ctrl(Qt::Key_J);ctrl(Qt::Key_J);
+        check(w.editor()==caller && !w.modified,"从文件操作返回工程");
         for(const auto &name:{Str("sqlite3"),Str("SqliteDB")}) {
             saveFile(app,(".版本 2\n.支持库 "+name+"\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                          ".局部变量 结果, Sqlite记录集\n返回 (结果.读字段整数值 (2))\n").toUtf8());

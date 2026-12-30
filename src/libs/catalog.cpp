@@ -94,36 +94,6 @@ Catalog dataProcessing() {
                                             {"签署者公钥文本",string},{"签署者公共模数",string}});
     return lib;
 }
-Catalog desktop() {
-    Catalog c("shell","52F260023059454187AF826A3C07AF2A","操作系统界面功能支持库",3,0,9);
-    c.constants=Str("编辑文档 浏览文件夹 寻找文件 打开文件 打印文档 我的文档 我的收藏夹 系统桌面 系统字体 "
-                    "开始菜单组 程序菜单组 启动菜单组 程序数据目录 Windows安装目录 Windows系统目录 临时文件目录 "
-                    "不询问删除 不提示错误 不显示进度 关机 重启 注销 休眠 冬眠").split(' ');
-    const int values[]{1,2,3,4,5,1,2,3,4,5,6,7,8,9,10,11,1,2,4,1,2,3,4,5};
-    for(int i=0;i<c.constants.size();++i) c.constantValues[c.constants[i]]=values[i];
-    Parameter link{"快捷方式文件名",string},destination{"目的目录",string},source{"源文件",string,64};
-    c.command(0,"创建快捷方式","e_shortcut_create",boolean,{link,{"指向文件路径",string},{"备注信息",string,optional},
-        {"命令行文本",string,optional},{"工作目录",string,optional}},"创建 Windows 快捷方式文件。");
-    c.command(1,"查询快捷方式","e_shortcut_target",string,{link},"读取 Windows 快捷方式的目标路径。");
-    c.command(2,"浏览文件夹","e_browse_folder",string,{{"标题",string},{"是否包含文件",boolean,optional}});
-    c.command(3,"删除到回收站","e_recycle",boolean,{{"删除选项",integer,optional},{"欲删除文件",string,64}},
-              "可重复提供文件路径或文本数组，移动到系统回收站。系统不支持回收时返回假。");
-    c.command(4,"进度复制文件","e_copy_progress",boolean,{destination,source},"可重复提供源文件，多个路径和文本数组可混合使用。");
-    c.command(5,"进度移动文件","e_move_progress",boolean,{destination,source},"可重复提供源文件，多个路径和文本数组可混合使用。");
-    for(int i:{3,4,5}) {
-        c.signatures[i].variadic=true;
-        c.signatures[i].abi->flags|=32;
-    }
-    c.command(6,"执行","e_desktop_open",0,{{"命令类型",integer,optional},{"欲操作文件名",string},
-        {"命令行",string,optional},{"默认当前目录",string,optional},{"窗口显示方式",integer,optional}},
-        "通过系统默认程序打开文档或目录。命令行、窗口显示方式、寻找文件和打印文档需要 Windows。");
-    c.command(7,"取特定目录","e_desktop_path",string,{{"欲获取目录类型",integer}},
-              "返回带末尾分隔符的目录路径。不支持的目录类型返回空文本。");
-    c.command(8,"关闭系统",nullptr,boolean,{{"关闭方式",integer},{"是否强制执行",boolean,optional}});
-    for(int i:{0,1}) c.commandPlatforms[i]=QStringList{"Windows"};
-    for(int i:{2,4,6,9,10,11,13,14}) c.constantPlatforms[i]=QStringList{"Windows"};
-    return c;
-}
 Catalog special() {
     Catalog c("spec","A512548E76954B6E92C21055517615B0","特殊功能支持库",3,1,16);
     constexpr Id any=0x80000000;
@@ -177,7 +147,7 @@ LocalCatalogScope::~LocalCatalogScope() {--localDepth;}
 static const QVector<Library> &ports() {
     static const auto compiled=[] {
         QVector<Library> entries{calendar(),widgets(1),widgets(2),widgets(3),dataProcessing(),
-                                          special(),desktop(),
+                                          special(),
                                           catalog::platformLibrary(),
                                           catalog::ipcLibrary(),
                                           catalog::threadsLibrary(),

@@ -239,10 +239,17 @@ static bool byteElements(const Expr &arg) {
         return e.kind==Expr::Number && ok && n<256;
     });
 }
-V Generator::collectValues(const Expr &list) {
+V Generator::collectValues(const Expr &list,T element,const Str &name) {
     auto dest=managedCall("e_array",{b.getInt32(1),b.getInt32(1),
-                          indices({b.getInt32(0)}),zero(Pointer)},Array,Dynamic);
+                          indices({b.getInt32(0)}),zero(Pointer)},Array,element);
     for(const auto &arg:list.args) {
+        require(!arg.empty(),name+" 可变参数中不能包含空项");
+        if(element==Text) {
+            auto value=arg.kind==Expr::Array?arrayLiteral(arg,Text):expr(arg);
+            require(value.t==Text || (value.t==Array && value.elem==Text),name+" 需要文本或文本数组");
+            runtime("e_append_texts",type(Void),{dest.v,value.v,b.getInt32(value.t==Array)});
+            continue;
+        }
         auto value=byteElements(arg)?arrayLiteral(arg,Byte):expr(arg);
         auto kind=value.t==Array?value.elem:value.t;
         require((kind>=Byte && kind<=Binary) || kind==Dynamic,"可变参数需要基本类型或其数组");
@@ -283,7 +290,7 @@ V Generator::invokeSource(const NativeCommand &cmd,const QVector<Expr> &args,Val
         if(arg.flags&32) {p.elem=p.t;p.t=Array;}
         p.indirect=p.ref || p.t>=Named || p.t==Array;
         p.flexible=arg.flags&64;
-        p.flatten=p.flexible && (cmd.abi.flags&32) && p.elem==Dynamic &&
+        p.flatten=p.flexible && (cmd.abi.flags&32) && (p.elem==Dynamic || p.elem==Text) &&
                   target.params.size()+1==cmd.abi.parameters.size();
         p.integerCallback=arg.flags&catalog::integerCallback;
         if(arg.type==0x1000a) p.widget="标签";
@@ -417,18 +424,7 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
         bool absent=i>=args.size() || args.at(i).empty();
         require(absent || !(p.flags&catalog::omittedOnly),message+" 的语句条件暂不支持");
         if(textList && i==params.size()-1 && args.size()>params.size()) {
-            // The SDK accepts repeated text values or arrays. Keep the native
-            // ABI unchanged and present one flattened, owned argument.
-            auto list=managedCall("e_array",{b.getInt32(1),b.getInt32(1),
-                                  indices({b.getInt32(0)}),zero(Pointer)},Array,Text);
-            for(int j=i;j<args.size();++j) {
-                const auto &arg=args.at(j);
-                auto prefix=location+" 的第 "+Str::number(j+1)+" 个参数";
-                require(!arg.empty(),prefix+" 不可省略");
-                auto value=arg.kind==Expr::Array?arrayLiteral(arg,Text):expr(arg);
-                require(value.t==Text || (value.t==Array && value.elem==Text),prefix+" 需要文本或文本数组");
-                runtime("e_append_texts",type(Void),{list.v,value.v,b.getInt32(value.t==Array)});
-            }
+            auto list=collectValues(Expr{Expr::Array,{},args.mid(i)},Text,location);
             values.push_back(list.v);
             values.push_back(b.getInt32(1));
             break;

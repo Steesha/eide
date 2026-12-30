@@ -441,8 +441,9 @@ Library sourceInterface(const Project &p,const Str &entry) {
                 if(sig.abi->parameters.isEmpty()) head.error("可变参数命令应以非参考数组参数结尾");
                 const auto &last=sig.abi->parameters.last();
                 auto shape=last.flags&~Id(2);
-                if(shape!=32 && !(last.type==0x80000000 && shape==(32|64)))
-                    head.error("可变参数命令应以非参考数组参数结尾，值或数组只适用于通用型可变参数");
+                const bool flatten=(last.type==0x80000000 || last.type==catalog::string) && shape==(32|64);
+                if(shape!=32 && !flatten)
+                    head.error("可变参数命令应以非参考数组参数结尾，值或数组只适用于通用型和文本型可变参数");
             }
             lib.signatures.insert(i,sig);
             // Include the public type signature to turn a stale or incompatible
