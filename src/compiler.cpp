@@ -14,19 +14,18 @@
 #include <llvm/MC/TargetRegistry.h>
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Target/TargetMachine.h>
+#include <llvm/Transforms/Utils/Local.h>
 #include <llvm/TargetParser/Host.h>
 
 namespace e::ir {
 static const QStringList types{"无返回值","字节型","短整数型","整数型","长整数型","小数型","双精度小数型","逻辑型","日期时间型","文本型","字节集","数组","子程序指针","窗口组件","通用型"};
 T Generator::resolve(const Str &name,bool result) const {
     if(name.isEmpty()) return result?Void:Int;
-    if(name=="通用型") return Dynamic;
+    if(name=="通用型" || name=="_类型_80000000") return Dynamic;
     if(name=="字节集型") return Binary;
     if(name=="子程序指针" || name=="子程序指针型") return Pointer;
     if(userTypes.contains(key(name))) return userTypes.value(key(name));
     if(widgetTypes.contains(name)) return Widget;
-    if(name=="对象" || key(name)=="krnln.对象")
-        fail(catalog::wedbLibrary().unavailableTypes.value(48));
     int i=types.indexOf(name);
     require(i>0 && i<int(Array),"LLVM 暂不支持此类型 "+name);
     return T(i);
@@ -323,6 +322,12 @@ void Generator::declarations() {
             require(!symbol.isEmpty(),"找不到公开命令 "+name);
             f.fn=Function::Create(sig,link,symbol.toStdString(),module);
             methods[name]=f;
+            if(!owner) {
+                auto shortName=key(m.name());
+                auto found=globalMethods.find(shortName);
+                if(found==globalMethods.end()) globalMethods.insert(shortName,name);
+                else found.value().clear();
+            }
         }
     }
     defineTypes();
@@ -333,20 +338,33 @@ Proc *Generator::function(const Str &name) {
         if(auto f=member(proc->owner,k)) return f;
     }
     if(proc && methods.contains(proc->unit+"."+k)) return &methods[proc->unit+"."+k];
-    Proc *result=nullptr;
-    for(auto it=methods.begin(); it!=methods.end();++it) {
-        if(!it.value().owner && key(it.value().method->name())==k) {
-            require(!result,"多个程序集定义了 "+name);
-            result=&it.value();
-        }
-    }
-    return result;
+    auto found=globalMethods.constFind(k);
+    if(found==globalMethods.cend()) return nullptr;
+    require(!found->isEmpty(),"多个程序集定义了 "+name);
+    return &methods[found.value()];
 }
 V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
     require(args.size()<=target.params.size(),"参数过多 "+target.method->name());
     SmallVector<Value*,8> values;
     SmallVector<Value*,4> omitted;
     QVector<QPair<Slot,Value*>> writeback,boxedRefs;
+    auto boxedReference=[&](const Slot &dst) {
+        for(const auto &entry:boxedRefs) if(entry.first.addr==dst.addr) return entry.second;
+        const bool array=dst.t==Array;
+        auto local=alloc(type(array?Array:Dynamic),"boxed.reference");
+        auto value=load(dst);
+        if(array) {
+            require(dst.elem>=Byte && dst.elem<=Binary,"通用型数组参数需要基本类型数组");
+            auto data=runtime("e_box_array",type(Array),{value.v,b.getInt32(dst.elem)});
+            b.CreateStore(data,local);
+        } else {
+            auto boxed=convert(value,Dynamic);
+            b.CreateStore(runtime("e_retain",type(Dynamic),{boxed.v}),local);
+        }
+        boxedRefs.append({dst,local});
+        omitted.push_back(local);
+        return local;
+    };
     if(target.owner) {
         if(!object) object=self;
         require(object,"需要类对象 "+target.method->name());
@@ -423,12 +441,7 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
             if(dst.t==Dynamic) values.push_back(dst.addr);
             else {
                 require(dst.t>=Byte && dst.t<=Binary,"通用型参考参数需要基本类型变量 "+p.name);
-                auto local=alloc(type(Dynamic),"boxed.reference");
-                auto value=convert(load(dst),Dynamic);
-                b.CreateStore(runtime("e_retain",type(Dynamic),{value.v}),local);
-                values.push_back(local);
-                boxedRefs.append({dst,local});
-                omitted.push_back(local);
+                values.push_back(boxedReference(dst));
             }
         } else if(p.indirect) {
             // Class variables are passed by address even without an explicit
@@ -439,11 +452,16 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
                 if(p.t==Widget || p.elem==Widget)
                     require(actual.widget.isEmpty() || actual.widget==p.widget,p.name+" 需要 "+p.widget+" 组件");
                 values.push_back(actual.addr);
-            }
-            else {
+            } else if(actual.addr && actual.t==Array && p.t==Array && p.elem==Dynamic) {
+                values.push_back(boxedReference(actual));
+            } else {
                 require(!p.ref,"参考参数类型不符合 "+p.name);
                 auto value=p.t==Array && x.kind==Expr::Array?arrayLiteral(x,p.elem):
                     convert(actual.addr?load(actual):expr(x),p.t);
+                if(p.elem==Dynamic && value.t==Array && value.elem!=Dynamic) {
+                    require(value.elem>=Byte && value.elem<=Binary,"通用型数组参数需要基本类型数组 "+p.name);
+                    value=managedCall("e_box_array",{value.v,b.getInt32(value.elem)},Array,Dynamic);
+                }
                 require(value.elem==p.elem,"数组参数类型不符合 "+p.name+" 需要 "+typeName(p.elem)+" 数组");
                 auto local=alloc(type(p.t),"argument");
                 b.CreateStore(runtime("e_retain",type(p.t),{value.v}),local);
@@ -463,7 +481,12 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
     if(object && target.dispatch>=0)
         callee=runtime("e_virtual",b.getPtrTy(),{object,b.getInt32(target.dispatch)});
     auto v=b.CreateCall(target.fn->getFunctionType(),callee,values);
-    for(auto &out:boxedRefs) assign(out.first,load({Dynamic,out.second}));
+    for(auto &out:boxedRefs) {
+        if(out.first.t==Array)
+            runtime("e_unbox_array",type(Void),{b.CreateLoad(type(Array),out.second),
+                    b.CreateLoad(type(Array),out.first.addr),b.getInt32(out.first.elem)});
+        else assign(out.first,load({Dynamic,out.second}));
+    }
     for(auto &out:writeback) {
         auto array=b.CreateLoad(type(Array),out.second);
         auto first=runtime("e_slot",type(Pointer),{array,b.getInt32(1),indices({b.getInt32(1)})});
@@ -642,10 +665,61 @@ void Generator::mainFunction() {
     if(debug) runtime("e_trace_end",type(Void));
     b.CreateRet(status.v);
 }
+void Generator::linkedBodies() {
+    // Keep the same checks for the caller's own code. Lower imported bodies
+    // on demand, like objects in a static archive. Calls, callback addresses
+    // and virtual method tables are represented by actual LLVM uses.
+    QSet<Function*> roots;
+    for(auto entry:project.index["模块初始化"].toArray())
+        if(auto init=function(entry.toString())) roots.insert(init->fn);
+    for(const auto &c:controls) {
+        const auto prefix="_"+key(c.path.section('.',-1))+"_";
+        for(const auto &f:methods)
+            if(f.unit==c.unit && key(f.method->name()).startsWith(prefix)) roots.insert(f.fn);
+    }
+    for(auto &f:methods)
+        if(!project.linkedSources.contains(f.method->head.file) || f.fn->hasExternalLinkage())
+            roots.insert(f.fn);
+    bool changed;
+    do {
+        changed=false;
+        for(auto &f:methods) {
+            if(!f.fn->empty() || (f.fn->use_empty() && !roots.contains(f.fn))) continue;
+            body(f);
+            // A release build must not pull in a dependency reachable only
+            // from a constant-false debug branch (and vice versa).
+            removeUnreachableBlocks(*f.fn);
+            changed=true;
+        }
+        // Factories of global variables are referenced by main() later.
+        // Creating a live type may in turn require its base, members, vtable
+        // and destructor. Delay building tables for unused imported classes.
+        for(const auto &slot:managedGlobals)
+            if(!slot.addr->use_empty()) if(auto make=instanceFactory(slot)) roots.insert(make);
+        for(auto it=aggregates.begin();it!=aggregates.end();++it) {
+            auto &a=it.value();
+            if(!a.create->empty() || (a.create->use_empty() && !roots.contains(a.create))) continue;
+            if(a.base) roots.insert(aggregates[a.base].create);
+            constructor(it.key());
+            changed=true;
+        }
+    } while(changed);
+}
 void Generator::generate() {
     declarations();
-    for(auto &f:methods) body(f);
+    if(project.linkedSources.isEmpty()) {
+        for(auto &f:methods) body(f);
+    } else linkedBodies();
     mainFunction();
+    if(!project.linkedSources.isEmpty()) {
+        auto discard=[](Function *function) {
+            if(!function || !function->empty()) return;
+            require(function->use_empty(),"模块遗漏了被引用的实现 "+Str::fromStdString(function->getName().str()));
+            function->eraseFromParent();
+        };
+        for(const auto &f:methods) discard(f.fn);
+        for(const auto &a:aggregates) {discard(a.create);discard(a.destroy);}
+    }
 }
 } // namespace e::ir
 
@@ -663,7 +737,8 @@ static std::string targetTriple(const MacroTarget &platform) {
     return (cpu+"-apple-macosx11.0.0").toStdString();
 }
 
-Bytes compile(const Project &project,Output kind,bool debug,const MacroTarget &platform) {
+static Bytes compileProject(const Project &project,Output kind,bool debug,const MacroTarget &platform,
+                            QStringList *supports,const CompileNotice &notice) {
     using namespace llvm;
     static const bool initialized=[] {
         // Register only the backends linked into this build. Static LLVM
@@ -692,7 +767,14 @@ Bytes compile(const Project &project,Output kind,bool debug,const MacroTarget &p
     require(bool(machine),"无法创建 LLVM 目标机");
     auto active=preprocess(project,platform);
     auto deps=Dependencies::inspectTarget(active,platform);
+    if(notice) {
+        // The root has already been expanded. Imported modules are counted
+        // in the resolver, before their platform-specific branches disappear.
+        deps.x86Blocks+=legacyX86Blocks(project);
+        if(deps.x86Blocks) notice(deps.architectureNotice());
+    }
     auto linked=deps.link(active,platform.name());
+    if(supports) *supports=deps.supportProjects(active,true);
     ir::Generator gen(linked,platform);
     gen.debug=debug;
     for(const auto &d:deps.items)
@@ -715,8 +797,11 @@ Bytes compile(const Project &project,Output kind,bool debug,const MacroTarget &p
     }
     return {data.data(),int(data.size())};
 }
+Bytes compile(const Project &project,Output kind,bool debug,const MacroTarget &target,const CompileNotice &notice) {
+    return compileProject(project,kind,debug,target,nullptr,notice);
+}
 static QStringList windowsLibraries() {
-    return {"user32.lib","shell32.lib","ole32.lib","uuid.lib","advapi32.lib","sapi.lib",
+    return {"user32.lib","shell32.lib","ole32.lib","oleaut32.lib","uuid.lib","advapi32.lib","sapi.lib",
             "mpr.lib","winmm.lib","setupapi.lib","xinput9_1_0.lib"};
 }
 static Toolchain crossToolchain(const MacroTarget &target) {
@@ -748,6 +833,9 @@ static Toolchain crossToolchain(const MacroTarget &target) {
     kit.linker=QFileInfo(ECC_CXX).dir().filePath("link.exe");
 #else
     kit.linker=QStandardPaths::findExecutable("lld-link");
+#ifdef ECC_LLD_LINK
+    if(kit.linker.isEmpty() && QFileInfo(ECC_LLD_LINK).isExecutable()) kit.linker=ECC_LLD_LINK;
+#endif
 #endif
     if(root.exists("lib/msvc")) dirs<<root.filePath("lib/msvc");
     for(const auto &dir:dirs) kit.linkOptions<<"/libpath:"+QDir::toNativeSeparators(dir);
@@ -800,18 +888,19 @@ Toolchain toolchain(bool debug,const MacroTarget &target) {
 #endif
     return kit;
 }
-void build(const Project &project,const Str &output,bool debug,const MacroTarget &target) {
+void build(const Project &project,const Str &output,bool debug,const MacroTarget &target,const CompileNotice &notice) {
     require(project.index["类型"]!="易模块" && !isSupport(project),"易模块和支持库请生成对象文件，不能直接运行");
     QTemporaryDir d;
     require(d.isValid(),"无法创建临时链接目录");
     auto obj=d.filePath("program.obj");
-    saveFile(obj,compile(project,Output::Object,debug,target));
+    QStringList supports;
+    saveFile(obj,compileProject(project,Output::Object,debug,target,&supports,notice));
     auto kit=toolchain(debug,target);
     require(QFileInfo::exists(kit.runtime),"找不到运行库 "+kit.runtime);
     auto dest=QFileInfo(output).absoluteFilePath();
     QProcess linker;
     QStringList args{obj};
-    for(const auto &file:sourceProjects(project,true)) {
+    for(const auto &file:supports) {
         auto object=d.filePath("support-"+Str::number(args.size())+".obj");
         saveFile(object,compile(Project::read(file),Output::Object,false,target));
         args<<object;
@@ -821,9 +910,14 @@ void build(const Project &project,const Str &output,bool debug,const MacroTarget
     if(target.name()!=MacroTarget::host().name()) {
         require(!kit.linker.isEmpty(),"找不到 lld-link，请安装 LLVM 的 LLD 链接器");
         require(kit.linkOptions.filter("/libpath:").size()>0,"请使用 ECC_WINDOWS_LIB 指定目标架构的 MSVC、UCRT 和 Windows SDK 库目录");
-        args<<kit.linkOptions<<"/out:"+dest;
+        // Invoke link.exe / lld-link directly, so explicitly include their
+        // default asInvoker manifest in the PE, as the CMake driver does.
+        args<<kit.linkOptions<<"/manifest:embed"<<"/out:"+dest;
         auto env=QProcessEnvironment::systemEnvironment();
         env.remove("LIB"); // The host development prompt may target another CPU.
+#ifdef ECC_WINDOWS_SDK_BIN
+        env.insert("PATH",QDir::toNativeSeparators(ECC_WINDOWS_SDK_BIN)+";"+env.value("PATH"));
+#endif
         linker.setProcessEnvironment(env);
     } else {
 #ifdef Q_OS_WIN
@@ -839,7 +933,9 @@ void build(const Project &project,const Str &output,bool debug,const MacroTarget
     }
     linker.setProcessChannelMode(QProcess::MergedChannels);
     linker.start(kit.linker,args);
-    if(!linker.waitForStarted() || !linker.waitForFinished(120000) || linker.exitCode()!=0)
+    if(!linker.waitForStarted() || !linker.waitForFinished(120000))
         fail("链接失败 "+linker.errorString()+"\n"+Str::fromUtf8(linker.readAll()));
+    if(linker.exitStatus()!=QProcess::NormalExit || linker.exitCode()!=0)
+        fail(Str("链接失败，退出码 %1\n").arg(linker.exitCode())+Str::fromUtf8(linker.readAll()));
 }
 } // namespace e

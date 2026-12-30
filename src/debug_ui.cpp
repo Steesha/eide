@@ -166,8 +166,10 @@ void Workbench::createDebugPanes() {
 }
 void Workbench::debugActions(bool idle) {
     if(idle) {runToFile.clear();runToLine=0;}
-    const bool run=runnable() && (idle || paused);
+    const bool run=runnable() && buildTarget.runnableHere() && (idle || paused);
     runAction->setEnabled(run);
+    runAction->setToolTip(!buildTarget.runnableHere() && runnable()?
+        "本机不能运行 "+buildTarget.name()+"。请编译后在目标系统运行。":Str("运行"));
     runAction->setText(paused?"继续运行(&R)":"运行(&R)");
     stopAction->setEnabled(!idle);
     stepIntoAction->setEnabled(run);

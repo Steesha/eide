@@ -1,9 +1,80 @@
 #include "frontend.hpp"
 #include "dependencies.hpp"
+#include "foreign_layout.hpp"
 
 namespace e::ir {
 namespace {
 Str literalName(Str s) {return (s.startsWith('"') || s.startsWith("“"))?unquote(s):s;}
+// Compute offsets with the target DataLayout. Neither the host compiler's
+// sizeof nor the runtime Record layout describes a 32-bit Windows structure.
+class ForeignLayout {
+    Generator &g;
+    const Line &parameter;
+    const DataLayout &layout;
+    const bool ansi;
+    SmallVector<uint32_t,64> words;
+    Type *append(T t,const Slot *array=nullptr,unsigned depth=0) {
+        if(depth>128 || words.size()>1024*1024)
+            parameter.error("外部命令的数据类型过于复杂 "+parameter.name());
+        size_t start=words.size();
+        words.resize(start+abi::Header,0);
+        Type *result=nullptr;
+        if(t==Array) {
+            words[start+abi::Kind]=abi::Array;
+            uint64_t count=depth?1:0;
+            for(int n:array->dims) {
+                if(n<=0 || count>abi::maxBytes/uint64_t(n))
+                    parameter.error("外部命令的结构内只支持定长数组 "+parameter.name());
+                count*=n;
+            }
+            words[start+abi::Count]=uint32_t(count);
+            auto element=append(array->elem,nullptr,depth+1);
+            result=ArrayType::get(element,count);
+        } else if(t>=Named) {
+            const auto &a=g.aggregates.constFind(t).value();
+            if(a.isClass || a.fields.isEmpty())
+                parameter.error("外部参数 "+parameter.name()+" 不支持类或空结构 "+a.name);
+            words[start+abi::Kind]=abi::Record;
+            words[start+abi::Count]=a.fields.size();
+            SmallVector<Type*,16> fields;
+            for(const auto &s:a.fields) {
+                if(s.refField) parameter.error("外部参数 "+parameter.name()+" 不支持参考成员 "+a.name);
+                fields.push_back(append(s.t,&s,depth+1));
+            }
+            auto structure=StructType::get(g.ctx,fields);
+            auto offsets=layout.getStructLayout(structure);
+            size_t child=start+abi::Header;
+            for(unsigned i=0;i<fields.size();++i) {
+                words[child+abi::Offset]=uint32_t(offsets->getElementOffset(i));
+                child+=words[child+abi::Span];
+            }
+            result=structure;
+        } else if(t==Text || t==Binary) {
+            words[start+abi::Kind]=t==Binary?abi::Bytes:ansi?abi::AnsiText:abi::Utf8Text;
+            result=g.type(Pointer);
+        } else {
+            if(!numeric(t) && t!=Bool && t!=Date && t!=Pointer)
+                parameter.error("外部参数 "+parameter.name()+" 暂不支持该类型的原生内存布局 "+g.typeName(t));
+            words[start+abi::Kind]=t==Bool?abi::Boolean:abi::Scalar;
+            result=g.type(t==Bool?Int:t);
+        }
+        auto bytes=layout.getTypeAllocSize(result).getFixedValue();
+        if(bytes>abi::maxBytes) parameter.error("外部参数过大 "+parameter.name());
+        words[start+abi::Size]=uint32_t(bytes);
+        words[start+abi::Span]=uint32_t(words.size()-start);
+        return result;
+    }
+public:
+    ForeignLayout(Generator &g,const Line &p,bool ansi):g(g),parameter(p),layout(g.module.getDataLayout()),ansi(ansi) {}
+    Value *get(T t,bool array) {
+        auto name=std::string(array?"abi.array.":"abi.record.")+std::to_string(t)+(ansi?".ansi":".utf8");
+        if(auto cached=g.module.getGlobalVariable(name,true)) return cached;
+        Slot root(Array,nullptr,t);
+        append(array?Array:t,&root);
+        auto data=ConstantDataArray::get(g.ctx,ArrayRef<uint32_t>(words));
+        return new GlobalVariable(g.module,data->getType(),true,GlobalValue::PrivateLinkage,data,name);
+    }
+};
 Str prototype(const Foreign &f) {
     auto name=f.head.fields.value(1);
     for(auto &l:f.parameters) {
@@ -54,21 +125,44 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
     if(args.size()>target.parameters.size()) fail(head.name()+" 参数过多");
     SmallVector<Type*,8> types;
     SmallVector<Value*,8> values;
+    Value *buffers=nullptr;
+    QMap<Value*,Value*> booleans;
     for(int i=0;i<target.parameters.size();++i) {
         auto &l=target.parameters[i];
         auto flags=l.fields.value(2);
         auto t=resolve(l.fields.value(1));
         bool ref=flags.contains("参考");
-        if(flags.contains("数组") || t>=Named || t==Widget || (ref && (managed(t) || t==Bool)))
+        const bool array=flags.contains("数组");
+        const bool aggregate=array || t>=Named;
+        if(t==Widget || t==Dynamic || nativeObject(t))
             l.error("外部参数 "+l.name()+" 暂不支持该类型的原生内存布局");
-        types.push_back(ref?type(Pointer):abiType(t));
+        types.push_back(ref || aggregate?type(Pointer):abiType(t));
         if(i>=args.size() || args[i].empty()) {
             require(flags.contains("可空"),head.name()+" 缺少参数 "+l.name());
             values.push_back(Constant::getNullValue(types.back()));
+        } else if(aggregate) {
+            auto layout=ForeignLayout(*this,l,ansi).get(t,array);
+            auto value=ref?load(address(args.at(i))):expr(args.at(i));
+            require(array?(value.t==Array && value.elem==t):value.t==t,"外部参数类型不匹配 "+l.name());
+            if(!buffers) buffers=managedCall("e_native_begin",{},Binary).v;
+            values.push_back(runtime("e_native_arg",type(Pointer),{buffers,value.v,layout}));
         } else if(ref) {
             auto slot=address(args.at(i));
             require(slot.t==t,"传址参数类型不匹配 "+l.name());
-            values.push_back(slot.addr);
+            if(t==Text || t==Binary) {
+                // The legacy declaration passes a caller-sized char buffer,
+                // not the address of the managed string object.
+                if(!buffers) buffers=managedCall("e_native_begin",{},Binary).v;
+                auto kind=t==Binary?abi::Bytes:ansi?abi::AnsiText:abi::Utf8Text;
+                values.push_back(runtime("e_native_buffer",type(Pointer),{buffers,slot.addr,b.getInt32(kind)}));
+            } else if(t==Bool) {
+                auto &storage=booleans[slot.addr];
+                if(!storage) {
+                    storage=alloc(type(Int),"native.bool");
+                    b.CreateStore(b.CreateZExt(b.CreateLoad(type(Bool),slot.addr),type(Int)),storage);
+                }
+                values.push_back(storage);
+            } else values.push_back(slot.addr);
         } else {
             auto value=convert(expr(args.at(i)),t);
             if(t==Text || t==Binary) {
@@ -84,6 +178,9 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
     auto signature=FunctionType::get(abiType(ret),types,false);
     auto result=b.CreateCall(signature,ptr,values);
     if(ansi && buildTarget.cpu=="x86") result->setCallingConv(CallingConv::X86_StdCall);
+    if(buffers) runtime("e_native_end",type(Void),{buffers});
+    for(auto it=booleans.cbegin();it!=booleans.cend();++it)
+        b.CreateStore(b.CreateIsNotNull(b.CreateLoad(type(Int),it.value())),it.key());
     if(ret==Text) return managedCall("e_native_string",{result,b.getInt32(ansi)});
     if(ret==Bool) return convert({Int,result},Bool);
     if(ret==Void) return {};

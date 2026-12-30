@@ -47,6 +47,7 @@ V Generator::toText(V x) {
     if(x.t==Text) return x;
     if(x.t==Date) return managedCall("e_date_text",{x.v});
     if(x.t==Bool) return managedCall("e_bool_text",{convert(x,Int).v});
+    if(x.t==Array && x.elem==Byte) return managedCall("e_array_text",{x.v});
     if(x.t==Binary) return managedCall("e_string",{b.getInt32(90),x.v,b.getInt32(0)});
     if(fp(x.t)) return managedCall("e_real_text",{convert(x,Real).v});
     if(numeric(x.t)) return managedCall("e_int_text",{convert(x,Long).v});
@@ -403,6 +404,8 @@ V Generator::builtin(const Expr &call) {
         require(value.kind==Expr::String && !project.paths("资源").contains(value.text),name+" 需要文本常量");
         return value.text;
     };
+    if(name=="置入代码")
+        fail("置入代码依赖原版编译器的调用约定，不能直接用于 LLVM。请在 __ECC_NATIVE__ 分支提供源码实现，或编译为原版 .ec。");
     if(name=="载入易包文件" || name=="载入易包数据" || name=="卸载易包" || name=="易包是否被载入")
         fail(name+" 不支持原版 .epk 易包，文件含 x86 机器码，请提供可重新编译的易语言源码");
     if(name=="复制易包常量") {

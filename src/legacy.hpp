@@ -7,6 +7,15 @@ struct State {
     Json layout;
     Symbols names;
     Stats stats;
+    LegacyFormat conversion=LegacyFormat::Preserve;
+    QSet<Id> moduleInterfaces;
+    QMap<Id,QMap<Id,Id>> staticLocals;
+    QSet<Str> referencedPlaceholders;
+    bool keepPlaceholders=false;
+    bool strips(Id n) const {
+        return conversion==LegacyFormat::Module && !moduleInterfaces.contains(n);
+    }
+    Id entry=0;
     Id next=0x10000;
     Id allocate(int kind) {
         require(next<0xffffff,"对象编号已用完");

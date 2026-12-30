@@ -10,11 +10,49 @@ Str defaultBuild(const Str &source,const Str &config,const MacroTarget &target) 
     const auto suffix=target.name()==MacroTarget::host().name()?Str{}:"-"+target.name().toLower();
     return absolute(source,"build/ecc-"+config.toLower()+suffix);
 }
+// Suggest a parent build only when it literally declares this project or
+// adds the directory containing its CMake target. Opening an editor must
+// never configure a project or evaluate variables in its build scripts.
+Str cmakeSource(const Str &path) {
+    QFileInfo entry(path);
+    auto dir=entry.absoluteDir();
+    auto source=dir.absolutePath();
+    if(entry.suffix().compare("eproj",Qt::CaseInsensitive)) return source;
+    const auto flags=QRegularExpression::CaseInsensitiveOption|QRegularExpression::MultilineOption;
+    static const QRegularExpression root(R"(^[ \t]*project\s*\()",flags);
+    static const QRegularExpression item(R"cm(^[ \t]*easy_add_(?:executable|source_module|module|support_library)\s*\([^()#]*?\bPROJECT\s+(?:"([^"]+)"|([^\s)]+)))cm",flags);
+    static const QRegularExpression child(R"cm(^[ \t]*add_subdirectory\s*\(\s*(?:"([^"]+)"|([^\s)]+)))cm",flags);
+    bool declared=false;
+    do {
+        QFile file(dir.filePath("CMakeLists.txt"));
+        if(file.open(QIODevice::ReadOnly)) {
+            auto text=Str::fromUtf8(file.read(1024*1024));
+            auto matches=[&](const QRegularExpression &pattern,const Str &target) {
+                auto it=pattern.globalMatch(text);
+                while(it.hasNext()) {
+                    auto found=it.next();
+                    auto name=found.captured(1)+found.captured(2);
+                    if(!name.contains('$') && absolute(dir.absolutePath(),name)==target) return true;
+                }
+                return false;
+            };
+            if(matches(item,entry.absoluteFilePath()) || (declared && matches(child,source))) {
+                source=dir.absolutePath();
+                declared=true;
+            }
+            if(root.match(text).hasMatch()) break;
+        }
+        if(dir.exists(".git")) break;
+    } while(dir.cdUp());
+    return source;
+}
 }
 void Workbench::changeBuildTarget(const MacroTarget &target) {
     if(cmake.build==defaultBuild(cmake.source,cmake.config,buildTarget))
         cmake.build=defaultBuild(cmake.source,cmake.config,target);
     buildTarget=target;
+    for(auto item:targetMenu->actions())
+        if(item->isCheckable()) item->setChecked(item->data()==target.name());
     cmake.configured=false;
 }
 void Workbench::createCMakeMenu(QMenu *build) {
@@ -55,7 +93,7 @@ void Workbench::resetCMake() {
     cmake.tool=QStandardPaths::findExecutable("cmake");
     if(cmake.tool.isEmpty()) cmake.tool=ECC_CMAKE;
     if(path.isEmpty()) return;
-    cmake.source=QFileInfo(path).absolutePath();
+    cmake.source=cmakeSource(path);
     cmake.build=defaultBuild(cmake.source,cmake.config,buildTarget);
 }
 void Workbench::cmakeSettings() {
@@ -95,7 +133,8 @@ void Workbench::cmakeSettings() {
     targets->addItem(Str{});
     for(auto name:cmake.targets.keys()) {
         targets->addItem(name);
-        auto label=Str(cmake.targets.value(name)=="support"?"支持库":cmake.targets.value(name)=="module"?"易模块":"程序");
+        const auto kind=cmake.targets.value(name);
+        auto label=Str(kind=="support"?"支持库":kind=="source_module"?"源码模块":kind=="module"?"原版易模块":"程序");
         targets->setItemData(targets->count()-1,label+"    "+cmake.entries.value(name),Qt::ToolTipRole);
     }
     targets->setCurrentText(cmake.target);
@@ -164,6 +203,11 @@ void Workbench::cmakeStart(CMakeTask task) {
                      "-DEasyLanguage_DIR:PATH="+QCoreApplication::applicationDirPath(),
                      "-DEasyLanguage_TARGET:STRING="+buildTarget.name(),
                      "-DCMAKE_BUILD_TYPE:STRING="+cmake.config};
+#ifndef Q_OS_WIN
+    if(buildTarget.system=="Windows" && qEnvironmentVariableIsEmpty("CMAKE_TOOLCHAIN_FILE") &&
+       !QFileInfo::exists(cmake.build+"/CMakeCache.txt"))
+        args<<"-DCMAKE_TOOLCHAIN_FILE:FILEPATH="+QCoreApplication::applicationDirPath()+"/EasyLanguageWindows.cmake";
+#endif
     if(!cmake.generator.isEmpty()) args<<"-G"<<cmake.generator;
     showInfo("正在配置 CMake    "+cmake.source+"\n构建目录    "+cmake.build,true);
     cmake.outputStart=log->document()->characterCount()-1;
@@ -200,8 +244,9 @@ void Workbench::cmakeBuild() {
         if(kind!="program") return reject("只能运行当前工程的 easy_add_executable 目标。");
         target+="_ecc_path";
     } else if(cmake.task==CMakeTask::Check) {
-        if(kind=="program" || kind=="support") target+="_ecc_check";
-        else if(kind!="module") return reject("只能检查当前工程的易语言目标。");
+        if(kind!="program" && kind!="support" && kind!="source_module" && kind!="module")
+            return reject("只能检查当前工程的易语言目标。");
+        target+="_ecc_check";
     }
     QStringList args{"--build",cmake.build,"--config",cmake.config,"--target",target};
     cmake.pendingOutput.clear();
@@ -230,7 +275,7 @@ bool Workbench::cmakeFinished(int result,QProcess::ExitStatus status) {
     bool success=!stopping && !result && status==QProcess::NormalExit;
     if(success && cmake.configuring) {
         auto lines=log->toPlainText().mid(cmake.outputStart).split('\n');
-        static const QRegularExpression target("^-- EasyLanguage (program|module|support) (\\S+) \\| (.+)$");
+        static const QRegularExpression target("^-- EasyLanguage (program|module|source_module|support) (\\S+) \\| (.+)$");
         for(const auto &line:lines) {
             auto match=target.match(line.trimmed());
             if(!match.hasMatch()) continue;

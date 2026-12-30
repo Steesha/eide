@@ -9,11 +9,12 @@
 namespace e {
 BuildDirectory::~BuildDirectory() {
 #ifdef Q_OS_WIN
-    // Windows may hold an executable image briefly after process exit.
+    // The image can stay mapped for over half a second after a process
+    // exits under Windows emulation. No delay for the usual first success.
     if(isValid() && autoRemove()) {
-        for(int i=0;i<20;++i) {
+        for(int delay=10;delay<=640;delay*=2) {
             if(QDir(path()).removeRecursively()) {setAutoRemove(false);return;}
-            QThread::msleep(25);
+            QThread::msleep(delay);
         }
     }
 #endif
@@ -22,7 +23,7 @@ namespace {
 const QStringList kinds{"源码", "窗口", "支持库", "资源"};
 constexpr qint64 maxFile = 512 * 1024 * 1024;
 const QMap<Id, Str> names{
-    {0, ""}, {0x80000101, "字节型"}, {0x80000201, "短整数型"},
+    {0, ""}, {0x80000000, "通用型"}, {0x80000101, "字节型"}, {0x80000201, "短整数型"},
     {0x80000301, "整数型"}, {0x80000401, "长整数型"},
     {0x80000501, "小数型"}, {0x80000601, "双精度小数型"},
     {0x80000002, "逻辑型"}, {0x80000003, "日期时间型"},

@@ -1,14 +1,15 @@
 #pragma once
 #include "syntax.hpp"
 #include "wire.hpp"
+#include <QHash>
 
 namespace e {
 struct Symbols {
     struct Item { Str name; Id owner, type; };
-    QMap<Id,Item> items;
+    QHash<Id,Item> items;
     QMap<QPair<Id,Id>,Item> scoped;
     Item item(Id id) const;
-    QMultiMap<Str,Id> lookup;
+    QMultiHash<Str,Id> lookup;
     QMap<Id,Id> formOfUnit, baseClasses;
     QSet<Id> privateMethods;
     // Old projects sometimes still reference deleted components. The member
@@ -46,10 +47,17 @@ struct Symbols {
 };
 struct Code {
     Bytes lines,blocks,methods,vars,constants,data;
+    struct ModuleRewrite {
+        Bytes data;
+        const QMap<Id,Id> &variables;
+    };
     static Code read(wire::Reader &r);
     Bytes pack() const;
     QVector<Str> decode(const Symbols &,Stats &,List &attributes,QSet<int> &x86Lines,
-                        QSet<Str> *outerNames=nullptr) const;
+                        QSet<Str> *outerNames=nullptr,Code *editorMaps=nullptr,
+                        ModuleRewrite *rewrite=nullptr) const;
+    void prepareModule(const Symbols &,const QMap<Id,Id> &ids);
+    void rebuildEditorMaps(const Symbols &symbols);
     static Code encode(const QVector<Line> &lines, const Symbols &,const List &attributes={});
 };
 Str literal(wire::Reader &r, int tag);

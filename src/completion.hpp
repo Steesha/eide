@@ -54,6 +54,7 @@ class CompletionIndex {
     static QVector<Symbol> parse(const Str &file,const Str &text);
 public:
     EditorSettings settings;
+    MacroTarget target=MacroTarget::host();
     void reset(const Project &p,const QVector<Library> &libs,bool external=false);
     CompletionIndex forLibrary(const Str &file,const Str &source) const;
     bool update(const Str &file,const Str &text);

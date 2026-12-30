@@ -37,10 +37,13 @@ Str basename(Str path) {
     if(path.startsWith('$')) path.remove(0,1);
     return path;
 }
+bool moduleFile(const Str &path) {
+    return path.endsWith(".ec",Qt::CaseInsensitive) || path.endsWith(".eproj",Qt::CaseInsensitive);
+}
 Json moduleRef(QJsonValue value) {
     Json ref=value.isString()?Json{{"路径",value}}:value.toObject();
     auto path=ref["路径"].toString();
-    require(!path.isEmpty() && path.endsWith(".ec",Qt::CaseInsensitive),"易模块引用需要指定 .ec 路径");
+    require(moduleFile(path),"易模块引用需要指定 .eproj 或 .ec 路径");
     if(ref["名称"].toString().isEmpty()) ref["名称"]=QFileInfo(basename(path)).completeBaseName();
     return ref;
 }
@@ -89,6 +92,9 @@ Str findFile(const Project &p,Str request,const Str &fallback,bool module) {
             if(QFileInfo(name).isFile()) return QFileInfo(name).canonicalFilePath();
         }
     }
+    // A subproject selects a specific source tree. A library search path
+    // containing a same-named project must never silently replace it.
+    if(module && request.endsWith(".eproj",Qt::CaseInsensitive)) return {};
     auto folders=searchFolders(p,module);
     for(auto &dir:folders) {
         for(auto name:{basename(request),basename(fallback)}) {
@@ -670,30 +676,29 @@ QStringList Dependencies::availableLibraries(const Project &p) {
         }
     return result;
 }
-QStringList Dependencies::sourceLibraries(const Project &p) {
-    QStringList refs;
-    Project active;
-    try {active=preprocess(p);}
-    catch(const Error &) {
-        // Incomplete or deliberately unsupported host branches must not
-        // disable module browsing and the other targets in the IDE.
-        return {};
-    }
-    for(auto &l:imports(active)) if(l.directive=="支持库") refs<<unquoted(l.name());
-    return refs;
-}
 // A source dependency is a separate compilation unit. Track its availability
 // recursively without leaking its private imports into the caller's namespace.
 struct SourceGraph {
     QSet<Str> active;
     QMap<Str,Str> paths;
     QMap<Str,Dependency> resolved;
+    QMap<Str,Project> *cache=nullptr;
+    Project open(const Str &file) {
+        if(!cache) return e::open(file);
+        auto entry=cache->constFind(file);
+        if(entry!=cache->cend()) return *entry;
+        auto project=e::open(file);
+        cache->insert(file,project);
+        return project;
+    }
 };
 static Dependencies inspectGraph(const Project &p,const MacroTarget &target,SourceGraph &graph) {
     Dependencies deps;
     deps.targets=allPlatforms();
+    deps.selectedTarget=target.name();
     QMap<Str,QStringList> done;
     QSet<Str> active;
+    if(!p.entryPath.isEmpty()) active.insert(QFileInfo(p.entryPath).canonicalFilePath());
     auto overrides=p.index.value("依赖位置").toObject();
     auto overridePath=[&](const Str &key) {
         auto s=overrides[key].toString();
@@ -710,6 +715,7 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
         QVector<Line> declared;
         std::optional<LibraryUse> use;
         externalItems(deps,project,owner,declared,use);
+        if(owner.isEmpty()) for(const auto &l:declared) deps.declaredLibraries<<unquoted(l.name());
         auto paths=activeLibraries(project,declared);
         QSet<Str> seen;
         auto addLib=[&](Json ref,Str key) {
@@ -750,8 +756,8 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                             break;
                         }
                     if(!use->comIssue.isEmpty()) {
-                        if(!d.nativeIssue.isEmpty()) d.nativeIssue+="  ";
-                        d.nativeIssue+=use->comIssue+"  "+d.library.unavailableTypes.value(48);
+                        intersect(d.platforms,{"Windows"});
+                        d.restrictions<<use->comIssue+"  COM 自动化需要 Windows";
                     }
                     if(use->calls.contains("快照"))
                         d.restrictions<<"快照仅绘制本程序中可见的窗口或组件，省略句柄时取本程序活动窗口或启动窗口";
@@ -829,7 +835,7 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                 use->restrictTargets(d,port);
             } else if(!d.builtin && !d.missing()) {
                 d.nativeIssue=d.name.endsWith(".npk",Qt::CaseInsensitive)
-                    ?"仅可读取 COM 包接口和导出原格式，所有原生目标均不支持 COM 自动化。"
+                    ?"仅可读取原版 COM 包接口和导出原格式，Windows 原生编译可改用对象的 COM 自动化接口。"
                     :"仅可读取原版支持库接口，缺少 64 位原生实现";
             }
             if(!d.nativeIssue.isEmpty() && !ref.contains("平台")) d.platforms=QStringList{"Windows"};
@@ -864,7 +870,7 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                 if(!graph.resolved.contains(canonical)) {
                     graph.active.insert(canonical);
                     try {
-                        auto original=Project::read(canonical);
+                        auto original=graph.open(canonical);
                         deps.x86Blocks+=legacyX86Blocks(original);
                         auto child=preprocess(original,target);
                         Dependency details;
@@ -929,19 +935,21 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                 d.description="已保存模块接口，可在缺少 .ec 时查看声明和补全。编译需要模块文件。";
             if(!owner.isEmpty()) d.path=overridePath(basename(d.requested));
             if(d.path.isEmpty()) d.path=findFile(project,d.requested,ref["原路径"].toString(),true);
+            if(!d.path.isEmpty()) d.path=QFileInfo(d.path).canonicalFilePath();
             d.platforms=allPlatforms();
             try {
                 require(!d.path.isEmpty(),"未找到 "+basename(d.requested));
                 require(!active.contains(d.path),"循环引用 "+d.path);
                 if(!done.contains(d.path)) {
-                    auto original=e::open(d.path);
+                    auto original=graph.open(d.path);
                     deps.x86Blocks+=legacyX86Blocks(original);
-                    deps.conditionalModules|=usesMacros(original);
+                    if(usesMacros(original)) deps.conditionalModules=true;
                     auto module=preprocess(original,target);
-                    require(module.index["类型"]=="易模块","文件不是易模块 "+d.path);
+                    require(module.index["类型"]=="易模块","请引用类型为“易模块”的 .eproj 或 .ec，当前文件为 "+d.path);
                     active.insert(d.path);
                     int start=deps.items.size();
-                    visit(module,d.path);
+                    try {visit(module,d.path);}
+                    catch(...) {active.remove(d.path);throw;}
                     for(int k=start;k<deps.items.size();++k) intersect(d.platforms,deps.items[k].platforms);
                     active.remove(d.path);done.insert(d.path,d.platforms);
                     deps.modules.append({d.path,std::move(module)});
@@ -955,16 +963,19 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
 }
 
 
-static Dependencies inspectResolved(const Project &p,const MacroTarget &target=MacroTarget::host()) {
+static Dependencies inspectResolved(const Project &p,const MacroTarget &target=MacroTarget::host(),
+                                    QMap<Str,Project> *cache=nullptr) {
     SourceGraph graph;
+    graph.cache=cache;
     return inspectGraph(p,target,graph);
 }
 
-static Dependencies inspectForEditor(const Project &p,const MacroTarget &target,bool conditional,Project &local) {
+static Dependencies inspectForEditor(const Project &p,const MacroTarget &target,bool conditional,Project &local,
+                                     QMap<Str,Project> *cache=nullptr) {
     Dependencies deps;
     try {
         local=conditional?preprocess(p,target):p;
-        deps=inspectResolved(local,target);
+        deps=inspectResolved(local,target,cache);
     } catch(const Error &error) {
         if(!conditional) throw;
         // A #error for this machine should not prevent evaluating Windows
@@ -972,7 +983,7 @@ static Dependencies inspectForEditor(const Project &p,const MacroTarget &target,
         local=p;
         local.index.remove("宏定义");
         for(const auto &file:p.editableSources()) local.files[file].clear();
-        deps=inspectResolved(local,target);
+        deps=inspectResolved(local,target,cache);
         deps.preprocessingError=error.message;
     }
     if(conditional) deps.x86Blocks+=legacyX86Blocks(p);
@@ -983,41 +994,73 @@ Dependencies Dependencies::inspectTarget(const Project &p,const MacroTarget &tar
     return inspectForEditor(p,target,usesMacros(p),local);
 }
 Dependencies Dependencies::inspect(const Project &p) {
-    auto host=MacroTarget::host();
+    return inspect(p,MacroTarget::host());
+}
+Dependencies Dependencies::inspect(const Project &p,const MacroTarget &selected) {
     bool conditional=usesMacros(p);
     Project local;
-    auto deps=inspectForEditor(p,host,conditional,local);
+    // Share parsed inputs only for this inspection. An edit saved between
+    // builds must be visible even if it keeps the same size and timestamp.
+    QMap<Str,Project> cache;
+    auto deps=inspectForEditor(p,selected,conditional,local,&cache);
     if(!conditional && !deps.conditionalModules) return deps;
     const auto baseline=deps;
+    // Classify the whole input graph once. Imported x86 guards split the
+    // native targets into two groups. Original-format export is a third
+    // group if any source explicitly selects a native replacement.
+    bool separateFormat=false;
+    auto grouped=[&](const Project &source){return onlyLegacyGuards(source,&separateFormat);};
+    const bool simple=deps.preprocessingError.isEmpty() && (!conditional || grouped(p)) &&
+        std::all_of(cache.cbegin(),cache.cend(),grouped) && !(separateFormat && selected.originalFormat);
+    const auto legacy=MacroTarget::legacy();
+    std::optional<Dependencies> alternate;
     deps.targets.clear();
     for(const auto &os:allPlatforms()) {
         bool enabled=false;
         QStringList processors{"x86_64","arm64"};
         if(os!="macOS") processors<<"x86"<<"arm";
-        if(os==host.system && !processors.contains(host.cpu)) processors<<host.cpu;
+        if(os==selected.system && !processors.contains(selected.cpu)) processors<<selected.cpu;
         for(const auto &cpu:processors) {
             MacroTarget target{os,cpu};
             try {
-                const bool current=target.name()==host.name();
+                const bool selectedCpu=target.name()==selected.name();
+                const bool current=selectedCpu && !selected.originalFormat;
                 if(current && !deps.preprocessingError.isEmpty()) {
                     deps.variants[target.name()]=QStringList{deps.preprocessingError};
                     continue;
                 }
-                auto other=current?local:preprocess(p,target);
-                bool reuse=current || (!deps.conditionalModules && deps.preprocessingError.isEmpty() && other.files==local.files);
-                auto variant=reuse?baseline:inspectResolved(other,target);
+                auto inspect=[&]() {
+                    if(current) return baseline;
+                    if(simple) {
+                        if((target.name()==legacy.name())==(selected.name()==legacy.name())) return baseline;
+                        if(!alternate) alternate=inspectResolved(preprocess(p,target),target,&cache);
+                        return *alternate;
+                    }
+                    auto other=preprocess(p,target);
+                    if(!deps.conditionalModules && deps.preprocessingError.isEmpty() && other.files==local.files)
+                        return baseline;
+                    return inspectResolved(other,target,&cache);
+                };
+                auto variant=inspect();
+                if(target.name()==legacy.name()) deps.legacyErrors=variant.legacyErrors;
                 auto issues=variant.problems(os);
                 if(!variant.targets.contains(os) && issues.isEmpty()) issues<<"没有共同的目标平台";
                 deps.variants[target.name()]=issues;
-                if(variant.targets.contains(os) && (os!=host.system || current)) enabled=true;
-            } catch(const Error &error) {deps.variants[target.name()]=QStringList{error.message};}
+                if(variant.targets.contains(os) && (os!=selected.system || selectedCpu)) enabled=true;
+            } catch(const Error &error) {
+                deps.variants[target.name()]=QStringList{error.message};
+                if(target.name()==legacy.name()) deps.legacyErrors=QStringList{error.message};
+            }
         }
         if(enabled) deps.targets<<os;
     }
-    try {
-        auto original=preprocess(p,MacroTarget::legacy(),true);
-        deps.legacyErrors=inspectResolved(original,MacroTarget::legacy()).legacyErrors;
-    } catch(const Error &error) {deps.legacyErrors=QStringList{error.message};}
+    // Native Win32 code may use the portable runtime. Exporting .e/.ec
+    // follows its own branch, including inside a referenced source project.
+    if(!simple || separateFormat) {
+        const auto original=MacroTarget::original();
+        try {deps.legacyErrors=inspectResolved(preprocess(p,original),original,&cache).legacyErrors;}
+        catch(const Error &error) {deps.legacyErrors=QStringList{error.message};}
+    }
     return deps;
 }
 static QStringList libraryDirectives(const Str &text,const Str &file,const Json &definitions,
@@ -1041,10 +1084,22 @@ static QStringList libraryDirectives(const Str &text,const Str &file,const Json 
     declarations.removeDuplicates();
     return declarations;
 }
-QStringList Dependencies::buildInputs(const Project &p,const Str &entry,const MacroTarget &target,bool scan) {
+QStringList Dependencies::supportProjects(const Project &p,bool transitive) const {
+    auto result=sourceProjects(p,transitive);
+    for(const auto &module:modules) result<<sourceProjects(module.project,transitive);
+    result.removeDuplicates();
+    return result;
+}
+QStringList Dependencies::buildInputs(const Project &p,const Str &entry,const MacroTarget &target,bool scan,
+                                     QStringList *supports) {
+    auto collect=[&](const Project &active) {
+        auto deps=inspectResolved(active,target);
+        if(supports) *supports=deps.supportProjects(active,false);
+        return deps.inputs(active,entry);
+    };
     if(!scan || !usesMacros(p)) {
         auto active=preprocess(p,target);
-        return inspectResolved(active,target).inputs(active,entry);
+        return collect(active);
     }
     // CMake runs this before target_compile_definitions and configuration
     // generator expressions are known. Watch literal libraries in every
@@ -1056,20 +1111,23 @@ QStringList Dependencies::buildInputs(const Project &p,const Str &entry,const Ma
         auto declarations=libraryDirectives(utf8(p.files.value(file)),file,definitions,{target});
         index.files[file]=declarations.join('\n').toUtf8();
     }
-    return inspectResolved(index,target).inputs(index,entry);
+    return collect(index);
 }
 
 QStringList Dependencies::inputs(const Project &p,const Str &entry) const {
     QStringList result{QFileInfo(entry).absoluteFilePath()};
-    if(entry.endsWith(".eproj",Qt::CaseInsensitive)) {
+    auto members=[&](const Str &path,const Project &project) {
+        if(!path.endsWith(".eproj",Qt::CaseInsensitive)) return;
         // Use the on-disk index. Legacy interface migration can remove
         // members from the in-memory project while they remain build inputs.
-        auto index=json(readFile(entry));
+        auto index=json(readFile(path));
         for(auto kind:{"源码","窗口","支持库","资源"})
             for(auto member:index[kind].toArray())
-                result<<QDir(p.root).absoluteFilePath(member.toString());
-    }
-    for(auto &file:sourceProjects(p,true)) {
+                result<<QDir(project.root).absoluteFilePath(member.toString());
+    };
+    members(entry,p);
+    for(const auto &module:modules) members(module.path,module.project);
+    for(auto &file:supportProjects(p,true)) {
         result<<file;
         const auto lib=Project::read(file);
         for(auto category:{"源码","资源","支持库"})
@@ -1093,10 +1151,10 @@ QStringList Dependencies::problems(const Str &requestedTarget) const {
     try {target=nativeTargetName(requestedTarget,!variants.isEmpty());}
     catch(const Error &error) {return {error.message};}
     QStringList result;
+    if(!target.isEmpty() && variants.isEmpty() && !preprocessingError.isEmpty()) result<<preprocessingError;
     if(!target.isEmpty() && !variants.isEmpty()) {
         if(variants.contains(target)) return variants.value(target);
-        auto host=MacroTarget::host();
-        if(target==host.system) return variants.value(host.name());
+        if(selectedTarget.startsWith(target+"-")) return variants.value(selectedTarget);
         for(auto it=variants.cbegin();it!=variants.cend();++it) {
             if(!it.key().startsWith(target+"-")) continue;
             if(it.value().isEmpty()) return {};
@@ -1121,10 +1179,9 @@ QStringList Dependencies::problems(const Str &requestedTarget) const {
 QStringList Dependencies::nativeTargets() const {
     if(!variants.isEmpty()) {
         QStringList result;
-        auto host=MacroTarget::host();
         for(auto &os:targets) for(auto it=variants.cbegin();it!=variants.cend();++it) {
             if(!it.value().isEmpty() || !it.key().startsWith(os+"-")) continue;
-            if(os==host.system && it.key()!=host.name()) continue;
+            if(selectedTarget.startsWith(os+"-") && it.key()!=selectedTarget) continue;
             result<<os;break;
         }
         return result;
@@ -1152,9 +1209,9 @@ Str Dependencies::architectureNotice() const {
 }
 Str Dependencies::summary() const {
     QStringList lines;
-    lines<<"当前目标    "+MacroTarget::host().name();
+    lines<<"当前目标    "+(selectedTarget.isEmpty()?MacroTarget::host().name():selectedTarget);
     if(x86Blocks) lines<<architectureNotice();
-    if(!preprocessingError.isEmpty()) lines<<"本机预处理失败    "+preprocessingError;
+    if(!preprocessingError.isEmpty()) lines<<"当前目标预处理失败    "+preprocessingError;
     bool missing=!problems().isEmpty();
     auto native=nativeTargets();
     lines<<Str("依赖声明的平台    ")+(targets.isEmpty()?"无共同目标":targets.join("、"));
@@ -1251,16 +1308,61 @@ void Dependencies::materializeLibraries(Project &p) {
         existing.insert(name.toCaseFolded());
     }
 }
-void Dependencies::addModule(Project &p,const Str &file) {
-    require(file.endsWith(".ec",Qt::CaseInsensitive),"请选择 .ec 易模块");
+static void checkSourceCycle(const Project &client,const Project &child) {
+    if(!child.entryPath.endsWith(".eproj",Qt::CaseInsensitive)) return;
+    QSet<Str> active,done;
+    if(!client.entryPath.isEmpty()) active.insert(QFileInfo(client.entryPath).canonicalFilePath());
+    std::function<void(const Project &)> visit=[&](const Project &p) {
+        const auto path=QFileInfo(p.entryPath).canonicalFilePath();
+        require(!active.contains(path),"循环引用 "+path);
+        require(active.size()<32 && done.size()<512,"易模块嵌套或引用数量过多");
+        active.insert(path);
+        for(auto item:p.index.value("模块").toArray()) {
+            auto ref=moduleRef(item);
+            auto name=ref["路径"].toString();
+            if(!name.endsWith(".eproj",Qt::CaseInsensitive)) continue;
+            auto target=findFile(p,name,{},true);
+            if(target.isEmpty() || done.contains(target)) continue;
+            require(!active.contains(target),"循环引用 "+target);
+            visit(Project::read(target));
+        }
+        active.remove(path);
+        done.insert(path);
+    };
+    visit(child);
+}
+void Dependencies::addModule(Project &p,const Str &file,bool buildOverride) {
+    require(moduleFile(file),"请选择易模块工程 .eproj 或 .ec");
+    QFileInfo info(file);
+    require(info.isFile(),"找不到易模块 "+file);
+    const auto canonical=info.canonicalFilePath();
+    if(!p.entryPath.isEmpty()) require(QFileInfo(p.entryPath).canonicalFilePath()!=canonical,"易模块不能引用自身 "+file);
+    auto refs=p.index.value("模块").toArray();
+    int replace=-1;
+    for(int i=0;i<refs.size();++i) {
+        auto ref=moduleRef(refs.at(i));
+        auto path=ref["路径"].toString();
+        auto name=basename(path);
+        bool sameFile=QFileInfo(QDir(p.root),path).canonicalFilePath()==canonical;
+        if(sameFile && buildOverride) return;
+        bool sameName=!name.compare(info.fileName(),Qt::CaseInsensitive);
+        bool migrate=name.endsWith(".ec",Qt::CaseInsensitive) && file.endsWith(".eproj",Qt::CaseInsensitive) &&
+                     !QFileInfo(name).completeBaseName().compare(info.completeBaseName(),Qt::CaseInsensitive);
+        if(migrate || (buildOverride && sameName)) {
+            require(replace<0,"同名易模块引用不唯一，请在依赖配置中选择要替换的文件 "+name);
+            replace=i;
+        } else require(!sameFile && !sameName,"易模块已存在 "+file);
+    }
     auto module=e::open(file);
     require(module.index["类型"]=="易模块","文件不是易模块 "+file);
-    auto refs=p.index.value("模块").toArray();
-    for(auto v:refs) {
-        auto ref=moduleRef(v);
-        require(basename(ref["路径"].toString()).compare(basename(file),Qt::CaseInsensitive),"易模块已存在 "+file);
+    checkSourceCycle(p,module);
+    if(replace<0) refs.append(Json{{"名称",info.completeBaseName()},{"路径",relative(p,file)}});
+    else {
+        // Retain the original interface and its numeric IDs for .e export.
+        auto ref=moduleRef(refs.at(replace));
+        ref["路径"]=relative(p,file);
+        refs[replace]=ref;
     }
-    refs.append(Json{{"名称",QFileInfo(file).completeBaseName()},{"路径",relative(p,file)}});
     p.index["模块"]=refs;
 }
 void Dependencies::locate(Project &p,int index,const Str &file) const {
@@ -1269,7 +1371,8 @@ void Dependencies::locate(Project &p,int index,const Str &file) const {
     require(QFileInfo(file).isFile(),"找不到文件 "+file);
     if(d.kind==DependencyKind::Module) {
         auto module=e::open(file);
-        require(file.endsWith(".ec",Qt::CaseInsensitive) && module.index["类型"]=="易模块","需要 .ec 易模块");
+        require(moduleFile(file) && module.index["类型"]=="易模块","需要易模块工程 .eproj 或 .ec");
+        checkSourceCycle(p,module);
         if(!d.owner.isEmpty()) {
             auto overrides=p.index.value("依赖位置").toObject();
             overrides[basename(d.requested)]=relative(p,file);
@@ -1317,7 +1420,7 @@ static void rememberLocalLibraries(Project &p,const Project &destination) {
     for(const auto &file:p.paths("支持库"))
         known.insert(json(p.files.value(file))["名称"].toString().toCaseFolded());
     const auto definitions=p.index.value("宏定义").toObject();
-    QVector<MacroTarget> targets{MacroTarget::legacy()};
+    QVector<MacroTarget> targets{MacroTarget::legacy(),MacroTarget::original()};
     for(const auto &os:allPlatforms()) targets<<MacroTarget{os,"x86_64"}<<MacroTarget{os,"arm64"};
     for(const auto &file:p.editableSources()) {
         auto source=p.files.value(file);
@@ -1374,7 +1477,7 @@ void Dependencies::rebase(Project &p,const Str &directory) {
     if(!refs.isEmpty()) p.index["模块"]=refs;
     auto overrides=p.index.value("依赖位置").toObject();
     for(auto it=overrides.begin();it!=overrides.end();++it)
-        it.value()=move(it.value().toString(),it.key(),it.key().endsWith(".ec",Qt::CaseInsensitive));
+        it.value()=move(it.value().toString(),it.key(),moduleFile(it.key()));
     if(!overrides.isEmpty()) p.index["依赖位置"]=overrides;
     p.root=destination.root;
 }
@@ -1441,12 +1544,11 @@ void merge(Project &dest,Project src,const Str &folder,const Str &prefix,List &i
     auto start=src.index.value("初始化子程序").toString();
     for(auto &u:source.units) {
         auto isClass=u.head.directive=="类";
-        if(!isClass || u.name().startsWith("_符号_")) qualify(u.name());
+        if(!isClass || !u.head.fields.value(2).contains("公开") || u.name().startsWith("_符号_")) qualify(u.name());
         for(auto &m:u.methods) {
             if(isClass) continue;
             if(m.name()=="_启动子程序" && start.isEmpty()) start=m.name();
-            if(!m.head.fields.value(2).contains("公开") && !m.name().startsWith("_初始化") &&
-               !m.name().startsWith("_销毁")) qualify(m.name());
+            if(!m.head.fields.value(2).contains("公开") || m.name()=="_启动子程序") qualify(m.name());
         }
     }
     for(auto &l:source.declarations) {
@@ -1483,11 +1585,78 @@ void merge(Project &dest,Project src,const Str &folder,const Str &prefix,List &i
         text.chop(1);
         auto path=folder+"/"+file;
         dest.add("源码",path,text.toUtf8());
+        dest.linkedSources.insert(path);
         if(src.macroScopes.contains(file)) dest.macroScopes[path]=src.macroScopes.value(file);
     }
     for(auto &file:src.paths("窗口"))
         dest.add("窗口",folder+"/"+file,dump(renamed(json(src.files[file]),names,folder).toObject()));
 }
+}
+QStringList Dependencies::embedSourceModules(Project &p) {
+    const auto refs=p.index.value("模块").toArray();
+    List keep;
+    QSet<Str> external;
+    for(auto item:refs) {
+        const auto ref=moduleRef(item);
+        auto path=ref["路径"].toString();
+        if(path.endsWith(".eproj",Qt::CaseInsensitive)) {
+            require(!ref.contains("原路径"),"原版工程的已保存接口指向 .ec，请先将该源码工程编译为 .ec 并重新定位 "+path);
+            continue;
+        }
+        keep.append(item);
+        external.insert(findFile(p,path,ref["原路径"].toString(),true));
+    }
+    if(keep.size()==refs.size()) return {};
+    // The original IDE has no concept of a source project reference. Flatten
+    // only source modules, in dependency order, retaining actual .ec imports.
+    auto graph=inspectTarget(p,MacroTarget::original());
+    require(graph.preprocessingError.isEmpty(),graph.preprocessingError);
+    const auto issues=graph.problems();
+    require(issues.isEmpty(),issues.join("\n"));
+    require(graph.legacyErrors.isEmpty(),graph.legacyErrors.join("\n"));
+    if(keep.isEmpty()) p.index.remove("模块");
+    else p.index["模块"]=keep;
+    materializeLibraries(p);
+    QMap<Str,Json> libraries;
+    for(const auto &file:p.paths("支持库")) {
+        auto ref=json(p.files.value(file));
+        libraries[ref["名称"].toString().toCaseFolded()]=ref;
+    }
+    for(const auto &d:graph.items) {
+        if(d.kind!=DependencyKind::Module || !d.owner.endsWith(".eproj",Qt::CaseInsensitive) ||
+           !d.path.endsWith(".ec",Qt::CaseInsensitive) || external.contains(d.path)) continue;
+        addModule(p,d.path);
+        external.insert(d.path);
+    }
+    List init;
+    int number=0;
+    for(const auto &m:graph.modules) {
+        if(!m.path.endsWith(".eproj",Qt::CaseInsensitive)) continue;
+        auto child=m.project;
+        materializeLibraries(child);
+        for(const auto &file:child.paths("支持库")) {
+            auto ref=json(child.files.value(file));
+            auto name=ref["名称"].toString();
+            auto key=name.toCaseFolded();
+            if(libraries.contains(key)) {
+                const auto saved=libraries.value(key);
+                require((core(saved) && core(ref)) || guid(saved["标识"].toString())==guid(ref["标识"].toString()),
+                        "同名支持库的标识不一致 "+name);
+                continue;
+            }
+            auto found=findFile(child,ref["路径"].toString(),libraryFile(name),false);
+            if(!found.isEmpty()) ref["路径"]=relative(p,found);
+            ref.remove("按源码引用");
+            p.add("支持库",p.uniquePath("支持库",name,".elib"),dump(ref));
+            libraries.insert(key,ref);
+        }
+        ++number;
+        auto dir=Str("模块/%1_").arg(number)+safeName(QFileInfo(m.path).fileName());
+        merge(p,child,dir,Str("_易模块%1_").arg(number),init);
+    }
+    QStringList names;
+    for(auto value:init) names<<value.toString();
+    return names;
 }
 Project Dependencies::link(const Project &p,const Str &target) const {
     check(target.isEmpty()?MacroTarget::host().name():target);

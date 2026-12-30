@@ -234,14 +234,6 @@ void Generator::layout(T t,QSet<T> &active) {
             a.vtable.append(&f);
         }
     }
-    a.table=zero(Pointer);
-    if(!a.vtable.isEmpty()) {
-        SmallVector<Constant*,16> functions;
-        for(auto f:a.vtable) functions.push_back(f->fn);
-        auto type=ArrayType::get(b.getPtrTy(),functions.size());
-        a.table=new GlobalVariable(module,type,true,GlobalValue::InternalLinkage,
-              ConstantArray::get(type,functions),"vtable."+a.name.toStdString());
-    }
     auto make=FunctionType::get(b.getPtrTy(),{},false);
     a.create=Function::Create(make,Function::InternalLinkage,"new."+a.name.toStdString(),module);
     if(a.isClass) {
@@ -252,6 +244,14 @@ void Generator::layout(T t,QSet<T> &active) {
 }
 void Generator::constructor(T t) {
     auto &a=aggregates[t];
+    a.table=zero(Pointer);
+    if(!a.vtable.isEmpty()) {
+        SmallVector<Constant*,16> functions;
+        for(auto f:a.vtable) functions.push_back(f->fn);
+        auto type=ArrayType::get(b.getPtrTy(),functions.size());
+        a.table=new GlobalVariable(module,type,true,GlobalValue::InternalLinkage,
+              ConstantArray::get(type,functions),"vtable."+a.name.toStdString());
+    }
     fn=a.create;
     at(block("entry"));
     auto drop=a.destroy?static_cast<Value*>(a.destroy):zero(Pointer);
@@ -290,6 +290,6 @@ void Generator::defineTypes() {
     QSet<T> active;
     auto ids=aggregates.keys();
     for(auto t:ids) layout(t,active);
-    for(auto t:ids) constructor(t);
+    if(project.linkedSources.isEmpty()) for(auto t:ids) constructor(t);
 }
 } // namespace e::ir

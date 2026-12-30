@@ -1500,6 +1500,102 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         }
         w.hide();
     }
+    static void sourceModuleNavigation() {
+        QTemporaryDir temp;
+        auto mod=Project::createModule("公用库"),app=Project::create("调用",false);
+        auto entry=temp.filePath("应用/调用.eproj"),child=temp.filePath("基础/公用库.eproj");
+        const auto member=mod.editableSources().first();
+        mod.files[member]=R"ecc(.版本 2
+.程序集 库
+#ifdef WIN32
+.子程序 读取结果, 整数型, 公开
+返回 (32)
+#else
+.子程序 读取结果, 整数型, 公开
+返回 (64)
+#endif
+)ecc";
+        mod.write(child);
+        auto file=app.editableSources().first();
+        app.files[file]=R"ecc(.版本 2
+.程序集 应用
+.子程序 _启动子程序, 整数型
+#ifdef WIN32
+返回 (读取结果 ())
+#else
+返回 (0)
+#endif
+)ecc";
+        app.index["模块"]=List{"../基础/公用库.eproj"};
+        app.index["编译目标"]="win32";
+        app.write(entry);
+        Workbench w;
+        w.open(entry,false);w.show();flush();QApplication::setActiveWindow(&w);
+        auto caller=w.editor();
+        auto initial=caller->source();
+        auto select=w.findChild<QAction*>("buildTarget-win32");
+        if(select) check(select->isChecked(),"打开工程应显示默认编译目标");
+        flush();
+        check(!w.symbols.excluded(file,5) && w.symbols.excluded(file,7) &&
+              w.dependencies.selectedTarget=="Windows-x86" && !w.modified,
+              "默认目标同时作用于本工程与子工程的条件分支");
+        auto edit=caller->textEdit();
+        auto b=edit->document()->findBlockByNumber(4);
+        QTextCursor c(b);
+        c.setPosition(b.position()+b.text().indexOf("读取结果")+1);
+        edit->setTextCursor(c);edit->setFocus();flush();
+        QTest::mouseDClick(edit->viewport(),Qt::LeftButton,Qt::ShiftModifier,edit->cursorRect(c).center());
+        flush();
+        check(w.currentFile()==QDir(QFileInfo(child).canonicalPath()).absoluteFilePath(member) &&
+              w.editor()!=caller && w.editor()->textEdit()->isReadOnly() &&
+              w.editor()->textEdit()->textCursor().blockNumber()==3,
+              "Shift+双击进入当前目标的模块源码实现 "+w.hint->toPlainText());
+        QTest::keyClick(w.editor()->textEdit(),Qt::Key_J,Qt::ControlModifier);flush();
+        check(w.editor()==caller && caller->source()==initial && !w.modified,"子工程返回保持调用位置及原稿");
+        if(select) {
+            w.findChild<QAction*>("buildTarget-host")->trigger();flush();
+            check(w.symbols.excluded(file,5) && !w.symbols.excluded(file,7) && !w.modified,"切回本机后更新条件行");
+            w.findChild<QAction*>("setProjectTarget")->trigger();
+            check(w.modified && w.save(false) && Project::read(entry).index["编译目标"]=="host",
+                  "明确选择工程默认目标才写入工程");
+            w.findChild<QAction*>("clearProjectTarget")->trigger();
+            check(w.modified && w.save(false) && !Project::read(entry).index.contains("编译目标"),
+                  "清除默认编译目标");
+        }
+        auto rescan=[&]{
+            w.dirty();
+            w.reindex.stop();
+            QMetaObject::invokeMethod(&w.reindex,"timeout",Qt::DirectConnection);
+            check(w.dependencyScan.valid(),"编辑后的依赖检查应在后台运行");
+        };
+        auto finishScan=[&]{
+            QElapsedTimer timer;timer.start();
+            while(w.dependencyScan.valid() && timer.elapsed()<5000) QTest::qWait(10);
+            check(!w.dependencyScan.valid() && !w.scanPending,"后台依赖检查未返回");
+        };
+        auto suggested=[&](const Str &name) {
+            auto result=w.symbols.lookup(file,3,name,name.size(),true);
+            for(const auto &item:result.entries) if(item.name==name) return true;
+            return false;
+        };
+        check(suggested("读取结果"),"引用的源码模块参与补全");
+        rescan();
+        mod.files[member].replace("读取结果","读取新结果");
+        mod.write(child,true);
+        rescan();
+        check(w.scanPending,"扫描期间的编辑应排队，不能并发创建更多索引任务");
+        finishScan();
+        check(suggested("读取新结果") && !suggested("读取结果"),"新扫描覆盖旧结果并刷新子工程接口");
+        w.project.index["模块"]=List{"丢失.eproj"};
+        rescan();finishScan();
+        check(w.dependencies.problems().join(" ").contains("丢失.eproj") && !suggested("读取新结果"),
+              "后台检查刷新模块状态并移除已丢失模块的补全");
+        rescan();
+        w.setProject(Project::create("新工程",false),{});
+        finishScan();
+        check(w.dependencies.problems().isEmpty() && w.dependencies.modules.isEmpty() && !w.modified,
+              "关闭旧工程后忽略迟到的依赖结果");
+    }
     static void libraryNavigation() {
         QTemporaryDir temp;
         check(temp.isValid(),"支持库源码测试目录");
@@ -2960,8 +3056,11 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         saveFile(script,readFile(script)+"\nset_property(TARGET module APPEND PROPERTY COMPILE_DEFINITIONS MODULE_STATUS=5)\n");
         w.open(module);w.cmake.generator=generator;
         click("cmakeCheck");log=finish();
-        check(log.contains("退出码 0") && QFileInfo::exists(w.cmake.build+"/modules/Debug/校验.ec") &&
-              !log.contains("正在运行"),"易模块检查应使用对应配置的导出目标\n"+log);
+        check(log.contains("退出码 0") && !QFileInfo::exists(w.cmake.build+"/modules/Debug/校验.ec") &&
+              log.contains("module_ecc_check") && !log.contains("正在运行"),"易模块检查应校验对应配置且不写入构建产物\n"+log);
+        click("cmakeBuild");log=finish();
+        check(log.contains("退出码 0") && QFileInfo::exists(w.cmake.build+"/modules/Debug/校验.ec"),
+              "构建易模块应生成对应配置的 .ec\n"+log);
 
         auto lib=Project::createSupport("算法");
         lib.files[lib.paths("源码").first()].replace("返回 (0)","返回 (SUPPORT_STATUS)");
@@ -2982,7 +3081,142 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         QDirIterator archives(w.cmake.build,{"*算法.a","*算法.lib"},QDir::Files,QDirIterator::Subdirectories);
         check(log.contains("退出码 0") && !log.contains("正在运行") && archives.hasNext() &&
               QFileInfo(archives.next()).size()>0,"支持库 CMake 构建生成静态库\n"+log);
+        const auto group=folder.filePath("组件组");
+        auto duration=Project::read("examples/源码模块/时长/时长.eproj");
+        auto child=group+"/时长/时长.eproj";
+        duration.write(child);
+        saveFile(group+"/时长/CMakeLists.txt",readFile("examples/源码模块/时长/CMakeLists.txt"));
+        saveFile(group+"/CMakeLists.txt",R"cm(cmake_minimum_required(VERSION 3.20)
+project(Parent LANGUAGES CXX)
+find_package(EasyLanguage CONFIG REQUIRED)
+add_subdirectory("时长")
+easy_add_executable(example PROJECT "使用/示例.eproj" MODULES duration)
+)cm");
+        auto client=Project::read("examples/源码模块/示例.eproj");
+        client.index["模块"]=List{"../时长/时长.eproj"};
+        auto nested=group+"/使用/示例.eproj";
+        client.write(nested);
+        w.open(child);w.cmake.generator=generator;
+        check(QFileInfo(w.cmake.source)==QFileInfo(group) && !w.cmake.configured,
+              "按字面 add_subdirectory 找到源码模块根目录，打开时不运行 CMake");
+        click("cmakeCheck");log=finish();
+        check(w.cmake.target=="duration" && w.cmake.targets.value("duration")=="source_module" &&
+              log.contains("duration_ecc_check") && log.contains("退出码 0"),"源码模块目标可以单独检查\n"+log);
+        click("cmakeBuild");log=finish();
+        check(log.contains("退出码 0") && !QFileInfo::exists(w.cmake.build+"/modules"),
+              "源码模块单独构建无需 .ec\n"+log);
+        w.open(nested);w.cmake.generator=generator;
+        check(QFileInfo(w.cmake.source)==QFileInfo(group),"应用子目录使用声明该目标的 CMakeLists.txt");
+        click("cmakeRun");log=finish();
+        check(w.cmake.target=="example" && log.contains("3723 秒") && log.contains("退出码 0"),
+              "从主工程运行带子目录源码模块的程序\n"+log);
         w.close();
+    }
+    static void cmakeWindows(const Str &path,const Str &target) {
+        Workbench w;
+        BuildDirectory folder(QCoreApplication::applicationDirPath()+"/cross-XXXXXX");
+        check(folder.isValid(),"创建交叉编译目录");
+        w.show();w.open(path,false);flush();
+        const auto expected=MacroTarget::parse(target);
+        const auto key=expected.name()==MacroTarget::host().name()?Str("host"):target;
+        auto action=w.findChild<QAction*>("buildTarget-"+key);
+        check(action,"找不到编译目标 "+target);
+        action->trigger();
+        check(w.buildTarget.name()==expected.name(),"未切换到 "+expected.name());
+        w.cmake.build=folder.path();
+        w.cmake.config="Release";
+        const auto run=w.buildTarget.runnableHere();
+        w.findChild<QAction*>(run?"cmakeRun":"cmakeBuild")->trigger();
+        QElapsedTimer timer;timer.start();
+        while(w.stopAction->isEnabled() && timer.elapsed()<180000) QTest::qWait(30);
+        auto log=w.log->toPlainText();
+        std::printf("%s\n",log.right(900).toUtf8().constData());
+        check(w.cmake.task==Workbench::CMakeTask::Idle && !w.stopAction->isEnabled() &&
+              w.cmake.targets.value(w.cmake.target)=="program" && log.contains("退出码 0") && !w.modified &&
+              (!run || log.contains("正在运行")),"IDE 的 "+target+" CMake 构建未完成\n"+log.right(1600));
+        QDirIterator files(folder.path(),{"*.exe"},QDir::Files,QDirIterator::Subdirectories);
+        while(files.hasNext()) {
+            const auto name=files.next();
+            if(name.contains("/CMakeFiles/")) continue;
+            const auto pe=readFile(name);
+            if(pe.size()<64 || !pe.startsWith("MZ")) continue;
+            auto offset=qFromLittleEndian<quint32>(pe.constData()+60);
+            if(offset>quint32(pe.size()-26) || pe.mid(int(offset),4)!=Bytes("PE\0\0",4)) continue;
+            auto machine=qFromLittleEndian<quint16>(pe.constData()+offset+4);
+            auto magic=qFromLittleEndian<quint16>(pe.constData()+offset+24);
+            if(expected.bits()==32 ? (machine==0x14c && magic==0x10b) :
+                                     (machine==0x8664 && magic==0x20b)) return;
+        }
+        fail("CMake 没有生成 "+expected.name()+" 程序");
+    }
+    static void buildModule(const Str &path) {
+        QTemporaryDir temp;
+        check(temp.isValid(),"创建模块导出目录");
+        const auto file=temp.filePath("生成.ec");
+        Workbench w;
+        w.show();flush();
+        check(w.open(path,false) && !w.runnable() && originalFormat(w.project)==LegacyFormat::Program,
+              "未识别 .e 模块源码");
+        if(auto target=w.findChild<QAction*>("buildTarget-win32")) check(target->isChecked(),"原版模块默认 Windows x86");
+        check(w.buildTarget.name()=="Windows-x86" && !w.runAction->isEnabled() &&
+              w.buildAction->isEnabled() && !w.findChild<QAction*>("recoverModule")->isEnabled(),
+              "模块源码允许编译，不能直接运行");
+        QApplication::setActiveWindow(&w);flush();
+        w.checkAction->trigger();
+        check(w.log->toPlainText().contains(".ec 生成和回读校验通过") &&
+              !w.modified && !QFileInfo::exists(file),"Win32 模块检查使用 F7 的原格式分支\n"+w.log->toPlainText().right(300));
+        // The offscreen plugin has no window manager to reactivate the
+        // editor when the progress dialog closes.
+        flush();QApplication::setActiveWindow(&w);flush();
+        bool picked=false;
+        QTimer choose;
+        QObject::connect(&choose,&QTimer::timeout,&w,[&]{
+            auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            auto picker=qobject_cast<QFileDialog*>(dialog);
+            if(!picker) return;
+            choose.stop();
+            picked=picker->selectedNameFilter().contains("*.ec)") && picker->windowTitle().contains("x86");
+            picker->setDirectory(temp.path());
+            picker->selectFile(file);
+            if(auto edit=picker->findChild<QLineEdit*>("fileNameEdit")) edit->setText(file);
+            dialog->accept();
+        });
+        choose.start(25);
+        QTest::keyClick(&w,Qt::Key_F7);
+        choose.stop();
+        check(picked && QFileInfo::exists(file) && !w.modified,"Win32 模块源码 F7 生成 .ec\n"+w.log->toPlainText().right(300));
+        Stats stats;
+        const auto exported=e::open(file,&stats);
+        check(originalFormat(exported)==LegacyFormat::Module && stats.methods>0 &&
+              encodeLegacy(exported,{})==readFile(file),"编译得到的 .ec 可以再次解析及逐字节回写");
+        std::printf("F7 Windows-x86: %lld bytes, %s\n",static_cast<long long>(QFileInfo(file).size()),
+                    stats.summary().toUtf8().constData());
+    }
+    static void runProject(const Str &platform,const Str &path) {
+        Workbench w;
+        w.show();flush();
+        QSet<Str> stages;
+        QTimer sample;
+        QObject::connect(&sample,&QTimer::timeout,&w,[&] {
+            auto dialog=QApplication::activeModalWidget();
+            if(!dialog || dialog->objectName()!="projectProgress") return;
+            if(auto label=dialog->findChild<QLabel*>()) stages.insert(label->text());
+        });
+        sample.start(50);
+        auto action=w.findChild<QAction*>("buildTarget-"+platform);
+        check(action,"没有编译目标 "+platform);
+        check(w.open(path,false),"未打开工程");
+        action->trigger();flush();
+        check(w.buildTarget.name()==MacroTarget::parse(platform).name(),"编译目标未切换");
+        check(w.dependencies.problems().isEmpty(),w.dependencies.problems().join("\n"));
+        QApplication::setActiveWindow(&w);flush();
+        QTest::keyClick(&w,Qt::Key_F5);
+        sample.stop();
+        QElapsedTimer timer;timer.start();
+        while(w.stopAction->isEnabled() && timer.elapsed()<120000) QTest::qWait(25);
+        auto log=w.log->toPlainText();
+        std::printf("progress=%d\n%s\n",int(stages.size()),log.right(600).toUtf8().constData());
+        check(!w.stopAction->isEnabled() && log.contains("退出码 0") && !w.modified,"F5 执行失败 "+log.right(600));
     }
     static void installedKit(const Str &path) {
         Workbench w;
@@ -3024,16 +3258,20 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         // sample. Do not save, build or execute anything from the project.
         Workbench w;
         bool continued=false;
-        if(prompt) QTimer::singleShot(0,&w,[&] {
+        QTimer promptTimer;
+        QObject::connect(&promptTimer,&QTimer::timeout,&w,[&] {
             auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if(!dialog) return;
+            if(!dialog || dialog->objectName()!="dependencies") return;
+            promptTimer.stop();
             auto tree=dialog->findChild<QTreeWidget*>("references");
             auto ok=dialog->findChild<QPushButton*>("acceptDependencies");
             auto locate=dialog->findChild<QPushButton*>("locate");
             continued=tree && tree->currentItem() && ok && ok->text()=="继续编辑" && locate && locate->isEnabled();
             if(continued) ok->click();else dialog->reject();
         });
+        if(prompt) promptTimer.start(20);
         w.open(path,prompt);
+        promptTimer.stop();
         w.show();flush();
         if(prompt) check(continued && !w.dependencies.problems().isEmpty(),"缺失依赖时显示定位对话框并允许继续编辑");
         check(!w.modified && w.docs->count()>0,"载入后应有打开的文档");
@@ -3302,6 +3540,13 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         mouseNavigation(path);
         rangeProperties();
         dataSourceProperties();
+        sourceModuleNavigation();
+        {
+            QTemporaryDir temp;
+            const auto input=temp.filePath("易模块源码.e");
+            saveFile(input,encodeLegacy(Project::createModule("测试模块"),{},LegacyFormat::Program));
+            buildModule(input);
+        }
         libraryNavigation();
         supportProject();
         searches(path);
@@ -3584,11 +3829,11 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
             index.reset(demo,{core});
             index.update("查询.ecc",".程序集 示例\n.子程序 运行\n.局部变量 数据, 变体型\n");
             auto query=[&](const Str &s){return index.lookup("查询.ecc",4,s,s.size(),true);};
-            check(contains(query("数据."),"取文本") && contains(query("数据."),"取对象")==legacy &&
-                  contains(query(".局部变量 甲, krnln."),"对象")==legacy,
-                  "COM 类型和取对象方法只在原格式工程中参与补全");
-            check(nativeDefinition(core,616).file.isEmpty() && libraryCommandHelp(core,616,"变体型").contains("COM"),
-                  "原版保留 COM 接口说明，避免跳入无关方法");
+            check(contains(query("数据."),"取文本") && contains(query("数据."),"取对象") &&
+                  contains(query(".局部变量 甲, krnln."),"对象"),
+                  "新旧工程都要补全 COM 类型和取对象方法");
+            check(nativeDefinition(core,616).file.endsWith("variants.cpp") && libraryCommandHelp(core,616,"变体型").contains("COM"),
+                  "变体型提供 Windows COM 接口说明和实现跳转");
         }
         index.reset(saved,{nativeLibrary("CnCalendar"),nativeLibrary("iext2")});
         Str prefix="取交节气时刻 (2024, #节气.";
@@ -3625,10 +3870,13 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         pos.movePosition(QTextCursor::Start);
         pos.movePosition(QTextCursor::NextBlock);
         pos.insertText(".支持库 iconv\n");
-        QTest::qWait(475);
-        check(contains(queries("编码转"),"编码转换") && w.dependencies.nativeTargets()==allPlatforms(),"即时加载支持库补全");
-        w.editor()->undo();QTest::qWait(475);
-        check(w.editor()->source()==unchanged && !contains(queries("编码转"),"编码转换"),"撤销支持库声明同步索引");
+        auto indexed=[&] {
+            return QTest::qWaitFor([&]{return !w.reindex.isActive() && !w.dependencyScan.valid() && !w.scanPending;},5000);
+        };
+        check(indexed() && contains(queries("编码转"),"编码转换") && w.dependencies.nativeTargets()==allPlatforms(),
+              "即时加载支持库补全");
+        w.editor()->undo();
+        check(indexed() && w.editor()->source()==unchanged && !contains(queries("编码转"),"编码转换"),"撤销支持库声明同步索引");
         check(w.save(false),"保存恢复后的引用");
         Dependencies::addNativeLibrary(w.project,"iext2");
         w.fillLibrary();
@@ -3818,7 +4066,11 @@ int main(int argc,char **argv) {
     e::ide::classicStyle(app);
     try {
         auto args=app.arguments();
-        if(args.size()==3 && args[1]=="--cmake") e::ide::UiTest::cmakeProject(args[2]);
+        if(args.size()==4 && args[1]=="--f5") e::ide::UiTest::runProject(args[2],args[3]);
+        else if(args.size()==3 && args[1]=="--f7-module") e::ide::UiTest::buildModule(args[2]);
+        else if(args.size()==3 && (args[1]=="--cmake-win32" || args[1]=="--cmake-win64"))
+            e::ide::UiTest::cmakeWindows(args[2],args[1].mid(8));
+        else if(args.size()==3 && args[1]=="--cmake") e::ide::UiTest::cmakeProject(args[2]);
         else if(args.size()==3 && args[1]=="--installed-kit") e::ide::UiTest::installedKit(args[2]);
         else if(args.size()==3 && (args[1]=="--open-only" || args[1]=="--open-prompt"))
             e::ide::UiTest::openOnly(args[2],args[1]=="--open-prompt");

@@ -37,6 +37,8 @@ Library platformLibrary() {
     c.command(3,"系统创建编码转换","e_transcode_open",integer,{{"源编码",string},{"目标编码",string}});
     c.command(4,"系统转换字节编码","e_transcode_run",binary,{{"句柄",integer},{"数据",binary},{"成功",boolean,optional|ref}});
     c.command(5,"系统关闭编码转换","e_transcode_close",boolean,{{"句柄",integer}});
+    c.command(2803,"系统取版本号","e_os_version_part",integer,{{"分量",integer}},
+              "读取运行平台的版本。1 为主版本，2 为次版本，3 为补丁或 Windows 内部版本。未知分量返回 -1。");
     addDesktopPlatform(c);
     addGeometry(c);
     addXmlrpcPlatform(c);

@@ -5,6 +5,7 @@
 #include "preprocessor.hpp"
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <future>
 
 namespace e::ide {
 class Workbench:public QMainWindow {
@@ -103,9 +104,11 @@ class Workbench:public QMainWindow {
     std::unique_ptr<QTextDecoder> outputDecoder;
     std::unique_ptr<BuildDirectory> buildDir;
     Str executable;
-    QStringList runArguments,declaredLibraries;
+    QStringList runArguments;
     bool launching=false,stopping=false;
-    QTimer reindex;
+    QTimer reindex,scanFinished;
+    bool scanPending=false;
+    quint64 revision=0,scanRevision=0;
     QMap<Str,Editor*> editors;
     QMap<Str,Designer*> designers;
     // External tabs never enter the project editor map used by save, search
@@ -132,13 +135,26 @@ class Workbench:public QMainWindow {
     void createPanes();
     void setupPalette(QVBoxLayout *);
     void setupProperties();
-    void setProject(Project p,Str file);
+    struct PreparedLibrary {
+        Dependencies dependencies;
+        CompletionIndex symbols;
+        QVector<QVector<Symbol>> exports;
+        Str error;
+    };
+    struct DependencyUpdate {
+        Dependencies dependencies;
+        std::unique_ptr<PreparedLibrary> library;
+    };
+    std::future<DependencyUpdate> dependencyScan;
+    static PreparedLibrary prepareLibrary(const Project &p,const MacroTarget &target,
+                                          std::function<void()> indexing={},const Dependencies *resolved=nullptr);
+    void setProject(Project p,Str file,PreparedLibrary *prepared=nullptr);
     bool runnable() const {return projectOpen && !isSupport(project) && project.index["类型"]!="易模块";}
     void clearProject();
     void closeProject();
     void openFirstPage();
     bool focusOrOpen(const Str &file);
-    void fillLibrary();
+    void fillLibrary(PreparedLibrary *prepared=nullptr);
     void refreshIndex();
     void refreshProps();
     void activePage();
@@ -171,7 +187,7 @@ class Workbench:public QMainWindow {
     void rememberCopy(const Str &value);
     void rememberPosition();
     void returnToPosition();
-    void exportOriginal();
+    void exportOriginal(LegacyFormat format=LegacyFormat::Preserve);
     void showInfo(const Str &s,bool output=false);
     void showError(const Str &s);
     void guarded(const std::function<void()> &fn);

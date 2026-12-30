@@ -4,6 +4,7 @@
 namespace e::test {
 void expectRun(const Str &libraries,const Str &body,const Str &expected,const Bytes &input={});
 void expectNative(const Project &p,const Str &expected);
+void expectTarget(const Project &p,const Str &expected,const MacroTarget &target);
 void checkWidgetLibrary(const Library &lib,int methods,int controls);
 void supportTests();
 void expectProject(const Project &p,const Str &expected,const Bytes &input={});

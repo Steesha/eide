@@ -1,19 +1,21 @@
 #include "port_test.hpp"
+#include "program_environment.hpp"
 #include <QCoreApplication>
 #include <QProcess>
 #include <QTextStream>
 
 namespace e::test {
 namespace {
-Str run(const Project &p,const Bytes &input) {
+Str run(const Project &p,const Bytes &input,const MacroTarget &target=MacroTarget::host()) {
     BuildDirectory temp;
     require(temp.isValid(),"无法创建支持库测试目录");
     auto file=temp.filePath("port-test");
 #ifdef Q_OS_WIN
     file+=".exe";
 #endif
-    build(p,file);
+    build(p,file,false,target);
     QProcess child;
+    child.setProcessEnvironment(programEnvironment(target));
     child.setWorkingDirectory(temp.path());
     child.start(file,QStringList{});
     require(child.waitForStarted(),"启动支持库测试失败 "+child.errorString());
@@ -55,7 +57,10 @@ void expectRun(const Str &libraries,const Str &body,const Str &expected,const By
     expectProject(p,expected,input);
 }
 void expectNative(const Project &p,const Str &expected) {
-    const auto actual=run(p,{});
+    expectTarget(p,expected,MacroTarget::host());
+}
+void expectTarget(const Project &p,const Str &expected,const MacroTarget &target) {
+    const auto actual=run(p,{},target);
     require(actual==expected,"源码支持库调用输出不符\n"+actual+"预期输出\n"+expected);
 }
 void expectProject(const Project &p,const Str &expected,const Bytes &input) {

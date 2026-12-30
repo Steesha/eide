@@ -11,10 +11,17 @@ void Workbench::macroSettings() {
     auto platform=new QComboBox;
     platform->setObjectName("macroPlatform");
     platform->addItem("本机  "+MacroTarget::host().name(),"host");
-    platform->addItem("原格式  Windows x86（.e / .ec）","win32");
+    platform->addItem("Windows-x86","win32");
+    platform->addItem("原格式  Windows x86（.e / .ec）","legacy");
     for(auto &system:allPlatforms()) for(const Str &cpu:QStringList{"x64","arm64"}) {
         auto name=system+"-"+cpu;
         platform->addItem(name,name);
+    }
+    platform->addItem("Linux-x86","linux-x86");
+    for(int i=0;i<platform->count();++i) {
+        if(MacroTarget::parse(platform->itemData(i).toString()).name()!=buildTarget.name()) continue;
+        platform->setCurrentIndex(i);
+        break;
     }
     auto sourceFiles=new QComboBox;
     sourceFiles->addItems(project.editableSources());

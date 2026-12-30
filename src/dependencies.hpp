@@ -16,7 +16,8 @@ struct Dependency {
 };
 struct Dependencies {
     QVector<Dependency> items;
-    QStringList targets,legacyErrors;
+    QStringList targets,legacyErrors,declaredLibraries;
+    Str selectedTarget;
     QMap<Str,QStringList> variants;
     int x86Blocks=0;
     bool conditionalModules=false;
@@ -26,21 +27,24 @@ struct Dependencies {
     struct Module {Str path; Project project;};
     QVector<Module> modules;
     static Dependencies inspect(const Project &p);
+    static Dependencies inspect(const Project &p,const MacroTarget &selected);
     static Dependencies inspectTarget(const Project &p,const MacroTarget &target);
     QStringList problems(const Str &target={}) const;
     QStringList nativeTargets() const;
     QStringList inputs(const Project &p,const Str &entry) const;
-    static QStringList buildInputs(const Project &p,const Str &entry,const MacroTarget &target,bool scan);
+    static QStringList buildInputs(const Project &p,const Str &entry,const MacroTarget &target,bool scan,
+                                   QStringList *supports=nullptr);
+    QStringList supportProjects(const Project &p,bool transitive) const;
     Str summary() const;
     void check(const Str &target) const;
     Project link(const Project &p,const Str &target={}) const;
     void locate(Project &p,int index,const Str &filename) const;
-    static void addModule(Project &p,const Str &filename);
+    static void addModule(Project &p,const Str &filename,bool buildOverride=false);
     static void addLibrary(Project &p,const Str &filename);
     static void addNativeLibrary(Project &p,const Str &name);
     static void materializeLibraries(Project &p);
+    static QStringList embedSourceModules(Project &p);
     static QStringList availableLibraries(const Project &p);
-    static QStringList sourceLibraries(const Project &p);
     static void rebase(Project &p,const Str &directory);
 };
 Str hostPlatform();

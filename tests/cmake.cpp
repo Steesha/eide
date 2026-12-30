@@ -92,6 +92,24 @@ void integration(const QStringList &args) {
     run(ecc,{"run",cli,"--target",exe.isEmpty()?"win64":"macos-arm64"},false);
     run(ecc,{"preprocess",cli,"--targte","win32"},false);
     run(ecc,{"preprocess",cli,"--target=win32","--target","win64"},false);
+    {
+        auto sample=Project::create("目标",false);
+        sample.index["编译目标"]="win32";
+        sample.files[sample.editableSources().first()]=R"ecc(.版本 2
+.程序集 示例
+.子程序 _启动子程序, 整数型
+#ifdef WIN32
+返回 (32)
+#else
+返回 (64)
+#endif
+)ecc";
+        auto file=root+"/目标/示例.eproj";
+        sample.write(file);
+        require(run(ecc,{"preprocess",file}).contains("返回 (32)") &&
+                run(ecc,{"preprocess",file,"--target","win64"}).contains("返回 (64)"),
+                "默认预处理目标随工程，命令行显式目标优先");
+    }
     run(ecc,{"inputs",project,"--scan","-D"},false);
     run(ecc,{"check",project,"--module","--replace-output"},false);
     run(ecc,{"export",project,root+"/错误.e","--replace-output"},false);
@@ -127,6 +145,36 @@ void integration(const QStringList &args) {
     configure();
     auto path=program(build());
     require(run(path,{})=="合计为 28\n","CMake 可执行程序");
+    {
+        auto calc=Project::createModule("计算");
+        auto child=root+"/子目录/计算.eproj";
+        auto file=calc.paths("源码").first();
+        calc.files[file]=".版本 2\n.程序集 库\n.子程序 公开计算, 整数型, 公开\n返回 (41)\n";
+        calc.write(child);
+        saveFile(root+"/子目录/CMakeLists.txt","easy_add_source_module(math_source PROJECT 计算.eproj)\n");
+        auto consumer=Project::create("使用源码",false);
+        auto sourceProject=root+"/直接引用/调用.eproj";
+        consumer.files[consumer.paths("源码").first()]=".版本 2\n.程序集 程序\n.子程序 _启动子程序, 整数型\n"
+            "标准输出 (, 到文本 (公开计算 () ＋ 1))\n返回 (0)\n";
+        consumer.write(sourceProject);
+        saveFile(lists,initial+"\nadd_subdirectory(子目录)\n"
+            "easy_add_executable(source_client PROJECT 直接引用/调用.eproj MODULES math_source)\n");
+        configure();
+        auto target=program(build("source_client_ecc_path"),"source_client");
+        require(run(target,{})=="42" && !QFileInfo::exists(root+"/out/modules/Release/math_source.ec"),
+                "CMake 子目录源码模块无需中间 .ec");
+        run(ecc,{"add",sourceProject,child});
+        require(!readFile(sourceProject).contains(root.toUtf8()) && run(ecc,{"run",sourceProject})=="42",
+                "直接添加源码模块后，工程以相对路径引用并运行");
+        auto member=root+"/子目录/"+file;
+        require(run(ecc,{"inputs",sourceProject}).contains(member),"子工程源码必须列入构建输入");
+        saveFile(member,Bytes(calc.files[file]).replace("41","51"));
+        build("source_client_ecc_check");
+        build("source_client");
+        require(run(target,{})=="52","只修改模块源码就要重编，重复引用不能重复链接");
+        saveFile(lists,initial);
+        configure();
+    }
     auto stamp=[&]{return QFileInfo(path).lastModified();};
     auto last=stamp();
     require(program(build())==path && stamp()==last,"无更改时重复链接");
@@ -169,6 +217,10 @@ void integration(const QStringList &args) {
 返回 (72 ＋ MODULE_VALUE)
 )ecc";
     mod.write(module);
+    run(ecc,{"check",module,"--target","legacy"},false);
+    require(run(ecc,{"check",module,"--target","legacy","-DMODULE_VALUE=1","-DMODULE_PROPERTY"})
+            .contains(".ec 生成和回读校验通过"),"原版模块检查应生成并回读 .ec");
+    run(ecc,{"object",module,"--target=legacy",root+"/不可生成.obj","-DMODULE_VALUE=1","-DMODULE_PROPERTY"},false);
     auto withModule=root+"/旧目录/原有工程.eproj",legacy=root+"/旧目录/原有工程.e";
     auto original=root+"/旧目录/原有模块.ec";
     run(ecc,{"new",withModule,"--console"});
@@ -176,6 +228,10 @@ void integration(const QStringList &args) {
     run(ecc,{"export",module,original,"-DMODULE_VALUE=1","-DMODULE_PROPERTY","--","--target","win64","--replace-output"},false);
     require(readFile(original)=="keep","导出时的多余参数不能绕过目标限制或覆盖已有文件");
     run(ecc,{"export",module,original,"-DMODULE_VALUE=1","-DMODULE_PROPERTY","--replace-output"});
+    const auto originalBytes=readFile(original);
+    require(run(ecc,{"check",original}).contains(".ec 生成和回读校验通过") &&
+            run(ecc,{"check",original,"--target","win32"}).contains("LLVM 校验通过") &&
+            readFile(original)==originalBytes,"默认检查原版模块和显式 Win32 原生检查应区分，且不改写模块");
     run(ecc,{"add",withModule,original});
     run(ecc,{"export",withModule,legacy});
     auto imported=root+"/新目录/转换.eproj";
@@ -227,6 +283,8 @@ add_test(NAME sample COMMAND client)
     configure();
     auto moduleFile=root+"/out/modules/Release/我的 模块.ec";
     auto moduleTime=[&]{return QFileInfo(moduleFile).lastModified();};
+    build("mathlib_ecc_check");
+    require(!moduleTime().isValid(),"独立检查易模块不能创建构建产物");
     auto check=build("client_ecc_check");
     auto generated=moduleTime();
     require(generated.isValid() && !check.contains("ECC_RUN=") &&

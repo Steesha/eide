@@ -399,6 +399,10 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
     auto location=cmd.lib+"."+cmd.name;
     const bool repeated=(cmd.abi.flags&32) && !params.isEmpty();
     const bool variadic=repeated && (params.last().flags&catalog::tagged);
+    const bool automation=cmd.symbol.startsWith("e_com_");
+    auto automationObject=[&](T kind) {
+        return nativeObject(kind) && (kind==cmd.types.value(48) || kind==cmd.types.value(49));
+    };
     const bool textList=repeated && params.last().flags==64 && params.last().type==catalog::string;
     require(args.size()<=((variadic || textList)?512:params.size()),location+" 参数过多");
     SmallVector<Value*,8> values;
@@ -451,8 +455,11 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
                 }
                 auto v=byteElements(arg)?arrayLiteral(arg,Byte):expr(arg);
                 auto kind=v.t==Array?v.elem:v.t;
-                require(((kind>=Byte && kind<=Binary) || (selector && !ref && v.t==Dynamic)) && (v.t!=Array || (p.flags&64)),
+                const bool wrapped=automation && automationObject(kind);
+                require(((kind>=Byte && kind<=Binary) || ((selector || automation) && !ref && v.t==Dynamic) || wrapped) &&
+                        (v.t!=Array || (p.flags&64)),
                         location+" 的可变参数需要基本类型或其数组");
+                if(wrapped) kind=Native;
                 auto slot=alloc(type(v.t),"native.argument");
                 b.CreateStore(v.v,slot);
                 b.CreateStore(slot,dst);
@@ -503,11 +510,11 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
                     })));
                 auto v=blob?binaryLiteral(arg):expr(arg);
                 auto kind=v.t==Array?v.elem:v.t;
-                const bool wrapped=variant && nativeObject(kind) && kind==cmd.types.value(49);
+                const bool wrapped=(variant || automation) && automationObject(kind);
                 require(((kind>=Byte && kind<=Binary) || (selector && v.t==Dynamic) || wrapped) &&
                         (v.t!=Array || flexible),message+" 需要基本类型"+(variant?"、变体型":"")+(flexible?"或其数组":""));
-                // Native type IDs are per compilation. Only this catalog's
-                // 变体型 receiver may cross the tagged ABI with this tag.
+                // Native IDs are per compilation. COM and VARIANT share
+                // one tag and the runtime checks their concrete type.
                 if(wrapped) kind=Native;
                 slot=alloc(type(v.t),"native.value");
                 tag=v.t==Array?256+kind:kind;

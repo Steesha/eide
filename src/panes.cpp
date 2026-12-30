@@ -619,20 +619,53 @@ void Workbench::refreshProps() {
     props->setProperty("updating",false);
 }
 
-void Workbench::fillLibrary() {
+Workbench::PreparedLibrary Workbench::prepareLibrary(const Project &p,const MacroTarget &target,
+                                                      std::function<void()> indexing,const Dependencies *resolved) {
+    PreparedLibrary result;
+    try {
+        result.dependencies=resolved?*resolved:Dependencies::inspect(p,target);
+    } catch(const Error &x) {
+        result.error=x.message;
+        Dependency builtin;
+        builtin.library=Library::load(libraryPath(p.entryPath),"krnln");
+        result.dependencies.items<<builtin;
+    }
+    if(indexing) indexing();
+    QVector<Library> sdk;
+    for(const auto &d:result.dependencies.items)
+        if(d.kind==DependencyKind::Library && d.owner.isEmpty()) sdk<<d.library;
+    result.symbols.target=target;
+    result.symbols.reset(p,sdk);
+    for(const auto &m:result.dependencies.modules)
+        result.exports<<result.symbols.addModule(m.project,QFileInfo(m.path).fileName());
+    return result;
+}
+void Workbench::fillLibrary(PreparedLibrary *prepared) {
+    ++revision;
+    scanPending=false;
+    reindex.stop();
+    PreparedLibrary local;
+    if(!prepared) {
+        local=prepareLibrary(project,buildTarget);
+        prepared=&local;
+    }
     libraryCommands.clear();
     libraries->clear();
     QVector<Library> sdk;
-    try {
-        declaredLibraries=Dependencies::sourceLibraries(project);
-        dependencies=Dependencies::inspect(project);
-        refreshPlatforms();
-    } catch(const Error &x) {
-        dependencies=Dependencies{};
+    dependencies=std::move(prepared->dependencies);
+    prepared->symbols.settings=symbols.settings;
+    symbols=std::move(prepared->symbols);
+    if(prepared->error.isEmpty()) refreshPlatforms();
+    else {
         platforms->setText("依赖声明需要修正");
-        platforms->setToolTip(x.message);
-        Dependency builtin;builtin.library=Library::load(libraryPath(path),"krnln");dependencies.items<<builtin;
+        platforms->setToolTip(prepared->error);
     }
+    auto link=[&](QTreeWidgetItem *item,const Symbol &symbol) {
+        if(symbol.file.isEmpty()) return;
+        libraryCommands.insert(item,symbol);
+        item->setToolTip(0,"Shift+双击、Ctrl+单击或 Ctrl+B 查看实现\n"+
+                            QDir::toNativeSeparators(symbol.file)+"    第 "+Str::number(symbol.line)+" 行");
+    };
     for(auto &dependency:dependencies.items) {
         if(dependency.kind!=DependencyKind::Library || !dependency.owner.isEmpty()) continue;
         auto lib=dependency.library;
@@ -652,12 +685,6 @@ void Workbench::fillLibrary() {
             root->setText(0,label+" （未定位）");root->setForeground(0,Qt::darkRed);
             root->setToolTip(0,dependency.problem);
         }
-        auto link=[&](QTreeWidgetItem *item,const Symbol &symbol) {
-            if(symbol.file.isEmpty()) return;
-            libraryCommands.insert(item,symbol);
-            item->setToolTip(0,"Shift+双击、Ctrl+单击或 Ctrl+B 查看实现\n"+
-                                QDir::toNativeSeparators(symbol.file)+"    第 "+Str::number(symbol.line)+" 行");
-        };
         auto cmd=[&](QTreeWidgetItem *parent,int i) {
             auto s=lib.commands.value(i);
             if(s.isEmpty() || lib.group.value(i,1)==0) return;
@@ -704,13 +731,11 @@ void Workbench::fillLibrary() {
         }
     }
     refreshPalette(sdk);
-    symbols.reset(project,sdk);
     refreshLibraryPages(true);
-    auto addModule=[&](const Project &api,const Str &name,const Str &location,bool cached) {
+    auto addModule=[&](const QVector<Symbol> &items,const Str &name,const Str &location,bool cached) {
         auto root=node(libraries->invisibleRootItem(),name+(cached?" （已保存接口）":""),0,location);
         root->setToolTip(0,location);
         if(cached) root->setForeground(0,Qt::darkRed);
-        auto items=symbols.addModule(api,name,cached);
         QMap<Str,QTreeWidgetItem*> types,groups;
         for(auto &s:items) {
             auto group=s.owner.isEmpty()?s.category:s.owner;
@@ -723,6 +748,7 @@ void Workbench::fillLibrary() {
             auto doc=s.description();
             if(cached) doc+="\n已保存的模块接口，定位 .ec 后可使用模块实现。";
             auto item=node(parent,s.name,s.callable?3:6,doc);
+            if(!s.sourceProject.isEmpty()) link(item,s);
             item->setData(0,Qt::UserRole+3,s.unit);
             item->setData(0,Qt::UserRole+4,s.owner);
             if(s.category=="类" || s.category=="数据类型") types[s.name]=item;
@@ -730,13 +756,16 @@ void Workbench::fillLibrary() {
         }
         return root;
     };
-    for(const auto &m:dependencies.modules) addModule(m.project,QFileInfo(m.path).fileName(),m.path,false);
+    for(int i=0;i<dependencies.modules.size();++i) {
+        const auto &m=dependencies.modules.at(i);
+        addModule(prepared->exports.at(i),QFileInfo(m.path).fileName(),m.path,false);
+    }
     for(const auto &d:dependencies.items) {
         if(d.kind!=DependencyKind::Module || !d.missing() || !d.owner.isEmpty() || d.key.isEmpty()) continue;
         auto ref=project.index.value("模块").toArray().at(d.key.toInt()).toObject();
         if(ref["接口"].toObject().isEmpty()) continue;
         auto name=QFileInfo(d.requested).fileName();
-        auto root=addModule(moduleInterface(ref),name,d.problem,true);
+        auto root=addModule(symbols.addModule(moduleInterface(ref),name,true),name,d.problem,true);
         root->setData(0,Qt::UserRole+5,d.key);
         root->setToolTip(0,d.problem+"\n双击定位此模块");
     }

@@ -56,6 +56,9 @@ struct Project {
     // definitions start at line zero. Like root, this is transient state.
     using MacroScope=QMap<Str,QMap<int,bool>>;
     QMap<Str,MacroScope> macroScopes;
+    // Populated only by the module linker. A path supplied in an .eproj
+    // must never opt a local source file out of compiler diagnostics.
+    QSet<Str> linkedSources;
 
     void add(const Str &kind, const Str &file, const Bytes &data);
     Str uniquePath(const Str &dir, const Str &stem, const Str &ext) const;
@@ -186,7 +189,11 @@ const QMap<Str,double> &coreNumbers();
 Str libraryPath(const Str &input = {});
 Project decodeLegacy(const Bytes &, const Str &libDir, Stats *stats = nullptr,
                      const QMap<Str,Library> &libraries = {}, const Str &root = {});
-Bytes encodeLegacy(const Project &, const Str &libDir);
+enum class LegacyFormat { Preserve,Program,Module };
+LegacyFormat originalFormat(const Project &);
+Bytes encodeLegacy(const Project &,const Str &libDir,LegacyFormat format=LegacyFormat::Preserve);
+QStringList saveLegacy(const Project &,const Str &file,const Str &libDir,LegacyFormat format,bool replace=false);
+Stats checkLegacy(const Project &,const Str &libDir);
 // One-based source line -> inclusive last line. Zero selects the whole method.
 QMap<int,int> legacyFolds(const Project &project,const Str &file);
 Project open(const Str &path, Stats *stats = nullptr);

@@ -1,0 +1,11 @@
+#pragma once
+#include <cstdint>
+
+namespace e::abi {
+// A preorder table of target-layout words emitted into the LLVM module.
+// Children of a record have byte offsets. An array has one element layout,
+// with Count == 0 only for a variable-size array passed as a parameter.
+enum Word {Kind, Size, Offset, Count, Span, Header};
+enum Form : std::uint32_t {Scalar, Boolean, Record, Array, AnsiText, Utf8Text, Bytes};
+inline constexpr std::uint32_t maxBytes=256u*1024u*1024u;
+} // namespace e::abi

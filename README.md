@@ -45,22 +45,23 @@ cmake -S 计算程序 -B build/计算程序 -DEasyLanguage_DIR="$PWD/build" -DCM
 cmake --build build/计算程序 --config Debug --target app
 ```
 
-Windows 使用 Visual Studio 生成器时，应选和 `ecc` 一致的工具链。可以通过 `ecc toolchain --json` 查看 `architecture`。例如在 ARM64 Windows 上使用 x64 版工具，配置新构建目录时加 `-G "Visual Studio 17 2022" -A x64 -T host=x64`。IDE 首次配置时会识别默认生成器。使用 Visual Studio 时，新构建目录按 `ecc` 架构选择平台，已有缓存和用户设定的 `CMAKE_GENERATOR_PLATFORM` 优先。把工程、构建目录和 `ecc` 放在常规开发目录中。Windows 临时目录下的文件可能导致 MSBuild 重复执行自定义编译命令。
+Windows 使用 Visual Studio 生成器时，按目标程序的位数选择平台。ARM64 Windows 上使用 x64 版编译器时，可用 `-G "Visual Studio 17 2022" -A Win32 -T host=x64` 构建 x86 程序。生成 x64 程序则用 `-A x64`。IDE 识别默认生成器，并按所选编译目标区分构建目录。已有缓存和用户设定的 `CMAKE_GENERATOR_PLATFORM` 优先。Windows 临时目录下的文件可能导致 MSBuild 重复执行自定义编译命令。
 
 在现有 CMake 3.20+ 工程中启用 CXX，设置 `EasyLanguage_DIR` 指向含 `ecc`、运行库和 `EasyLanguageConfig.cmake` 的目录。可按下面的写法直接加入已有工程。单独构建程序时省略模块行和 `MODULES` 即可。
 
 ```cmake
 find_package(EasyLanguage CONFIG REQUIRED)
-easy_add_module(math PROJECT "计算/计算.eproj" OUTPUT_NAME "计算")
-easy_add_executable(app PROJECT "我的程序/我的程序.eproj" OUTPUT_NAME "我的程序" MODULES math)
+add_subdirectory("时长")
+easy_add_executable(app PROJECT "示例.eproj" MODULES duration)
 enable_testing()
 add_test(NAME smoke COMMAND app)
 ```
 
 - `app` 是标准可执行目标，可使用 `target_sources`、`target_link_libraries`、`install` 等命令。CMake 负责链接，`ecc` 通过 LLVM 生成与 C++ 工具链匹配的对象。目标名使用英文标识符，文件名可含中文和空格。Windows 上 CMake 会从 `-A Win32` 或 MSVC 工具链选择 x86，切换架构时使用独立的构建目录。
-- `easy_add_module` 将可导出旧格式的模块生成到构建目录下的 `modules/<配置>`。用 `MODULES` 把生成的 `.ec` 传给程序，同名引用只在本次构建中替换。外部生成的其他文件可以通过 `DEPENDS` 加入构建依赖。
+- [源码模块示例](examples/源码模块/CMakeLists.txt) 的 [时长/CMakeLists.txt](examples/源码模块/时长/CMakeLists.txt) 用 `easy_add_source_module(duration PROJECT "时长.eproj")` 声明源码。每个引用方按自己的平台和 CPU 编译用到的子程序，无需先生成 `.ec`。工程里已有相对路径引用时，命令行与 IDE 也能独立运行。单独构建 `duration_ecc_check` 检查整个模块，构建 `duration` 生成该平台的静态库。应用目标不依赖这份静态库。
+- 如需交给原版易语言使用，可另加 `easy_add_module(math PROJECT "计算/计算.eproj" OUTPUT_NAME "计算")`，在构建目录的 `modules/<配置>` 里生成 `.ec`。用 `MODULES math` 把生成的文件传给程序，同名引用只在本次构建中替换。外部生成的其他文件可以通过 `DEPENDS` 加入构建依赖。
 - 程序、易模块和支持库都接受 `DEFINITIONS 特性=1`。给程序目标设宏还可用 `target_compile_definitions(app PRIVATE "跟踪=$<CONFIG:Debug>")`。易模块是自定义目标，可用 `set_property(TARGET math APPEND PROPERTY COMPILE_DEFINITIONS 特性=1)`。目标上的值优先于工程里的同名宏。
-- `cmake --build build/计算程序 --target app_ecc_check` 会先准备需要的模块，再按程序目标的宏做 LLVM 校验，跳过链接和运行。易模块的检查复用导出目标。
+- `cmake --build build/计算程序 --target app_ecc_check` 会先准备需要的模块，再按程序目标的宏做 LLVM 校验，跳过链接和运行。单独检查 `easy_add_module` 的 `模块目标名_ecc_check` 会在临时目录生成并回读原版模块，已有的 `.ec` 保持不变。
 - `ecc inputs 工程.eproj` 可查看构建输入。修改清单、源码、窗口、资源和间接模块会触发相应目标更新。编译粒度是整个易工程。配置阶段的 `ecc inputs --scan` 会额外扫描各分支写明的支持库。如果通过生成表达式动态生成库名，请用 `DEPENDS` 列出相关文件。
 - IDE 的“编译 → CMake”可创建脚本、配置、选目标、检查、构建或运行。每次操作前重新配置以核实目标和工程的对应关系。多个目标匹配时可从列表选择。手填的其他目标可单独构建，运行和检查只接受当前工程。已有脚本的源码目录和生成器可在“构建设置和目标”中指定。运行和断点调试使用 `easy_add_executable` 目标，调试选 Debug。勾选“本次打开期间用 CMake 检查、编译和运行”后常规检查、编译和运行快捷键也走 CMake。CMake 构建前会自动保存，关闭项目后恢复直接编译。打开工程不会执行构建脚本。
 
@@ -143,6 +144,7 @@ easy_add_executable(text_demo PROJECT "示例.eproj" SUPPORT_LIBRARIES portable_
 - 为兼容旧源码，未使用宏指令且未配置工程宏的文件保持原文。自动加入的架构保护不会将原来的 `WIN32`、`X86` 变量名改成数字。内置宏不能重定义。
 - 所有 Windows 都有 `WINDOWS` 和 `_WIN32`。32 位定义 `WIN32`，64 位定义 `WIN64`、`_WIN64`。因此 Windows ARM64 也满足 `WIN64`，仅能用于 x64 的代码须再判断 `X64`。
 - 系统还提供 `MACOS`、`LINUX`、`UNIX`。指令集可判断 `X86`、`X64` / `X86_64`、`ARM`、`ARM64` / `AARCH64`。位数可判断 `BITS_32`、`BITS_64` 或使用数字宏 `PTR_BITS`。
+- 原生编译定义 `__ECC_NATIVE__`。导出 `.e` 或编译 `.ec` 时定义 `__ECC_LEGACY__`。两者都可以是 Windows x86。需要保留原版实现时，用 `#如果定义 __ECC_NATIVE__` 写可移植实现，`#否则` 放原版代码。可用 `ecc preprocess 工程.eproj --target legacy` 预览导出分支。
 
 ```sh
 build/ecc macros --target windows-arm64
@@ -154,9 +156,11 @@ build/ecc run examples/条件编译与类/条件编译与类.eproj -D显示序�
 build/ecc targets examples/条件编译与类/条件编译与类.eproj
 ```
 
-默认按宿主架构编译。IDE 可在“编译 → 编译目标”切换架构，命令行用 `--target`。导出 `.e` 或 `.ec` 只展开 Windows x86 分支，保留原始工程才能继续编辑其他分支。支持库、DLL 和外部命令按目标分支检查。项目清单中显式引入的支持库始终属于工程。仅在某分支用 `.支持库` 引入并定位的库，随该声明生效。
+普通工程默认按宿主架构编译，带原版记录的易模块默认使用 Windows x86。IDE 在“编译 → 编译目标”切换架构。临时切换不改工程，选择“将当前目标设为工程默认值”并保存后，`.eproj` 会记录 `"编译目标": "Windows-x86"` 等设置。也可填 `win32`、`win64`、`host` 等命令行目标。显式 `--target` 优先。引用的源码模块跟随调用方的目标，CMake 使用所选 C++ 工具链的架构。
 
-### 交叉编译 Windows x86
+导出 `.e` 或 `.ec` 只展开 Windows x86 分支，保留原始工程才能继续编辑其他分支。支持库、DLL 和外部命令按目标分支检查。项目清单中显式引入的支持库始终属于工程。仅在某分支用 `.支持库` 引入并定位的库，随该声明生效。
+
+### 交叉编译 Windows x86 和 x64
 
 `check`、`ir` 和 `object` 仅需要宿主 LLVM 编入相应后端。生成 Windows 可执行程序还要准备对应架构的易语言运行库、Qt 及 Windows SDK。其他系统目前支持生成跨架构目标文件和本机链接。Windows 版 IDE 可直接用 F5 调试 Win32 程序，命令行也支持 `ecc run 工程.eproj --target win32`。
 
@@ -168,7 +172,20 @@ cmake --build build-x86
 cmake --install build-x86 --prefix "%ECC_KIT%/targets/Windows-x86"
 ```
 
-可用 `ECC_TARGETS_DIR` 覆盖 `ecc` 旁的 `targets` 目录。macOS 和 Linux 链接 Win32 程序需要 `lld-link`，并通过 `ECC_WINDOWS_LIB` 按宿主路径分隔符列出目标架构的 MSVC、UCRT、Windows SDK 库目录。若只在 Windows 上运行，需让该程序能找到对应位数的 Qt DLL 和插件。IDE 调试时会为子进程设置这些路径。运行库或链接器缺失时，编译器会报告目标及所需文件。
+为 macOS 或 Linux 准备 Win64 目标时，在 Windows x64 开发者命令提示符中重复以上步骤，改用 x64 版 Qt、独立构建目录 `build-x64` 和安装目录 `targets/Windows-x86_64`。两个目标都用 `ECC_HOST_ECC` 单独构建运行库，使用动态 CRT（`/MD`）。宿主 LLVM 发行包可能要求静态 CRT（`/MT`），直接复制宿主库会导致链接时缺少 `libcpmt.lib` 或混用两套运行库。
+
+将相应的目标目录放到本机 `ecc` 旁的 `targets` 下，或用 `ECC_TARGETS_DIR` 指定其父目录。macOS 的应用包也会查找包旁的 `targets`。macOS 和 Linux 链接 Windows 程序需要 `lld-link`，并通过 `ECC_WINDOWS_LIB` 按宿主路径分隔符列出目标架构的 MSVC、UCRT、Windows SDK 库目录。需要在同一台机器上交替编译两个目标时，可分别在各自的 `lib/msvc` 下放置对应架构的导入库，不设置全局 `ECC_WINDOWS_LIB`。程序运行需要对应位数的 Qt DLL 和插件。Windows IDE 调试时会为子进程设置这些路径。运行库或链接器缺失时，编译器会报告目标及所需文件。
+
+在 macOS 或 Linux 用 CMake 构建时，另需 `clang-cl`、`llvm-lib`、`llvm-rc` 和 `llvm-mt`。IDE 在新建 Windows 目标的构建目录时会选择配套工具链。已有的工具链环境变量和构建缓存优先。混合 C++ 代码时还需要提供相应平台的头文件。
+
+```sh
+cmake -S examples/源码模块 -B build/时长-win32 -G Ninja \
+  -DEasyLanguage_DIR="$PWD/build" -DEasyLanguage_TARGET=win32 \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/build/EasyLanguageWindows.cmake" -DCMAKE_BUILD_TYPE=Release
+cmake --build build/时长-win32 --target app
+```
+
+切换到 x64 时使用独立的 `build/时长-win64` 目录和 `-DEasyLanguage_TARGET=win64`。用命令行直接编译同一份工程时，可分别执行 `build/ecc build examples/源码模块/示例.eproj 示例32.exe --target win32` 和 `build/ecc build examples/源码模块/示例.eproj 示例64.exe --target win64`。
 
 ### 原版机器码和地址
 
@@ -282,14 +299,29 @@ cmake --install build-x86 --prefix "%ECC_KIT%/targets/Windows-x86"
 ```sh
 build/ecc new 我的程序/我的程序.eproj
 build/ecc new 计算/计算.eproj --module
-build/ecc export 计算/计算.eproj 我的程序/计算.ec
-build/ecc add 我的程序/我的程序.eproj 我的程序/计算.ec
+build/ecc add 我的程序/我的程序.eproj 计算/计算.eproj
+build/ecc run examples/源码模块/示例.eproj
+build/ecc build 计算/计算.eproj 计算.ec --target win32
+build/ecc import 计算.ec 恢复/计算.eproj
+build/ecc export 计算.ec 恢复/计算.e
 build/ecc import installed/e/lib/krnln/samples/第一个程序.e 导入/第一个程序.eproj
 build/ecc export 导入/第一个程序.eproj 还原.e
 build/ecc verify installed/e --disk
 ```
 
-新建易模块可在 IDE 中选择“易模块”，也可用 `ecc new` 加 `--module`。独立的单份源码可以用 `build/ecc export 计算.ecc 计算.ec` 导出易模块。已有工程按工程类型导出。命令行默认保护已有输出文件。转换旧工程时请保留整个工程目录。旧文件中已有的对象编号、窗口私有属性、编辑器段、空白备注位置和不规则指令编码需要工程中的还原信息。导入器保留未知数据，导出器对源码变动重新编码。编译模块若已丢失私有名称，源码用 `_符号_编号` 表示这些引用。仅支持未加密的 CNWTEPRG 容器。
+### 源码引用与原版易模块
+
+在 IDE 中新建“易模块”，再从主工程的“插入 → 引用模块工程或 .ec”选择它。按 Shift+双击可查看模块实现。工程只记录相对路径，子工程中的私有声明各自独立。多条引用指向同一文件时，底层模块只初始化一次。引用环会给出诊断。直接检查模块会检查全部实现，编译调用方时仅生成所需的模块函数、初始化代码和相关类。
+
+旧工程引用 `计算.ec` 时，添加同名的 `计算.eproj` 会将这条引用迁移到源码，并保留已存的原版接口。不同名时可用 Alt+L 指定文件。想先试一次，可以用 `ecc check 旧程序.e --module 计算/计算.eproj --target win32`，原文件保持不变。子工程由上层脚本以字面路径声明或通过 `add_subdirectory` 引入时，IDE 会建议对应的 CMake 根目录。动态拼接的路径可在“构建设置和目标”中指定。
+
+原版 `.e` 的系统信息段能标明它是模块源码。打开后选择“编译 → 编译目标 → Windows-x86”，按 F7 生成 `.ec`。其他目标下 F7 生成该架构的对象文件。也可以直接选择“编译 → 编译为易模块 (.ec)”。从普通程序导入模块工程可使用 `ecc import 原程序.e 模块/模块.eproj --module`。单份源码也可用 `ecc build 计算.ecc 计算.ec --target win32`。原版 `.ec` 保存可供原版编译器读入的模块指令和公开接口，LLVM 的原生代码生成另由 `ecc object` 或调用方的 `ecc build` 完成。
+
+当工程默认目标为 Windows x86 且 F7 生成原版易模块时，“检查程序”和 `ecc check 模块.eproj` 都会在临时目录生成并回读模块，逐字节验证能否写回。可以用 `--target legacy` 显式选择原版检查。显式指定 `ecc check 模块.eproj --target win32` 会检查全部实现能否通过 LLVM 原生校验。即使目标 CPU 相同，依赖原版栈布局的 `置入代码` 也需要在 `__ECC_NATIVE__` 分支提供源码实现。
+
+打开 `.ec` 后可另存为 UTF-8 工程，或选“程序 → 从易模块恢复源码 (.e)”。还原时会重建编辑器行索引和流程块，并从原版的 `_-@M<名称>` 和 `_-@S<名称>` 标记恢复程序集、类和子程序名。没有保留名称的符号用 `_符号_编号` 表示。原版编译时清除的行注释无法恢复。请保留整个工程目录，对象编号、窗口私有属性和不规则指令需要其中的还原信息。仅支持未加密的 CNWTEPRG 容器。
+
+导出原格式时，纯源码子工程的实现随调用方写入。含原版记录的子工程会在主文件旁生成配套 `.ec`，请一起保留。同名模块内容相同则复用，内容不同会中止导出并保留原件。打开、切换目标与导出大型工程时，进度窗口会显示当前步骤。
 
 `verify --disk` 在临时目录写入每个工程，从磁盘重新加载，再脱离原支持库写出二进制并逐字节比较。原安装目录可放在 `installed/e`，也可设置 `ECC_LIB` 指向含 `krnln.fne` 的支持库目录。解析器静态读取 FNE 的 SDK 表，不加载其中的 DLL 代码。安装包、图标和原版示例均不随源码分发。
 
@@ -368,10 +400,13 @@ build/ecc targets examples/源码支持库/示例.eproj
 | `.DLL命令` | 只适用于 Windows，目标 DLL 和调用约定还须适配 64 位 | 支持原版声明 |
 | `.外部命令` | 按系统选择同名入口，见 [跨平台外部命令](examples/跨平台外部命令/跨平台外部命令.eproj) | 原格式无法表达 Linux 或 macOS 声明 |
 | 原版 32 位 FNE | 可显示接口和补全，所用类型及命令需要对应的原生移植 | 可保留原接口引用 |
-| COM 自动化、ActiveX 和 .npk 包装库 | 所有原生目标均不支持，旧工程可查看原接口 | 保留声明、编号及引用 |
+| COM 自动化 | Windows x86 和 x64 支持核心库对象，需安装匹配的 COM 服务 | 保留核心库接口 |
+| ActiveX 控件和 .npk 包装库 | 可以定位并查看接口，未实现原生控件宿主和包装库加载 | 保留声明、编号及引用 |
 | 易模块 | 递归检查模块依赖，取各项支持平台的交集 | 需要可写回的模块接口 |
 
-新工程的补全不再提供核心库的 COM 类型“对象”和“变体型.取对象”。本地同名类不受影响。变体型支持数值、文本、逻辑、日期、字节集及数组。“创建数组”传入成员类型 9 会返回假并保留原值。旧工程可以在依赖管理中定位已有的 .npk 文件，查看原版接口。Excel、Word、PPT 的原生文档读写功能继续可用。
+Windows 的“对象”支持通过 COM 创建或取得对象、调用方法、读写属性和查询错误。“变体型.取对象”以及成员类型 9 的对象数组可以和对象一起使用。可参考 [字典、XML 文档和字体的调用测试](tests/port_variants.cpp)。宏分支内未启用的调用不会约束其他系统，本地同名类仍优先。跨平台的 Excel、Word、PPT 文档读写可独立使用。
+
+外部命令可传递基本数值、逻辑型、文本、字节集、嵌套结构以及数组。结构成员按 LLVM 目标的数据布局计算偏移。引用文本和字节集需要调用方预留足够空间。DLL 文本用 GB18030，跨平台外部命令文本用 UTF-8。结构里的文本和字节集可在原缓冲区内写回。外部函数替换缓冲区指针、持有指针供调用结束后使用、含类或参考成员的结构仍需单独适配。
 
 64 位程序直接链接原生运行库。若本地类与支持库类型重名，短名优先指向本地类，支持库名可以作为限定名。例如 `eCalc.傅立叶变换` 在导出时还原为库编号与类型编号。
 

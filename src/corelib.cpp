@@ -1016,15 +1016,11 @@ void coreSymbols(Library &lib) {
         };
         for(auto i=englishConstants.cbegin();i!=englishConstants.cend();++i)
             if(!lib.constantEnglish.contains(i.key())) lib.constantEnglish[i.key()]=i.value();
-        // Preserve the original IDs for editing and re-export. No native
-        // target instantiates COM automation objects, including Windows.
         if(lib.types.value(47)=="对象") {
-            const Str reason="COM 自动化对象仅供原格式编辑和导出，原生编译不支持。";
-            lib.unavailableTypes[48]=reason;
             lib.members[48]={582,583,584,585,586,587,588,589,590,591,592,593,594,595,
                              596,597,598,599,600,601,602,603,604,605,606,607,621};
-            for(int i:lib.members.value(48)) lib.unavailableCommands[i]=reason;
-            lib.unavailableCommands[616]=reason;
+            for(int i:lib.members.value(48)) lib.commandPlatforms[i]=QStringList{"Windows"};
+            lib.commandPlatforms[616]=QStringList{"Windows"};
         }
         if(lib.types.value(49)=="变体类型" && !lib.enums.contains(50)) {
             lib.enumOrder[50]=Str("未知 空 数值型 文本型 逻辑型 日期型 对象型 错误值型 数值型数组 文本型数组 逻辑型数组 日期型数组 对象型数组 错误值型数组 变体型数组").split(' ');

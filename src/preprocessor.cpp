@@ -9,10 +9,24 @@ namespace e {
 MacroTarget MacroTarget::host() {
     return {hostPlatform(),QSysInfo::buildCpuArchitecture()};
 }
+MacroTarget MacroTarget::projectDefault(const Project &p) {
+    const auto value=p.index.value("编译目标");
+    if(!value.isUndefined()) {
+        require(value.isString() && !value.toString().trimmed().isEmpty(),"工程的编译目标应为平台和架构");
+        auto target=parse(value.toString());
+        require(!target.originalFormat,"工程的编译目标请使用 win32。legacy 仅用于原格式操作。");
+        return target;
+    }
+    // Original module sources and compiled modules open ready for F7. A
+    // referenced module always takes its caller's target, never this default.
+    if(p.index["类型"]=="易模块" && p.index.value("原格式").toObject().contains("程序配置")) return legacy();
+    return host();
+}
 MacroTarget MacroTarget::parse(const Str &value) {
     auto text=value.trimmed().toLower();
     if(text=="host" || text=="本机") return host();
-    if(text=="win32" || text=="legacy") return legacy();
+    if(text=="legacy") return original();
+    if(text=="win32") return legacy();
     if(text=="win64") return {"Windows","x86_64"};
     auto system=text.section('-',0,0);
     auto cpu=text.section('-',1);
@@ -31,6 +45,7 @@ MacroTarget MacroTarget::parse(const Str &value) {
 QMap<Str,Str> MacroTarget::builtins() const {
     bool wide=bits()==64;
     QMap<Str,Str> values{{"__ECC__","1"},{"PTR_BITS",wide?"64":"32"},{wide?"BITS_64":"BITS_32","1"}};
+    values[originalFormat?"__ECC_LEGACY__":"__ECC_NATIVE__"]="1";
     auto add=[&](const Str &names) {
         for(auto &name:names.split(' ',Qt::SkipEmptyParts)) values[name]="1";
     };
@@ -62,7 +77,7 @@ bool identifier(const Str &name) {
 }
 const QSet<Str> &reserved() {
     static const auto names=[] {
-        QSet<Str> out{"defined","已定义","是否定义"};
+        QSet<Str> out{"defined","已定义","是否定义","__ECC_LEGACY__"};
         for(auto &os:allPlatforms()) for(auto &cpu:QStringList{"x86","x86_64","arm","arm64"})
             for(auto &name:MacroTarget{os,cpu}.builtins().keys()) out<<name;
         return out;
@@ -487,6 +502,56 @@ bool usesMacros(const Project &p) {
     }
     return false;
 }
+// The importer surrounds architecture-specific statements with a fixed
+// directive pair. A single hand-written directive restores full expansion.
+static bool guardOnly(const QStringList &lines) {
+    int depth=0;
+    for(const auto &raw:lines) {
+        auto line=raw.trimmed();
+        if(line==legacyX86Guard) {
+            if(++depth>128) return false;
+        } else if(line=="#如果结束") {
+            if(--depth<0) return false;
+        } else if((line.startsWith('#') || line.startsWith("＃") || line.startsWith(QChar(0xfeff))) &&
+                  directiveLine(line)) return false;
+    }
+    return depth==0;
+}
+// Files ported from .e often select a native implementation alongside the
+// generated x86 blocks. The native/legacy switch does not distinguish two
+// native CPUs. Any other directive or built-in in normal code may do so.
+// Only dependency analysis uses this classification. Expansion still goes
+// through the full preprocessor for hand-written directives.
+static bool formatGuardsOnly(const QStringList &lines) {
+    for(const auto &line:lines) {
+        if(line.trimmed()==legacyX86Guard) continue;
+        auto list=trim(tokens(line));
+        if(list.isEmpty()) continue;
+        if(list.first().kind==K::Preprocessor) {
+            const auto command=list.first().spelling.mid(1);
+            if((command=="else" || command=="endif") && list.size()==1) continue;
+            if(command!="ifdef" && command!="ifndef") return false;
+            const auto arg=skip(list,1);
+            if(arg+1!=list.size() || (list[arg].raw!="__ECC_NATIVE__" && list[arg].raw!="__ECC_LEGACY__"))
+                return false;
+        } else {
+            for(const auto &token:list) if(reserved().contains(token.raw)) return false;
+        }
+    }
+    return true;
+}
+bool onlyLegacyGuards(const Project &p,bool *separateFormat) {
+    if(p.index.contains("宏定义")) return false;
+    for(const auto &file:p.editableSources()) {
+        const auto data=p.files.value(file);
+        if(!data.contains('#') && !data.contains("＃")) continue;
+        auto lines=utf8(data).replace('\r','\n').split('\n');
+        if(guardOnly(lines)) continue;
+        if(!separateFormat || !formatGuardsOnly(lines)) return false;
+        *separateFormat=true;
+    }
+    return true;
+}
 ExpandedSource expandSource(const Str &source,const Str &file,const Json &definitions,const MacroTarget &target,bool compact,bool editing) {
     auto lines=Str(source).replace("\r\n","\n").replace('\r','\n').split('\n');
     // The importer writes these guards around original code that may already
@@ -494,6 +559,26 @@ ExpandedSource expandSource(const Str &source,const Str &file,const Json &defini
     // explicit macro bodies, without renaming original variables or methods.
     bool generated=source.contains(legacyX86Guard) && std::any_of(lines.cbegin(),lines.cend(),
         [](const Str &line){return line.trimmed()==legacyX86Guard;});
+    if(generated && definitions.isEmpty() && guardOnly(lines)) {
+        const bool include=target.name()==MacroTarget::legacy().name();
+        ExpandedSource result;
+        QStringList emitted;
+        int depth=0,number=0;
+        for(const auto &line:lines) {
+            ++number;
+            auto trimmed=line.trimmed();
+            if(trimmed==legacyX86Guard) ++depth;
+            else if(trimmed=="#如果结束") --depth;
+            else if(!depth || include) {
+                emitted<<line;
+                if(compact) result.sourceLines<<number;
+                continue;
+            } else result.inactive.insert(number);
+            if(!compact) emitted<<Str{};
+        }
+        result.text=emitted.join('\n');
+        return result;
+    }
     Expander macros(target,definitions,generated);
     QVector<Branch> stack;
     ExpandedSource output;

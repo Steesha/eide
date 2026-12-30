@@ -2,6 +2,7 @@
 #include "native_source.hpp"
 #include "cmake_paths.hpp"
 #include "preprocessor.hpp"
+#include <atomic>
 
 namespace e::ide {
 namespace {
@@ -11,6 +12,49 @@ const Str nativeSuffix=".exe";
 #else
 const Str nativeSuffix;
 #endif
+// Only the value data is built off-thread. Keep the editor, native dialogs
+// and the application's event loop on the GUI thread, including on first launch.
+template<class Task>
+auto background(Workbench *window,const Str &title,const Str &file,const QStringList &steps,Task task) {
+    using namespace std::chrono;
+    std::atomic<int> stage{0};
+    auto pending=std::async(std::launch::async,[&]{return task(stage);});
+    if(pending.wait_for(milliseconds(180))!=std::future_status::ready) {
+        struct Progress final:QDialog {
+            using QDialog::QDialog;
+            void reject() override {} // No cancellation point while decoding a legacy section.
+        } dialog(window,Qt::Dialog|Qt::CustomizeWindowHint|Qt::WindowTitleHint);
+        dialog.setObjectName("projectProgress");
+        dialog.setWindowTitle(title);
+        auto layout=new QVBoxLayout(&dialog);
+        auto label=new QLabel;
+        label->setTextFormat(Qt::PlainText);
+        layout->addWidget(label);
+        auto bar=new QProgressBar;
+        bar->setMinimumWidth(340);
+        bar->setRange(0,steps.size()+1);
+        bar->setTextVisible(false);
+        layout->addWidget(bar);
+        const auto name=label->fontMetrics().elidedText(QFileInfo(file).fileName(),Qt::ElideMiddle,320);
+        auto update=[&] {
+            const int index=stage.load();
+            label->setText(steps.at(index)+"    "+name);
+            bar->setValue(index+1);
+        };
+        QTimer timer;
+        QObject::connect(&timer,&QTimer::timeout,&dialog,[&] {
+            if(pending.wait_for(milliseconds(0))==std::future_status::ready) {
+                bar->setValue(bar->maximum());
+                dialog.accept();
+            }
+            else update();
+        });
+        update();
+        timer.start(40);
+        dialog.exec();
+    }
+    return pending.get();
+}
 bool validSupportName(const Str &name) {
     return !name.isEmpty() && name.size()<=128 && name==safeName(name) &&
            !name.contains(QRegularExpression("[,，\\s]"));
@@ -65,6 +109,10 @@ void Application::requestFile(const Str &file) {
 }
 void Application::drain() {
     if(!target || opening || pending.isEmpty()) return;
+    if(auto modal=activeModalWidget();modal && modal->objectName()=="projectProgress") {
+        QTimer::singleShot(100,this,[this]{drain();});
+        return;
+    }
     QScopedValueRollback<bool> guard(opening,true);
     while(target && !pending.isEmpty()) {
         auto file=pending.takeFirst();
@@ -100,22 +148,62 @@ Workbench::Workbench() {
     statusBar()->addPermanentWidget(platforms);
     statusBar()->setSizeGripEnabled(true);
     reindex.setSingleShot(true);
-    reindex.setInterval(350);
-    connect(&reindex,&QTimer::timeout,this,[this]{
+    reindex.setInterval(200);
+    auto scanError=[this](const Str &message) {
+        platforms->setText("依赖声明需要修正");
+        platforms->setToolTip(message);
+    };
+    // Refresh local symbols promptly while a single worker follows the
+    // external module graph. An old result must not replace the index of a
+    // different project, a different target or a newer edit.
+    auto scan=[this]{
+        // Coalesce edits made during a long module scan. Once the current
+        // result arrives, process the newest snapshot without another debounce.
+        if(dependencyScan.valid()) {scanPending=true;return;}
+        scanPending=false;
+        scanRevision=revision;
+        dependencyScan=std::async(std::launch::async,[p=project,target=buildTarget,previous=dependencies]{
+            DependencyUpdate update;
+            auto next=Dependencies::inspect(p,target);
+            bool changed=next.declaredLibraries!=previous.declaredLibraries ||
+                         next.modules.size()!=previous.modules.size();
+            for(int i=0;!changed && i<next.modules.size();++i) {
+                const auto &a=next.modules.at(i),&b=previous.modules.at(i);
+                changed=a.path!=b.path || a.project.index!=b.project.index || a.project.files!=b.project.files;
+            }
+            if(changed) update.library=std::make_unique<PreparedLibrary>(prepareLibrary(p,target,{},&next));
+            else update.dependencies=std::move(next);
+            return update;
+        });
+        scanFinished.start();
+    };
+    scanFinished.setInterval(25);
+    connect(&scanFinished,&QTimer::timeout,this,[this,scan,scanError]{
+        if(dependencyScan.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
+        scanFinished.stop();
         try {
-            sync(false);
-            if(Dependencies::sourceLibraries(project)!=declaredLibraries) {
-                fillLibrary();
+            auto next=dependencyScan.get();
+            if(scanRevision==revision && next.library) {
+                fillLibrary(next.library.get());
                 for(auto editor:editors) editor->refreshColors();
-            } else {
-                dependencies=Dependencies::inspect(project);
+                refreshIndex();
+            } else if(scanRevision==revision) {
+                dependencies=std::move(next.dependencies);
                 refreshPlatforms();
             }
-            refreshIndex();
-        } catch(const Error &e) {
-            platforms->setText("依赖声明需要修正");
-            platforms->setToolTip(e.message);
+        } catch(const std::exception &e) {
+            if(scanRevision==revision) scanError(Str::fromUtf8(e.what()));
         }
+        if(scanPending && projectOpen && !reindex.isActive()) {
+            try {scan();} catch(const std::exception &e) {scanError(Str::fromUtf8(e.what()));}
+        }
+    });
+    connect(&reindex,&QTimer::timeout,this,[this,scan,scanError]{
+        try {
+            sync(false);
+            refreshIndex();
+            scan();
+        } catch(const std::exception &e) {scanError(Str::fromUtf8(e.what()));}
     });
     process.setProcessChannelMode(QProcess::MergedChannels);
     connect(&process,&QProcess::started,this,[this] {
@@ -182,6 +270,7 @@ void Workbench::createActions() {
     add(file,"另存为工程(&A)...",-1,QKeySequence::SaveAs,[this]{save(true);});
     file->addSeparator();
     add(file,"导出为易语言原格式...",-1,{},[this]{exportOriginal();})->setObjectName("exportOriginal");
+    add(file,"从易模块恢复源码 (.e)...",-1,{},[this]{exportOriginal(LegacyFormat::Program);})->setObjectName("recoverModule");
     original(add(file,"打印源码...",-1,{},[this]{printSource();}),{"Ctrl+P"});
     file->addSeparator();
     auto exitAction=original(add(file,"退出(&X)",-1,QKeySequence::Quit,[this]{close();}),{});
@@ -338,7 +427,7 @@ void Workbench::createActions() {
     add(insert,"置入资源...",-1,{},[this]{addResource();});
     add(insert,"引入支持库...",-1,{},[this]{addLibrary();});
     add(insert,"引用源码支持库...",-1,{},[this]{addLibrary(true);})->setObjectName("importSourceLibrary");
-    add(insert,"引用易模块...",-1,{},[this]{addModule();});
+    add(insert,"引用模块工程或 .ec...",-1,{},[this]{addModule();});
     add(data,"查看数据库命令",-1,{},[this]{
         showLeft->setChecked(true);leftPane->show();left->setCurrentIndex(0);
         auto hits=libraries->findItems("数据库",Qt::MatchContains|Qt::MatchRecursive);
@@ -390,30 +479,63 @@ void Workbench::createActions() {
     })->setObjectName("runArguments");
     checkAction=add(build,"检查程序(&K)",15,QKeySequence("Ctrl+F7"),[this]{step(false,true);});
     buildAction=add(build,"编译(&C)...",-1,QKeySequence("F8"),[this]{step(false,false);});
+    add(build,"编译为易模块 (.ec)...",-1,{},[this]{exportOriginal(LegacyFormat::Module);})->setObjectName("compileModule");
     original(checkAction,{"Ctrl+Shift+B"});
     original(buildAction,{"F7","Shift+F7"});
     targetMenu=build->addMenu("编译目标");
     targetMenu->setObjectName("buildTarget");
     auto targets=new QActionGroup(targetMenu);
+    auto selectTarget=[this](const MacroTarget &target) {
+        if(buildTarget.name()==target.name()) return;
+        sync();
+        auto prepared=background(this,"切换编译目标",path,{"正在解析依赖","正在建立补全索引"},
+            [p=project,target](auto &stage){return prepareLibrary(p,target,[&]{stage=1;});});
+        changeBuildTarget(target);
+        fillLibrary(&prepared);
+        refreshIndex();
+        for(auto e:editors) e->refreshColors();
+        debugActions(true);
+    };
     for(const auto &key:QStringList{"host","win32","win64","windows-arm64","linux-x64","linux-arm64",
                                    "linux-x86","macos-x64","macos-arm64"}) {
         auto target=MacroTarget::parse(key);
         if(key!="host" && target.name()==MacroTarget::host().name()) continue;
         auto action=targetMenu->addAction((key=="host"?Str("本机  "):Str{})+target.name());
         targets->addAction(action);
+        action->setData(target.name());
         action->setObjectName("buildTarget-"+key);
         action->setCheckable(true);
         action->setChecked(key=="host");
-        connect(action,&QAction::triggered,this,[this,target] {
-            if(buildTarget.name()==target.name()) return;
-            changeBuildTarget(target);
-            refreshPlatforms();
+        connect(action,&QAction::triggered,this,[this,target,selectTarget] {
+            guarded([&]{selectTarget(target);});
+            for(auto item:targetMenu->actions())
+                if(item->data()==buildTarget.name()) item->setChecked(true);
         });
     }
+    targetMenu->addSeparator();
+    auto prefer=add(targetMenu,"将当前目标设为工程默认值",-1,{},[this]{
+        const Str value=buildTarget.name()==MacroTarget::host().name()?Str("host"):buildTarget.name();
+        if(project.index["编译目标"]==value) return;
+        project.index["编译目标"]=value;
+        dirty();
+    });
+    prefer->setObjectName("setProjectTarget");
+    auto reset=add(targetMenu,"清除工程默认目标",-1,{},[this,selectTarget]{
+        if(!project.index.contains("编译目标")) return;
+        auto p=project;
+        p.index.remove("编译目标");
+        selectTarget(MacroTarget::projectDefault(p));
+        project.index.remove("编译目标");
+        dirty();
+    });
+    reset->setObjectName("clearProjectTarget");
+    connect(targetMenu,&QMenu::aboutToShow,this,[this,reset]{
+        reset->setEnabled(project.index.contains("编译目标"));
+    });
     original(add(options,"在模块及支持库中查找...",-1,{},[this]{findLibrarySymbol();}),{"Ctrl+Shift+F"});
     add(options,"支持库和易模块配置...",-1,QKeySequence("Alt+L"),[this]{manageDependencies();});
     add(build,"检查目标平台...",-1,{},[this]{
-        sync();dependencies=Dependencies::inspect(project);refreshPlatforms();showInfo(dependencies.summary(),true);
+        sync();dependencies=Dependencies::inspect(project,buildTarget);refreshPlatforms();showInfo(dependencies.summary(),true);
     });
     add(build,"工程宏定义和预处理预览...",-1,{},[this]{macroSettings();})->setObjectName("macroSettings");
     createCMakeMenu(build);
@@ -630,19 +752,20 @@ CompletionIndex Workbench::librarySymbols(const Str &file,const Str &library,con
         const auto port=nativeLibrary(library);
         sameProject=!name.isEmpty() && port.sourceModule==name && port.sourceProject==entry;
     }
-    require(isSupport(p) && sameProject,"支持库工程与命令来源不符 "+entry);
+    require((isSupport(p) || p.index["类型"]=="易模块") && sameProject,"工程与命令来源不符 "+entry);
     auto member=QDir(p.root).relativeFilePath(file);
     require(p.editableSources().contains(member),"支持库 "+library+" 未登记此源码文件 "+file);
     if(text.isNull()) text=utf8(p.files.value(member));
     else p.files[member]=text.toUtf8();
     // The library owns its macros and SDK. In particular dependencies of
     // this library are not necessarily available directly to its caller.
-    auto refs=Dependencies::inspect(p);
+    auto refs=Dependencies::inspectTarget(p,buildTarget);
     QVector<Library> sdk;
     for(const auto &d:refs.items)
         if(d.kind==DependencyKind::Library && d.owner.isEmpty() && !d.missing()) sdk<<d.library;
     CompletionIndex result;
     result.settings=symbols.settings;
+    result.target=buildTarget;
     result.reset(p,sdk,true);
     for(const auto &module:refs.modules) result.addModule(module.project,QFileInfo(module.path).fileName());
     return result;
@@ -976,7 +1099,7 @@ void Workbench::updateTitle() {
     setWindowTitle(project.index["名称"].toString()+(modified?" *":"")+(isSupport(project)?" [支持库]":"")+state+" - 易语言  ["+
                    (currentFile().isEmpty()?"程序":display(currentFile()))+"]");
 }
-void Workbench::dirty() {if(!projectOpen) return;modified=true;updateTitle();reindex.start();}
+void Workbench::dirty() {if(!projectOpen) return;++revision;modified=true;updateTitle();reindex.start();}
 void Workbench::sync(bool commit) {
     for(auto it=editors.cbegin();it!=editors.cend();++it) {
         auto e=it.value();if(commit) e->commit();
@@ -993,6 +1116,8 @@ void Workbench::sync(bool commit) {
     }
 }
 void Workbench::clearProject() {
+    ++revision;
+    scanPending=false;
     projectOpen=false;
     targetMenu->setEnabled(false);
     projectActions->setEnabled(false);
@@ -1015,7 +1140,7 @@ void Workbench::clearProject() {
     auto prefs=symbols.settings;
     symbols=CompletionIndex{};
     symbols.settings=prefs;
-    dependencies=Dependencies{};declaredLibraries.clear();
+    dependencies=Dependencies{};
     platforms->clear();platforms->setToolTip({});statusBar()->clearMessage();
     files->clear();procedures->clear();program->clear();libraries->clear();
     objects->clear();events->clear();
@@ -1029,21 +1154,26 @@ void Workbench::clearProject() {
 void Workbench::closeProject() {
     if(projectOpen && canClose()) clearProject();
 }
-void Workbench::setProject(Project p,Str file) {
-    p.validate();
+void Workbench::setProject(Project p,Str file,PreparedLibrary *prepared) {
+    if(!prepared) p.validate();
+    const auto target=MacroTarget::projectDefault(p);
     clearProject();
     project=std::move(p);path=std::move(file);projectOpen=true;
     if(!path.isEmpty()) project.entryPath=QFileInfo(path).absoluteFilePath();
+    changeBuildTarget(target);
     resetCMake();
     projectActions->setEnabled(true);
     findChild<QAction*>("exportOriginal")->setEnabled(!isSupport(project));
+    findChild<QAction*>("recoverModule")->setEnabled(originalFormat(project)==LegacyFormat::Module);
+    findChild<QAction*>("compileModule")->setEnabled(!isSupport(project));
     findChild<QAction*>("insertWindow")->setEnabled(!isSupport(project));
     findChild<QAction*>("runArguments")->setEnabled(runnable());
     buildAction->setToolTip(isSupport(project)?"直接编译生成目标文件，使用 CMake 构建静态库。":
-                            runnable()?"编译本机程序，静态链接易语言运行库，Qt 仍使用动态库。":"直接编译生成目标文件。");
+                            runnable()?"编译所选平台的程序，静态链接易语言运行库，Qt 仍使用动态库。":
+                            "选择 Windows x86 时编译为 .ec，其他目标生成 LLVM 目标文件。");
     findChild<QToolBar*>("navigationTools")->setEnabled(true);
     debugActions(true);
-    fillLibrary();refreshIndex();
+    fillLibrary(prepared);refreshIndex();
     openFirstPage();
     left->setCurrentIndex(0);
     updateTitle();
@@ -1067,9 +1197,16 @@ bool Workbench::focusOrOpen(const Str &file) {
 bool Workbench::open(const Str &file,bool prompt) {
     // Read the replacement first. An invalid drop must leave all open
     // documents, including their undo stacks and dirty flags, untouched.
-    auto p=e::open(file);
+    auto loaded=background(this,"打开工程",file,{"正在读取工程","正在解析依赖","正在建立补全索引"},
+        [file](auto &stage) {
+            auto p=e::open(file);
+            p.validate();
+            stage=1;
+            auto prepared=prepareLibrary(p,MacroTarget::projectDefault(p),[&]{stage=2;});
+            return std::make_pair(std::move(p),std::move(prepared));
+        });
     if(!canClose()) return false;
-    setProject(std::move(p),QFileInfo(file).absoluteFilePath());
+    setProject(std::move(loaded.first),QFileInfo(file).absoluteFilePath(),&loaded.second);
     if(prompt && !dependencies.problems().isEmpty()) manageDependencies(true);
     return true;
 }
@@ -1178,19 +1315,25 @@ bool Workbench::save(bool choose) {
     showInfo("已保存 "+target);
     return true;
 }
-void Workbench::exportOriginal() {
+void Workbench::exportOriginal(LegacyFormat format) {
     require(!isSupport(project),"源码支持库无法导出为 .e 或 .ec。请通过 CMake 构建静态库。");
     sync();
-    Str ext=project.index["类型"]=="易模块"?".ec":".e";
-    auto windows=Dependencies::inspect(preprocess(project,MacroTarget::legacy()));
-    require(windows.legacyErrors.isEmpty(),windows.legacyErrors.join("\n"));
-    auto data=encodeLegacy(project,libraryPath(path));
-    auto name=QFileDialog::getSaveFileName(this,"导出易语言原格式",safeName(project.index["名称"].toString())+"_导出"+ext,"易语言 (*"+ext+")");
+    const auto module=(format==LegacyFormat::Preserve?originalFormat(project):format)==LegacyFormat::Module;
+    const Str ext=module?".ec":".e";
+    const auto title=module?"编译易模块（Windows x86）":format==LegacyFormat::Program?"恢复易模块源码":"导出易语言原格式";
+    auto name=QFileDialog::getSaveFileName(this,title,safeName(project.index["名称"].toString())+"_导出"+ext,"易语言 (*"+ext+")");
     if(name.isEmpty()) return;
     if(!name.endsWith(ext,Qt::CaseInsensitive)) name+=ext;
     require(!QFileInfo::exists(name),"该文件已存在，请使用新文件名以保留原件");
-    saveFile(name,data);
-    showInfo("已导出 "+name+"  （原版易语言使用 Windows 编译）",true);
+    auto modules=background(this,title,name,{"正在转换 Windows x86 源码","正在完成导出"},
+        [p=project,lib=libraryPath(path),name,format](auto &stage) {
+            auto files=saveLegacy(p,name,lib,format);
+            stage=1;
+            return files;
+        });
+    auto message="已导出 "+name+(format==LegacyFormat::Program?"  原模块未保留的名称使用编号代替。":"  （原版易语言使用 Windows x86 编译）");
+    if(!modules.isEmpty()) message+="\n配套易模块，请与主文件一同保留\n"+modules.join("\n");
+    showInfo(message,true);
 }
 void Workbench::newProject() {
     QDialog dialog(this);
@@ -1324,11 +1467,25 @@ void Workbench::step(bool compileAndRun,bool checkOnly) {
         cmakeStart(checkOnly?CMakeTask::Check:compileAndRun?CMakeTask::Run:CMakeTask::Build);
         return;
     }
+    if(!compileAndRun && buildTarget.buildsLegacyModule(project)) {
+        if(checkOnly) {
+            sync();
+            auto stats=background(this,"检查易模块",path,{"正在生成并回读 Windows x86 易模块"},
+                [p=project,lib=libraryPath(path)](auto &){return checkLegacy(p,lib);});
+            showInfo("原版 Windows x86 .ec 生成和回读校验通过  "+stats.summary(),true);
+        } else exportOriginal(LegacyFormat::Module);
+        return;
+    }
     sync();
-    dependencies=Dependencies::inspect(project);
-    refreshPlatforms();
-    if(!dependencies.problems().isEmpty()) manageDependencies(true);
-    dependencies.check(buildTarget.name());
+    // F5 needs only the selected branch. The platform panel keeps the
+    // multi-target result used by the editor and the dependency dialog.
+    auto current=background(this,"检查编译依赖",path,{"正在检查 "+buildTarget.name()+" 的依赖"},
+        [p=project,target=buildTarget](auto &){return Dependencies::inspectTarget(p,target);});
+    if(!current.problems().isEmpty()) {
+        if(!manageDependencies(true)) return;
+        current=dependencies;
+    }
+    current.check(buildTarget.name());
     buildDir=std::make_unique<BuildDirectory>();
     require(buildDir->isValid(),"无法创建编译目录");
     auto temp=buildDir->filePath("程序.eproj");
@@ -1350,7 +1507,7 @@ void Workbench::step(bool compileAndRun,bool checkOnly) {
         args<<executable;
         if(compileAndRun) args<<"--debug";
     }
-    log->clear();showInfo("正在检查程序...   当前目标 "+buildTarget.name()+"    依赖允许 "+dependencies.targets.join("、"),true);
+    log->clear();showInfo("正在检查程序...   当前目标 "+buildTarget.name()+"    依赖允许 "+current.targets.join("、"),true);
     debugActions(false);
     process.setProcessEnvironment(QProcessEnvironment::systemEnvironment());
     process.setWorkingDirectory(path.isEmpty()?QDir::currentPath():QFileInfo(path).absolutePath());

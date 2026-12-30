@@ -4,6 +4,20 @@ set_target_properties(eide PROPERTIES WIN32_EXECUTABLE TRUE)
 # Explorer does not inherit the Visual Studio developer prompt. Record just
 # the matching compiler and SDK library directories, not the user's PATH.
 if(MSVC)
+  # link.exe uses the SDK resource compiler when embedding the default
+  # execution-level manifest, even for programs with no source resources.
+  if(IS_ABSOLUTE "${CMAKE_RC_COMPILER}")
+    get_filename_component(ecc_sdk_bin "${CMAKE_RC_COMPILER}" DIRECTORY)
+  else()
+    find_program(ecc_rc NAMES rc.exe)
+    if(ecc_rc)
+      get_filename_component(ecc_sdk_bin "${ecc_rc}" DIRECTORY)
+    endif()
+  endif()
+  if(ecc_sdk_bin)
+    set_property(SOURCE src/compiler.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+                 "ECC_WINDOWS_SDK_BIN=\"${ecc_sdk_bin}\"")
+  endif()
   set(ecc_link_dirs)
   foreach(name IN ITEMS vcruntime ucrt user32)
     find_library(ECC_MSVC_${name} NAMES ${name} HINTS ENV LIB ${CMAKE_CXX_IMPLICIT_LINK_DIRECTORIES})

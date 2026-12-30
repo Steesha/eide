@@ -7,7 +7,7 @@ Str choose(QWidget *parent,Reference kind,Str folder,const Str &name={}) {
     auto title=kind==Reference::Module?"选择易模块":kind==Reference::Source?"选择源码支持库工程":"选择支持库";
     const Str source="源码支持库工程 (*.eproj *.EPROJ)";
     const Str legacy=name.endsWith(".npk",Qt::CaseInsensitive)?"原版 COM 包装库 (*.npk *.NPK)":"易语言支持库 (*.fne *.FNE)";
-    auto filter=kind==Reference::Module?Str("易模块 (*.ec *.EC)"):kind==Reference::Source?source:
+    auto filter=kind==Reference::Module?Str("易模块工程和文件 (*.eproj *.EPROJ *.ec *.EC);;源码模块 (*.eproj *.EPROJ);;原版易模块 (*.ec *.EC)"):kind==Reference::Source?source:
                 kind==Reference::Legacy?legacy:"所有支持库 (*.eproj *.EPROJ *.fne *.FNE);;"+source+";;"+legacy;
     if(!name.isEmpty()) folder=QDir(folder).filePath(name);
     return QFileDialog::getOpenFileName(parent,title,folder,filter);
@@ -54,7 +54,7 @@ void Workbench::addLibrary(bool sourceOnly) {
     showInfo(dependencies.summary());
 }
 void Workbench::addModule() {
-    auto file=choose(this,Reference::Module,folder(project,true));
+    auto file=choose(this,Reference::Module,project.root);
     if(file.isEmpty()) return;
     sync();Dependencies::addModule(project,file);
     dirty();fillLibrary();refreshIndex();left->setCurrentIndex(0);
@@ -64,7 +64,7 @@ void Workbench::addModule() {
 bool Workbench::manageDependencies(bool missingOnly,const Str &referenceKey) {
     sync();
     Project draft=project;
-    auto local=Dependencies::inspect(draft);
+    auto local=Dependencies::inspect(draft,buildTarget);
     if(missingOnly && local.problems().isEmpty()) return true;
     Dependencies deps;
     QDialog dialog(this);
@@ -80,11 +80,14 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &referenceKey) {
     targetRow->addWidget(label);targetRow->addWidget(target);
     const auto host=MacroTarget::host(),legacy=MacroTarget::legacy();
     target->addItem("本机  "+host.name(),host.name());
-    target->addItem("原格式  "+legacy.name()+"（.e / .ec）",legacy.name());
+    target->addItem(legacy.name(),legacy.name());
+    target->addItem("原格式  "+legacy.name()+"（.e / .ec）","legacy");
     for(const auto &system:allPlatforms()) for(const auto &cpu:QStringList{"x86_64","arm64"}) {
         const auto name=system+"-"+cpu;
         if(name!=host.name()) target->addItem(name,name);
     }
+    target->addItem("Linux-x86","Linux-x86");
+    target->setCurrentIndex(target->findData(buildTarget.name()));
     targetRow->addWidget(new QLabel("切换检查范围不改变编译目标。"));
     targetRow->addStretch();
     auto message=new QLabel;
@@ -116,7 +119,7 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &referenceKey) {
     addLib->setToolTip("为整个工程添加支持库。只在指定分支使用的库请在源码中声明，并用“定位文件”指定位置。");
     auto addSource=button("源码支持库...","addSourceLibrary");
     addSource->setToolTip("引用 .eproj 支持库工程。公开子程序和常量可直接使用，CMake 会自动构建依赖。");
-    auto addModule=button("添加易模块...","addModule");
+    auto addModule=button("添加模块工程或 .ec...","addModule");
     auto remove=button("移除引用","removeDependency");
     bar->addStretch();
     auto ok=button("确定","acceptDependencies");ok->setDefault(true);
@@ -154,15 +157,15 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &referenceKey) {
         if(!d.requested.isEmpty()) lines<<"所需文件    "+d.requested;
         if(!d.path.isEmpty()) lines<<QDir::toNativeSeparators(d.path);
         if(d.kind==DependencyKind::External) lines<<d.key;
-        if(d.name.endsWith(".npk",Qt::CaseInsensitive)) lines<<"定位包装库可恢复原版接口名称。原生编译已排除 COM 自动化，安装 COM 组件也不会启用此依赖。";
+        if(d.name.endsWith(".npk",Qt::CaseInsensitive)) lines<<"定位包装库可恢复原版接口名称。Windows 原生编译支持核心库对象的 COM 自动化调用，不直接加载 .npk 包装库。";
         else if(d.kind==DependencyKind::Library && !source && !d.builtin && d.library.sourceProject.isEmpty())
             lines<<"原版 FNE 使用 Windows x86 接口。识别命令表可用于编辑，运行还需要目标平台的实现。";
         detail->setPlainText(lines.join("\n"));
     };
     auto refresh=[&] {
-        const bool current=target->currentIndex()<=0;
-        const auto selectedTarget=current?host:MacroTarget::parse(target->currentData().toString());
-        const bool original=selectedTarget.name()==legacy.name();
+        const auto selectedTarget=MacroTarget::parse(target->currentData().toString());
+        const bool original=selectedTarget.originalFormat;
+        const bool current=!original && selectedTarget.name()==buildTarget.name();
         // Keep source and project edits on draft. Only the dependency list
         // (including references in .ec files) follows the selected branch.
         try {
@@ -195,8 +198,8 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &referenceKey) {
         }
         table->setCurrentItem(table->topLevelItem(requested>=0?requested:qMax(0,firstMissing)));
         auto targets=local.nativeTargets();
-        auto info=current?Str("64 位原生目标    ")+(targets.isEmpty()?"暂无":targets.join("、")):
-            "当前检查    "+selectedTarget.name()+(original?"    原格式导出":"    64 位原生依赖");
+        auto info=current && !original?Str("原生目标    ")+(targets.isEmpty()?"暂无":targets.join("、")):
+            "当前检查    "+selectedTarget.name()+(original?"    原格式导出":"    原生依赖");
         const auto issues=original?deps.legacyErrors:deps.problems(selectedTarget.name());
         message->setToolTip((current?local.summary():issues.join("\n")).toHtmlEscaped().replace("\n","<br>"));
         if(!deps.preprocessingError.isEmpty()) info+="\n"+deps.preprocessingError;
@@ -204,7 +207,7 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &referenceKey) {
         else if(!issues.isEmpty()) info+="\n"+issues.first();
         else if(original) info+="\n原版易语言按 Windows x86 编译导出的 .e、.ec。";
         else if(current && !local.legacyErrors.isEmpty()) info+="\n原格式导出受限，请切换到“原格式”查看。";
-        else info+="\n当前目标的依赖已满足。使用“检查程序”验证本机编译。";
+        else info+="\n当前目标的依赖已满足。使用“检查程序”验证目标编译。";
         message->setText(info);
         ok->setText(errors.isEmpty()?"确定":"继续编辑");
         change();
@@ -213,7 +216,7 @@ bool Workbench::manageDependencies(bool missingOnly,const Str &referenceKey) {
         try {
             auto next=draft;
             fn(next);
-            auto resolved=Dependencies::inspect(next);
+            auto resolved=Dependencies::inspect(next,buildTarget);
             draft=std::move(next);local=std::move(resolved);
             refresh();
         } catch(const Error &e) {QMessageBox::warning(&dialog,"依赖配置",e.message);}

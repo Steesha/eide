@@ -91,7 +91,7 @@ target_include_directories(eproject PUBLIC src)
 target_sources(eproject PRIVATE src/class_extensions.cpp src/support.cpp src/platform/catalog.cpp
     src/platform/regex_catalog.cpp src/libs/calc_catalog.cpp)
 add_library(ert STATIC
-    src/runtime.cpp src/libs/items.cpp src/libs/images.cpp src/libs/window.cpp src/libs/filecontrols.cpp
+    src/runtime.cpp src/foreign_runtime.cpp src/libs/items.cpp src/libs/images.cpp src/libs/window.cpp src/libs/filecontrols.cpp
     src/libs/files.cpp src/libs/regex.cpp src/libs/bytes.cpp src/libs/data.cpp src/libs/calendar.cpp
     src/libs/dates.cpp src/libs/datecontrols.cpp src/libs/events.cpp src/libs/editbox.cpp
     src/libs/extra.cpp src/libs/lists.cpp
@@ -120,7 +120,8 @@ target_sources(ert PRIVATE
 target_sources(ert PRIVATE src/libs/calc.cpp src/libs/matrix.cpp src/libs/fourier.cpp src/libs/fitting.cpp
                            src/libs/calculus.cpp src/libs/special_math.cpp src/libs/desktop.cpp)
 if(WIN32)
-    target_link_libraries(ert PRIVATE shell32 ole32 uuid advapi32 sapi mpr winmm setupapi xinput9_1_0)
+    target_sources(ert PRIVATE src/libs/automation_win.cpp)
+    target_link_libraries(ert PRIVATE shell32 ole32 oleaut32 uuid advapi32 sapi mpr winmm setupapi xinput9_1_0)
 endif()
 # Keep the SDK metadata, runtime implementation and integration test for
 # each port together. The runtime alone links to toolkit-specific backends.
@@ -298,6 +299,12 @@ else()
         src/foreign.cpp src/ports.cpp
     )
     target_include_directories(efront SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
+    if(NOT MSVC)
+        find_program(ECC_LLD_LINK NAMES lld-link HINTS "${LLVM_TOOLS_BINARY_DIR}")
+        if(ECC_LLD_LINK)
+            target_compile_definitions(efront PRIVATE ECC_LLD_LINK="${ECC_LLD_LINK}")
+        endif()
+    endif()
     target_sources(efront PRIVATE src/debug_ir.cpp)
     target_link_libraries(efront PUBLIC eproject PRIVATE ecc_link_config)
     set(ecc_backends)
@@ -310,7 +317,7 @@ else()
     if(TARGET LLVM)
       target_link_libraries(efront PRIVATE LLVM)
     else()
-      llvm_map_components_to_libnames(llvm_libs core support native nativecodegen target ${ecc_backends})
+      llvm_map_components_to_libnames(llvm_libs core support native nativecodegen target transformutils ${ecc_backends})
       target_link_libraries(efront PRIVATE ${llvm_libs})
     endif()
     add_executable(ecc_supportc src/main.cpp)
@@ -347,8 +354,15 @@ add_dependencies(ecc ert)
 # Consumers can point EasyLanguage_DIR at the same folder as ecc.
 set(easy_config "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EasyLanguageConfig.cmake")
 configure_file("${easy_config}" EasyLanguageConfig.cmake COPYONLY)
+if(NOT WIN32)
+  set(easy_windows "${CMAKE_CURRENT_BINARY_DIR}/EasyLanguageWindows.cmake")
+  configure_file(cmake/EasyLanguageWindows.cmake.in "${easy_windows}" @ONLY)
+endif()
 foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
   configure_file("${easy_config}" "${config}/EasyLanguageConfig.cmake" COPYONLY)
+  if(NOT WIN32)
+    configure_file("${easy_windows}" "${config}/EasyLanguageWindows.cmake" COPYONLY)
+  endif()
 endforeach()
 add_library(eclassic STATIC
     src/workbench.cpp src/dependency_dialog.cpp src/panes.cpp src/classic.cpp src/editor.cpp
@@ -413,7 +427,7 @@ if(APPLE)
   add_custom_target(app ALL
       COMMAND /usr/bin/plutil -replace CFBundleDocumentTypes -json "${ECC_DOCUMENTS}"
               "$<TARGET_BUNDLE_DIR:eide_app>/Contents/Info.plist"
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ecc> $<TARGET_FILE:ert> $<TARGET_FILE:eproject> "${easy_config}"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ecc> $<TARGET_FILE:ert> $<TARGET_FILE:eproject> "${easy_config}" "${easy_windows}"
               "$<TARGET_FILE_DIR:eide_app>/"
       COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_FILE_DIR:ecc>/support"
               "$<TARGET_FILE_DIR:eide_app>/support"
@@ -424,7 +438,9 @@ if(BUILD_TESTING)
   find_package(Qt5 REQUIRED COMPONENTS Test)
   add_executable(e_tests tests/core.cpp)
   target_link_libraries(e_tests PRIVATE efront)
-  add_dependencies(e_tests ecc)
+  add_library(e_foreign_fixture SHARED tests/foreign_fixture.cpp)
+  target_compile_definitions(e_tests PRIVATE "ECC_FOREIGN_FIXTURE=\"$<TARGET_FILE:e_foreign_fixture>\"")
+  add_dependencies(e_tests ecc e_foreign_fixture)
   add_test(NAME core COMMAND e_tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
   add_executable(e_port_tests tests/ports.cpp)
   set(ecc_integration_ports
@@ -480,6 +496,16 @@ if(BUILD_TESTING)
   add_test(NAME ui COMMAND e_ui_tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
   add_test(NAME cmake_ide COMMAND e_ui_tests --cmake "${CMAKE_GENERATOR}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
   set_tests_properties(cmake_ide PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240)
+  set(ecc_windows_bits 32 64)
+  set(ecc_windows_cpus x86 x86_64)
+  foreach(bits cpu IN ZIP_LISTS ecc_windows_bits ecc_windows_cpus)
+    set(kit "${CMAKE_CURRENT_BINARY_DIR}/targets/Windows-${cpu}")
+    if(EXISTS "${kit}/ert.lib" AND (WIN32 OR EXISTS "${kit}/lib/msvc/kernel32.lib"))
+      add_test(NAME cmake_win${bits} COMMAND e_ui_tests --cmake-win${bits}
+          "${CMAKE_SOURCE_DIR}/examples/源码模块/示例.eproj" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+      set_tests_properties(cmake_win${bits} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 240)
+    endif()
+  endforeach()
   set_tests_properties(ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
   if(WIN32 AND MSVC AND TARGET Qt5::QOffscreenIntegrationPlugin)
     add_test(NAME windows_install COMMAND "${CMAKE_COMMAND}"

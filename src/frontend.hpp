@@ -108,6 +108,7 @@ struct Generator {
     const Project &project;
     Source source;
     QMap<Str,Proc> methods;
+    QHash<Str,Str> globalMethods; // Short name -> qualified name, empty if ambiguous.
     QMap<Str,Foreign> imports;
     QMap<Str,NativeCommand> nativeCommands;
     QStringList sourceLibraries;
@@ -201,6 +202,7 @@ struct Generator {
     V invokeNative(const NativeCommand &command,const QVector<Expr> &args,Value *object=nullptr);
     void body(Proc &f);
     void mainFunction();
+    void linkedBodies();
     void generate();
     V convert(V x,T t);
     V toText(V x);

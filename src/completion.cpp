@@ -315,7 +315,7 @@ bool CompletionIndex::update(const Str &file,const Str &text) {
     macroChanges.remove(file);
     if(!definitions.isEmpty() || hasDirectives(text)) {
         try {
-            auto active=expandSource(text,file,definitions,MacroTarget::host(),false,true);
+            auto active=expandSource(text,file,definitions,target,false,true);
             sources[file]=parse(file,active.text);
             inactive[file]=std::move(active.inactive);
             macroChanges[file]=std::move(active.changes);
@@ -375,7 +375,11 @@ QVector<Symbol> CompletionIndex::addModule(const Project &p,const Str &module,bo
             if(!s.owner.isEmpty() && !types.contains(s.owner)) continue;
             s.unit=module;
             s.imported=true;
-            s.file.clear();s.line=0;
+            if(!savedInterface && p.entryPath.endsWith(".eproj",Qt::CaseInsensitive)) {
+                s.library=p.index.value("名称").toString();
+                s.sourceProject=p.entryPath;
+                s.file=QDir(p.root).absoluteFilePath(file);
+            } else {s.file.clear();s.line=0;}
             exports<<s;
         }
     }
@@ -613,7 +617,7 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
             }
             if(head.spelling=="#if" || head.spelling=="#elif" || head.spelling=="#ifdef" ||
                head.spelling=="#ifndef" || head.spelling=="#undef") {
-                auto active=MacroTarget::host().builtins();
+                auto active=target.builtins();
                 auto names=builtinMacros().values();
                 names.sort();
                 for(auto &name:names) {

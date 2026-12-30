@@ -149,6 +149,19 @@ void testProject() {
 }
 void testMacros() {
     auto win32=MacroTarget::legacy();
+    auto nativeSource=console(R"ecc(
+#ifdef __ECC_NATIVE__
+返回 (32)
+#elif __ECC_LEGACY__
+返回 (5)
+#else
+#error 未设置输出格式
+#endif
+)ecc");
+    auto legacy=decodeLegacy(encodeLegacy(nativeSource,{}),{});
+    test(compile(nativeSource,Output::IR,false,win32).contains("ret i32 32") &&
+         compile(legacy,Output::IR,false,win32).contains("ret i32 5"),
+         "原生 Windows x86 和 .e/.ec 还原分支必须可以分别实现");
     auto win64=MacroTarget::parse("win64");
     auto arm=MacroTarget::parse("windows-arm64");
     auto mac=MacroTarget::parse("macos-arm64");
@@ -239,6 +252,9 @@ void testMacros() {
          "非本机的依赖诊断使用各自目标的展开结果");
     auto selected=console("#if defined(WIN32)\n返回 (10)\n#elif defined(LINUX) && defined(ARM64)\n返回 (20)\n#else\n#error 此目标未实现\n#endif");
     auto filtered=Dependencies::inspect(selected);
+    const auto singleTarget=Dependencies::inspectTarget(selected,win64);
+    test(singleTarget.problems().isEmpty(),"宏错误不应要求重新定位支持库");
+    reject([&]{singleTarget.check(win64.name());},"此目标未实现");
     test(filtered.legacyErrors.isEmpty() && filtered.problems("Linux-arm64").isEmpty() &&
          filtered.problems("Linux-x86_64").join(" ").contains("此目标未实现") &&
          filtered.problems("win64").join(" ").contains("此目标未实现") && filtered.problems("win32").isEmpty() &&
@@ -463,6 +479,50 @@ void testCorePrimitives() {
 调试输出 (取统一文本长度 (“𠀀”), 取统一文本长度 (“𠀀”, 假), 文本到UTF16 (“𠀀”) ＝ {64,216,0,220,0,0}, UTF16到文本 (文本到UTF16 (“𠀀”)) ＝ “𠀀”)
 返回 (0))ecc");
     test(run(extra)=="-2147483391\n-2147482367\n-2147483644\n2 4 真 真\n","通用型保留装箱位宽，UTF-16 保留代理对");
+    auto generic=console(R"ecc(.局部变量 表, 整数型, , "2,2"
+.局部变量 标题, 文本型, , "1"
+.局部变量 布尔, 逻辑型, , "1"
+.局部变量 值, 整数型
+.局部变量 数组, 通用型, , "1"
+表 [2] ＝ 7
+传递 (表, 表)
+调试输出 (取数组下标 (表, 1), 取数组下标 (表, 2), 表 [1], 表 [2], 表 [6])
+标题 [1] ＝ “原文”
+替换 (标题, “新文字”)
+调试输出 (标题 [1])
+替换 (布尔, 真)
+调试输出 (布尔 [1])
+改值 (值, 值)
+调试输出 (值)
+替换 (数组, 8)
+调试输出 (到整数 (数组 [1]))
+调试输出 (成员数 (分割文本 (“甲-乙-丙”, “-”, )))
+返回 (0)
+.子程序 传递
+.参数 甲, 通用型, 参考 数组
+.参数 乙, 通用型, 参考 数组
+调试输出 (取数组下标 (甲, 1), 取数组下标 (甲, 2))
+甲 [1] ＝ 到整数 (乙 [2]) ＋ 1
+乙 [2] ＝ 到整数 (甲 [1]) ＋ 1
+重定义数组 (甲, 真, 2, 3)
+甲 [6] ＝ 10
+.子程序 替换
+.参数 目标, 通用型, 参考 数组
+.参数 输入, 通用型
+目标 [1] ＝ 输入
+.子程序 改值
+.参数 甲, 通用型, 参考
+.参数 乙, 通用型, 参考
+甲 ＝ 1
+乙 ＝ 到整数 (甲) ＋ 2
+.子程序 成员数, 整数型
+.参数 数据, 通用型, 数组
+返回 (取数组成员数 (数据)))ecc");
+    const Str result="2 2\n2 3 8 9 10\n新文字\n真\n3\n8\n3\n";
+    test(run(generic)==result,"通用型数组参数保留维度，重定义、同一变量重复传参和文本写回");
+    auto legacy=encodeLegacy(generic,{});
+    auto recovered=decodeLegacy(legacy,{});
+    test(encodeLegacy(recovered,{})==legacy && run(recovered)==result,"通用型作为原版参数和数组往返");
     for(auto bad:QStringList{"","111111111111111111111111111111111","1 01","2"})
         reject([&]{compile(console("返回 (二进制 ("+quote(bad)+"))"),Output::Check);},"二进制文本常量");
     reject([&]{compile(console(".局部变量 文, 文本型\n返回 (二进制 (文))"),Output::Check);},"需要文本常量");
@@ -2361,6 +2421,174 @@ void testModuleInterfaces() {
 }
 void testNewModuleExports() {
     QTemporaryDir dir;
+    {
+        auto numbers=Project::createModule("计数器");
+        numbers.files[numbers.paths("源码").first()]=R"ecc(.版本 2
+.程序集 计数
+.子程序 计甲, 整数型, 公开
+.局部变量 位置, 整数型, 静态
+.局部变量 表, 整数型, , "2"
+表[1] ＝ 10
+表[2] ＝ 20
+位置 ＝ 位置 ＋ 1
+返回 (表[位置])
+.子程序 计乙, 整数型, 公开
+.局部变量 位置, 整数型, 静态
+位置 ＝ 位置 ＋ 1
+返回 (位置)
+)ecc";
+        const auto ec=encodeLegacy(numbers,{},LegacyFormat::Module);
+        auto compiled=decodeLegacy(ec,{});
+        auto globals=compiled.index["原格式"].toObject()["全局变量"].toArray();
+        test(globals.size()==2 && globals[0].toObject()["标志"]==1 && globals[1].toObject()["标志"]==1 &&
+             encodeLegacy(compiled,{})==ec,"同名静态局部变量各有独立模块存储");
+        const auto filename=dir.filePath("计数器.ec");
+        saveFile(filename,ec);
+        auto client=console("调试输出 (计甲 (), 计乙 (), 计甲 (), 计乙 ())\n返回 (0)");
+        Dependencies::addModule(client,filename);
+        test(run(client)=="10 1 20 2\n","变量编号转换包括数组下标，连续调用保留各自的值");
+    }
+    {
+        auto source=Project::createModule("模块接口");
+        source.files[source.paths("源码").first()]=R"ecc(.版本 2
+.数据类型 坐标, 公开
+.成员 横坐标, 整数型
+.数据类型 内部数据
+.成员 隐藏字段, 整数型
+.全局变量 共享坐标, 坐标, 公开
+.全局变量 隐藏变量, 内部数据
+.常量 隐藏常量, 2
+.常量 共享常量, 3, 公开
+.DLL命令 abs, 整数型, “msvcrt.dll”
+.参数 隐藏参数, 整数型
+.程序集 内部程序集
+.程序集变量 隐藏状态, 整数型
+.子程序 名称校验, 整数型, 公开, _-@S<普通备注>
+' 这条注释不属于模块接口
+返回 (7)  ' 删除此注释并保留原来的指令偏移
+.子程序 _私有方法, 整数型
+返回 (#隐藏常量)
+.类 测量, , 公开
+.程序集变量 读数, 整数型
+.子程序 校准, 整数型
+.参数 隐藏偏移, 整数型
+返回 (读数 ＋ 隐藏偏移)
+.子程序 取值, 整数型, 公开
+.参数 增量, 整数型
+返回 (校准 (增量))
+)ecc";
+        const auto raw=encodeLegacy(source,{},LegacyFormat::Module);
+        auto loaded=decodeLegacy(raw,{});
+        const auto layout=loaded.index.value("原格式").toObject();
+        test(layout["全局变量"].toArray().first().toObject()["标志"]==256 &&
+             layout["数据类型"].toArray().first().toObject()["标志"]==1,
+             "原版公开全局变量标志为 0x100，公开类型为 0x01");
+        Str text;
+        for(const auto &path:loaded.paths("源码")) text+=utf8(loaded.files.value(path));
+        test(text.contains(".全局变量 共享坐标, 坐标, 公开") && text.contains(".数据类型 坐标, 公开") &&
+             text.contains(".成员 横坐标") && text.contains(".类 测量, , 公开") && text.contains(".程序集变量 读数") &&
+             text.contains(".子程序 校准") && text.contains(".参数 增量") && text.contains("共享常量") &&
+             text.contains("“abs”") && !text.contains("隐藏") && !text.contains("内部数据") &&
+             text.contains(".程序集 内部程序集") && text.contains(".子程序 _私有方法") &&
+             text.contains(".子程序 名称校验, 整数型, 公开, _-@S<普通备注>") && text.count("_-@")==1 &&
+             !text.contains("这条注释") && !text.contains("删除此注释") &&
+             raw.contains("_-@S<") && raw.contains("_-@M<"),
+             "编译时保留类方法、公开接口和默认 DLL 入口，识别私有名称标记\n"+text);
+        test(encodeLegacy(loaded,{})==raw,"匿名的声明和类方法可逐字节回写");
+        auto recovered=decodeLegacy(encodeLegacy(loaded,{},LegacyFormat::Program),{});
+        Str restored;
+        for(const auto &path:recovered.paths("源码")) restored+=utf8(recovered.files.value(path));
+        test(restored.contains(".程序集 内部程序集") && restored.contains(".子程序 _私有方法") &&
+             restored.contains("_-@S<普通备注>"),"恢复 .e 时将名称标记还原到名称栏，保留正常的同形备注");
+    }
+    {
+        auto app=console(R"ecc(调试输出 (累计 (5))
+返回 (0)
+.子程序 累计, 整数型, 公开, 对外说明
+.参数 上限, 整数型
+.局部变量 小计, 整数型
+.局部变量 索引, 整数型
+.计次循环首 (上限, 索引)
+    .如果真 (索引 ＞ 1)
+        小计 ＝ 小计 ＋ 索引
+    .如果真结束
+.计次循环尾 ()
+返回 (校正 (小计))
+.子程序 校正, 整数型
+.参数 值, 整数型
+返回 (值 ＋ 1))ecc");
+        const auto program=encodeLegacy(app,{});
+        const auto module=encodeLegacy(decodeLegacy(program,{}),{},LegacyFormat::Module);
+        auto imported=decodeLegacy(module,{});
+        test(imported.index["类型"]=="易模块" && imported.index["初始化子程序"]=="_启动子程序" &&
+             encodeLegacy(imported,{})==module,".e 转 .ec 按编号和名称标记识别初始化子程序");
+        const auto source=utf8(imported.files[imported.editableSources().first()]);
+        test(source.contains("累计") && source.contains("上限") && !source.contains("小计") &&
+             source.contains("校正") && !source.contains("_-@"),"编译模块省去局部变量名，私有子程序用备注标记保留名称");
+        auto entry=dir.filePath("编辑/计算.eproj");
+        imported.write(entry);
+        const auto restored=encodeLegacy(Project::read(entry),{},LegacyFormat::Program);
+        auto rebuilt=decodeLegacy(restored,{});
+        test(rebuilt.index["类型"]=="易模块" && originalFormat(rebuilt)==LegacyFormat::Program &&
+             encodeLegacy(rebuilt,{})==restored,"恢复的 .e 是可引用的易模块源码，原格式仍为 .e");
+        auto fromSource=console("调试输出 (累计 (3))\n返回 (0)");
+        const auto sourceEntry=dir.filePath("恢复/恢复.eproj");
+        rebuilt.write(sourceEntry);
+        Dependencies::addModule(fromSource,sourceEntry);
+        test(run(fromSource)=="15\n6\n",".ec 转工程再恢复 .e 能调用私有方法并执行循环");
+        const auto procs=rebuilt.index["原格式"].toObject()["程序集"].toArray().first().toObject()["子程序"].toArray();
+        for(auto proc:procs) {
+            const auto metadata=proc.toObject();
+            test(!metadata.contains("索引") && !metadata.contains("块"),"恢复的原版编辑行索引和条件块起止应匹配源码");
+        }
+        auto consumer=console("调试输出 (累计 (3))\n返回 (0)");
+        auto path=dir.filePath("计算模块.ec");
+        saveFile(path,module);
+        Dependencies::addModule(consumer,path);
+        test(run(consumer)=="15\n6\n","从 .e 编译的模块应按序初始化并能被另一工程调用");
+
+        auto sourceClient=console("调试输出 (累计 (3))\n返回 (0)");
+        Dependencies::addModule(sourceClient,entry);
+        const auto file=dir.filePath("调用方.e"),sibling=dir.filePath("计算.ec");
+        auto exportApp=[&]{return saveLegacy(sourceClient,file,{},LegacyFormat::Program);};
+        saveFile(sibling,"已有文件");
+        reject(exportApp,"未覆盖");
+        test(readFile(sibling)=="已有文件" && !QFileInfo::exists(file),"禁止覆盖调用方已有的同名模块");
+        test(QFile::remove(sibling),"清理冲突测试数据");
+        const auto src=sourceClient.editableSources().first();
+        const auto saved=sourceClient.files.value(src);
+        sourceClient.files[src]+="\n#error 主程序导出失败\n";
+        reject(exportApp,"主程序导出失败");
+        test(!QFileInfo::exists(sibling) && !QFileInfo::exists(file),"导出失败只撤销本次创建的配套模块");
+        sourceClient.files[src]=saved;
+        test(exportApp()==QStringList{sibling} && readFile(sibling)==module && run(e::open(file))=="15\n6\n",
+             "带原格式记录的源码依赖自动导出同目录 .ec 并可重新载入");
+        test(QFile::remove(file) && exportApp()==QStringList{sibling} && readFile(sibling)==module,
+             "重复导出复用相同内容的配套易模块");
+        reject(exportApp,"输出文件已存在");
+        auto migrated=e::open(file);
+        const auto snapshot=migrated.index.value("模块").toArray().first().toObject().value("接口");
+        Dependencies::addModule(migrated,entry);
+        auto refs=migrated.index.value("模块").toArray();
+        test(refs.size()==1 && refs.first().toObject()["路径"]=="编辑/计算.eproj" &&
+             !snapshot.toObject().isEmpty() && refs.first().toObject()["接口"]==snapshot && run(migrated)=="15\n6\n",
+             "同名源码替代旧模块时保留接口，不重复链接");
+        auto unchanged=dir.filePath("转回.e");
+        test(saveLegacy(migrated,unchanged,{},LegacyFormat::Program)==QStringList{sibling} &&
+             readFile(unchanged)==readFile(file),"模块未改名时保留旧调用方的全部编号和字节");
+        auto other=Project::createModule("新计算");
+        other.files[other.editableSources().first()]=
+            ".版本 2\n.程序集 计算\n.子程序 累计, 整数型, 公开\n.参数 上限, 整数型\n返回 (上限 ＋ 9)\n";
+        const auto renamed=dir.filePath("新版/新计算.eproj");
+        other.write(renamed);
+        auto graph=Dependencies::inspect(migrated);
+        for(int i=0;i<graph.items.size();++i)
+            if(graph.items[i].kind==DependencyKind::Module) graph.locate(migrated,i,renamed);
+        const auto relocated=dir.filePath("使用新版.e");
+        test(saveLegacy(migrated,relocated,{},LegacyFormat::Program)==QStringList{dir.filePath("新计算.ec")} &&
+             run(e::open(relocated))=="12\n" && readFile(sibling)==module,
+             "从旧工程定位到改名的纯源码模块，导出时同步原格式模块记录");
+    }
     auto add=[&](Project &project,Str name,const Bytes &source,bool asset=false) {
         auto module=Project::create(name,false);
         module.index["类型"]="易模块";
@@ -2451,6 +2679,157 @@ void testAdjacentLibrary() {
         loaded.root.clear();
         test(encodeLegacy(loaded,{})==raw,"无支持库目录时仍可从记录还原使用的接口 "+ext);
     }
+}
+void testForeignLayout() {
+    auto p=console(R"ecc(.局部变量 项目, 外部记录
+.局部变量 偏移, 坐标记录, , "2"
+.局部变量 选中, 逻辑型
+.局部变量 缓冲, 文本型
+.局部变量 数据, 字节集
+项目.编号 ＝ 7
+项目.权重 ＝ 1.25
+项目.位置 [2].横 ＝ -6
+项目.有效 ＝ 真
+项目.名称 [1] ＝ 65
+项目.标签 ＝ “中文”
+项目.多行 [1] ＝ “abc”
+项目.多行 [2] ＝ “clear”
+项目.数据 ＝ {1, 0, 255}
+缓冲 ＝ 取空白文本 (8)
+数据 ＝ {2, 0, 1}
+偏移 [1].纵 ＝ 17
+调试输出 (更新项目 (项目, 项目, 偏移, 选中, , 缓冲, 缓冲, 数据))
+调试输出 (项目.权重)
+调试输出 (项目.位置 [1].纵)
+调试输出 (项目.有效)
+调试输出 (到文本 (项目.名称))
+调试输出 (偏移 [2].横)
+调试输出 (选中)
+调试输出 (项目.标签, 项目.多行 [1], 项目.多行 [2] ＝ “”, 项目.数据 ＝ {1, 0, 7})
+调试输出 (缓冲, 数据 ＝ {2, 0, 2})
+返回 (0))ecc");
+    const Str layout=R"ecc(.数据类型 坐标记录
+.成员 横, 短整数型
+.成员 纵, 短整数型
+.数据类型 外部记录
+.成员 编号, 字节型
+.成员 权重, 双精度小数型
+.成员 位置, 坐标记录, , "2"
+.成员 有效, 逻辑型
+.成员 名称, 字节型, , "5"
+.成员 标签, 文本型
+.成员 多行, 文本型, , "2"
+.成员 数据, 字节集
+.外部命令 更新项目, 整数型, %1, “update_entry”, %2
+.参数 第一项, 外部记录, 参考
+.参数 第二项, 外部记录
+.参数 偏移, 坐标记录, 数组
+.参数 标志, 逻辑型, 参考
+.参数 可空值, 整数型, 参考 可空
+.参数 缓冲, 文本型, 参考
+.参数 同一缓冲, 文本型, 参考
+.参数 数据, 字节集, 参考
+)ecc";
+    p.add("源码","布局.ecc",layout.arg(quote(ECC_FOREIGN_FIXTURE),hostPlatform()).toUtf8());
+    const auto actual=run(p);
+    test(actual=="42\n2.5\n47\n假\nAB\n-13\n真\nnew ab! 真 真\n测试 真\n",
+         "外部命令的嵌套记录、数组、别名、逻辑型和文本缓冲区写回 "+Str::fromLatin1(actual.toUtf8().toHex()));
+    p.files["布局.ecc"]=layout.arg("“测试.dll”","Windows").toUtf8();
+    test(compile(p,Output::Object,false,MacroTarget::legacy()).left(2).toHex()=="4c01","Win32 目标结构布局");
+    p.files["布局.ecc"].replace(".成员 权重, 双精度小数型",".成员 权重, 双精度小数型, 参考");
+    reject([&]{compile(p,Output::Check,false,MacroTarget::legacy());},"参考成员");
+}
+void testSourceModules() {
+    QTemporaryDir temp;
+    const auto base=temp.filePath("项目/共享/底层.eproj");
+    const auto left=temp.filePath("项目/甲/甲.eproj"),right=temp.filePath("项目/乙/乙.eproj");
+    const auto entry=temp.filePath("项目/应用/示例.eproj");
+    auto save=[&](const Str &path,const Str &source,const List &refs=List{}) {
+        auto p=Project::createModule(QFileInfo(path).baseName());
+        p.files[p.editableSources().first()]=source.toUtf8();
+        if(!refs.isEmpty()) p.index["模块"]=refs;
+        p.write(path);
+    };
+    save(base,R"ecc(.版本 2
+.程序集 共享
+.子程序 _启动子程序, 整数型
+调试输出 (“底”)
+返回 (0)
+.子程序 基数, 整数型, 公开
+返回 (本地值 ())
+.子程序 本地值, 整数型
+#ifdef __ECC_LEGACY__
+返回 (11)
+#else
+返回 (10)
+#endif
+)ecc");
+    save(left,R"ecc(.版本 2
+.程序集 计算
+.子程序 _启动子程序, 整数型
+调试输出 (“甲”)
+返回 (0)
+.子程序 取甲, 整数型, 公开
+返回 (基数 () ＋ 本地值 ())
+.子程序 本地值, 整数型
+返回 (20)
+)ecc",List{"../共享/底层.eproj"});
+    save(right,R"ecc(.版本 2
+.程序集 计算
+.子程序 _启动子程序, 整数型
+调试输出 (“乙”)
+返回 (0)
+.子程序 取乙, 整数型, 公开
+返回 (基数 () ＋ 本地值 ())
+.子程序 本地值, 整数型
+返回 (2)
+)ecc",List{Json{{"路径","../共享/./底层.eproj"}}});
+    auto app=console("调试输出 (取甲 () ＋ 取乙 ())\n返回 (0)");
+    app.root=QFileInfo(entry).absolutePath();
+    Dependencies::addModule(app,left);Dependencies::addModule(app,right);
+    app.write(entry);
+    app=Project::read(entry);
+    const auto graph=Dependencies::inspect(app);
+    const auto inputs=graph.inputs(app,entry);
+    test(graph.problems().isEmpty() && graph.modules.size()==3 &&
+         QFileInfo(graph.modules.first().path)==QFileInfo(base) && inputs.contains(QFileInfo(base).canonicalFilePath()),
+         "按真实路径去重、先编译间接引用 "+graph.summary());
+    test(run(app)=="底\n甲\n乙\n42\n","菱形源码引用按序初始化一次，私有子程序同名隔离");
+    const auto raw=encodeLegacy(app,{},LegacyFormat::Program);
+    auto restored=decodeLegacy(raw,{});
+    test(restored.index.value("模块").toArray().isEmpty() && run(restored)=="底\n甲\n乙\n44\n" &&
+         encodeLegacy(restored,{})==raw,"传统 .e 内嵌源码依赖，按原格式条件展开并保留初始化顺序");
+    auto library=Project::read(base);
+    const auto unchanged=library.index;
+    reject([&]{Dependencies::addModule(library,right);},"循环引用");
+    reject([&]{Dependencies::addModule(library,base);},"不能引用自身");
+    test(library.index==unchanged,"拒绝循环引用不改动原工程");
+    const auto moved=temp.filePath("迁移/主程序.eproj");
+    Dependencies::rebase(app,QFileInfo(moved).absolutePath());
+    app.write(moved);
+    test(run(Project::read(moved))=="底\n甲\n乙\n42\n","另存为后源码模块按新目录定位");
+    const auto source=library.editableSources().first();
+    library.files[source]+=R"ecc(.子程序 另一个功能, 整数型, 公开
+返回 (尚未支持的功能 ())
+.类 仅供其他用途, , 公开
+.子程序 测试, 整数型, 公开
+返回 (另一个功能 ())
+.类 计算器, , 公开
+.子程序 _初始化
+调试输出 (“构造”)
+.子程序 增加, 整数型, 公开
+返回 (基数 () ＋ 3)
+.子程序 _销毁
+调试输出 (“销毁”)
+)ecc";
+    library.write(base,true);
+    auto client=console(".局部变量 数, 计算器\n调试输出 (数.增加 ())\n返回 (0)");
+    Dependencies::addModule(client,base);
+    test(run(client)=="底\n构造\n13\n销毁\n","模块只编入真实使用的类，包括虚方法、初始化和析构");
+    auto bad=console("返回 (另一个功能 ())");
+    Dependencies::addModule(bad,base);
+    reject([&]{compile(bad,Output::Check);},"尚未支持的功能");
+    reject([&]{compile(library,Output::Check);},"尚未支持的功能");
 }
 void testDependencies() {
     auto cross=Project::read("examples/跨平台外部命令/跨平台外部命令.eproj");
@@ -2803,6 +3182,8 @@ void testLegacy() {
     if(QFileInfo::exists(conversion)) {
         auto raw=readFile(conversion);
         auto module=decodeLegacy(raw,libraryPath());
+        test(module.index["类型"]=="易模块" && originalFormat(module)==LegacyFormat::Program,
+             "根据系统信息段识别原版 .e 中的模块源码");
         auto file=module.paths("源码").first();
         auto &code=module.files[file];
         test(code.contains("被转换进制 ＜ 2 或 转换的进制 ＜ 2") && code.contains("到半角 (被转换文本)") &&
@@ -2894,8 +3275,8 @@ int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);logOut.setCodec("UTF-8");
     try {
         testEnglishNames();testWizardSdk();testCalcSdk();testLexer();logOut<<Str("词法与解析通过")<<Qt::endl;
-        testProject();testModuleInterfaces();testNewModuleExports();logOut<<Str("工程读写与校验通过")<<Qt::endl;
-        testMacros();testArchitectureGuards();testInheritedNames();testLongIntegers();testArrayOperations();testCorePrimitives();testCompileTimeValues();testCode();testTypes();testBuildTypes();testPackageConstants();logOut<<Str("原生编译与运行通过")<<Qt::endl;
+        testProject();testModuleInterfaces();testNewModuleExports();testSourceModules();logOut<<Str("工程读写与校验通过")<<Qt::endl;
+        testMacros();testForeignLayout();testArchitectureGuards();testInheritedNames();testLongIntegers();testArrayOperations();testCorePrimitives();testCompileTimeValues();testCode();testTypes();testBuildTypes();testPackageConstants();logOut<<Str("原生编译与运行通过")<<Qt::endl;
         testEditBoxes();testPreferences();testExamples();testFiles();testEventTransfer();testPictures();testAnimation();testExtendedControls();testNativeLibraries();testAdjacentLibrary();testDependencies();testLegacyLocations();testVariableExtensions();testResourceExtensions();testEditIds();logOut<<Str("示例及模块通过")<<Qt::endl;
         testLegacy();logOut<<Str("原版编辑与转换通过")<<Qt::endl;
         return 0;

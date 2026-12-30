@@ -64,8 +64,9 @@ Symbols::Item Symbols::item(Id id) const {
         for(auto owner:{method,unit})
             if(auto it=scoped.constFind({owner,id});it!=scoped.cend()) return it.value();
     }
-    if((id>>24)==0x25 && !items.contains(id)) return retired(id);
-    return items.value(id);
+    auto it=items.constFind(id);
+    if(it!=items.cend()) return it.value();
+    return (id>>24)==0x25?retired(id):Item{};
 }
 Id Symbols::retiredTarget(Id id,Id tp,Id explicitWindow) const {
     auto kind=id>>24;
@@ -164,9 +165,11 @@ Id Symbols::find(const Str &s,Id owner,int category) const {
     }
     int best=-1;
     Id match=0;
-    for(Id id:lookup.values(s.toCaseFolded())) {
-        auto o=item(id).owner;
+    const auto candidates=lookup.equal_range(s.toCaseFolded());
+    for(auto it=candidates.first;it!=candidates.second;++it) {
+        const auto id=it.value();
         if(category && int(id>>24)!=category) continue;
+        auto o=item(id).owner;
         if(owner && o!=owner) continue;
         int score=o && o==method?4:o && o==unit?3:o==0?2:1;
         if(!category && isObject(id)) score+=8;
@@ -433,6 +436,7 @@ struct Decoder {
     bool x86Only=false;
     int depth=0;
     QSet<Str> *outerNames;
+    Code::ModuleRewrite *rewrite=nullptr;
     Decoder(const Bytes &data,const Symbols &s,QSet<Str> *outer):r(data),symbols(s),outerNames(outer){}
     // A bare control in a method call has no property instruction carrying
     // its type. Only a unique SDK receiver is sufficient evidence. Inherited
@@ -458,6 +462,10 @@ struct Decoder {
         require(tag==0x38,"无效的对象引用");
         require(++depth<=96,"对象引用过深");
         auto id=r.u32();
+        if(rewrite) {
+            const auto replacement=rewrite->variables.constFind(id);
+            if(replacement!=rewrite->variables.cend()) rewrite->data.replace(r.pos-4,4,dword(replacement.value()));
+        }
         if(root) *root=id;
         bool missing=!symbols.items.contains(id);
         Expr x{Expr::Name,missing?placeholder(id):symbols.name(id)};
@@ -572,10 +580,20 @@ struct Decoder {
         // A nested call can require the guard for the entire statement.
         if(symbols.legacyX86Command(lib,cmd)) x86Only=true;
         int state=r.u16();
+        const int originalStart=r.pos;
         auto original=readNote(r);
         int start=r.pos;
         auto comment=readNote(r);
         int commentBytes=r.pos-start-4;
+        if(rewrite) {
+            // Keep instruction offsets and recorded fold lengths intact.
+            // A draft can also be an editor-only line of commented source.
+            if(commentBytes) rewrite->data.replace(start+4,commentBytes,Bytes(commentBytes,0));
+            if(statement && lib==-1 && original.trimmed().startsWith('\'')) {
+                const int size=start-originalStart-4;
+                rewrite->data.replace(originalStart+4,size,Bytes(size,0));
+            }
+        }
         Id root=0;
         auto object=receiver(lib,cmd,&root);
         QVector<Expr> args;
@@ -658,9 +676,35 @@ struct LegacyGuards {
 };
 } // namespace
 
+void Code::rebuildEditorMaps(const Symbols &symbols) {
+    Stats stats;
+    List attributes;
+    QSet<int> guards;
+    Code maps;
+    decode(symbols,stats,attributes,guards,nullptr,&maps);
+    require(!stats.undecoded,"有未解码语句，无法安全重建原版行索引");
+    lines=std::move(maps.lines);
+    blocks=std::move(maps.blocks);
+}
+void Code::prepareModule(const Symbols &symbols,const QMap<Id,Id> &ids) {
+    // A static local becomes a global in an .ec. An ID can also occur in a
+    // literal, a comment, or an unrelated operand. Only touch actual variable
+    // operands, including the ones nested in subscripts and method receivers.
+    ModuleRewrite rewrite{data,ids};
+    Stats stats;
+    List attributes;
+    QSet<int> guards;
+    decode(symbols,stats,attributes,guards,nullptr,nullptr,&rewrite);
+    require(!stats.undecoded || ids.isEmpty(),"子程序含未解码指令，无法转换静态局部变量");
+    if(!stats.undecoded) data=std::move(rewrite.data);
+    lines.clear();
+    blocks.clear();
+}
 QVector<Str> Code::decode(const Symbols &symbols,Stats &stats,List &attributes,QSet<int> &x86Lines,
-                         QSet<Str> *outerNames) const {
+                         QSet<Str> *outerNames,Code *editorMaps,ModuleRewrite *rewrite) const {
     Decoder d(data,symbols,outerNames);
+    d.rewrite=rewrite;
+    QVector<int> openBlocks;
     LegacyGuards guards;
     QMap<int,QVector<int>> folded;
     auto offsets=numbers(lines);
@@ -684,6 +728,22 @@ QVector<Str> Code::decode(const Symbols &symbols,Stats &stats,List &attributes,Q
         finishFolds();
         int start=d.r.pos;
         int op=d.r.u8();
+        // Derive editor offsets from the actual instruction stream. A
+        // canonical re-encoding can have different comment and literal sizes.
+        if(editorMaps) {
+            int kind=op==0x6b?1:op==0x6c?2:op==0x70?3:op==0x6d?4:0;
+            int end=op==0x51?1:op==0x52?2:op==0x55?3:op==0x54?4:0;
+            if(kind) {
+                openBlocks.append(editorMaps->blocks.size());
+                editorMaps->blocks+=char(kind)+dword(start)+dword(0);
+            }
+            if(end) {
+                require(!openBlocks.isEmpty() && editorMaps->blocks.at(openBlocks.last())==end,
+                        "易模块的控制块不匹配");
+                editorMaps->blocks.replace(openBlocks.takeLast()+5,4,dword(d.r.pos));
+            }
+            if(op>=0x6a && op<=0x71 && op!=0x6d && op!=0x6f) editorMaps->lines+=dword(start);
+        }
         switch(op) {
         case 0x50: --indent; append(".否则"); ++indent;continue;
         case 0x51:case 0x52:case 0x53:case 0x54:case 0x55:--indent;continue;
@@ -729,6 +789,7 @@ QVector<Str> Code::decode(const Symbols &symbols,Stats &stats,List &attributes,Q
         }
     }
     finishFolds();
+    require(openBlocks.isEmpty(),"易模块包含未闭合的控制块");
     guards.finish(out.size(),x86Lines);
     stats.x86Statements+=guards.hits;
     return out;
@@ -895,7 +956,7 @@ struct Encoder {
             auto id=arg.kind==Expr::Constant?constantId(arg.text):0;
             require(arg.kind==Expr::String || s.textConstants.contains(id),"条件宏是否存在需要文本常量");
             auto name=id?s.textConstants.value(id):arg.text;
-            auto value=macroDefined(*s.conditionalProject,current->file,current->number,name,MacroTarget::legacy());
+            auto value=macroDefined(*s.conditionalProject,current->file,current->number,name,MacroTarget::original());
             b+=encodeLiteral({Expr::Boolean,value?"真":"假"});
             return;
         }

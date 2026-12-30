@@ -291,6 +291,13 @@ i32 e_system_language() {
     if(locale.language()!=QLocale::Chinese) return 2;
     return locale.script()==QLocale::TraditionalChineseScript?3:1;
 }
+i32 e_os_version_part(i32 part) {
+    const auto os=QOperatingSystemVersion::current();
+    if(part==1) return os.majorVersion();
+    if(part==2) return os.minorVersion();
+    if(part==3) return os.microVersion();
+    return -1;
+}
 i32 e_platform_version(i32 detail) {
 #if defined(Q_OS_WIN)
     if(!detail) return 3;
@@ -701,6 +708,14 @@ void e_append_texts(Array *dest,Object *value,i32 array) {
     for(size_t n=0;n<count;++n)
         dest->data[start+n].object=retain(input?input->data[n].object:value);
     dest->dims[0]=i32(dest->data.size());
+}
+Object *e_array_text(Array *array) {
+    QByteArray data;
+    if(array) for(const auto &slot:array->data) {
+        if(!(slot.value&255)) break;
+        data.append(char(slot.value&255));
+    }
+    return fromAnsi(data);
 }
 Object *e_array_bytes(Object *object,i32 width,i32 boolean) {
     auto a=static_cast<Array*>(object);
@@ -1388,6 +1403,15 @@ ComponentValue *e_box(const void *slot,i32 type) {
         if(auto value=loadValue<Text*>(slot)) result->originalText=value->original;
     return result;
 }
+Array *e_box_array(const Array *source,i32 type) {
+    auto result=new Array(true);
+    if(!source) {result->dims={0};return result;}
+    result->dims=source->dims;
+    result->data.resize(source->data.size());
+    for(size_t i=0;i<source->data.size();++i)
+        result->data[i].object=e_box(&source->data[i],type);
+    return result;
+}
 void e_append_values(Array *dest,const void *slot,i32 tag) {
     // Materialize each argument before evaluating the next. The caller may
     // reuse or resize the same input array in a subsequent expression.
@@ -1432,6 +1456,19 @@ void e_unbox(const ComponentValue *value,void *slot,i32 type) {
         return;
     }
     if(!writeValue(slot,type,value?value->value:QVariant{})) error("通用型数据无法转换");
+}
+void e_unbox_array(const Array *source,Array *dest,i32 type) {
+    if(!dest || !source || !source->managed || dest->managed!=e::ir::managed(e::ir::T(type)))
+        error("通用型数组无法写回");
+    // Build the converted storage first. Keep the destination array object
+    // itself so other references observe both resizing and member updates.
+    Array converted(dest->managed);
+    converted.dims=source->dims;
+    converted.data.resize(source->data.size());
+    for(size_t i=0;i<source->data.size();++i)
+        e_unbox(static_cast<const ComponentValue*>(source->data[i].object),&converted.data[i],type);
+    dest->data.swap(converted.data);
+    dest->dims.swap(converted.dims);
 }
 static QVariant callItem(const char *target,i32 op,const char *tags,const i32 *numbers,Object *const *refs) {
     QVariantList args;

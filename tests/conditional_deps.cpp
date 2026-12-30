@@ -47,6 +47,37 @@ void targets() {
     require(repeated.problems("Windows").join(" ").contains("重复声明") && repeated.problems("Linux").isEmpty() &&
             repeated.nativeTargets()==QStringList{"Linux"},"同一平台的重复声明不应使其他平台也不可用");
 }
+void moduleVariants() {
+    QTemporaryDir root;
+    require(root.isValid(),"模块条件测试目录");
+    auto module=Project::createModule("计算");
+    const auto file=module.paths("源码").first();
+    const auto path=root.filePath("计算/计算.eproj");
+    const auto source=".版本 2\n#如果定义 __ECC_NATIVE__\n.支持库 ePlatform\n"+
+        legacyX86Guard+"\n.支持库 仅原生三十二位缺少\n#如果结束\n#否则\n.支持库 仅原版缺少\n#如果结束\n.程序集 计算\n";
+    module.files[file]=source.toUtf8();
+    bool split=false;
+    require(onlyLegacyGuards(module,&split) && split,"可复用同一架构分支，原格式仍须单独扫描");
+    module.write(path);
+    auto client=program("");
+    client.root=root.path();
+    client.index["模块"]=List{"计算/计算.eproj"};
+    for(const auto &selected:{MacroTarget::legacy(),MacroTarget::parse("win64"),
+                             MacroTarget::parse("linux-arm64"),MacroTarget::original()}) {
+        auto report=Dependencies::inspect(client,selected);
+        require(report.problems("win32").join(" ").contains("仅原生三十二位缺少") &&
+                report.problems("win64").isEmpty() && report.problems("linux-x86").isEmpty() &&
+                report.legacyErrors.join(" ").contains("仅原版缺少") &&
+                !report.legacyErrors.join(" ").contains("ePlatform"),"原格式与两类原生平台的子工程依赖必须分开");
+    }
+    module.files[file]=(source+"#ifdef ARM64\n.支持库 仅ARM缺少\n#endif\n").toUtf8();
+    module.write(path,true);
+    auto changed=Dependencies::inspect(client,MacroTarget::legacy());
+    require(changed.problems("windows-arm64").join(" ").contains("仅ARM缺少") &&
+            changed.problems("win64").isEmpty(),"子工程新增平台分支后必须重新逐个 CPU 解析");
+    require(!onlyLegacyGuards(program("#ifdef __ECC_NATIVE__\n变量 ＝ PTR_BITS\n#endif"),&split),
+            "即使只有原格式条件，普通代码中的目标宏也应触发完整扫描");
+}
 void conditionalLibraries() {
     auto p=program("#ifdef 带界面\n.支持库 例子\n#endif");
     auto path=Str("支持库/例子.elib");
@@ -252,6 +283,7 @@ int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);
     try {
         targets();
+        moduleVariants();
         conditionalLibraries();
         shadowedNames();
         supportRestrictions();

@@ -59,7 +59,7 @@ Bytes legacy(const Project &p) {
     // The normal CLI resolves absent .支持库 declarations on disk. Never
     // trigger this fallback when exporting a user-supplied template. Check
     // the exact branch and macro expansion that the .e writer will see.
-    const auto expanded=preprocess(p,MacroTarget::legacy(),true);
+    const auto expanded=preprocess(p,MacroTarget::original(),true);
     QSet<Str> known;
     for(const auto &path:expanded.paths("支持库"))
         known.insert(json(expanded.files.value(path)).value("名称").toString().toCaseFolded());
