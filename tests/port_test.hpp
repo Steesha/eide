@@ -23,6 +23,7 @@ void filmTests();
 void accordionTests();
 void iconvTests();
 void advancedTabsTests();
+void recordingTests();
 void retiredTests();
 void richEditTests();
 void imageGroupsTests();

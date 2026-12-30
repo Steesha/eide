@@ -76,7 +76,7 @@ add_library(ert STATIC
 # implementation. Extra translation units share the same catalog.
 set(ecc_platform_ports
     geometry desktop xmlrpc graphics surfaces drop capture playback office scene speech mail download
-    transport wizard webform internet torrent phone wnet ui midi mixer
+    transport wizard webform internet torrent phone wnet ui midi mixer recording
 )
 foreach(port IN LISTS ecc_platform_ports)
     target_sources(eproject PRIVATE src/platform/${port}_catalog.cpp)
@@ -155,6 +155,7 @@ if(APPLE)
     set_property(TARGET ert PROPERTY OBJCXX_STANDARD 17)
     target_sources(ert PRIVATE src/platform/speech_mac.mm)
     set_source_files_properties(src/platform/speech_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    set_source_files_properties(src/platform/recording.cpp PROPERTIES LANGUAGE OBJCXX COMPILE_OPTIONS "-fobjc-arc")
     target_link_libraries(ert PRIVATE "-framework CoreFoundation" "-framework Foundation" "-framework AVFoundation" "-framework CoreMIDI" "-framework CoreAudio" objc)
 elseif(NOT WIN32)
     find_package(Qt5TextToSpeech 5.15 QUIET HINTS "${Qt5_DIR}/../Qt5TextToSpeech")
@@ -379,7 +380,7 @@ if(BUILD_TESTING)
   add_executable(e_port_tests tests/ports.cpp)
   set(ecc_integration_ports
       accordion advancedtabs btdownload cncnv directx downlib drop eapi editcontrol ewizard film iconv
-      iext iext2extras imagegroups internet isapi java mmedia mixer office ogrelib opengl phone pop3 range retired richedit
+      iext iext2extras imagegroups internet isapi java mmedia mixer office ogrelib opengl phone pop3 range recording retired richedit
       shellex sock speech support twain wnet xmlrpc xp
   )
   foreach(port IN LISTS ecc_integration_ports ecc_native_ports)
@@ -394,7 +395,8 @@ if(BUILD_TESTING)
   endif()
   add_dependencies(e_port_tests ecc)
   add_test(NAME native_ports COMMAND e_port_tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-  set_tests_properties(native_ports PROPERTIES TIMEOUT 480 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  set_tests_properties(native_ports PROPERTIES TIMEOUT 480 ENVIRONMENT
+      "QT_QPA_PLATFORM=offscreen;ECC_DISABLE_RECORDING=1;ECC_DISABLE_MIXER=1;ECC_DISABLE_MIDI=1")
   add_test(NAME cmake_support COMMAND "${CMAKE_COMMAND}" "-DKIT=$<TARGET_FILE_DIR:ecc>"
       "-DGENERATOR=${CMAKE_GENERATOR}" "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake_support.cmake")

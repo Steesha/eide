@@ -120,14 +120,14 @@ void playbackComponents() {
 } // namespace
 void mmediaTests() {
     const auto api=nativeLibrary("eMMedia");
-    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==46 &&
-            api.nativeTypes.size()==4 && api.nativeComponents==QSet<int>{1,3,6,8},"多媒体支持库原生接口数量");
+    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==62 &&
+            api.nativeTypes.size()==6 && api.nativeComponents==QSet<int>{1,2,3,4,6,8},"多媒体支持库原生接口数量");
     const Str file="installed/e/lib/eMMedia.fne";
     if(QFileInfo::exists(file)) {
         auto sdk=Library::fromFile(file);
         require(api.guid==sdk.guid && api.major==sdk.major && api.minor==sdk.minor &&
                 api.enumOrder==sdk.enumOrder && api.enums==sdk.enums,"多媒体支持库枚举与版本");
-        for(int n:{1,3,6,7,8}) require(api.types.value(n-1)==sdk.types.value(n-1) &&
+        for(int n:{1,2,3,4,6,7,8}) require(api.types.value(n-1)==sdk.types.value(n-1) &&
                 api.typeEnglish.value(n-1)==sdk.typeEnglish.value(n-1),"多媒体原版对象 "+sdk.types.value(n-1));
         for(int n:api.nativeComponents)
             require(api.props.value(n)==sdk.props.value(n) && api.events.value(n)==sdk.events.value(n),

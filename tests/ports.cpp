@@ -158,6 +158,7 @@ int main(int argc,char **argv) {
             {"accordion",accordionTests},
             {"iconv",iconvTests},
             {"advancedtabs",advancedTabsTests},
+            {"recording",recordingTests},
             {"retired",retiredTests},
             {"richedit",richEditTests},
             {"imagegroups",imageGroupsTests},
