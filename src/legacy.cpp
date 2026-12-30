@@ -389,8 +389,29 @@ void readCode(State &st,Reader &r,QVector<Module> &mods,QVector<Procedure> &subs
     Directory methods(r);
     st.layout["子程序指针"]=bin(methods.pointers);
     st.layout["子程序顺序"]=bin(pack(methods.ids));
+    const QSet<Id> liveUnits(units.ids.cbegin(),units.ids.cend());
+    QHash<Id,Id> listedIn;
     for(auto n:methods.ids) {
-        auto owner=r.u32(),flags=r.u32(),ret=r.u32();
+        const auto storedOwner=r.u32();
+        const int start=r.pos;
+        auto owner=storedOwner;
+        if(!liveUnits.contains(owner)) {
+            // A method moved between classes can retain the deleted class ID
+            // in its header. Only the exact method ID in one surviving unit's
+            // directory can establish a new owner. Never guess by name.
+            if(listedIn.isEmpty()) {
+                for(const auto &unit:mods) {
+                    for(auto method:numbers(bytes(unit.record["方法顺序"]))) {
+                        if(listedIn.contains(method)) listedIn[method]=0;
+                        else listedIn.insert(method,get(unit.record));
+                    }
+                }
+            }
+            owner=listedIn.value(n);
+            require(owner && (!storedOwner || owner>>24==storedOwner>>24),
+                    "子程序 "+hex(n)+" 的所属程序集 "+hex(storedOwner)+" 不存在，无法从方法目录唯一确定归属");
+        }
+        auto flags=r.u32(),ret=r.u32();
         Json v{{"编号",double(n)},{"所属",double(owner)},{"标志",double(flags)}};
         auto name=readName(st,v,r.blob(),owner,ret);
         if((owner>>24)==0x49 && !(flags&8)) st.names.privateMethods.insert(n);
@@ -398,7 +419,12 @@ void readCode(State &st,Reader &r,QVector<Module> &mods,QVector<Procedure> &subs
         auto locals=readVars(st,r,n,"局部变量"),params=readVars(st,r,n,"参数");
         auto &optional=st.names.optionalParameters[n];
         for(auto param:params) optional.append(bool(param.toObject()["标志"].toInt()&4));
-        subs.append({v,name,doc,ret,locals,params,Code::read(r)});
+        auto body=Code::read(r);
+        if(owner!=storedOwner) {
+            v["原所属"]=double(storedOwner);
+            v["归属核对"]=token(dword(owner)+r.data.mid(start,r.pos-start));
+        }
+        subs.append({v,name,doc,ret,locals,params,body});
     }
     decl.globals=readVars(st,r,0,"全局变量");
     Directory types(r);
@@ -900,8 +926,16 @@ Bytes emitMethod(const State &st,const Method &m,const Json &j,bool module) {
     auto data=dword(st.names.unit)+dword(flags)+dword(st.names.findType(f.value(1)))+
         blob(encodedName(j,f.value(0)))+blob(writeNote(j,f.value(3)))+
         writeVars(m.locals,j["变量"].toArray(),st)+writeVars(m.params,j["参数"].toArray(),st);
+    auto finish=[&](const Bytes &body) {
+        auto record=data+body;
+        if(j.contains("原所属") && j["归属核对"]==token(record)) {
+            const auto previous=id(j["原所属"]);
+            if(!st.names.items.contains(previous)) record.replace(0,4,dword(previous));
+        }
+        return record;
+    };
     if(j.contains("原指令") && token(bodyText(m.body).toUtf8())==j["源码核对"].toString())
-        return data+bytes(j["原指令"]);
+        return finish(bytes(j["原指令"]));
     auto attributes=j["行属性"].toArray();
     if(!attributes.isEmpty() && token(bodyText(m.body).toUtf8())!=j["源码核对"].toString())
         attributes=List{};
@@ -916,7 +950,7 @@ Bytes emitMethod(const State &st,const Method &m,const Json &j,bool module) {
         c.data=restore(c.data,j["指令"].toObject());
     }
     if(module && (!matches || !j.contains("索引"))) {c.lines.clear();c.blocks.clear();}
-    return data+c.pack();
+    return finish(c.pack());
 }
 Bytes emitProgram(State &st,const Source &src,const Project &p,bool module) {
     QVector<Id> modules,methods;

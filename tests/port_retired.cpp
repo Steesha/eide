@@ -13,6 +13,72 @@ Str decoded(const Code &code,const Symbols &symbols) {
     require(!stats.undecoded && lines.size()==1,"旧编号指令解码失败");
     return lines.first();
 }
+// Build an independent legacy fixture. Change just the stored class ID in
+// the method header, keeping the class directory and section checks intact.
+Bytes staleMethodOwner(Bytes raw,Id owner,Id previous,bool ambiguous=false) {
+    auto checksum=[](const Bytes &b) {
+        Id n=0;
+        for(int i=0;i<b.size();++i) n^=Id(uchar(b.at(i)))<<(8*(i%4));
+        return dword(n);
+    };
+    for(int at=8;at+100<=raw.size();) {
+        int length=qFromLittleEndian<Id>(raw.constData()+at+56);
+        if(uchar(raw.at(at+11))!=3) {at+=100+length;continue;}
+        auto data=raw.mid(at+100,length);
+        int method=data.indexOf(string("取宽度"))-12;
+        require(method>=0 && data.mid(method,4)==dword(owner),"测试文件缺少方法头");
+        data.replace(method,4,dword(previous));
+        if(ambiguous) {
+            // Make both classes list the same ID, without changing the
+            // program's global method table or its method headers.
+            int a=data.indexOf(string("图片类"))+string("图片类").size()+8;
+            int b=data.indexOf(string("文字类"))+string("文字类").size()+8;
+            require(a>16 && b>a && b<method,"测试文件缺少类目录");
+            data.replace(b,4,data.mid(a,4));
+        }
+        raw.replace(at+100,length,data);
+        raw.replace(at+52,4,checksum(data));
+        raw.replace(at+4,4,checksum(raw.mid(at+8,92)));
+        return raw;
+    }
+    fail("测试文件缺少程序段");
+}
+void movedClassMethod() {
+    for(bool module:{false,true}) {
+        auto p=module?Project::createModule("归属"):Project::create("归属",false);
+        p.files[p.paths("源码").first()]+=R"ecc(.类 图片类, , 公开
+.子程序 取宽度, 整数型, 公开
+返回 (27)
+.子程序 取高度, 整数型, 公开
+返回 (11)
+.类 文字类, , 公开
+.子程序 取长度, 整数型, 公开
+返回 (23)
+)ecc";
+        const auto valid=encodeLegacy(p,{});
+        auto unit=[](const Project &app) {return app.index["原格式"].toObject()["程序集"].toArray().at(1).toObject();};
+        const auto owner=id(unit(decodeLegacy(valid,{}))["编号"]);
+        const auto raw=staleMethodOwner(valid,owner,0x4907abde);
+        auto restored=decodeLegacy(raw,{});
+        const auto file=unit(restored)["文件"].toString();
+        auto &code=restored.files[file];
+        require(code.contains("返回 (27)") && code.indexOf("取宽度")<code.indexOf("取高度") &&
+                encodeLegacy(restored,{})==raw,"从类目录恢复遗留方法并保留原字节");
+        code.replace("返回 (11)","返回 (12)");
+        auto sibling=decodeLegacy(encodeLegacy(restored,{}),{});
+        auto method=[&](const Project &app){return unit(app)["子程序"].toArray().first().toObject();};
+        require(id(method(sibling)["原所属"])==0x4907abde && sibling.files[file]==code,
+                "编辑同类其他方法时保留旧归属");
+        code.replace("返回 (27)","返回 (31)");
+        auto edited=decodeLegacy(encodeLegacy(restored,{}),{});
+        require(id(method(edited)["所属"])==owner && !method(edited).contains("原所属") && edited.files[file]==code,
+                "编辑已移动的方法后应改用现有类编号");
+        bool rejected=false;
+        try {decodeLegacy(staleMethodOwner(valid,owner,0x4907abde,true),{});}
+        catch(const Error &e) {rejected=e.message.contains("唯一确定归属");}
+        require(rejected,"多个类列出同一遗留方法时不可猜测所属类");
+    }
+}
 void shadowedOuterVariables() {
     auto source=Project::create("同名变量",false);
     source.files[source.paths("源码").first()]=R"ecc(.版本 2
@@ -196,6 +262,7 @@ void scopedReferences() {
 }
 
 void retiredTests() {
+    movedClassMethod();
     scopedReferences();
     shadowedOuterVariables();
     currentFormReferences();
