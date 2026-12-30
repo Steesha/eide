@@ -486,6 +486,24 @@ Library sourceInterface(const Project &p,const Str &entry) {
             sig.defaults[n]=it.value();
         }
     }
+    // SDK method order need not follow ordinal or source file order. Only
+    // allow a permutation of the already registered methods of this type.
+    require(!p.index.contains("成员命令顺序") || p.index["成员命令顺序"].isObject(),
+            "成员命令顺序应按类型名称指定命令编号数组");
+    const auto orders=p.index["成员命令顺序"].toObject();
+    for(auto it=orders.constBegin();it!=orders.constEnd();++it) {
+        const int owner=lib.types.indexOf(it.key())+1;
+        require(lib.members.contains(owner) && it->isArray(),"成员命令顺序的类型或列表无效 "+it.key());
+        const auto &members=lib.members[owner];
+        QSet<int> remaining(members.cbegin(),members.cend());
+        QVector<int> order;
+        for(auto id:it->toArray()) {
+            require(remaining.remove(id.toInt(-1)),"成员命令顺序中有重复或不属于该类型的编号 "+it.key());
+            order<<id.toInt();
+        }
+        require(remaining.isEmpty(),"成员命令顺序缺少已声明的方法 "+it.key());
+        lib.members[owner]=order;
+    }
     for(auto &line:source.declarations) {
         if(line.directive!="常量" || !line.fields.value(2).contains("公开")) continue;
         if(lib.constants.contains(line.name(),Qt::CaseInsensitive)) line.error("公开常量重名 "+line.name());

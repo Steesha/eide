@@ -70,6 +70,7 @@ Library platformLibrary() {
     addStructuresPlatform(c);
     addCalculationPlatform(c);
     addConsolePlatform(c);
+    addBitmapPlatform(c);
     return c;
 }
 } // namespace e::catalog

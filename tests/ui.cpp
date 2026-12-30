@@ -1649,6 +1649,19 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
               "从控制台源库定位到终端写入");
         ctrl(Qt::Key_J);ctrl(Qt::Key_J);
         check(w.editor()==caller && !w.modified,"从终端写入返回调用位置");
+        saveFile(app,".版本 2\n.支持库 BmpOperate\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
+                     ".局部变量 图, 位图\n图.转换位深度 (32)\n位图_转换位深度 (0, 图.取位图数据 (), 32)\n返回 (0)\n");
+        w.open(app,false);
+        caller=w.editor();
+        for(int line:{6,7}) {
+            locate(line,"转换位深度");ctrl(Qt::Key_B);
+            auto method=line==6?".子程序 位图对象_转换位深度,":".子程序 位图_转换位深度,";
+            check(w.currentFile().endsWith("BmpOperate/图像转换.ecc") &&
+                  w.editor()->textEdit()->textCursor().block().text().startsWith(method),
+                  "位图成员与直接转换字节集的命令应分别定位");
+            ctrl(Qt::Key_J);
+            check(w.editor()==caller && !w.modified,"从位图转换返回调用位置");
+        }
         saveFile(app,".版本 2\n.支持库 iext3\n.程序集 程序集1\n.子程序 _启动子程序, 整数型\n"
                      ".局部变量 菜, 卷帘式菜单\n.局部变量 页, 高级选择夹\n"
                      "菜.加入菜单 (“文件”)\n页.加入子夹 (“编辑”)\n返回 (0)\n");

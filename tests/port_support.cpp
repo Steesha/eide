@@ -359,6 +359,15 @@ void supportTests() {
     invalid([&]{sourceInterface(hidden,file);},"隐藏成员命令必须对应一个成员方法");
     hidden.index["隐藏成员命令"]=List{"缺失命令"};
     invalid([&]{sourceInterface(hidden,file);},"找不到隐藏成员命令");
+    auto ordered=lib;
+    ordered.index["成员命令顺序"]=Json{{"定长参数",List{22,21}}};
+    require(sourceInterface(ordered,file).members.value(3)==QVector<int>{22,21},"按类型保留非连续的 SDK 成员顺序");
+    for(auto order:{List{21,21},List{22,19},List{22}}) {
+        ordered.index["成员命令顺序"]=Json{{"定长参数",order}};
+        invalid([&]{sourceInterface(ordered,file);},"成员命令顺序");
+    }
+    ordered.index["成员命令顺序"]=Json{{"不存在的类型",List{21,22}}};
+    invalid([&]{sourceInterface(ordered,file);},"成员命令顺序");
     auto wrongRef=lib;
     wrongRef.index["隐式参考"]=Json{{"生成名单",List{0}}};
     invalid([&]{sourceInterface(wrongRef,file);},"隐式参考需要声明参考参数");

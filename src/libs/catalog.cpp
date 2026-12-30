@@ -180,7 +180,6 @@ static const QVector<Library> &ports() {
                                           special(),desktop(),
                                           catalog::sqliteLibrary(true),catalog::sqliteLibrary(false),
                                           catalog::commobjLibrary(),
-                                          catalog::bitmapLibrary(),
                                           catalog::platformLibrary(),
                                           catalog::edbLibrary(),
                                           catalog::ipcLibrary(),

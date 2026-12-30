@@ -2,6 +2,37 @@
 
 namespace e::test {
 void bitmapTests() {
+    const auto port=nativeLibrary("BmpOperate");
+    require(!port.sourceProject.isEmpty() && port.nativeSymbols.size()==32 && port.implementations.size()==32 &&
+            port.unavailableCommands.size()==3 && port.group.count(0)==3,"位图库的命令覆盖及旧句柄限制");
+    const auto path=Str("installed/e/lib/BmpOperate.fne");
+    if(QFileInfo::exists(path)) {
+        const auto sdk=Library::fromFile(path);
+        require(port.guid==sdk.guid && port.major==sdk.major && port.minor==sdk.minor && port.commands==sdk.commands &&
+                port.types==sdk.types && port.typeEnglish==sdk.typeEnglish && port.group==sdk.group && port.members==sdk.members,
+                "原版位图类型及非顺序方法表");
+        for(int i=0;i<sdk.commands.size();++i) {
+            auto original=sdk.signatures.value(i),current=port.signatures.value(i);
+            bool available=i!=23 && i!=26 && i!=27;
+            require(port.nativeSymbols.contains(i)==available && port.implementations.contains(i)==available &&
+                    current.result==original.result && current.english==original.english &&
+                    current.defaults==original.defaults && current.args==original.args,
+                    "原版位图方法 "+Str::number(i)+" "+sdk.commands.at(i));
+        }
+    }
+    expectRun("BmpOperate",R"ecc(.局部变量 图, 位图
+.局部变量 列, 位图, , "2"
+.局部变量 结果, 位图
+图.创建 (2, -2, 24, 0)
+图.置某点颜色 (0, 0, 255)
+图.置某点颜色 (1, 1, 65280)
+列 [1].创建 (2, 2, 24, 11)
+列 [2].创建 (2, 2, 24, 11)
+调试输出 (图.复制到 (, , , , 列 [1]), 图.复制到 (, , , , 列 [2], , , 0))
+调试输出 (列 [1].取某点颜色 (0, 1), 列 [2].取某点颜色 (0, 1), 列 [2].取某点颜色 (1, 1))
+调试输出 (图.复制到 (0, 0, 1, 2, 图, 1, 0), 图.取某点颜色 (1, 0), 图.取某点颜色 (1, 1))
+调试输出 (结果.载入数据 (位图_转换位深度 (0, 图.取位图数据 (), 32)), 结果.取位深度 (), 结果.取某点颜色 (1, 0))
+返回 (0))ecc","真 真\n0 11 65280\n真 255 0\n真 32 255\n");
     expectRun("BmpOperate",R"ecc(.局部变量 图, 位图
 .局部变量 副本, 位图
 .局部变量 目标, 位图

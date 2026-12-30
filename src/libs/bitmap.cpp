@@ -408,9 +408,12 @@ struct Bitmap: NativeObject {
 
 extern "C" {
 Object *e_bmp_new() {return new Bitmap;}
+void e_bmp_reset(Bitmap *b,const Bitmap *source) {
+    b->image=source?source->image:Dib{};
+    b->message=source?source->message:QString{};
+}
 Object *e_bmp_error(Bitmap *b) {return text(b->message);}
-i32 e_bmp_file(Bitmap *b,Object *path) {return b->file(str(path),false);}
-i32 e_bmp_map(Bitmap *b,Object *path,i32) {return b->file(str(path),true);}
+i32 e_bmp_file(Bitmap *b,Object *path,i32 map) {return b->file(str(path),map!=0);}
 i32 e_bmp_load(Bitmap *b,Object *input) {return b->load(bytes(input));}
 Object *e_bmp_data(Bitmap *b) {
     if (!b->ready()) return new Text({});
@@ -479,14 +482,11 @@ i32 e_bmp_set_bits(Bitmap *b,Object *input) {
 Object *e_bmp_convert(Bitmap *b,qint16 depth) {
     return b->result(b->ready()?b->image.convert(depth):Dib{});
 }
-i32 e_bmp_copy(Bitmap *b,i32 x,i32 y,i32 w,i32 hasWidth,i32 h,i32 hasHeight,
+i32 e_bmp_copy(Bitmap *b,i32 x,i32 y,i32 w,i32 h,
                Bitmap *destination,i32 dx,i32 dy,i32 transparent,i32 hasTransparent) {
     if (!b->ready()) return false;
-    if (!destination) destination=b;
     auto &target=destination->image;
     if (target.empty()) return b->fail("目的位图为空");
-    if (!hasWidth) w=b->image.width;
-    if (!hasHeight) h=b->image.rows();
     if (w<=0 || h<=0 || x<0 || y<0 || x>b->image.width-w || y>b->image.rows()-h ||
         dx<0 || dy<0 || dx>target.width-w || dy>target.rows()-h)
         return b->fail("复制区域超出位图范围");
@@ -510,13 +510,6 @@ Object *e_bmp_mirror(Bitmap *b,i32 horizontal,i32 vertical) {
 Object *e_bmp_rotate(Bitmap *b,float degrees,i32 background) {
     return b->result(b->ready()?b->image.rotate(degrees,background):Dib{});
 }
-i32 e_bmp_xppm(Bitmap *b) {return b->resolution(38);}
-i32 e_bmp_yppm(Bitmap *b) {return b->resolution(42);}
-i32 e_bmp_set_xppm(Bitmap *b,i32 value) {return b->setResolution(38,value);}
-i32 e_bmp_set_yppm(Bitmap *b,i32 value) {return b->setResolution(42,value);}
-Object *e_bmp_convert_data(i32,Object *input,quint8 depth) {
-    Dib image;
-    if (!image.load(bytes(input))) return new Text({});
-    return new Text(image.convert(depth).data);
-}
+i32 e_bmp_resolution(Bitmap *b,i32 horizontal) {return b->resolution(horizontal?38:42);}
+i32 e_bmp_set_resolution(Bitmap *b,i32 horizontal,i32 value) {return b->setResolution(horizontal?38:42,value);}
 } // extern "C"

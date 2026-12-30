@@ -75,7 +75,7 @@ Library sqliteLibrary(bool modern);
 void addStructuresPlatform(Catalog &c);
 void addCalculationPlatform(Catalog &c);
 Library commobjLibrary();
-Library bitmapLibrary();
+void addBitmapPlatform(Catalog &c);
 void addZipPlatform(Catalog &c);
 void addConsolePlatform(Catalog &c);
 void addImageConvertPlatform(Catalog &c);
