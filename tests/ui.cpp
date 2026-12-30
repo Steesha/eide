@@ -723,6 +723,23 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         screen=edit->viewport()->grab().toImage();
         check(ink(0,y(4)-4,20,12)==0 && page.source()==source,"关闭流程线不改变代码");
     }
+    static void dragToEnd(QScrollBar *bar) {
+        check(bar->isEnabled() && bar->maximum()>bar->minimum(),"应有可拖动的垂直滚动条");
+        QStyleOptionSlider opt;
+        opt.initFrom(bar);
+        opt.orientation=Qt::Vertical;
+        opt.minimum=bar->minimum();
+        opt.maximum=bar->maximum();
+        opt.pageStep=bar->pageStep();
+        opt.sliderPosition=opt.sliderValue=bar->value();
+        auto thumb=bar->style()->subControlRect(QStyle::CC_ScrollBar,&opt,QStyle::SC_ScrollBarSlider,bar);
+        auto end=QPoint(thumb.center().x(),bar->height()-2);
+        QTest::mousePress(bar,Qt::LeftButton,Qt::NoModifier,thumb.center());
+        QMouseEvent drag(QEvent::MouseMove,end,Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(bar,&drag);
+        QTest::mouseRelease(bar,Qt::LeftButton,Qt::NoModifier,end);flush();
+        check(bar->value()==bar->maximum(),"实际拖动滑块应到达滚动上限");
+    }
     static void scrollProjection(CompletionIndex symbols,const Str &file) {
         Str source=".版本 2\n.程序集 窗口程序集1\n.子程序 第一段\n";
         source+=Str("调试输出 (1)\n").repeated(224);
@@ -806,19 +823,7 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         check(!tail.isVisible() && bar->maximum()==0,"折叠后的短文档应整页可见");
         toggle(entry);
         check(bar->maximum()>60 && bar->isEnabled(),"从无滚动范围展开到多页");
-        QStyleOptionSlider opt;
-        opt.initFrom(bar);
-        opt.orientation=Qt::Vertical;
-        opt.minimum=bar->minimum();
-        opt.maximum=bar->maximum();
-        opt.pageStep=bar->pageStep();
-        opt.sliderPosition=opt.sliderValue=bar->value();
-        auto thumb=bar->style()->subControlRect(QStyle::CC_ScrollBar,&opt,QStyle::SC_ScrollBarSlider,bar);
-        auto end=QPoint(thumb.center().x(),bar->height()-2);
-        QTest::mousePress(bar,Qt::LeftButton,Qt::NoModifier,thumb.center());
-        QMouseEvent drag(QEvent::MouseMove,end,Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
-        QApplication::sendEvent(bar,&drag);
-        QTest::mouseRelease(bar,Qt::LeftButton,Qt::NoModifier,end);flush();
+        dragToEnd(bar);
         check(bar->value()==bar->maximum() && rect(tail).top()>=0 &&
               rect(tail).bottom()<edit->viewport()->height(),"第一次展开即可把右侧滑块拖到最后一行");
         bar->setValue(0);flush();
@@ -2976,6 +2981,7 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         auto files=w.project.editableSources();
         if(!files.isEmpty()) check(w.editor()!=nullptr,"程序应在编辑器中打开");
         auto entry=w.currentFile();
+        int dragged=0,expanded=0;
         for(auto &file:files) {
             w.activate(file);
             flush();
@@ -2984,8 +2990,35 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
             // Exercise the scrollbar itself before a cursor jump can adjust it.
             w.editor()->unfoldAll();flush();
             auto bar=edit->verticalScrollBar();
-            bar->setValue(bar->maximum());flush();
-            auto last=edit->document()->lastBlock();
+            auto doc=edit->document();
+            if(bar->maximum()>0) {
+                const int full=bar->maximum();
+                // Repeat the user's workflow on the last substantial
+                // procedure. Scrolling must work before a cursor jump or resize.
+                const int visible=doc->lineCount();
+                int lines=0;
+                for(auto b=doc->lastBlock();b.isValid();b=b.previous()) {
+                    if(!b.isVisible()) continue;
+                    if(!b.text().trimmed().startsWith(".子程序 ")) {++lines;continue;}
+                    if(lines<2) {lines=0;continue;}
+                    w.editor()->restoreFolds({{b.blockNumber()+1,0}});flush();
+                    if(doc->lineCount()<visible) {
+                        bar->setValue(b.firstLineNumber());flush();
+                        auto gutter=w.editor()->findChild<QWidget*>("lineNumbers");
+                        auto point=QPoint(gutter->width()-16,edit->cursorRect(QTextCursor(b)).center().y());
+                        check(gutter->rect().contains(point),"子程序展开标记在可视区域内 "+file);
+                        QTest::mouseClick(gutter,Qt::LeftButton,Qt::NoModifier,point);flush();
+                        check(doc->lineCount()==visible && bar->maximum()==full,
+                              "点击子程序展开标记恢复整页滚动范围 "+file);
+                        ++expanded;
+                    }
+                    break;
+                }
+                if(bar->value()==bar->maximum()) {bar->setValue(bar->minimum());flush();}
+                dragToEnd(bar);
+                ++dragged;
+            }
+            auto last=doc->lastBlock();
             while(last.isValid() && !last.isVisible()) last=last.previous();
             if(last.isValid()) {
                 auto box=edit->cursorRect(QTextCursor(last));
@@ -3014,9 +3047,10 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
             if(d.kind==DependencyKind::Module && d.missing() && d.owner.isEmpty())
                 cached+=methods("#"+QFileInfo(d.requested).fileName());
         std::printf("IDE 打开成功，%d 个源码文件，%d 个窗口，%d 项未解析依赖，文档未修改\n"
-                    "本地子程序 %d，当前页子程序 %d，保存的模块子程序签名 %d\n",
+                    "本地子程序 %d，当前页子程序 %d，保存的模块子程序签名 %d\n"
+                    "鼠标展开 %d 页，拖动滚动条到底 %d 页\n",
                     files.size(),w.project.paths("窗口").size(),w.dependencies.problems().size(),
-                    local,methods(w.currentFile()),cached);
+                    local,methods(w.currentFile()),cached,expanded,dragged);
     }
     static void originalFolds() {
         auto p=Project::create("收缩测试",false);
