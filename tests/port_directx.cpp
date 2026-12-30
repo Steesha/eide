@@ -3,7 +3,7 @@
 namespace e::test {
 void directxTests() {
     const auto api=nativeLibrary("EdirectX");
-    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==179 && api.nativeTypes.size()==7 &&
+    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==182 && api.nativeTypes.size()==7 &&
             api.nativeRecords.size()==2 && api.enums.size()==3,"EdirectX 原生对象与成员");
     const Str file="installed/e/lib/EdirectX.fne";
     if(QFileInfo::exists(file)) {
@@ -42,6 +42,7 @@ void directxTests() {
 .局部变量 其他, 精灵
 .局部变量 邻居, 精灵
 .局部变量 输入, 输入设备
+.局部变量 另一输入, 输入设备
 .局部变量 键名, 文本型
 .局部变量 横, 整数型
 .局部变量 纵, 整数型
@@ -87,6 +88,10 @@ void directxTests() {
 调试输出 (图元.绘画 (甲, 0, 0, 0))
 调试输出 (甲.取像素颜色 (3, 2))
 调试输出 (输入.初始化 (窗), 输入.选择输入设备 (真, 真, 假), 输入.置鼠标边界 (0, 0, 14, 9))
+调试输出 (输入.鼠标控制面板 (-1), 输入.控制器控制面板 (-1))
+调试输出 (另一输入.初始化 (窗), 另一输入.选择输入设备 (假, 假, 真), 输入.置控制器独占 (真))
+调试输出 (输入.选择输入设备 (真, 真, 真), 输入.置控制器独占 (真), 另一输入.置控制器独占 (真))
+调试输出 (输入.选择输入设备 (真, 真, 假), 另一输入.置控制器独占 (真), 另一输入.置控制器独占 (假))
 输入.置鼠标有界位置 (20, -2)
 输入.取鼠标有界位置 (横, 纵)
 调试输出 (横, 纵, 输入.取键名 (#键值常量.键A, 键名))
@@ -102,6 +107,6 @@ void directxTests() {
 )ecc";
     expectProject(p,"假 真\n16 16 32 假\n真 真\n255 255 -1\n真 真\n255 65280 4 2\n真 真\n42 1 3 1\n真 真\n1 2 3\n"
                     "真\n8 255\n真 真 真\n1 2 3\n真 真\n1 5 6 7\n真\n真 真\n1 2 真 真\n真\n2\n"
-                    "真 真 真\n14 0 真\nA 65 97 256\n真 真\n50 40\n真 8000 假\n-300 80 真\n");
+                    "真 真 真\n假 假\n真 真 假\n真 真 假\n真 真 真\n14 0 真\nA 65 97 256\n真 真\n50 40\n真 8000 假\n-300 80 真\n");
 }
 } // namespace e::test

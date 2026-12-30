@@ -40,6 +40,9 @@ void addSurfacesPlatform(Catalog &c) {
     c.command(321,"平台读取按键状态","e_surface_input_key",integer,{{"设备",input},{"键值",integer}});
     c.command(322,"平台输入按钮数量","e_surface_input_buttons",integer,{{"设备",input},{"摇杆",boolean}});
     c.command(323,"平台查询输入键名","e_surface_input_name",boolean,{{"键值",integer},{"名称",string,ref}});
+    c.command(1980,"平台输入设置面板","e_surface_input_panel",boolean,
+              {{"设备",input},{"父窗口",integer},{"摇杆",boolean}});
+    c.command(1981,"平台控制器独占","e_surface_input_exclusive",boolean,{{"设备",input},{"独占",boolean}});
     c.command(324,"平台建立显示缓存","e_surface_screen_setup",boolean,{{"屏幕",screen},{"组件",integer},{"宽",integer},
         {"高",integer},{"色深",integer},{"全屏",boolean}});
     c.command(325,"平台载入显示图像","e_surface_screen_file",boolean,{{"屏幕",screen},{"文件",string},{"仅调色板",boolean}});

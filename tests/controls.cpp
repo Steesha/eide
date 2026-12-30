@@ -15,6 +15,9 @@
 #include <stdexcept>
 
 using namespace e::rt;
+extern "C" Object *e_surface_new_input();
+extern "C" float e_surface_input_factor(Object *,i32);
+extern "C" i32 e_surface_input_panel(Object *,i32,i32);
 extern "C" i32 e_load_image(Object *,i32);
 extern "C" void e_free_image(i32);
 extern "C" Object *e_image_group_create(i32,i32);
@@ -320,6 +323,44 @@ void menuEvents() {
     check(output.restore(raw) && output.encode()==raw && !output.restore(raw.left(49)),
           "私有字段保留且截断的数据不会读取");
 }
+void inputPanels() {
+    qputenv("ECC_DISABLE_GAMEPAD","1");
+    std::unique_ptr<Object> first(e_surface_new_input()),second(e_surface_new_input());
+    auto open=[&](bool controller,bool accept,double expected,int zone,double next,int newZone,bool defaults=false) {
+        bool inspected=false;
+        QTimer::singleShot(0,qApp,[&] {
+            auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if(!dialog) return;
+            auto factor=dialog->findChild<QDoubleSpinBox*>("sensitivity");
+            auto dead=dialog->findChild<QSpinBox*>("deadZone");
+            auto status=dialog->findChild<QLabel*>("controllerStatus");
+            auto actions=dialog->findChild<QDialogButtonBox*>();
+            inspected=factor && actions && factor->value()==expected &&
+                      (controller?(dead && dead->value()==zone && status && !status->text().isEmpty()):(!dead && !status)) &&
+                      !e_surface_input_panel(first.get(),0,controller);
+            if(inspected) {
+                factor->setValue(next);
+                if(dead) dead->setValue(newZone);
+                if(defaults) {
+                    for(auto button:actions->buttons()) if(actions->buttonRole(button)==QDialogButtonBox::ResetRole) button->click();
+                    inspected=factor->value()==1 && (!dead || dead->value()==12);
+                }
+            }
+            if(accept) dialog->accept();else dialog->reject();
+        });
+        auto result=e_surface_input_panel(first.get(),0,controller);
+        check(inspected && bool(result)==accept,"鼠标与控制器面板的设置、重入和返回值");
+    };
+    open(true,true,1,12,2.5,26);
+    open(true,false,2.5,26,3.5,66);
+    open(false,true,1,0,1.75,0);
+    check(e_surface_input_factor(first.get(),1)==2.5 && e_surface_input_factor(first.get(),0)==1.75 &&
+          e_surface_input_factor(second.get(),1)==1,"取消不覆盖，设备之间和两个轴组之间独立");
+    open(true,true,2.5,26,5,50,true);
+    open(true,false,1,12,0.75,9);
+    check(e_surface_input_factor(first.get(),1)==1 && e_surface_input_factor(first.get(),0)==1.75,
+          "恢复默认值仅重置打开的面板");
+}
 void dropEvents() {
     std::unique_ptr<NativeObject> a(e_os_drop_new()),b(e_os_drop_new());
     a->handlers.insert("得到文本",received<1>);
@@ -372,6 +413,7 @@ void dropEvents() {
 int main(int argc,char **argv) {
     QApplication app(argc,argv);
     try {
+        inputPanels();
         dropEvents();
         menuEvents();
         editEvents();
