@@ -15,7 +15,7 @@ const QMap<Str,QStringList> columnNames{
     {"全局变量",{"全局变量名","类 型","公开","数 组","备 注"}},
     {"局部变量",{"局部变量名","类 型","静态","数 组","备 注"}},
     {"参数",{"参数名","类 型","参考","可空","数组","备 注"}},
-    {"DLL命令",{"DLL命令名","返回值类型","DLL库文件名","在DLL库中对应命令名","公开","备 注"}},
+    {"DLL命令",{"Dll命令名","返回值类型","公开","备 注","库文件名：","在库中对应命令名："}},
     {"外部命令",{"外部命令名","返回值类型","动态库文件名","入口名","平台","公开","备 注"}},
     {"数据类型",{"数据类型名","公开","备 注"}},
     {"成员",{"成员名","类 型","参考","数 组","备 注"}},
@@ -24,7 +24,7 @@ const QMap<Str,QStringList> columnNames{
     {"声音",{"声音名","资源文件","公开","备 注"}}
 };
 QColor header(const Str &tag) {
-    if(tag=="子程序" || tag=="参数") return QColor("#e6eee4");
+    if(tag=="子程序" || tag=="参数" || tag=="DLL命令") return QColor("#e6eee4");
     if(tag=="局部变量" || tag=="程序集变量") return QColor("#dbe5ef");
     return QColor("#eaeaea");
 }
@@ -118,8 +118,8 @@ QVector<QTextLayout::FormatRange> formatsFor(const Str &text,const CompletionInd
 // cursor, selection, undo history and input method for the entire program.
 struct Column {
     Str title,value;
-    int begin=0,end=0,naturalWidth=0,width=0;
-    bool check=false,missing=false,longText=false;
+    int field=0,begin=0,end=0,naturalWidth=0,width=0;
+    bool check=false,missing=false,longText=false,quoted=false;
 };
 struct Row {
     Str tag;
@@ -130,14 +130,52 @@ struct Row {
     // Branches share their opener's rail. A conditional with alternatives
     // has a second rail joining the arms, while a loop closes on its own row.
     int parent=-1,firstJoin=-1,join=-1,otherwise=-1,lastBody=-1;
+    // One DLL source block has three numbered data rows. Its last two
+    // visual cells span the entire signature, each below its own caption.
+    bool dll() const {return tag=="DLL命令" && columns.size()==6;}
+    int extraRows() const {return dll()?2:0;}
+    int firstRowSize() const {return dll()?4:columns.size();}
+    int subrow(int col) const {return dll()?qMax(0,col-3):0;}
+    bool rightEdge(int col) const {return col>=firstRowSize()-1;}
 };
 bool declarationRow(const Str &text,Line &l) {
     if(!text.trimmed().startsWith('.') && !text.trimmed().startsWith("．")) return false;
     try {l=splitLine(text,1,{});} catch(const Error &) {return false;}
     return columnNames.contains(l.directive);
 }
+bool hasParameters(const Str &tag) {
+    return tag=="子程序" || tag=="DLL命令" || tag=="外部命令";
+}
 bool sameTable(const Str &a,const Str &b) {
-    return a==b && a!="子程序" && a!="DLL命令" && a!="外部命令" && a!="数据类型" && a!="程序集" && a!="类";
+    return a==b && !hasParameters(a) && a!="数据类型" && a!="程序集" && a!="类";
+}
+// The shorter header's notes cell spans the remaining columns of the
+// longer one. A long library or entry name widens only the notes area.
+int fitDeclaration(Row &r) {
+    int width=0;
+    for(int i=0;i<r.firstRowSize();++i) width+=r.columns[i].width;
+    if(r.dll()) {
+        const int span=qMax(width,qMax(r.columns[4].naturalWidth,r.columns[5].naturalWidth));
+        r.columns[3].width+=span-width;
+        r.columns[4].width=r.columns[5].width=span;
+        return span;
+    }
+    return width;
+}
+void joinSignature(Row &declaration,Row &parameters) {
+    auto &a=declaration.columns;
+    auto &b=parameters.columns;
+    const int notes=declaration.firstRowSize()-1,other=parameters.firstRowSize()-1;
+    for(int i=0;i<qMin(notes,other);++i)
+        a[i].width=b[i].width=qMax(a[i].width,b[i].width);
+    // Refit a spanning library name after the shared columns have grown.
+    if(declaration.dll()) a[notes].width=a[notes].naturalWidth;
+    int delta=fitDeclaration(declaration)-fitDeclaration(parameters);
+    if(delta>0) b[other].width+=delta;
+    if(delta<0) {
+        a[notes].width-=delta;
+        if(declaration.dll()) fitDeclaration(declaration);
+    }
 }
 Row tableRow(const Line &l,const Str &text,const QFontMetrics &metrics,bool classMethod=false) {
     Row row;
@@ -165,9 +203,13 @@ Row tableRow(const Line &l,const Str &text,const QFontMetrics &metrics,bool clas
     append(end);
     for(int i=0;i<titles.size();++i) {
         int slot=i;
-        if(hasFlags(row.tag) && i>=2) slot=i==titles.size()-1?3:2;
+        if(row.tag=="DLL命令") {
+            static constexpr int fieldsInView[]={0,1,4,5,2,3};
+            slot=fieldsInView[i];
+        } else if(hasFlags(row.tag) && i>=2) slot=i==titles.size()-1?3:2;
         Column col;
-        col.title=titles[i];col.value=values.value(i);
+        col.field=slot;
+        col.title=titles[i];col.value=values.value(row.tag=="DLL命令"?slot:i);
         if(row.tag=="常量" && i==1) {
             // Also recognize projects imported before .长文本 was emitted.
             const auto &v=col.value;
@@ -182,6 +224,15 @@ Row tableRow(const Line &l,const Str &text,const QFontMetrics &metrics,bool clas
         col.missing=slot>=fields.size();
         auto span=fields.value(slot,{end,end});
         col.begin=span.first;col.end=span.second;
+        if((row.tag=="DLL命令" && i>=4) || col.title=="备 注") {
+            const auto &v=col.value;
+            if(v.size()>=2 && ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("“") && v.endsWith("”")))) {
+                // Leave delimiters in the source buffer, outside the cell.
+                ++col.begin;--col.end;
+                col.value=v.mid(1,v.size()-2);
+                col.quoted=true;
+            }
+        }
         int width=qMax(metrics.horizontalAdvance(col.title),metrics.horizontalAdvance(col.value))+12;
         if(i==titles.size()-1 && row.tag=="子程序") width=qMax(78,width);
         if(row.tag=="程序集" && i==1) width=qMax(54,width);
@@ -294,7 +345,7 @@ public:
             int above=r.headerGap<0?0:rowHeight+r.headerGap;
             QPointF pos(x,above+qFloor((rowHeight-line.height())/2));
             if(start!=pos) line.setPosition(pos);
-            bounds.setHeight(above+rowHeight);
+            bounds.setHeight(above+(1+2*r.extraRows())*rowHeight);
             return bounds;
         }
         auto flow=EditLanguage::flow(r.tag);
@@ -402,7 +453,7 @@ class Editor::Sheet final:public QPlainTextEdit {
     Str composing;
     int compositionCursor=0;
     QTimer delay;
-    int longest=0,topBeforeLayout=0;
+    int longest=0,topBeforeLayout=0,importScroll=0;
     bool indexDirty=true;
     mutable struct {Str value;int block=-1;bool statement=false,possible=false;} expandCache;
     const Row *row(int i) const {
@@ -439,17 +490,41 @@ class Editor::Sheet final:public QPlainTextEdit {
         r.setHeight(r.height()-qMin(layout->capacity,fieldCount(block))*layout->argumentHeight);
         return r;
     }
+    // QPlainTextEdit scrolls in whole blocks. A dock can leave less room
+    // than a single DLL declaration, so pan just the top block in that case.
+    int importOffset(QTextBlock b) const {
+        return importScroll && b.firstLineNumber()==verticalScrollBar()->value()?importScroll:0;
+    }
+    bool scrollImport(QTextBlock b,int delta) {
+        auto r=row(b.blockNumber());
+        if(!r || !r->dll() || b.firstLineNumber()!=verticalScrollBar()->value()) return false;
+        const int overflow=qMax(0,area(b).bottom()+1-viewport()->height());
+        const int offset=qBound(0,importScroll+delta,overflow);
+        if(offset==importScroll) return false;
+        importScroll=offset;
+        closePopup();viewport()->update();gutter->update();
+        QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
+        return true;
+    }
     QRect cell(QTextBlock block,const Row &r,int column) const {
         auto bounds=area(block);
         int x=bounds.left();
-        for(int i=0;i<column;++i) x+=r.columns[i].width;
-        return {x,bounds.bottom()-layout->rowHeight+1,r.columns[column].width,layout->rowHeight};
+        const int sub=r.subrow(column);
+        if(!sub) for(int i=0;i<column;++i) x+=r.columns[i].width;
+        int top=bounds.bottom()-(1+2*(r.extraRows()-sub))*layout->rowHeight+1;
+        if(r.dll()) top-=importOffset(block);
+        return {x,top,r.columns[column].width,layout->rowHeight};
     }
     int columnAt(const Row &r,QTextCursor c) const {
         if(columnBlock==c.blockNumber() && columnOverride>=0 && columnOverride<r.columns.size()) return columnOverride;
-        for(int i=0;i<r.columns.size();++i)
-            if(c.positionInBlock()<=r.columns[i].end) return i;
-        return r.columns.size()-1;
+        // A DLL signature's display order differs from the source order.
+        int nearest=-1;
+        for(int i=0;i<r.columns.size();++i) {
+            const auto &col=r.columns[i];
+            if(c.positionInBlock()<=col.end+int(col.quoted) && (nearest<0 || col.field<r.columns[nearest].field))
+                nearest=i;
+        }
+        return nearest<0?r.firstRowSize()-1:nearest;
     }
     void measurePage(int previousTop=0) {
         if(raw || measuringPage || !isVisible() || viewport()->height()<=0 ||
@@ -569,14 +644,22 @@ class Editor::Sheet final:public QPlainTextEdit {
         if(activeField<top) scrollArguments(activeBlock,activeField-top);
         else if(activeField>=pastArguments(activeBlock))
             scrollArguments(activeBlock,activeField-pastArguments(activeBlock)+1);
+        ensureProjectedCaret(activeBlock);
+    }
+    void ensureProjectedCaret(QTextBlock block) {
         auto scroll=verticalScrollBar();
-        for(int k=0;k<document()->blockCount() && firstVisibleBlock()!=activeBlock &&
-            fieldRect(activeBlock,activeField).bottom()>=viewport()->height();++k) {
+        for(int k=0;k<document()->blockCount() && scroll->value()<block.firstLineNumber() &&
+            caret().bottom()>=viewport()->height();++k) {
             auto y=scroll->value();
             scroll->setValue(y+1);
             if(scroll->value()==y) break;
         }
         auto r=caret();
+        if(auto declaration=row(block.blockNumber());declaration && declaration->dll()) {
+            int below=r.bottom()+1-viewport()->height();
+            int above=r.top()-qBound(0,viewport()->height()-r.height(),layout->rowHeight);
+            scrollImport(block,below>0?below:qMin(0,above));
+        }
         auto bar=horizontalScrollBar();
         if(r.left()<0) bar->setValue(bar->value()+r.left()-4);
         if(r.right()>=viewport()->width()) {
@@ -721,10 +804,12 @@ class Editor::Sheet final:public QPlainTextEdit {
             auto number=raw?i+1:r.number;
             if(number<=0) continue;
             auto h=raw || r.columns.isEmpty()?statementArea(b).height():layout->rowHeight;
-            auto y=r.columns.isEmpty() || raw?a.top():a.bottom()-h+1;
+            int extra=raw?0:r.extraRows();
+            auto y=r.columns.isEmpty() || raw?a.top():a.bottom()-(1+2*extra)*h+1;
+            if(extra) y-=importOffset(b);
             p.setPen(QColor("#000080"));
-            if(settings().lineNumbers)
-                p.drawText(QRect(0,y,margin-27,h),Qt::AlignRight|Qt::AlignVCenter,QString::number(number));
+            if(settings().lineNumbers) for(int j=0;j<=extra;++j)
+                p.drawText(QRect(0,y+2*h*j,margin-27,h),Qt::AlignRight|Qt::AlignVCenter,QString::number(number+j));
             for(const auto &mark:bookmarks) if(mark.block()==b) {
                 p.save();
                 p.setPen(QColor("#003080"));p.setBrush(QColor("#84c8ff"));
@@ -779,6 +864,7 @@ class Editor::Sheet final:public QPlainTextEdit {
                 p.drawPolygon(QPolygon({{0,-3},{8,-3},{8,-7},{16,0},{8,7},{8,3},{0,3}}));
                 p.restore();
             } else if(showTarget && i==c.blockNumber() && hasFocus() && !marks.contains(i+1)) {
+                if(extra) mark+=r.subrow(columnAt(r,c))*2*h;
                 int ix=target>=0 || !r.columns.isEmpty()?0:r.ending?6:r.finish>i?2:1;
                 auto icon=art().strip(230,ix);
                 if(icon.isNull()) p.drawText(QRect(1,mark-8,17,16),Qt::AlignCenter,"↓");
@@ -899,20 +985,21 @@ class Editor::Sheet final:public QPlainTextEdit {
     }
     void paintTable(QPainter &p,QTextBlock b,const Row &r) {
         auto bounds=area(b);
+        const auto captionColor=header(r.headerGap==0 && b.blockNumber()>0?rows[b.blockNumber()-1].tag:r.tag);
         auto c=textCursor();
         p.fillRect(QRect(0,bounds.top(),viewport()->width(),bounds.height()),Qt::white);
         auto palette=QApplication::palette();
         for(int i=0;i<r.columns.size();++i) {
             auto &col=r.columns[i];
             auto rect=cell(b,r,i);
-            if(rect.left()>viewport()->width()) break;
+            if(rect.left()>viewport()->width()) continue;
             if(r.headerGap>=0) {
                 auto caption=rect.translated(0,-layout->rowHeight);
                 p.setPen(QColor("#888888"));
-                p.fillRect(caption,header(r.tag));
-                if(r.headerGap>0) p.drawLine(caption.topLeft(),caption.topRight());
+                p.fillRect(caption,captionColor);
+                if(r.headerGap>0 && !r.subrow(i)) p.drawLine(caption.topLeft(),caption.topRight());
                 p.drawLine(caption.topLeft(),caption.bottomLeft());
-                if(i==r.columns.size()-1) p.drawLine(caption.topRight(),caption.bottomRight());
+                if(r.rightEdge(i)) p.drawLine(caption.topRight(),caption.bottomRight());
                 p.setPen(Qt::black);
                 p.drawText(caption.adjusted(5,0,-2,0),Qt::AlignLeft|Qt::AlignVCenter,col.title);
             }
@@ -924,12 +1011,13 @@ class Editor::Sheet final:public QPlainTextEdit {
             p.fillRect(rect,color);
             p.setPen(QColor("#888888"));
             p.drawLine(rect.topLeft(),rect.bottomLeft());
-            if(i==r.columns.size()-1) p.drawLine(rect.topRight(),rect.bottomRight());
+            if(r.rightEdge(i)) p.drawLine(rect.topRight(),rect.bottomRight());
             if(r.headerGap>=0) p.drawLine(rect.topLeft(),rect.topRight());
             p.drawLine(rect.bottomLeft(),rect.bottomRight());
             QColor ink=Qt::black;
             if(col.title=="备 注") ink=QColor("#008000");
-            else if(i==1) ink=QColor("#0000ff");
+            else if(r.subrow(i)) ink=QColor("#a00000");
+            else if(i==1 || (i==0 && r.dll())) ink=QColor("#0000ff");
             else if(i==0 && (r.tag=="子程序" || r.tag=="类" || r.tag=="程序集")) ink=QColor("#000080");
             if(col.check) {
                 if(!col.value.isEmpty()) {
@@ -1003,6 +1091,10 @@ class Editor::Sheet final:public QPlainTextEdit {
         QPlainTextEdit::resizeEvent(event);
         updateCapacity();
         measurePage(previousTop);
+        importScroll=0;
+        const auto b=textCursor().block();
+        if(auto r=row(b.blockNumber());r && r->dll() && b.firstLineNumber()==verticalScrollBar()->value())
+            ensureProjectedCaret(b);
         refreshGutter();
     }
     void updateCapacity() {
@@ -1020,6 +1112,9 @@ class Editor::Sheet final:public QPlainTextEdit {
             auto block=blockAt(point.y());
             auto dy=event->angleDelta().y();
             int step=qAbs(dy)<120?1:QApplication::wheelScrollLines();
+            if(scrollImport(block,dy>0?-2*layout->rowHeight:2*layout->rowHeight)) {
+                event->accept();return;
+            }
             if(fieldAtPoint(block,point.y())>=0 && scrollArguments(block,dy>0?-step:step)) {
                 event->accept();return;
             }
@@ -1038,17 +1133,21 @@ class Editor::Sheet final:public QPlainTextEdit {
         setTextCursor(cursor);
         columnBlock=index;columnOverride=column;
         ensureCursorVisible();
-        viewport()->update();
+        ensureProjectedCaret(b);
+        gutter->update();viewport()->update();
+        QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
     }
     int hit(QPoint pt,int &column,QTextBlock &block) const {
         auto c=cursorForPosition(pt);
-        block=c.block();
+        block=raw?c.block():blockAt(pt.y());
         auto r=row(block.blockNumber());
         column=-1;
         if(!r) return c.position();
+        const int band=r->dll()?qBound(0,(pt.y()+importOffset(block)-area(block).top()-r->headerGap)/(2*layout->rowHeight),2):0;
         for(int i=0;i<r->columns.size();++i) {
+            if(r->subrow(i)!=band) continue;
             auto rect=cell(block,*r,i);
-            if(pt.x()>rect.right() && i+1<r->columns.size()) continue;
+            if(pt.x()>rect.right() && !r->rightEdge(i)) continue;
             column=i;
             auto &col=r->columns[i];
             if(col.longText) return block.position()+col.begin;
@@ -1067,7 +1166,7 @@ class Editor::Sheet final:public QPlainTextEdit {
         if(isReadOnly()) return;
         auto cursor=textCursor();
         auto l=splitLine(cursor.block().text(),1,owner->file);
-        auto updated=toggleFlag(l,r.columns[i].title,i);
+        auto updated=toggleFlag(l,flagName(r.columns[i].title),r.columns[i].field);
         cursor.setPosition(cursor.block().position());
         cursor.movePosition(QTextCursor::EndOfBlock,QTextCursor::KeepAnchor);
         cursor.insertText(updated);
@@ -1279,11 +1378,7 @@ class Editor::Sheet final:public QPlainTextEdit {
             return caret().translated(viewport()->pos());
         return QPlainTextEdit::inputMethodQuery(query);
     }
-    static int fieldAt(const Row &r,int column) {
-        if(hasFlags(r.tag) && column>=2) return column==r.columns.size()-1?3:2;
-        return column;
-    }
-    void prepareColumn() {
+    void prepareColumn(const Str &input) {
         auto cursor=textCursor();
         if(auto item=field()) {
             if(!item->prefix.isEmpty()) {
@@ -1297,7 +1392,9 @@ class Editor::Sheet final:public QPlainTextEdit {
         auto col=columnAt(*r,cursor);
         auto cell=r->columns[col];
         if(cell.check) return;
-        int realColumn=fieldAt(*r,col);
+        int realColumn=cell.field;
+        bool quoteImport=r->subrow(col) && !cell.quoted && cell.value.isEmpty() &&
+                         !input.startsWith('"') && !input.startsWith("“") && !input.contains('\n');
         auto line=splitLine(cursor.block().text(),1,{});
         if(cell.missing) {
             int add=realColumn-line.fields.size()+1;
@@ -1308,6 +1405,10 @@ class Editor::Sheet final:public QPlainTextEdit {
         if(realColumn==0 && cursor.positionInBlock()>0 &&
            cursor.block().text().left(cursor.positionInBlock()).endsWith(line.directive) && cell.value.isEmpty())
             cursor.insertText(" ");
+        if(quoteImport) {
+            cursor.insertText("“”");
+            cursor.movePosition(QTextCursor::PreviousCharacter);
+        }
         setTextCursor(cursor);
     }
     void inputMethodEvent(QInputMethodEvent *e) override {
@@ -1318,10 +1419,11 @@ class Editor::Sheet final:public QPlainTextEdit {
         preediting=!composing.isEmpty();
         auto transaction=textCursor();
         bool edit=!e->commitString().isEmpty() && (field() || row(transaction.blockNumber())) && !transaction.hasSelection();
-        if(edit) {transaction.beginEditBlock();prepareColumn();}
+        if(edit) {transaction.beginEditBlock();prepareColumn(e->commitString());}
         QPlainTextEdit::inputMethodEvent(e);
         if(edit) transaction.endEditBlock();
         if(field()) {viewport()->update();ensureFieldVisible();}
+        else ensureImportVisible();
         if(preediting) closePopup();
         else if(!e->commitString().isEmpty()) {pending=true;delay.start();}
     }
@@ -1330,12 +1432,13 @@ class Editor::Sheet final:public QPlainTextEdit {
         auto transaction=textCursor();
         bool inArgument=field()!=nullptr;
         bool inCell=(inArgument || row(transaction.blockNumber())) && !transaction.hasSelection();
-        if(inCell) {transaction.beginEditBlock();prepareColumn();}
+        if(inCell) {transaction.beginEditBlock();prepareColumn(data->text());}
         if(inArgument && data->hasText()) {
             auto value=data->text();
             insertPlainText(value.replace(QRegularExpression("[\\n\\r\\x{2028}\\x{2029}]+")," "));
         } else QPlainTextEdit::insertFromMimeData(data);
         if(inCell) transaction.endEditBlock();
+        ensureImportVisible();
         pending=data->hasText() && (inArgument || !data->text().contains('\n'));
     }
     QMimeData *createMimeDataFromSelection() const override {
@@ -1478,12 +1581,18 @@ class Editor::Sheet final:public QPlainTextEdit {
            (key==Qt::Key_Right && !shift && (s.longText || c.positionInBlock()>=s.end)) ||
            (key==Qt::Key_Left && !shift && c.positionInBlock()<=s.begin)) {
             auto next=(key==Qt::Key_Backtab || key==Qt::Key_Left || shift)?col-1:col+1;
+            bool dll=r->dll();
+            int count=r->columns.size();
             finishCell();
-            if(next>=0 && next<r->columns.size()) {
+            if(next>=0 && next<count) {
                 locate(c.blockNumber(),next,key==Qt::Key_Right?0:-1);
                 return true;
             }
             if(!c.movePosition(next<0?QTextCursor::PreviousBlock:QTextCursor::NextBlock)) return true;
+            if(auto dest=row(c.blockNumber());dest && (dll || dest->dll())) {
+                locate(c.blockNumber(),next<0?dest->columns.size()-1:0,next<0?-1:0);
+                return true;
+            }
             if(next<0) c.movePosition(QTextCursor::EndOfBlock);
             setTextCursor(c);return true;
         }
@@ -1492,27 +1601,46 @@ class Editor::Sheet final:public QPlainTextEdit {
             return true;
         }
         if(key==Qt::Key_Up || key==Qt::Key_Down) {
+            const bool down=key==Qt::Key_Down;
+            const int part=r->subrow(col);
+            bool dll=r->dll();
             if(!shift) finishCell();
-            auto move=key==Qt::Key_Up?QTextCursor::PreviousBlock:QTextCursor::NextBlock;
+            if(dll && (down?part<2:part>0)) {
+                const int band=part+(down?1:-1);
+                locate(c.blockNumber(),band?band+3:0,-1,shift);
+                return true;
+            }
+            auto move=down?QTextCursor::NextBlock:QTextCursor::PreviousBlock;
             if(!c.movePosition(move,shift?QTextCursor::KeepAnchor:QTextCursor::MoveAnchor)) return true;
-            if(row(c.blockNumber())) locate(c.blockNumber(),col,-1,shift);
+            if(auto dest=row(c.blockNumber())) {
+                if(part) col=0;
+                if(dest->dll()) col=down?qMin(col,dest->firstRowSize()-1):dest->columns.size()-1;
+                locate(c.blockNumber(),col,-1,shift);
+            }
             else setTextCursor(c);
             return true;
         }
         if(key==Qt::Key_Return || key==Qt::Key_Enter) {
             Str next=r->tag;
-            if(next=="子程序" || next=="DLL命令" || next=="外部命令") next="参数";
+            const bool appendParameter=r->dll() && r->subrow(col)!=2;
+            if(hasParameters(next)) next="参数";
             else if(next=="程序集") next="程序集变量";
             else if(next=="类") next="类变量";
             else if(next=="数据类型") next="成员";
             c.beginEditBlock();
             finishCell();
             if(!shift) {
+                if(appendParameter)
+                    while(c.blockNumber()+1<rows.size() && rows[c.blockNumber()+1].tag=="参数")
+                        c.setPosition(c.block().next().position());
                 c.movePosition(QTextCursor::EndOfBlock);
                 c.insertText("\n."+next+" ");
             }
             c.endEditBlock();
-            if(!shift) locate(c.blockNumber(),0);
+            if(!shift) {
+                if(!c.block().isVisible()) reveal(c.blockNumber());
+                locate(c.blockNumber(),0);
+            }
             pending=false;
             return true;
         }
@@ -1934,10 +2062,11 @@ class Editor::Sheet final:public QPlainTextEdit {
             c.movePosition(QTextCursor::Right);setTextCursor(c);return;
         }
         bool edit=!ctrl && (field() || row(c.blockNumber())) && !c.hasSelection() && !input.isEmpty() && input.front().isPrint();
-        if(edit) {c.beginEditBlock();prepareColumn();}
+        if(edit) {c.beginEditBlock();prepareColumn(input);}
         QPlainTextEdit::keyPressEvent(e);
         if(edit) c.endEditBlock();
         if(field()) ensureFieldVisible();
+        else ensureImportVisible();
         if(!ctrl && (e->key()==Qt::Key_Backspace || e->key()==Qt::Key_Delete ||
                      (!input.isEmpty() && input.front().isPrint()))) {pending=true;delay.start();}
     }
@@ -1967,7 +2096,7 @@ class Editor::Sheet final:public QPlainTextEdit {
                 if(tag=="#endif") rows[groups.takeLast().start].finish=i;
             }
             bool startUnit=tag=="程序集" || tag=="类";
-            bool methodStart=tag=="子程序" || !lifecycleName(tag).isEmpty() || tag=="数据类型" || tag=="DLL命令" || tag=="外部命令";
+            bool methodStart=hasParameters(tag) || !lifecycleName(tag).isEmpty() || tag=="数据类型";
             if(startUnit || methodStart) {
                 // A disabled declaration can fold its own body, but cannot
                 // close a surrounding live class or method.
@@ -2176,39 +2305,45 @@ class Editor::Sheet final:public QPlainTextEdit {
             }
             if(r.hidden || r.marker) {r.number=0;++i;continue;}
             r.number=++number;
+            number+=r.extraRows();
             if(r.columns.isEmpty()) {
                 if(onlyTables && doc->findBlockByNumber(i).length()>1) onlyTables=false;
                 ++i;continue;
             }
-            bool attached=r.tag=="参数" && i>0 && rows[i-1].tag=="子程序" && !rows[i-1].columns.isEmpty();
-            r.headerGap=attached?0:r.tag=="子程序"?8:r.tag=="局部变量"?4:6;
+            bool attached=r.tag=="参数" && i>0 && hasParameters(rows[i-1].tag) && !rows[i-1].columns.isEmpty();
+            r.headerGap=attached?0:(r.tag=="子程序" || r.dll())?8:r.tag=="局部变量"?4:6;
+            int j=i+1;
+            while(j<rows.size() && !rows[j].columns.isEmpty() && sameTable(r.tag,rows[j].tag)) ++j;
+            if(r.tag=="参数") {
+                const bool dll=attached && rows[i-1].dll();
+                // Original DLL imports use 传址 and 数组. Keep the ECC
+                // optional column visible when a declaration actually uses it.
+                bool optional=!dll;
+                for(int k=i;k<j && !optional;++k)
+                    optional=rows[k].columns.size()==6 && !rows[k].columns[3].value.isEmpty();
+                for(int k=i;k<j;++k) {
+                    auto &cols=rows[k].columns;
+                    if(optional!=(cols.size()==6)) {
+                        if(optional) {
+                            const auto text=doc->findBlockByNumber(k).text();
+                            cols=tableRow(splitLine(text,k+1,owner->file),text,fontMetrics()).columns;
+                        } else cols.removeAt(3);
+                        if(columnBlock==k) columnBlock=columnOverride=-1;
+                    }
+                    cols[2].title=dll?"传址":"参考";
+                }
+            }
             // Start from unshared measurements so shortening any cell can
             // shrink the entire signature again, even on an incremental edit.
             for(auto &col:r.columns) col.width=col.naturalWidth;
-            int j=i+1;
-            while(j<rows.size() && !rows[j].columns.isEmpty() && sameTable(r.tag,rows[j].tag)) {
-                auto &next=rows[j++];
+            for(int n=i+1;n<j;++n) {
+                auto &next=rows[n];
                 next.number=++number;
                 next.headerGap=-1;
                 for(int k=0;k<r.columns.size();++k) r.columns[k].width=qMax(r.columns[k].width,next.columns[k].naturalWidth);
             }
-            if(attached) {
-                auto &method=rows[i-1].columns;
-                auto &params=r.columns;
-                for(int k=0;k<4;++k) method[k].width=params[k].width=qMax(method[k].width,params[k].width);
-                // Keep the outside edges shared even for class methods.
-                if(method.size()==classMethodTitles.size()) {
-                    method[4].width=params[4].width=qMax(method[4].width,params[4].width);
-                    params[5].width=qMax(params[5].width,method[5].width+method[6].width);
-                    method[6].width=params[5].width-method[5].width;
-                } else {
-                    params[5].width=qMax(params[5].width,method[4].width-params[4].width);
-                    method[4].width=params[4].width+params[5].width;
-                }
-            }
-            int width=8;
-            for(auto &col:r.columns) width+=col.width;
-            longest=qMax(longest,width);
+            if(attached) joinSignature(rows[i-1],r);
+            longest=qMax(longest,8+fitDeclaration(r));
             for(int l=i+1;l<j;++l)
                 for(int k=0;k<r.columns.size();++k) rows[l].columns[k].width=r.columns[k].width;
             i=j;
@@ -2238,13 +2373,17 @@ public:
         insertFromMimeData(&data);
     }
     void submit() {finishLine(false);}
+    void ensureImportVisible() {
+        auto b=textCursor().block();
+        if(auto r=row(b.blockNumber());r && r->dll()) ensureProjectedCaret(b);
+    }
     void historyStep(bool forward) {
         if(isReadOnly()) return;
         pending=false;closePopup();
         QScopedValueRollback<bool> guard(restoring,true);
         if(forward) redo();else undo();
         if(field()) ensureFieldVisible();
-        else resetField();
+        else {resetField();ensureImportVisible();}
     }
     QSet<int> breakpoints() const {
         QSet<int> result;
@@ -2277,7 +2416,19 @@ public:
         gutter->update();
     }
     int displayedLine(int n) const {
+        if(n==0) {
+            const auto c=textCursor();
+            const auto r=row(c.blockNumber());
+            if(r && r->dll()) return r->number+r->subrow(columnAt(*r,c));
+            n=c.blockNumber()+1;
+        }
         return !raw && n>0 && n<=rows.size() && rows[n-1].number>0?rows[n-1].number:n;
+    }
+    int displayedLineCount() const {
+        if(raw) return document()->blockCount();
+        for(auto it=rows.crbegin();it!=rows.crend();++it)
+            if(it->number>0) return it->number+it->extraRows();
+        return 1;
     }
     void setBreakpoints(const QSet<int> &lines) {
         auto conditions=breakpointConditions();
@@ -2418,7 +2569,10 @@ public:
             lastEdit.setPosition(qMin(pos+added,document()->characterCount()-1));
             rebuild(first.blockNumber(),last.blockNumber()-first.blockNumber()+1);
         });
-        connect(verticalScrollBar(),&QScrollBar::valueChanged,this,[this]{closePopup();});
+        connect(verticalScrollBar(),&QScrollBar::valueChanged,this,[this]{
+            closePopup();
+            if(importScroll) {importScroll=0;viewport()->update();gutter->update();}
+        });
         connect(horizontalScrollBar(),&QScrollBar::valueChanged,this,[this]{closePopup();});
         rebuild();
         go(1);
@@ -2450,6 +2604,7 @@ public:
         if(!c.block().isVisible() && !c.hasSelection()) go(c.blockNumber()+1);
         else setTextCursor(c);
         ensureCursorVisible();
+        ensureImportVisible();
     }
     void restoreFolds(const QMap<int,int> &ranges) {
         if(raw || ranges.isEmpty()) return;
@@ -2516,7 +2671,7 @@ public:
             if(cell.check) return;
             if(cell.missing) {
                 auto l=splitLine(text,1,owner->file);
-                int count=fieldAt(*r,column)-l.fields.size()+1;
+                int count=cell.field-l.fields.size()+1;
                 virtualSeparators=Str(", ").repeated(qMax(0,count));
                 text.insert(cell.end,virtualSeparators);
                 cursor=cell.end+virtualSeparators.size();
@@ -2617,6 +2772,20 @@ public:
             return;
         }
         if(isReadOnly()) return;
+        if(action==DeleteLine) {
+            if(auto r=row(b.blockNumber());r && r->dll()) {
+                int col=columnAt(*r,c);
+                const auto &span=r->columns[col];
+                if(r->subrow(col) && (!c.hasSelection() || (c.selectionStart()>=b.position()+span.begin &&
+                                                           c.selectionEnd()<=b.position()+span.end))) {
+                    c.setPosition(b.position()+span.begin);
+                    c.setPosition(b.position()+span.end,QTextCursor::KeepAnchor);
+                    c.removeSelectedText();
+                    locate(b.blockNumber(),col);
+                    return;
+                }
+            }
+        }
         if(action==InsertLine && field()) {spliceField(-1);return;}
         if(action==DeleteLine && field()) {
             if(!field()->separator.isEmpty() && spliceField(0)) return;
@@ -2654,7 +2823,13 @@ public:
             showField(i,c.positionInBlock());
     }
     void goDisplayed(int line) {
-        if(!raw) for(int i=0;i<rows.size();++i) if(rows[i].number==line) {go(i+1);return;}
+        if(!raw) for(int i=0;i<rows.size();++i) {
+            const int part=line-rows[i].number;
+            if(rows[i].number<=0 || part<0 || part>rows[i].extraRows()) continue;
+            go(i+1);
+            if(part) locate(i,part+3,0);
+            return;
+        }
         go(line);
     }
     void definition() {
@@ -2806,6 +2981,7 @@ void Editor::setBookmarks(const QList<int> &lines) {sheet->setBookmarks(lines);}
 QSet<int> Editor::breakpoints() const {return sheet->breakpoints();}
 void Editor::setExecutionLine(int line) {sheet->setExecutionLine(line);}
 int Editor::displayedLine(int line) const {return sheet->displayedLine(line);}
+int Editor::displayedLineCount() const {return sheet->displayedLineCount();}
 void Editor::unfoldAll() {sheet->unfoldAll();}
 void Editor::definition() {sheet->definition();}
 void Editor::execute(Action action) {sheet->execute(action);}
@@ -2827,6 +3003,7 @@ void Editor::selectRange(int start,int length) {
     c.setPosition(qBound(start,start+length,doc->characterCount()-1),QTextCursor::KeepAnchor);
     sheet->setTextCursor(c);
     sheet->ensureCursorVisible();
+    sheet->ensureImportVisible();
 }
 bool Editor::search(const Str &text) {
     auto doc=sheet->document();
@@ -2836,6 +3013,7 @@ bool Editor::search(const Str &text) {
     sheet->go(cursor.blockNumber()+1);
     sheet->setTextCursor(cursor);
     sheet->ensureCursorVisible();
+    sheet->ensureImportVisible();
     return true;
 }
 } // namespace e::ide

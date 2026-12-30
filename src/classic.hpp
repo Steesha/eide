@@ -62,7 +62,8 @@ public:
     void setBreakpoints(const QSet<int> &lines);
     QSet<int> breakpoints() const;
     void setExecutionLine(int line);
-    int displayedLine(int line) const;
+    int displayedLine(int line=0) const;
+    int displayedLineCount() const;
     std::function<void()> breakpointsChanged;
     void refreshColors();
     void definition();

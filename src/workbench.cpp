@@ -341,8 +341,8 @@ void Workbench::createActions() {
         auto e=editor();
         if(!e) return;
         bool accepted=false;
-        int line=e->displayedLine(e->textEdit()->textCursor().blockNumber()+1);
-        auto n=QInputDialog::getInt(this,"跳转到指定行","行号",line,1,e->textEdit()->blockCount(),1,&accepted);
+        int line=e->displayedLine();
+        auto n=QInputDialog::getInt(this,"跳转到指定行","行号",line,1,e->displayedLineCount(),1,&accepted);
         if(accepted) {rememberPosition();e->goDisplayed(n);}
     });
     edit->addSeparator();
