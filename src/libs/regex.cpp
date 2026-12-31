@@ -1,5 +1,5 @@
 #include "../rt_array.hpp"
-#include <QtEndian>
+#include "wide.hpp"
 #include <algorithm>
 #include <limits>
 #include <memory>
@@ -11,20 +11,8 @@ namespace {
 // DEELX instead addresses UTF-16 code units, even on its non-W entry points.
 QString narrow(Object *value) {return QString::fromLatin1(ansiBytes(value));}
 Object *toAnsi(const QString &s) {return fromAnsi(s.toLatin1());}
-QString fromWide(Object *value) {
-    auto data=bytes(value);
-    int length=data.size()/2;
-    QString result(length,Qt::Uninitialized);
-    if(length) qFromLittleEndian<quint16>(data.constData(),length,result.data());
-    int zero=result.indexOf(QChar::Null);
-    if(zero>=0) result.truncate(zero);
-    return result;
-}
-Object *toWide(const QString &s) {
-    QByteArray data((s.size()+1)*2,0);
-    if(!s.isEmpty()) qToLittleEndian<quint16>(s.utf16(),s.size(),data.data());
-    return new Text(std::move(data));
-}
+QString fromWide(Object *value) {return decodeWide(bytes(value));}
+Object *toWide(const QString &s) {return new Text(encodeWide(s));}
 struct Groups {
     QVector<int> index;
     QMap<QString,int> names;

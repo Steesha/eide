@@ -25,5 +25,7 @@ void addGeometry(Catalog &c) {
     c.command(179,"平台为文本值","e_geometry_is_string",boolean,{{"值",any,tagged}});
     c.command(180,"平台按键名称","e_geometry_key",string,{{"键值",integer}});
     c.command(182,"平台格式化参数","e_geometry_format",string,{{"格式",string},{"参数",any,32}});
+    c.command(2810,"平台格式化宽参数","e_geometry_format_wide",binary,{{"格式",binary},{"参数",any,32}},
+              "按 UTF-16LE 格式和通用型数组生成带结束零的宽文本。格式错误返回空字节集。");
 }
 } // namespace e::catalog

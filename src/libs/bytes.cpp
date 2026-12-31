@@ -1,4 +1,5 @@
 #include "variant.hpp"
+#include "wide.hpp"
 #include <QtEndian>
 #include <cstring>
 
@@ -18,13 +19,7 @@ Object *e_unicode_bytes(Object *source,i32 wide,i32 terminated) {
         if(terminated) result.append('\0');
         return new Text(std::move(result));
     }
-    auto value=str(source);
-    auto length=qint64(value.size())+(terminated!=0);
-    if(length>256*1024*1024) error("转换后的宽文本过长");
-    QByteArray result(int(length*2),Qt::Uninitialized);
-    if(value.size()) qToLittleEndian<quint16>(value.utf16(),value.size(),result.data());
-    if(terminated) qToLittleEndian<quint16>(0,result.data()+value.size()*2);
-    return new Text(std::move(result));
+    return new Text(encodeWide(str(source),terminated!=0));
 }
 i32 e_unicode_length(Object *source,i32 wide) {
     return wide?str(source).size():bytes(source).size();
@@ -35,13 +30,7 @@ Object *e_unicode_text(Object *source,i32 wide) {
         int end=data.indexOf('\0');
         return text(QString::fromUtf8(data.constData(),end<0?data.size():end));
     }
-    // 只读取完整的码元，结束符也必须对齐到两个字节。
-    int size=data.size()/2;
-    QString value(size,Qt::Uninitialized);
-    if(size) qFromLittleEndian<quint16>(data.constData(),size,value.data());
-    int end=value.indexOf(QChar::Null);
-    if(end>=0) value.truncate(end);
-    return text(value);
+    return text(decodeWide(data));
 }
 // 这两条命令的偏移从零开始，允许未对齐的访问。
 i32 e_byte_integer(Object *source,i32 offset,i32 reverse) {

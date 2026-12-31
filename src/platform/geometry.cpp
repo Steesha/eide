@@ -1,5 +1,6 @@
 #include "../libs/extensions.hpp"
 #include "../libs/variant.hpp"
+#include "../libs/wide.hpp"
 #include "../rt_record.hpp"
 #include <QtEndian>
 #include <QtPrintSupport/QPageSetupDialog>
@@ -515,15 +516,27 @@ class Format {
     static constexpr int maxOutput=1024*1024,maxDigits=65536;
     const QString source;
     const Array *arguments;
+    const bool wideOutput;
     int cursor=0,next=0;
-    QString output;
+    QString output=QStringLiteral("");
 
     bool consume(char c) {
         if(cursor>=source.size() || source.at(cursor)!=QLatin1Char(c)) return false;
         ++cursor;
         return true;
     }
-    int decimal() {
+    const QVariant &argument() {
+        check(next<int(arguments->data.size()));
+        const auto *value=dynamic_cast<ComponentValue*>(arguments->data.at(size_t(next++)).object);
+        check(value!=nullptr);
+        return value->value;
+    }
+    int field() {
+        if(consume('*')) {
+            auto n=integer(argument());
+            check(n>=-maxDigits && n<=maxDigits);
+            return int(n);
+        }
         int value=0;
         while(cursor<source.size() && source.at(cursor)>='0' && source.at(cursor)<='9') {
             value=value*10+source.at(cursor++).unicode()-'0';
@@ -538,6 +551,29 @@ class Format {
         }
         return value.toLongLong();
     }
+    // A width counts encoded bytes, W counts UTF-16 units. A precision
+    // limit must not split a GB18030 sequence or a surrogate pair.
+    int fitText(QString &s,int precision) const {
+        check(s.size()<=maxOutput);
+        if(wideOutput) {
+            if(precision>=0 && precision<s.size()) {
+                if(precision && s.at(precision-1).isHighSurrogate() && s.at(precision).isLowSurrogate()) --precision;
+                s.truncate(precision);
+            }
+            return s.size();
+        }
+        const auto encoded=ansi(s);
+        if(precision<0 || precision>=encoded.size()) return encoded.size();
+        int n=0;
+        while(n<precision) {
+            int step=uchar(encoded.at(n))<128?1:2;
+            if(step==2 && n+1<encoded.size() && encoded.at(n+1)>='0' && encoded.at(n+1)<='9') step=4;
+            if(n+step>precision) break;
+            n+=step;
+        }
+        s=decode(encoded.left(n));
+        return n;
+    }
     void item() {
         bool left=false,plus=false,blank=false,zero=false,prefix=false;
         for(;;) {
@@ -548,45 +584,62 @@ class Format {
             else if(consume('#')) prefix=true;
             else break;
         }
-        int width=decimal(),precision=consume('.')?decimal():-1;
-        bool wide=consume('l') && consume('l');
-        check(cursor<source.size() && next<int(arguments->data.size()));
-        const auto *value=dynamic_cast<ComponentValue*>(arguments->data.at(size_t(next++)).object);
-        check(value!=nullptr);
-        const auto &v=value->value;
+        int width=field();
+        if(width<0) {left=true;width=-width;}
+        int precision=consume('.')?qMax(-1,field()):-1;
+        // Both Windows ABIs use 32-bit long. Only ll and I64 select
+        // 64-bit integers. For text, h/l override the A/W input encoding.
+        int bits=32,encoding=-1;
+        if(consume('l')) {
+            if(consume('l')) bits=64;
+            else encoding=1;
+        } else if(consume('h')) {
+            bits=consume('h')?8:16;
+            encoding=0;
+        } else if(consume('I')) {
+            if(consume('6')) {check(consume('4'));bits=64;}
+            else check(consume('3') && consume('2'));
+        } else if(consume('w')) encoding=1;
+        check(cursor<source.size());
+        const auto &v=argument();
         char spec=source.at(cursor++).toLatin1();
+        const bool wideInput=encoding==-1?(wideOutput!=(spec=='S' || spec=='C')):encoding==1;
         QString sign,body;
-        int bytes=0;
+        int units=0;
         switch(spec) {
-        case 's':{
-            body=valueString(v);
-            check(body.size()<=maxOutput);
-            auto encoded=ansi(body);
-            if(precision>=0 && precision<encoded.size()) {
-                // The width and precision of the Win32 SDK count ANSI bytes.
-                // Do not split a Chinese double-byte character.
-                int n=0;
-                while(n<precision) {
-                    int step=uchar(encoded.at(n))<128?1:2;
-                    if(step==2 && n+1<encoded.size() && uchar(encoded.at(n+1))>=48 && uchar(encoded.at(n+1))<=57) step=4;
-                    if(n+step>precision) break;
-                    n+=step;
+        case 's':case 'S':{
+            if(v.type()==QVariant::ByteArray) {
+                auto data=v.toByteArray();
+                check(data.size()<=4*maxOutput);
+                if(wideInput) body=decodeWide(data);
+                else {
+                    int end=data.indexOf('\0');
+                    if(end>=0) data.truncate(end);
+                    body=decode(data);
                 }
-                body=decode(encoded.left(n));
-                bytes=n;
-            } else bytes=encoded.size();
+            } else body=valueString(v);
+            units=fitText(body,precision);
             zero=false;
             break;
         }
-        case 'c':body=QString(QChar(ushort(integer(v)&255)));bytes=1;zero=false;break;
+        case 'c':case 'C':{
+            body=QString(QChar(ushort(integer(v)&(wideInput?65535:255))));
+            units=fitText(body,-1);
+            zero=false;
+            break;
+        }
         case 'd':case 'i':{
-            qint64 number=wide?integer(v):i32(integer(v));
+            qint64 number=integer(v);
+            if(bits==8) number=qint8(number);
+            else if(bits==16) number=qint16(number);
+            else if(bits==32) number=qint32(number);
             if(number<0) sign="-";else if(plus) sign="+";else if(blank) sign=" ";
             if(number || precision!=0) body=QString::number(number<0?quint64(0)-quint64(number):quint64(number));
             break;
         }
         case 'u':case 'o':case 'x':case 'X':{
-            auto number=wide?quint64(integer(v)):quint64(quint32(integer(v)));
+            auto number=quint64(integer(v));
+            if(bits<64) number&=(quint64(1)<<bits)-1;
             if(number || precision!=0) body=QString::number(number,spec=='u'?10:spec=='o'?8:16);
             if(spec=='X') body=body.toUpper();
             if(prefix && spec=='o' && !body.startsWith('0') && precision<=body.size()) sign="0";
@@ -599,16 +652,16 @@ class Format {
             if(std::signbit(d)) sign="-";else if(plus) sign="+";else if(blank) sign=" ";
             body=QString::number(std::abs(d),spec,precision<0?6:precision);
             if(!precision && prefix && !body.contains('.')) body+='.';
-            bytes=body.size();precision=-1;
+            precision=-1;
             break;
         }
         default:throw BadFile{};
         }
-        if(spec!='s' && spec!='c') {
+        if(spec!='s' && spec!='S' && spec!='c' && spec!='C') {
             if(precision>=0) {zero=false;body=body.rightJustified(precision,'0');}
-            bytes=body.size();
+            units=body.size();
         }
-        int padding=qMax(0,width-bytes-sign.size());
+        int padding=qMax(0,width-units-sign.size());
         check(output.size()+padding+body.size()+sign.size()<=maxOutput);
         if(!left && !zero) output+=QString(padding,' ');
         output+=sign;
@@ -617,7 +670,8 @@ class Format {
         if(left) output+=QString(padding,' ');
     }
 public:
-    Format(Object *pattern,const Array *args):source(str(pattern)),arguments(args) {}
+    Format(QString pattern,const Array *args,bool wide=false)
+        :source(std::move(pattern)),arguments(args),wideOutput(wide) {}
     QString run() {
         if(!arguments || !arguments->managed || arguments->make || arguments->dims.size()!=1 ||
            arguments->data.size()>512 || arguments->dims[0]!=int(arguments->data.size()) || source.size()>maxOutput) return {};
@@ -744,5 +798,11 @@ i32 e_geometry_shortcut(Object *path,Object **target,Object **arguments,Object *
 i32 e_geometry_print(i32 kind,Object *settings) {return printDialog(kind,settings);}
 i32 e_geometry_is_string(const void *slot,i32 type) {return readValue(slot,type).type()==QVariant::String;}
 Object *e_geometry_key(i32 key) {return text(hotkeyName(key));}
-Object *e_geometry_format(Object *pattern,Array *args) {return text(Format(pattern,args).run());}
+Object *e_geometry_format(Object *pattern,Array *args) {return text(Format(str(pattern),args).run());}
+Object *e_geometry_format_wide(Object *pattern,Array *args) {
+    const auto data=bytes(pattern);
+    if(data.size()%2 || data.size()>2*(1024*1024+1)) return octets({});
+    const auto result=Format(decodeWide(data),args,true).run();
+    return octets(result.isNull()?QByteArray{}:encodeWide(result));
+}
 } // extern "C"
