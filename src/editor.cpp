@@ -1466,6 +1466,12 @@ class Editor::Sheet final:public QPlainTextEdit {
     void showEvent(QShowEvent *e) override {
         QPlainTextEdit::showEvent(e);
         measurePage();
+        // The sheet positions its first cell before the tab has a usable
+        // viewport. Qt can keep that temporary offset when the tab opens.
+        if(!e->spontaneous()) alignLeft();
+    }
+    void alignLeft() {
+        if(!raw) horizontalScrollBar()->setValue(horizontalScrollBar()->minimum());
     }
     void hideEvent(QHideEvent *e) override {closePopup();QPlainTextEdit::hideEvent(e);}
     void positionPopup(QWidget *widget,int y) {
@@ -2663,6 +2669,8 @@ public:
         if(row(b.blockNumber())) locate(b.blockNumber(),0,0);
         else setTextCursor(QTextCursor(b));
         ensureCursorVisible();
+        // Navigation within the same tab does not produce a show event.
+        alignLeft();
     }
     void complete(bool force) {
         closePopup();

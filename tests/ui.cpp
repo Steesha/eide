@@ -1409,6 +1409,39 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         w.setProject(empty,{});
         check(w.editor()->currentUnit()=="执行","同时存在启动子程序和窗口事件时默认进入启动程序集");
     }
+    static void horizontalNavigation() {
+        auto p=Project::create("横向定位",false);
+        const auto main=p.paths("源码").first();
+        p.files[main]+="\n.程序集 第二页\n.子程序 测试\n' "+Bytes(420,'w')+"\n";
+        const Str names="源码/常量.ecc";
+        Str declarations=".版本 2\n";
+        for(int i=0;i<100;++i)
+            declarations+=Str(".常量 项目%1, “内容”, , ").arg(i)+Str(240,'W')+"\n";
+        p.add("源码",names,declarations.toUtf8());
+        Workbench w;
+        w.setProject(p,{});w.resize(930,640);w.show();flush();
+        w.activate(names);flush();
+        auto page=w.editor();
+        auto edit=page->textEdit();
+        auto x=edit->horizontalScrollBar(),y=edit->verticalScrollBar();
+        check(x->maximum()>100 && x->value()==0,
+              Str("首次打开宽常量表时应看到完整首列  x=%1/%2").arg(x->value()).arg(x->maximum()));
+        page->go(56);flush();
+        const auto top=y->value(),pos=edit->textCursor().position();
+        x->setValue(96);flush();
+        check(top>0 && x->value()==96,"查看宽表时可以独立横向滚动");
+        w.activate(main);flush();
+        w.docs->setCurrentWidget(page);flush();
+        check(x->value()==0 && y->value()==top && edit->textCursor().position()==pos,
+              Str("切回常量表应显示首列，保留行和光标  x=%1 y=%2/%3").arg(x->value()).arg(y->value()).arg(top));
+        w.activate(main);flush();
+        auto code=w.editor()->textEdit();
+        code->horizontalScrollBar()->setValue(90);flush();
+        check(code->horizontalScrollBar()->value()==90,"程序集有足够的横向滚动空间");
+        w.activate(main,6);flush();
+        check(code->horizontalScrollBar()->value()==0 && w.editor()->currentUnit()=="第二页" &&
+              !w.modified,"同一文件内切换程序集也从最左边显示");
+    }
     static void mouseNavigation(const Str &path) {
         Workbench w;
         w.symbols.settings=EditorSettings{};
@@ -3156,6 +3189,7 @@ public:
     static void scaledTables() {
         check(qApp->devicePixelRatio()>1,"声明表缩放回归需要高分屏");
         signatureTable();
+        horizontalNavigation();
     }
     static void cmakeProject(const Str &generator) {
         auto base=(generator.isEmpty() || generator.startsWith("Visual Studio"))?QCoreApplication::applicationDirPath():QDir::tempPath();
@@ -3538,6 +3572,9 @@ easy_add_executable(example PROJECT "使用/示例.eproj" MODULES duration)
             flush();
             check(w.editor() && w.currentFile()==file,"切换源码页失败");
             auto edit=w.editor()->textEdit();
+            auto horizontal=edit->horizontalScrollBar();
+            check(horizontal->value()==horizontal->minimum(),
+                  Str("切换到 %1 后首列被裁切，横向偏移 %2").arg(file).arg(horizontal->value()));
             auto bar=edit->verticalScrollBar();
             auto doc=edit->document();
             auto clickExpand=[&](const QTextBlock &b) {
@@ -3877,6 +3914,7 @@ easy_add_executable(example PROJECT "使用/示例.eproj" MODULES duration)
         signatureTable();
         flowDrawing(w.symbols,w.currentFile());
         scrollProjection(w.symbols,w.currentFile());
+        horizontalNavigation();
         classicInput(w.symbols,w.currentFile());
         QApplication::setActiveWindow(&w);editor->textEdit()->setFocus();flush();
         auto edit=editor->textEdit();
