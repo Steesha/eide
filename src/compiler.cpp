@@ -288,7 +288,10 @@ void Generator::declarations() {
                 auto fields=l.fields;
                 auto flags=fields.value(2);
                 Parameter param{key(fields[0]),Int,Void,flags.contains("参考"),flags.contains("可空")};
-                try {param.t=resolve(fields.value(1));}
+                param.voidCallback=fields.value(1)=="无参回调";
+                if(param.voidCallback && (param.ref || flags.contains("数组")))
+                    l.error("无参回调只能作为按值传递的参数");
+                try {param.t=param.voidCallback?Pointer:resolve(fields.value(1));}
                 catch(const Error &x) {l.error(x.message);}
                 if(param.t==Widget) param.widget=fields.value(1);
                 if(flags.contains("数组")) {param.elem=param.t;param.t=Array;}
@@ -408,10 +411,9 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
                 if(managed(p.t)) omitted.push_back(slot.addr);
             } else values.push_back(zero(p.t));
         } else if(p.t==Pointer && !p.indirect &&
-                  (target.libraryCommand || (isSupport(project) && target.fn->hasExternalLinkage()))) {
-            // A public method of an ordinary .ec / .eproj module can
-            // forward a stored pointer with its original source signature.
-            // Only support libraries prescribe a fixed callback prototype.
+                  (p.voidCallback || target.libraryCommand || (isSupport(project) && target.fn->hasExternalLinkage()))) {
+            // Ordinary 子程序指针 values keep their source signature. A
+            // fixed callback prototype is checked at the caller boundary.
             values.push_back(p.threadEntry?checkedThreadEntry(x,!args.value(i+1).empty()):
                                            checkedCallback(x,p.integerCallback));
         } else if(p.t==Widget && (!p.indirect ||

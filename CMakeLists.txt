@@ -101,7 +101,7 @@ add_library(ert STATIC
 # implementation. Extra translation units share the same catalog.
 set(ecc_platform_ports
     geometry desktop xmlrpc graphics surfaces drop capture playback office scene speech mail download
-    transport wizard webform internet torrent phone wnet ui midi mixer recording processor
+    transport wizard webform internet torrent phone wnet ui midi mixer recording processor request
 )
 foreach(port IN LISTS ecc_platform_ports)
     target_sources(eproject PRIVATE src/platform/${port}_catalog.cpp)
@@ -447,7 +447,7 @@ if(BUILD_TESTING)
   set(ecc_integration_ports
       accordion advancedtabs btdownload cncnv directx downlib drop eapi editcontrol ewizard film iconv
       iext iext2extras imagegroups internet isapi java mmedia mixer office ogrelib opengl phone pop3 range recording regex retired richedit
-      processor shellex sock speech support twain wnet xmlrpc xp
+      processor request shellex sock speech support twain wnet xmlrpc xp
   )
   foreach(port IN LISTS ecc_integration_ports ecc_native_ports)
     target_sources(e_port_tests PRIVATE tests/port_${port}.cpp)
@@ -516,6 +516,9 @@ if(BUILD_TESTING)
       "-DINPUT=${json_example}/模块/JSON.eproj" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/native_ir.cmake")
   add_test(NAME json_legacy_module COMMAND ecc check "${json_example}/模块/JSON.eproj" --target legacy)
   add_test(NAME json_legacy_app COMMAND ecc check "${json_example}/自检.eproj" --target legacy)
+  set(http_example "${CMAKE_CURRENT_SOURCE_DIR}/examples/HTTP")
+  add_test(NAME http_native COMMAND "${CMAKE_COMMAND}" "-DECC=$<TARGET_FILE:ecc>"
+      "-DINPUT=${http_example}/自检.eproj" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/native_ir.cmake")
   set(dom_example "${CMAKE_CURRENT_SOURCE_DIR}/examples/DOM")
   add_test(NAME dom_module COMMAND ecc run "${dom_example}/自检.eproj")
   set_tests_properties(dom_module PROPERTIES TIMEOUT 90 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
@@ -549,6 +552,9 @@ if(BUILD_TESTING)
     add_test(NAME jingyi_json_native COMMAND "${CMAKE_COMMAND}" "-DECC=$<TARGET_FILE:ecc>"
         "-DINPUT=${json_example}/自检.ecc" "-DMODULE=${ECC_JINGYI_MODULE}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/native_ir.cmake")
+    add_test(NAME jingyi_http_native COMMAND "${CMAKE_COMMAND}" "-DECC=$<TARGET_FILE:ecc>"
+        "-DINPUT=${http_example}/自检.ecc" "-DMODULE=${ECC_JINGYI_MODULE}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/native_ir.cmake")
     if(WIN32)
       foreach(cpu IN ITEMS win32 win64)
         add_test(NAME jingyi_${cpu} COMMAND ecc run "${jingyi_source}" --target ${cpu} --module "${ECC_JINGYI_MODULE}")
@@ -558,6 +564,9 @@ if(BUILD_TESTING)
             --target ${cpu} --module "${ECC_JINGYI_MODULE}")
         set_tests_properties(jingyi_json_${cpu} PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
             PASS_REGULAR_EXPRESSION "JSON 自检 [1-9][0-9]* 失败 0")
+        add_test(NAME jingyi_http_${cpu} COMMAND e_port_tests request WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+        set_tests_properties(jingyi_http_${cpu} PROPERTIES TIMEOUT 120 ENVIRONMENT
+            "QT_QPA_PLATFORM=offscreen;ECC_REQUEST_TEST_MODULE=${ECC_JINGYI_MODULE};ECC_REQUEST_TEST_TARGET=${cpu}")
       endforeach()
     endif()
   endif()

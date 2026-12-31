@@ -59,8 +59,8 @@ void expectRun(const Str &libraries,const Str &body,const Str &expected,const By
 void expectNative(const Project &p,const Str &expected) {
     expectTarget(p,expected,MacroTarget::host());
 }
-void expectTarget(const Project &p,const Str &expected,const MacroTarget &target) {
-    const auto actual=run(p,{},target);
+void expectTarget(const Project &p,const Str &expected,const MacroTarget &target,const Bytes &input) {
+    const auto actual=run(p,input,target);
     require(actual==expected,"源码支持库调用输出不符\n"+actual+"预期输出\n"+expected);
 }
 void expectProject(const Project &p,const Str &expected,const Bytes &input) {
@@ -191,6 +191,7 @@ int main(int argc,char **argv) {
             {"richedit",richEditTests},
             {"imagegroups",imageGroupsTests},
             {"processor",processorTests},
+            {"request",requestTests},
             {"ogrelib",ogrelibTests},
             {"office",officeTests},
             {"iext",iextTests},

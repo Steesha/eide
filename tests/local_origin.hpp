@@ -8,7 +8,7 @@
 
 namespace e::test {
 // Synthetic data served on an ephemeral IPv4 loopback port. No external host,
-// filesystem path, credentials or uploaded request body is used by this fixture.
+// filesystem path or credentials are used by this fixture.
 class LocalOrigin final:public QThread {
     QSemaphore ready;
     quint16 port=0;
@@ -24,6 +24,25 @@ class LocalOrigin final:public QThread {
         }
         Bytes status="200 OK",headers;
         if(path=="/bytes") data=Bytes::fromHex("410042ff");
+        if(path=="/sample.json") {
+            headers+="Content-Type: application/json; charset=UTF-8\r\n";
+            data=R"({"title":"中文","items":[0,"a\u0000b"]})";
+        }
+        if(path=="/sample.xml") data="<root><entry>42</entry></root>";
+        if(path=="/gbk") {
+            data=Bytes::fromHex("d6d0cec4");
+            headers+="Content-Type: text/plain; charset=\"GBK\"\r\n";
+        }
+        if(path=="/echo" || path=="/echo.json") {
+            const auto end=request.indexOf("\r\n\r\n");
+            const auto fields=request.left(end).toLower();
+            data=request.mid(end+4);
+            if(path=="/echo.json" && (!request.startsWith("POST ") ||
+               !fields.contains("content-type: application/json") || !fields.contains("x-test: sample"))) {
+                status="400 Bad Request";
+                data.clear();
+            }
+        }
         if(path=="/empty") {status="204 No Content";data.clear();}
         if(path=="/fail") {status="404 Not Found";data="error";}
         if(path=="/redirect") {status="302 Found";headers+="Location: /bytes\r\n";data.clear();}
@@ -39,6 +58,7 @@ class LocalOrigin final:public QThread {
         Bytes response="HTTP/1.1 "+status+"\r\n"+headers+"Connection: close\r\nContent-Length: "+
             Bytes::number(data.size())+"\r\n\r\n";
         if(path=="/short") data.truncate(8);
+        if(request.startsWith("HEAD ")) data.clear();
         socket->write(response+data);
         socket->disconnectFromHost();
     }
@@ -51,7 +71,13 @@ class LocalOrigin final:public QThread {
                 auto receive=[this,socket] {
                     if(socket->bytesAvailable()>16384) {socket->abort();return;}
                     auto header=socket->peek(16384);
-                    if(header.contains("\r\n\r\n")) respond(socket,socket->readAll());
+                    const auto end=header.indexOf("\r\n\r\n");
+                    if(end<0) return;
+                    int count=0;
+                    for(auto line:header.left(end).toLower().split('\n'))
+                        if(line.startsWith("content-length:")) count=line.mid(15).trimmed().toInt();
+                    if(count<0 || count>16384-end-4) {socket->abort();return;}
+                    if(header.size()>=end+4+count) respond(socket,socket->readAll());
                 };
                 connect(socket,&QTcpSocket::readyRead,socket,receive);
                 receive();

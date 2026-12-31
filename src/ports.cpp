@@ -250,10 +250,11 @@ Value *Generator::checkedCallback(const Expr &arg,bool withInteger) {
     }
     // A source implementation can forward its already-checked callback.
     // Pass the immutable incoming argument, not a reassignable local slot.
-    if(proc && isSupport(project) && arg.kind==Expr::Name && proc->fn->hasExternalLinkage()) {
-        unsigned index=0;
+    if(proc && arg.kind==Expr::Name) {
+        const bool support=isSupport(project) && proc->fn->hasExternalLinkage();
+        unsigned index=proc->owner?1:0;
         for(const auto &p:proc->params) {
-            if(p.t==Pointer && !p.indirect && p.name==key(arg.text)) {
+            if((p.voidCallback || support) && p.t==Pointer && !p.indirect && p.name==key(arg.text)) {
                 require(p.integerCallback==withInteger,"支持库回调参数声明与平台接口不一致 "+p.name);
                 return fn->getArg(index);
             }

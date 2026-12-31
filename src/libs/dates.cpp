@@ -100,6 +100,12 @@ double e_now() {
     auto t=QDateTime::currentDateTime();
     return serial(t.date(),QTime(t.time().hour(),t.time().minute(),t.time().second()));
 }
+double e_utc_now(i32 *milliseconds) {
+    const auto utc=QDateTime::currentDateTimeUtc();
+    const auto time=utc.time();
+    if(milliseconds) *milliseconds=time.msec();
+    return serial(utc.date(),QTime(time.hour(),time.minute(),time.second()));
+}
 i32 e_set_now(double value) {
     const auto dt=civil(value);
     if(!dt.isValid()) return false;

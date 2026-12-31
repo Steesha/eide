@@ -690,7 +690,7 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
     bool member=out.member=previous==K::Dot;
     bool constant=previous==K::Hash;
     bool pointer=previous==K::Ampersand;
-    bool typed=false,flags=false,baseField=false;
+    bool typed=false,flags=false,baseField=false,parameterType=false;
     Str declaringClass;
     QStringList permittedFlags;
     if(!before.isEmpty() && before.first().kind==K::Directive) {
@@ -711,6 +711,7 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
                 return out;
             }
             typed=commas==1 && typeFields.contains(tag);
+            parameterType=typed && tag=="参数";
             baseField=typed && tag=="类";
             if(baseField && before.value(1).kind==K::Identifier)
                 declaringClass=before[1].spelling.toCaseFolded();
@@ -961,6 +962,11 @@ Suggestions CompletionIndex::lookup(const Str &file,int line,const Str &text,int
             return out;
         }
         if(!exact && !definition) for(const auto &s:fileMacros) collect(s);
+    }
+    if(parameterType && !member && !definition) {
+        auto item=make("无参回调","数据类型");
+        item.help="使用 &子程序名 传入无参数、无返回值的普通子程序。";
+        collect(item);
     }
     if(flags && !definition) for(auto &name:permittedFlags) {
         auto item=make(name,"标志");

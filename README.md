@@ -352,6 +352,16 @@ build/ecc verify installed/e --disk
 只识别常用 HTML 实体和部分省略结束标签的写法。`取innerText` 忽略脚本、样式、模板和带 `hidden`
 的元素，不计算 CSS 布局。`取innerHTML` 和 `取outerHTML` 保留所选标记的原文。
 
+[HTTP 模块](examples/HTTP/模块/HTTP.eproj) 的 `类_XMLHTTP` 由易语言调用 ePlatform 网络接口。
+通过 `发送JSON` 和 `取响应JSON` 可以直接传递 `类_json` 文档，保留 UTF-8 原文。
+先检查 `取状态码` 以判断请求是否成功，错误响应中的 JSON 也可以解析。
+异步请求可调用 `等待完成`，或向 `置onreadystatechange` 传入 `&通知`，其中 `通知` 必须是无参数、无返回值的普通子程序。
+省略回调参数即可取消通知。[本地回环测试](examples/HTTP/自检.ecc) 由 `e_port_tests request` 启动。
+
+迁移旧代码时，`取响应数据`、`取responseStream`、`取responseXML` 的接收变量依次改用
+`字节集`、`类_HTTP响应流`、`XML树`。请求不共享系统登录信息或 Cookie，不支持用户名、密码和跨源重定向。
+需要当前 UTC 日期时间时可使用 `系统取UTC时间 ()`。
+
 在 IDE 中新建“易模块”，再从主工程的“插入 → 引用模块工程或 .ec”选择它。按 Shift+双击可查看模块实现。工程只记录相对路径，子工程中的私有声明各自独立。多条引用指向同一文件时，底层模块只初始化一次。引用环会给出诊断。直接检查模块会检查全部实现，编译调用方时仅生成所需的模块函数、初始化代码和相关类。
 
 旧工程引用 `计算.ec` 时，添加同名的 `计算.eproj` 会将这条引用迁移到源码，并保留已存的原版接口。不同名时可用 Alt+L 指定文件。想先试一次，可以用 `ecc check 旧程序.e --module 计算/计算.eproj --target win32`，原文件保持不变。子工程由上层脚本以字面路径声明或通过 `add_subdirectory` 引入时，IDE 会建议对应的 CMake 根目录。动态拼接的路径可在“构建设置和目标”中指定。

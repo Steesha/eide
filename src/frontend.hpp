@@ -42,6 +42,7 @@ struct Parameter {
     bool flexible=false; // Public SDK argument accepts one value or an array.
     bool flatten=false;  // Collect repeated values and arrays in argument order.
     bool integerCallback=false,selector=false,threadEntry=false,textOrBinary=false;
+    bool voidCallback=false; // Statically checked, parameter-only 无参回调.
     QVector<T> acceptedObjects{};
     Str widget{};
 };

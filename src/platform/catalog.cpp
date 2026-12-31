@@ -18,6 +18,7 @@ void addTransportPlatform(Catalog &c);
 void addWizardPlatform(Catalog &c);
 void addWebformPlatform(Catalog &c);
 void addInternetPlatform(Catalog &c);
+void addRequestPlatform(Catalog &c);
 void addTorrentPlatform(Catalog &c);
 void addJavaPlatform(Catalog &c);
 void addPhonePlatform(Catalog &c);
@@ -42,6 +43,8 @@ Library platformLibrary() {
               "读取运行平台的版本。1 为主版本，2 为次版本，3 为补丁或 Windows 内部版本。未知分量返回 -1。");
     c.command(2808,"系统取随机整数","e_os_rand",integer,{{"下限",integer},{"上限",integer}},
               "使用操作系统的随机源，包含两端。与置随机数种子控制的序列相互独立。");
+    c.command(2809,"系统取UTC时间","e_utc_now",date,{{"毫秒",integer,ref|optional}},
+              "读取当前 UTC 日期和时间，精确到秒。毫秒参数返回同一次读取的小数部分。");
     addProcessorPlatform(c);
     addDesktopPlatform(c);
     addGeometry(c);
@@ -89,6 +92,7 @@ Library platformLibrary() {
     addOaPlatform(c);
     // Append new native types so existing ePlatform type numbers stay stable.
     addImageConvertPlatform(c);
+    addRequestPlatform(c);
     c.command(2790,"平台压缩ZLIB","e_zlib_compress",binary,{{"原始数据",binary}});
     c.command(2791,"平台解压ZLIB","e_zlib_uncompress",binary,{{"压缩数据",binary},{"原始长度",integer}});
     c.command(2792,"平台取数据摘要","e_md5",string,{{"字节集数据",binary}});

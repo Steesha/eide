@@ -3103,6 +3103,32 @@ void testReferenceValues() {
     forwarding.index["类型"]="易模块";
     test(compile(forwarding,Output::IR,false,MacroTarget::parse("win32")).contains("x86_stdcallcc void"),
          "易模块公开方法可转交已保存的双参数回调");
+    auto notifier=console(R"ecc(.局部变量 监听, 通知类
+监听.设置 (1, &完成)
+监听.设置 (, )
+返回 (0)
+.子程序 完成
+.子程序 收到
+.参数 回调, 无参回调, 可空
+.类 通知类
+.子程序 设置, , 公开
+.参数 次数, 整数型, 可空
+.参数 回调, 无参回调, 可空
+收到 (回调))ecc");
+    for(auto target:{"win32","win64","linux-x86"})
+        compile(notifier,Output::Check,false,MacroTarget::parse(target));
+    auto invalid=notifier;
+    invalid.files[invalid.paths("源码").first()].replace(".子程序 完成",".子程序 完成, 整数型");
+    reject([&]{compile(invalid,Output::Check);},"无参无返回值");
+    invalid=notifier;
+    invalid.files[invalid.paths("源码").first()].replace(".子程序 完成",".子程序 完成\n.参数 值, 整数型");
+    reject([&]{compile(invalid,Output::Check);},"无参无返回值");
+    invalid=notifier;
+    invalid.files[invalid.paths("源码").first()].replace("无参回调, 可空","无参回调, 参考");
+    reject([&]{compile(invalid,Output::Check);},"只能作为按值传递");
+    invalid=notifier;
+    invalid.files[invalid.paths("源码").first()].replace("1, &完成","1, 0");
+    reject([&]{compile(invalid,Output::Check);},"编译时核对");
     auto obsolete=console("返回 (取子程序地址 (&接收, 1))\n.子程序 接收");
     reject([&]{compile(obsolete,Output::Check,false,MacroTarget::parse("win32"));},"原版核心库不支持取子程序地址");
 }
