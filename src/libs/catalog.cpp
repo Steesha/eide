@@ -75,6 +75,11 @@ void catalog::addImageGroupPlatform(Catalog &c) {
     c.command(2190,"平台建空图片组","e_image_group_create",binary,{{"单一图片宽度",integer},{"单一图片高度",integer}});
     c.command(2191,"平台取图片组图片","e_image_group_get",binary,{{"图片组数据",binary},{"欲获取图片位置",integer},{"透明填充色",integer}});
     c.command(2192,"平台RTF到纯文本","e_rich_plain",string,{{"RTF文本",string}});
+    constexpr Id handle=0x80000401; // 长整数型 also holds a Win64 HIMAGELIST.
+    c.command(2193,"平台保存系统图片组","e_image_group_save_native",binary,{{"图片组句柄",handle}},
+              "读取调用者持有的 Windows 图片组，生成易语言图片组字节集。保留原句柄的所有权。");
+    c.command(2194,"平台还原系统图片组","e_image_group_load_native",handle,{{"图片组数据",binary}},
+              "在 Windows 创建图片组，返回的句柄由调用者销毁。失败或不支持时返回零。");
 }
 
 void catalog::addCalendarPlatform(Catalog &c) {

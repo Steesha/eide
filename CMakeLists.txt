@@ -91,7 +91,8 @@ target_include_directories(eproject PUBLIC src)
 target_sources(eproject PRIVATE src/class_extensions.cpp src/support.cpp src/platform/catalog.cpp
     src/platform/regex_catalog.cpp src/libs/calc_catalog.cpp)
 add_library(ert STATIC
-    src/runtime.cpp src/foreign_runtime.cpp src/libs/items.cpp src/libs/images.cpp src/libs/window.cpp src/libs/filecontrols.cpp
+    src/runtime.cpp src/foreign_runtime.cpp src/libs/items.cpp src/libs/images.cpp src/libs/imageframe.cpp
+    src/libs/window.cpp src/libs/filecontrols.cpp
     src/libs/files.cpp src/libs/regex.cpp src/libs/bytes.cpp src/libs/data.cpp src/libs/calendar.cpp
     src/libs/dates.cpp src/libs/datecontrols.cpp src/libs/events.cpp src/libs/editbox.cpp
     src/libs/extra.cpp src/libs/lists.cpp
@@ -121,7 +122,7 @@ target_sources(ert PRIVATE src/libs/calc.cpp src/libs/matrix.cpp src/libs/fourie
                            src/libs/calculus.cpp src/libs/special_math.cpp src/libs/desktop.cpp)
 if(WIN32)
     target_sources(ert PRIVATE src/libs/automation_win.cpp)
-    target_link_libraries(ert PRIVATE shell32 ole32 oleaut32 uuid advapi32 sapi mpr winmm setupapi xinput9_1_0)
+    target_link_libraries(ert PRIVATE shell32 ole32 oleaut32 uuid advapi32 sapi mpr winmm setupapi xinput9_1_0 gdi32 comctl32)
 endif()
 # Keep the SDK metadata, runtime implementation and integration test for
 # each port together. The runtime alone links to toolkit-specific backends.
@@ -512,7 +513,7 @@ if(BUILD_TESTING)
   set_tests_properties(json_module PROPERTIES TIMEOUT 90 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
       PASS_REGULAR_EXPRESSION "JSON 自检 [1-9][0-9]* 失败 0")
   add_test(NAME json_native COMMAND "${CMAKE_COMMAND}" "-DECC=$<TARGET_FILE:ecc>"
-      "-DINPUT=${json_example}/模块/JSON.eproj" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/json_native.cmake")
+      "-DINPUT=${json_example}/模块/JSON.eproj" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/native_ir.cmake")
   add_test(NAME json_legacy_module COMMAND ecc check "${json_example}/模块/JSON.eproj" --target legacy)
   add_test(NAME json_legacy_app COMMAND ecc check "${json_example}/自检.eproj" --target legacy)
   set(startup_app "${CMAKE_CURRENT_SOURCE_DIR}/examples/精易初始化/自检.eproj")
@@ -532,20 +533,24 @@ if(BUILD_TESTING)
     if(NOT EXISTS "${ECC_JINGYI_MODULE}")
       message(FATAL_ERROR "Missing ECC_JINGYI_MODULE: ${ECC_JINGYI_MODULE}")
     endif()
-    set(jingyi_args "${CMAKE_CURRENT_SOURCE_DIR}/tests/jingyi_native.ecc"
-        --target win32 --module "${ECC_JINGYI_MODULE}")
-    add_test(NAME jingyi_check COMMAND ecc check ${jingyi_args})
+    set(jingyi_source "${CMAKE_CURRENT_SOURCE_DIR}/tests/jingyi_native.ecc")
+    add_test(NAME jingyi_check COMMAND ecc check "${jingyi_source}" --target win32 --module "${ECC_JINGYI_MODULE}")
+    add_test(NAME jingyi_native COMMAND "${CMAKE_COMMAND}" "-DECC=$<TARGET_FILE:ecc>"
+        "-DINPUT=${jingyi_source}" "-DMODULE=${ECC_JINGYI_MODULE}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/native_ir.cmake")
     add_test(NAME jingyi_json_native COMMAND "${CMAKE_COMMAND}" "-DECC=$<TARGET_FILE:ecc>"
         "-DINPUT=${json_example}/自检.ecc" "-DMODULE=${ECC_JINGYI_MODULE}"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/json_native.cmake")
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/native_ir.cmake")
     if(WIN32)
-      add_test(NAME jingyi_win32 COMMAND ecc run ${jingyi_args})
-      set_tests_properties(jingyi_win32 PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-          PASS_REGULAR_EXPRESSION "精易源码自检 [1-9][0-9]* 失败 0")
-      add_test(NAME jingyi_json_win32 COMMAND ecc run "${json_example}/自检.ecc"
-          --target win32 --module "${ECC_JINGYI_MODULE}")
-      set_tests_properties(jingyi_json_win32 PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-          PASS_REGULAR_EXPRESSION "JSON 自检 [1-9][0-9]* 失败 0")
+      foreach(cpu IN ITEMS win32 win64)
+        add_test(NAME jingyi_${cpu} COMMAND ecc run "${jingyi_source}" --target ${cpu} --module "${ECC_JINGYI_MODULE}")
+        set_tests_properties(jingyi_${cpu} PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+            PASS_REGULAR_EXPRESSION "精易源码自检 [1-9][0-9]* 失败 0")
+        add_test(NAME jingyi_json_${cpu} COMMAND ecc run "${json_example}/自检.ecc"
+            --target ${cpu} --module "${ECC_JINGYI_MODULE}")
+        set_tests_properties(jingyi_json_${cpu} PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+            PASS_REGULAR_EXPRESSION "JSON 自检 [1-9][0-9]* 失败 0")
+      endforeach()
     endif()
   endif()
   if(WIN32 AND MSVC AND TARGET Qt5::QOffscreenIntegrationPlugin)

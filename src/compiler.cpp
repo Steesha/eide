@@ -965,7 +965,7 @@ Bytes compile(const Project &project,Output kind,bool debug,const MacroTarget &t
 }
 static QStringList windowsLibraries() {
     return {"user32.lib","shell32.lib","ole32.lib","oleaut32.lib","uuid.lib","advapi32.lib","sapi.lib",
-            "mpr.lib","winmm.lib","setupapi.lib","xinput9_1_0.lib"};
+            "mpr.lib","winmm.lib","setupapi.lib","xinput9_1_0.lib","gdi32.lib","comctl32.lib"};
 }
 static Toolchain crossToolchain(const MacroTarget &target) {
     require(target.system=="Windows","尚未配置 "+target.name()+" 链接器和运行库，可用 object 生成目标文件");

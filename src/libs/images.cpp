@@ -2,6 +2,11 @@
 #include "drawing.hpp"
 #include "../rt.hpp"
 #include <QtEndian>
+#ifdef Q_OS_WIN
+#include <QScopeGuard>
+#include <qt_windows.h>
+#include <commctrl.h>
+#endif
 
 namespace e::rt {
 namespace {
@@ -214,6 +219,7 @@ struct Group {
     int width=0,height=0;
     QVector<QImage> items;
     int growth=4;
+    quint32 background=0xffffffffu;
     bool valid(int count) const {
         if(width<1 || height<1 || width>8192 || height>8192 || count<0 || count>maxItems) return false;
         auto rows=(count+4)/4;
@@ -225,6 +231,7 @@ struct Group {
         int count=u16(raw,start+4);
         width=u16(raw,start+10);
         height=u16(raw,start+12);
+        background=u32(raw,start+14);
         growth=qBound(4,int(u16(raw,start+8))+8,256);
         if(!valid(count)) return false;
         int pos=start+28;
@@ -283,7 +290,7 @@ struct Group {
         set16(out,14,capacity);
         set16(out,16,growth);
         set16(out,18,width);set16(out,20,height);
-        set32(out,22,0xffffffff);set16(out,26,0x21);
+        set32(out,22,background);set16(out,26,0x21);
         for(int i=28;i<36;++i) out[i]=char(255);
         auto dib=[&](int bits,int stride) {
             int offset=bits==1?62:54;
@@ -330,6 +337,100 @@ struct Group {
         return true;
     }
 };
+#ifdef Q_OS_WIN
+// Keep native handles at the edge. Only the shared Group codec reads or
+// writes IL/MITL data, including the older four-column bitmap layout.
+HBITMAP surface(int w,int h,void **bits) {
+    BITMAPINFO info{};
+    auto &header=info.bmiHeader;
+    header.biSize=sizeof(header);
+    header.biWidth=w;
+    header.biHeight=-h;
+    header.biPlanes=1;
+    header.biBitCount=32;
+    return CreateDIBSection(nullptr,&info,DIB_RGB_COLORS,bits,nullptr,0);
+}
+QByteArray saveNative(HIMAGELIST list) {
+    Group group;
+    if(!list || !ImageList_GetIconSize(list,&group.width,&group.height)) return {};
+    int count=ImageList_GetImageCount(list);
+    if(!group.valid(count)) return {};
+    group.background=ImageList_GetBkColor(list);
+    if(!count) return group.encode();
+    const int w=group.width,h=group.height;
+    HDC dc=CreateCompatibleDC(nullptr);
+    if(!dc) return {};
+    auto freeDC=qScopeGuard([&]{DeleteDC(dc);});
+    void *bits=nullptr;
+    HBITMAP bmp=surface(2*w,h,&bits);
+    if(!bmp) return {};
+    auto freeBitmap=qScopeGuard([&]{DeleteObject(bmp);});
+    HGDIOBJ old=SelectObject(dc,bmp);
+    if(!old || old==HGDI_ERROR) return {};
+    auto deselect=qScopeGuard([&]{SelectObject(dc,old);});
+    // Ask comctl32 to composite on black and white. This works with both
+    // masked and unmasked lists, without reading their private backing store.
+    auto pixels=static_cast<QRgb*>(bits);
+    for(int i=0;i<count;++i) {
+        for(int y=0;y<h;++y) {
+            auto row=pixels+2*y*w;
+            std::fill_n(row,w,0u);
+            std::fill_n(row+w,w,0xffffffu);
+        }
+        if(!ImageList_Draw(list,i,dc,0,0,ILD_TRANSPARENT) ||
+           !ImageList_Draw(list,i,dc,w,0,ILD_TRANSPARENT) || !GdiFlush()) return {};
+        QImage image(w,h,QImage::Format_ARGB32);
+        if(image.isNull()) return {};
+        for(int y=0;y<h;++y) {
+            auto row=pixels+2*y*w;
+            auto dest=reinterpret_cast<QRgb*>(image.scanLine(y));
+            for(int x=0;x<w;++x) {
+                int alpha=qBound(0,255+qGray(row[x])-qGray(row[x+w]),255);
+                dest[x]=qUnpremultiply((row[x]&0xffffffu) | (quint32(alpha)<<24));
+            }
+        }
+        group.items.append(std::move(image));
+    }
+    return group.encode();
+}
+HIMAGELIST loadNative(const QByteArray &raw) {
+    Group group;
+    if(!group.parse(raw)) return nullptr;
+    const int w=group.width,h=group.height;
+    HIMAGELIST list=ImageList_Create(w,h,ILC_COLOR32|ILC_MASK,group.items.size(),4);
+    if(!list) return nullptr;
+    auto cleanup=qScopeGuard([&]{ImageList_Destroy(list);});
+    ImageList_SetBkColor(list,group.background);
+    if(!group.items.isEmpty()) {
+        void *bits=nullptr;
+        HBITMAP bmp=surface(w,h,&bits);
+        if(!bmp) return nullptr;
+        auto freeBitmap=qScopeGuard([&]{DeleteObject(bmp);});
+        // CreateBitmap requires WORD-aligned, monochrome scan lines.
+        int stride=((w+15)/16)*2;
+        for(int i=0;i<group.items.size();++i) {
+            const auto &image=group.items.at(i);
+            if(image.size()!=QSize(w,h)) return nullptr;
+            QByteArray mask(stride*h,0);
+            for(int y=0;y<h;++y) {
+                auto row=reinterpret_cast<const QRgb*>(image.constScanLine(y));
+                auto pixels=static_cast<QRgb*>(bits)+y*w;
+                auto line=reinterpret_cast<uchar*>(mask.data()+y*stride);
+                for(int x=0;x<w;++x) {
+                    pixels[x]=qPremultiply(row[x]);
+                    if(!qAlpha(row[x])) line[x/8]|=uchar(0x80>>(x%8));
+                }
+            }
+            HBITMAP mono=CreateBitmap(w,h,1,1,mask.constData());
+            if(!mono) return nullptr;
+            auto freeMask=qScopeGuard([&]{DeleteObject(mono);});
+            if(ImageList_Add(list,bmp,mono)!=i || !GdiFlush()) return nullptr;
+        }
+    }
+    cleanup.dismiss();
+    return list;
+}
+#endif
 } // namespace
 QImage controlImage(const QByteArray &raw,int preferred) {
     auto image=raster(raw);
@@ -350,6 +451,22 @@ QVector<QPixmap> imageList(const QByteArray &raw) {
     return result;
 }
 extern "C" {
+Object *e_image_group_save_native(i64 handle) {
+#ifdef Q_OS_WIN
+    return new Text(saveNative(reinterpret_cast<HIMAGELIST>(quintptr(handle))));
+#else
+    Q_UNUSED(handle)
+    return new Text({});
+#endif
+}
+i64 e_image_group_load_native(Object *data) {
+#ifdef Q_OS_WIN
+    return i64(quintptr(loadNative(bytes(data))));
+#else
+    Q_UNUSED(data)
+    return 0;
+#endif
+}
 Object *e_image_group_create(i32 width,i32 height) {
     return new Text(Group{width,height,{}}.encode());
 }

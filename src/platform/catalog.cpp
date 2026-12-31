@@ -65,7 +65,6 @@ Library platformLibrary() {
     addMidiPlatform(c);
     addMixerPlatform(c);
     addZipPlatform(c);
-    addImageConvertPlatform(c);
     addRecordingPlatform(c);
     addRegexPlatform(c);
     addXmlPlatform(c);
@@ -84,9 +83,15 @@ Library platformLibrary() {
     addFigurePlatform(c);
     addVectorFramePlatform(c);
     addOaPlatform(c);
+    // Append new native types so existing ePlatform type numbers stay stable.
+    addImageConvertPlatform(c);
     c.command(2790,"平台压缩ZLIB","e_zlib_compress",binary,{{"原始数据",binary}});
     c.command(2791,"平台解压ZLIB","e_zlib_uncompress",binary,{{"压缩数据",binary},{"原始长度",integer}});
     c.command(2792,"平台取数据摘要","e_md5",string,{{"字节集数据",binary}});
+    c.command(2793,"平台压缩GZIP","e_gzip_compress",binary,{{"数据",binary}},
+              "将字节集写成标准 GZIP 数据。空输入也生成完整数据流。");
+    c.command(2794,"平台解压GZIP","e_gzip_uncompress",binary,{{"数据",binary}},
+              "逐段校验并合并 GZIP 数据，累计输出上限为 512 MiB。损坏或越界返回空字节集。");
     c.command(2800,"平台等待并处理事件","e_spec_delay",0,{{"等待时间",integer}});
     c.command(2801,"平台置文本替换符","e_spec_set",boolean,{{"半角",string},{"左引号",string},{"右引号",string},{"前缀",string}});
     c.command(2802,"平台取文本替换符","e_spec_get",0,

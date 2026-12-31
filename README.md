@@ -361,14 +361,21 @@ ecc build examples/精易初始化/模块/精易初始化.eproj 精易初始化.
 ecc run examples/精易初始化/自检.ecc --module 精易初始化.ec --target win32
 ```
 
-[精易源码自检](tests/jingyi_native.ecc) 需另行提供一份经过原生适配的精易 11.1.5 工程。它覆盖模块初始化、时间戳、字节集、文本与数组、JSON、配置项、日志、正则表达式、文件路径、树型框、信号量、位图、像素组、COM 图片对象、图片组和时钟回调。表单只在本地逐字节核对，不发送网络请求。第一条命令只编译自检依赖的实现。要检查自己模块中的所有方法，可用第二条命令生成 x86 对象文件。
+[精易源码自检](tests/jingyi_native.ecc) 引用另行提供的精易 11.1.5 原生适配工程。
+它检查初始化、日期和时间戳、字节集、文本与数组、JSON 表单、配置项、日志、正则表达式、目录、
+树型框、信号量、同步计数、位图、图片组、压缩和时钟回调。表单测试只比较本地数据。
+编译器会读取被引用的工程，生成自检调用到的实现。未用到的接口仍需单独核对。
 
 ```sh
 ecc run tests/jingyi_native.ecc --target win32 --module "精易模块/精易模块.eproj"
-ecc object "模块/模块.eproj" 模块.obj --target win32
+ecc run examples/JSON/自检.ecc --target win64 --module "精易模块/精易模块.eproj"
 ```
 
-配置仓库的 CMake 项目时，可用 `-DECC_JINGYI_MODULE=模块工程的绝对路径` 加入 `jingyi_check`，Windows 还会运行 `jingyi_win32`。源码模块可用 `easy_add_source_module(jingyi PROJECT "精易模块.eproj" OUTPUT_NAME "精易模块")` 指定静态库文件名。
+配置 CMake 时传入 `-DECC_JINGYI_MODULE=模块工程的绝对路径`，即可用
+`ctest --test-dir build -R jingyi_ --output-on-failure` 检查源码。
+`jingyi_native` 和 `jingyi_json_native` 同时检查两个目标的 LLVM IR，
+拦截内联汇编、COM 自动化和旧脚本依赖。Windows 还会分别运行 x86、x64 的源码和 JSON 自检。
+独立 JSON 工程的自检和原版格式检查无需配置精易模块。
 
 打开 `.ec` 后可另存为 UTF-8 工程，或选“程序 → 从易模块恢复源码 (.e)”。还原时会重建编辑器行索引和流程块，并从原版的 `_-@M<名称>` 和 `_-@S<名称>` 标记恢复程序集、类和子程序名。没有保留名称的符号用 `_符号_编号` 表示。原版编译时清除的行注释无法恢复。请保留整个工程目录，对象编号、窗口私有属性和不规则指令需要其中的还原信息。仅支持未加密的 CNWTEPRG 容器。
 
@@ -415,6 +422,13 @@ ecc object "模块/模块.eproj" 模块.obj --target win32
 办公组件的 [页面设置](support/eOALib/页面设置.ecc)、[工作表](support/eOALib/工作表.ecc)、[对象操作](support/eOALib/对象操作.ecc)、[表格](support/eOALib/表格.ecc) 和 [修订](support/eOALib/修订.ecc) 使用本机文档组件。页面大小和边距按 0.1 毫米计算，`页面.置大小 (, 2800)` 只改纸张高度。`办公组件.取错误信息` 和 `对象接口.插入表格` 是扩展命令，使用后无法导出到原版。
 
 [数据操作库一](support/dp1/数据处理.ecc) 保留原版的 8 字节压缩包头。解压时会核对长度和校验值，数据截断、尾部多出内容或声明长度超过 512 MiB 时返回空字节集。`取数据摘要` 使用原版的 MD5 文本格式，数据加解密和数字签名相关命令仅保留声明。
+
+`ePlatform` 提供 `平台压缩GZIP` 和 `平台解压GZIP`。解压时逐段检查头部、CRC 和长度，
+按顺序拼接各段，累计输出上限为 512 MiB。损坏的数据和有效的空内容都返回空字节集。
+
+`平台内存图像` 可以直接解码、裁剪、缩放和编码字节集，输出 BMP、PNG、JPEG、GIF 或 TIFF。
+图片组在内存中使用易语言的 MITL 格式。Windows 的 `平台保存系统图片组` 借用系统图片组句柄，
+`平台还原系统图片组` 则创建由调用者负责销毁的新句柄。导入、导出都不需要 OLE 内存流。
 
 特殊功能库的 [延迟和文本](support/spec/延迟和文本.ecc) 提供 `延迟`、`取文本_属性设置` 和 `取文本_属性读取`。设置时省略的替换符沿用原值，传入空文本可以清除该项。调试输出、验证和取文本由编译器保留实参类型，再交给运行库处理。在 IDE 中可以直接查看这些命令的实现。
 
