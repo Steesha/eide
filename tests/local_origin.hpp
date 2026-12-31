@@ -55,8 +55,14 @@ class LocalOrigin final:public QThread {
             headers+="Content-Range: bytes "+Bytes::number(path=="/invalid"?offset+1:offset)+"-8191/8192\r\n";
             data.remove(0,offset);
         }
-        Bytes response="HTTP/1.1 "+status+"\r\n"+headers+"Connection: close\r\nContent-Length: "+
-            Bytes::number(data.size())+"\r\n\r\n";
+        if(path=="/zero") data.clear();
+        Bytes response="HTTP/1.1 "+status+"\r\n"+headers+"Connection: close\r\n";
+        if(path!="/unknown-length") {
+            Bytes length=Bytes::number(data.size());
+            if(path=="/large" && request.startsWith("HEAD ")) length="4294967297";
+            response+="Content-Length: "+length+"\r\n";
+        }
+        response+="\r\n";
         if(path=="/short") data.truncate(8);
         if(request.startsWith("HEAD ")) data.clear();
         socket->write(response+data);
