@@ -201,7 +201,10 @@ struct Session {
         else if(depth>=stack.size()) stop("单步");
     }
 };
-Session *active=nullptr;
+// Only the thread that opened the debugger owns its QLocalSocket and
+// call stack. A callback on another thread must never push/pop its frames
+// or wait for a debug command on the main thread's socket.
+thread_local Session *active=nullptr;
 }
 extern "C" {
 Object *e_console_input(i32 echo);

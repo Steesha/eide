@@ -3067,6 +3067,68 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         check(input && w.log->toPlainText().contains("确认输入"),"调试中的标准输入与暂停");
         w.stopAction->trigger();finish();
         check(w.log->toPlainText().contains("已停止"),"中止等待调试的子进程");
+        // Keep all six worker calls live while inspecting the main stack,
+        // then let them enter and leave functions concurrently.
+        p.files[p.paths("源码").first()]=R"ecc(.版本 2
+.支持库 EThread
+.程序集 线程调试
+.程序集变量 锁, 整数型
+.程序集变量 就绪, 整数型
+.子程序 _启动子程序, 整数型
+.局部变量 门, 整数型
+.局部变量 句柄, 整数型, , "6"
+.局部变量 i, 整数型
+.局部变量 已到, 整数型
+门 ＝ 创建进入许可证 ()
+锁 ＝ 创建进入许可证 ()
+进入许可区 (门)
+.计次循环首 (6, i)
+    .如果真 (启动线程 (＆工作, 门, 句柄[i]) ＝ 假)
+        返回 (1)
+    .如果真结束
+.计次循环尾 ()
+.计次循环首 (2000, )
+    进入许可区 (锁)
+    已到 ＝ 就绪
+    退出许可区 (锁)
+    .如果真 (已到 ＝ 6)
+        跳出循环 ()
+    .如果真结束
+    延时 (1)
+.计次循环尾 ()
+暂停 ()
+退出许可区 (门)
+.计次循环首 (6, i)
+    .如果真 (等待线程 (句柄[i], 5000) ＝ 假)
+        返回 (2)
+    .如果真结束
+    关闭线程句柄 (句柄[i])
+.计次循环尾 ()
+删除进入许可证 (门)
+删除进入许可证 (锁)
+调试输出 (“线程已退出”, 已到)
+返回 (0)
+.子程序 工作
+.参数 门, 整数型
+.局部变量 i, 整数型
+进入许可区 (锁)
+就绪 ＝ 就绪 ＋ 1
+退出许可区 (锁)
+进入许可区 (门)
+退出许可区 (门)
+.计次循环首 (2000, i)
+    求和 (i, 1)
+.计次循环尾 ()
+.子程序 求和, 整数型
+.参数 甲, 整数型
+.参数 乙, 整数型
+返回 (甲 ＋ 乙)
+)ecc";
+        w.setProject(p,{});flush();
+        w.runAction->trigger();paused(28,1);
+        w.runAction->trigger();finish();
+        check(w.log->toPlainText().contains("线程已退出 6") && w.log->toPlainText().contains("退出码 0"),
+              "多线程回调不应改写主线程的调试栈\n"+w.log->toPlainText());
         p.files[p.paths("源码").first()]=R"ecc(.版本 2
 .程序集 测试
 .子程序 _启动子程序, 整数型
@@ -3372,7 +3434,7 @@ easy_add_executable(example PROJECT "使用/示例.eproj" MODULES duration)
         std::printf("F7 Windows-x86: %lld bytes, %s\n",static_cast<long long>(QFileInfo(file).size()),
                     stats.summary().toUtf8().constData());
     }
-    static void runProject(const Str &platform,const Str &path) {
+    static void runProject(const Str &platform,const Str &path,const Str &module={}) {
         Workbench w;
         w.show();flush();
         QSet<Str> stages;
@@ -3383,11 +3445,19 @@ easy_add_executable(example PROJECT "使用/示例.eproj" MODULES duration)
             if(auto label=dialog->findChild<QLabel*>()) stages.insert(label->text());
         });
         sample.start(50);
-        auto action=w.findChild<QAction*>("buildTarget-"+platform);
+        const auto target=MacroTarget::parse(platform);
+        const auto key=target.name()==MacroTarget::host().name()?Str("host"):platform;
+        auto action=w.findChild<QAction*>("buildTarget-"+key);
         check(action,"没有编译目标 "+platform);
-        check(w.open(path,false),"未打开工程");
+        if(module.isEmpty()) {
+            check(w.open(path,false),"未打开工程");
+        } else {
+            auto p=e::open(path);
+            Dependencies::addModule(p,module,true);
+            w.setProject(std::move(p),path);
+        }
         action->trigger();flush();
-        check(w.buildTarget.name()==MacroTarget::parse(platform).name(),"编译目标未切换");
+        check(w.buildTarget.name()==target.name(),"编译目标未切换");
         check(w.dependencies.problems().isEmpty(),w.dependencies.problems().join("\n"));
         QApplication::setActiveWindow(&w);flush();
         QTest::keyClick(&w,Qt::Key_F5);
@@ -4268,7 +4338,8 @@ int main(int argc,char **argv) {
     try {
         auto args=app.arguments();
         if(args.size()==2 && args[1]=="--scaled-tables") e::ide::UiTest::scaledTables();
-        else if(args.size()==4 && args[1]=="--f5") e::ide::UiTest::runProject(args[2],args[3]);
+        else if((args.size()==4 || (args.size()==6 && args[4]=="--module")) && args[1]=="--f5")
+            e::ide::UiTest::runProject(args[2],args[3],args.value(5));
         else if(args.size()==3 && args[1]=="--f7-module") e::ide::UiTest::buildModule(args[2]);
         else if(args.size()==3 && (args[1]=="--cmake-win32" || args[1]=="--cmake-win64"))
             e::ide::UiTest::cmakeWindows(args[2],args[1].mid(8));

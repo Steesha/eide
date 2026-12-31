@@ -564,6 +564,11 @@ if(BUILD_TESTING)
         add_test(NAME jingyi_${cpu} COMMAND ecc run "${jingyi_source}" --target ${cpu} --module "${ECC_JINGYI_MODULE}")
         set_tests_properties(jingyi_${cpu} PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
             PASS_REGULAR_EXPRESSION "精易源码自检 [1-9][0-9]* 失败 0")
+        add_test(NAME jingyi_f5_${cpu} COMMAND e_ui_tests --f5 ${cpu} "${jingyi_source}"
+            --module "${ECC_JINGYI_MODULE}")
+        set_tests_properties(jingyi_f5_${cpu} PROPERTIES TIMEOUT 180 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+            FAIL_REGULAR_EXPRESSION "界面测试失败"
+            PASS_REGULAR_EXPRESSION "精易源码自检 [1-9][0-9]* 失败 0[\r\n]+执行完毕，退出码 0")
         add_test(NAME jingyi_json_${cpu} COMMAND ecc run "${json_example}/自检.ecc"
             --target ${cpu} --module "${ECC_JINGYI_MODULE}")
         set_tests_properties(jingyi_json_${cpu} PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
