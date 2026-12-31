@@ -120,7 +120,13 @@ endif()
 # An application and several support libraries can all refer to the same
 # project, including via different relative paths or from subdirectories.
 function(_easy_project_key result project)
-  file(REAL_PATH "${project}" path BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+  if(CMAKE_HOST_WIN32)
+    # CMake 3.31.6 can abort inside file(REAL_PATH) for a Chinese path on
+    # Windows. Normalize relative components without converting the filename.
+    get_filename_component(path "${project}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+  else()
+    file(REAL_PATH "${project}" path BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+  endif()
   if(WIN32)
     string(TOLOWER "${path}" path)
   endif()
