@@ -152,7 +152,8 @@ class Workbench:public QMainWindow {
     static PreparedLibrary prepareLibrary(const Project &p,const MacroTarget &target,
                                           std::function<void()> indexing={},const Dependencies *resolved=nullptr);
     void setProject(Project p,Str file,PreparedLibrary *prepared=nullptr);
-    bool runnable() const {return projectOpen && !isSupport(project) && project.index["类型"]!="易模块";}
+    bool runnable() const {return projectOpen && !isSupport(project);}
+    bool buildsProgram() const {return runnable() && project.index["类型"]!="易模块";}
     void clearProject();
     void closeProject();
     void openFirstPage();

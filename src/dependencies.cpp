@@ -1557,7 +1557,8 @@ void merge(Project &dest,Project src,const Str &folder,const Str &prefix,List &i
         for(auto &m:u.methods) {
             if(isClass) continue;
             if(m.name()=="_启动子程序" && start.isEmpty()) start=m.name();
-            if(!m.head.fields.value(2).contains("公开") || m.name()=="_启动子程序") qualify(m.name());
+            if(!m.head.fields.value(2).contains("公开") || m.name()=="_启动子程序" || m.name()=="_临时子程序")
+                qualify(m.name());
         }
     }
     for(auto &l:source.declarations) {

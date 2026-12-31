@@ -1181,7 +1181,7 @@ void Workbench::setProject(Project p,Str file,PreparedLibrary *prepared) {
     findChild<QAction*>("insertWindow")->setEnabled(!isSupport(project));
     findChild<QAction*>("runArguments")->setEnabled(runnable());
     buildAction->setToolTip(isSupport(project)?"直接编译生成目标文件，使用 CMake 构建静态库。":
-                            runnable()?"编译所选平台的程序，静态链接易语言运行库，Qt 仍使用动态库。":
+                            buildsProgram()?"编译所选平台的程序，静态链接易语言运行库，Qt 仍使用动态库。":
                             "选择 Windows x86 时编译为 .ec，其他目标生成 LLVM 目标文件。");
     findChild<QToolBar*>("navigationTools")->setEnabled(true);
     debugActions(true);
@@ -1505,7 +1505,7 @@ void Workbench::step(bool compileAndRun,bool checkOnly) {
     Dependencies::rebase(copy,buildDir->path());
     copy.write(temp);
     launching=compileAndRun;stopping=false;
-    Str cmd=checkOnly?"check":runnable()?"build":"object";
+    Str cmd=checkOnly?"check":(compileAndRun || buildsProgram())?"build":"object";
     QStringList args{cmd,temp,"--target",buildTarget.name()};
     // Rebasing a relative reference from a shared project into a local
     // build directory can turn it into an absolute UNC path. The compiler
@@ -1518,8 +1518,8 @@ void Workbench::step(bool compileAndRun,bool checkOnly) {
     if(!checkOnly) {
         executable=buildDir->filePath("program"+nativeSuffix);
         if(!compileAndRun) {
-            const Str suffix=buildTarget.system=="Windows"?(runnable()?".exe":".obj"):(runnable()?"":".o");
-            executable=QFileDialog::getSaveFileName(this,(runnable()?Str("编译"):Str("编译为目标文件"))+"  "+buildTarget.name(),
+            const Str suffix=buildTarget.system=="Windows"?(buildsProgram()?".exe":".obj"):(buildsProgram()?"":".o");
+            executable=QFileDialog::getSaveFileName(this,(buildsProgram()?Str("编译"):Str("编译为目标文件"))+"  "+buildTarget.name(),
                             safeName(project.index["名称"].toString())+suffix);
             if(executable.isEmpty()) {buildDir.reset();return;}
             require(!QFileInfo::exists(executable),"文件已存在，请选择其他输出文件名");

@@ -2,7 +2,7 @@
 #include "preprocessor.hpp"
 #include <functional>
 namespace e {
-enum class Output { Check, CheckMethods, IR, Object };
+enum class Output { Check, CheckMethods, IR, Object, ProgramObject };
 using CompileNotice=std::function<void(const Str &)>;
 Bytes compile(const Project &project,Output kind,bool debug=false,const MacroTarget &target=MacroTarget::host(),
               const CompileNotice &notice={});

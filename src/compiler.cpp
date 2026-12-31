@@ -691,7 +691,6 @@ void Generator::supportLifetime() {
     }
 }
 void Generator::mainFunction() {
-    if(project.index["类型"]=="易模块") return;
     if(isSupport(project)) return supportLifetime();
     auto sig=FunctionType::get(type(Int),{type(Int),b.getPtrTy()},false);
     fn=Function::Create(sig,Function::ExternalLinkage,"main",module);
@@ -715,8 +714,11 @@ void Generator::mainFunction() {
         invoke(*init,{});
         cleanup();
     }
-    auto main=function("_启动子程序");
-    require(main || !forms.isEmpty(),"没有 _启动子程序 或启动窗口");
+    const bool runModule=project.index["类型"]=="易模块";
+    const auto entry=runModule?project.index["初始化子程序"].toString("_启动子程序"):Str("_启动子程序");
+    auto main=function(entry);
+    if(runModule) require(main,"易模块缺少 "+entry+"，请添加初始化子程序后再单独运行。");
+    else require(main || !forms.isEmpty(),"没有 _启动子程序 或启动窗口");
     V status=integer(0);
     if(main) {
         auto v=invoke(*main,{});
@@ -865,16 +867,20 @@ void Generator::linkedBodies(QStringList *errors) {
         table->setInitializer(ConstantArray::get(cast<ArrayType>(table->getValueType()),entries));
     }
 }
-void Generator::generate(bool keepGoing) {
+void Generator::generate(Output kind) {
+    // Debug instrumentation is independent of how a module is used. A
+    // debug build of a client must still see empty module test routines.
+    const bool isModule=project.index["类型"]=="易模块";
+    source.clearModuleTests(project,isModule && (kind==Output::Object || kind==Output::IR));
     declarations();
     QStringList errors;
-    auto collect=keepGoing?&errors:nullptr;
+    auto collect=kind==Output::CheckMethods?&errors:nullptr;
     if(project.linkedSources.isEmpty()) {
         for(auto &f:methods) checkBody(f,collect);
     } else linkedBodies(collect);
     if(!errors.isEmpty())
         fail(errors.join("\n")+"\n"+Str::number(errors.size())+" 个子程序检查失败，每个仅显示首处错误。");
-    mainFunction();
+    if(!isModule || kind==Output::ProgramObject) mainFunction();
     defineWin32Callbacks();
     if(!project.linkedSources.isEmpty()) {
         auto discard=[](Function *function) {
@@ -948,7 +954,7 @@ static Bytes compileProject(const Project &project,Output kind,bool debug,const 
     gen.module.setDataLayout(machine->createDataLayout());
     require(gen.module.getDataLayout().getPointerSizeInBits()==unsigned(platform.bits()),
             "LLVM 指针大小与目标不符 "+platform.name());
-    gen.generate(kind==Output::CheckMethods);
+    gen.generate(kind);
     raw_string_ostream log(diagnostic);
     if(verifyModule(gen.module,&log)) fail("LLVM 校验失败\n"+Str::fromStdString(diagnostic));
     if(kind==Output::Check || kind==Output::CheckMethods) return {};
@@ -1054,12 +1060,12 @@ Toolchain toolchain(bool debug,const MacroTarget &target) {
     return kit;
 }
 void build(const Project &project,const Str &output,bool debug,const MacroTarget &target,const CompileNotice &notice) {
-    require(project.index["类型"]!="易模块" && !isSupport(project),"易模块和支持库请生成对象文件，不能直接运行");
+    require(!isSupport(project),"支持库请生成对象文件，不能直接运行");
     QTemporaryDir d;
     require(d.isValid(),"无法创建临时链接目录");
     auto obj=d.filePath("program.obj");
     QStringList supports;
-    saveFile(obj,compileProject(project,Output::Object,debug,target,&supports,notice));
+    saveFile(obj,compileProject(project,Output::ProgramObject,debug,target,&supports,notice));
     auto kit=toolchain(debug,target);
     require(QFileInfo::exists(kit.runtime),"找不到运行库 "+kit.runtime);
     auto dest=QFileInfo(output).absoluteFilePath();

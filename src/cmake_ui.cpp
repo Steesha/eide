@@ -241,7 +241,8 @@ void Workbench::cmakeBuild() {
     // Plain custom targets may be built by name. They cannot supply the
     // current project's compiler options or relative debug source paths.
     if(cmake.task==CMakeTask::Run) {
-        if(kind!="program") return reject("只能运行当前工程的 easy_add_executable 目标。");
+        if(kind!="program" && kind!="module" && kind!="source_module")
+            return reject("只能运行当前工程的程序或易模块目标。");
         target+="_ecc_path";
     } else if(cmake.task==CMakeTask::Check) {
         if(kind!="program" && kind!="support" && kind!="source_module" && kind!="module")

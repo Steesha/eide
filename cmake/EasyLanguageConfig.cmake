@@ -219,10 +219,10 @@ function(_easy_add kind target)
       endif()
     endif()
   endforeach()
+  get_property(cpu_target TARGET EasyLanguage::Runtime PROPERTY EASY_TARGET)
   if(kind STREQUAL "module")
     list(APPEND scan_options --target legacy)
   else()
-    get_property(cpu_target TARGET EasyLanguage::Runtime PROPERTY EASY_TARGET)
     list(APPEND scan_options --target "${cpu_target}")
   endif()
   _easy_query(info inputs "${entry}" --scan ${scan_options} ${support_options})
@@ -302,9 +302,11 @@ function(_easy_add kind target)
   if(kind STREQUAL "module")
     add_custom_target("${target}" ALL DEPENDS "${output}" SOURCES ${sources})
     set_property(TARGET "${target}" PROPERTY EASY_MODULE_FILE "${output}")
+    set(test_options ${options} --target "${cpu_target}")
     list(APPEND options --target legacy)
   else()
     if(kind STREQUAL "source_module")
+      set(test_options ${options})
       # An explicit build checks all implementations and produces an archive.
       # A consumer via MODULES only needs sources, including private helpers
       # reachable from that consumer, never a second copy of this archive.
@@ -337,20 +339,42 @@ function(_easy_add kind target)
   foreach(support IN LISTS supports)
     add_dependencies("${target}_ecc_check" "${support}_ecc_check")
   endforeach()
-  if(kind STREQUAL "program")
+  set(run_target "${target}")
+  if(kind STREQUAL "module" OR kind STREQUAL "source_module")
+    # F5 runs the editable source, even if the usual target exports a
+    # stripped .ec. Keep the test executable out of normal builds.
+    set(run_target "${target}_ecc_test")
+    set(test_dir "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${run_target}.easy/$<CONFIG>")
+    set(test_obj "${test_dir}/${run_target}${CMAKE_CXX_OUTPUT_EXTENSION}")
+    add_custom_command(OUTPUT "${test_obj}"
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${test_dir}"
+      COMMAND "${EasyLanguage_COMPILER}" object "${entry}" "${test_obj}"
+        --module-test --replace-output "$<$<CONFIG:Debug>:--debug>" ${test_options}
+      DEPENDS ${deps}
+      WORKING_DIRECTORY "${workdir}"
+      COMMENT "ECC ${target} (module test)" VERBATIM COMMAND_EXPAND_LISTS)
+    add_executable("${run_target}" EXCLUDE_FROM_ALL "${test_obj}")
+    set_target_properties("${run_target}" PROPERTIES LINKER_LANGUAGE CXX)
+    target_link_libraries("${run_target}" PRIVATE ${supports} EasyLanguage::Runtime)
+    get_target_property(rpath EasyLanguage::Runtime EASY_RPATH)
+    if(rpath)
+      set_property(TARGET "${run_target}" APPEND PROPERTY BUILD_RPATH "${rpath}")
+    endif()
+  endif()
+  if(NOT kind STREQUAL "support")
     # Report the entry and the actual generator-specific path even after a
     # no-op build. The IDE verifies the requested target before launching.
     if(CMAKE_GENERATOR MATCHES "^Visual Studio")
       add_custom_target("${target}_ecc_path"
-        COMMAND "${CMAKE_COMMAND}" "-DEASY_RUN_FILE=$<TARGET_FILE:${target}>"
+        COMMAND "${CMAKE_COMMAND}" "-DEASY_RUN_FILE=$<TARGET_FILE:${run_target}>"
           "-DEASY_RUN_TARGET=${target}" "-DEASY_RUN_CONFIG=$<CONFIG>" "-DEASY_RUN_ENTRY=${entry}"
           -P "${CMAKE_CURRENT_FUNCTION_LIST_FILE}"
-        DEPENDS "${target}" VERBATIM)
+        DEPENDS "${run_target}" VERBATIM)
     else()
       add_custom_target("${target}_ecc_path"
         COMMAND "${CMAKE_COMMAND}" -E echo "ECC_TARGET=${target} $<CONFIG> ${entry}"
-        COMMAND "${CMAKE_COMMAND}" -E echo "ECC_RUN=$<TARGET_FILE:${target}>"
-        DEPENDS "${target}" VERBATIM)
+        COMMAND "${CMAKE_COMMAND}" -E echo "ECC_RUN=$<TARGET_FILE:${run_target}>"
+        DEPENDS "${run_target}" VERBATIM)
     endif()
   endif()
   set_property(TARGET "${target}" PROPERTY EASY_KIND "${kind}")

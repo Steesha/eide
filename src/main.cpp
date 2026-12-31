@@ -217,6 +217,7 @@ void usage() {
        <<Str("  ecc check   <工程或源码> --target legacy  按 Windows x86 生成并回读原版 .e 或 .ec\n")
        <<Str("  ecc ir      <工程或源码> [输出.ll] [--debug]\n")
        <<Str("  ecc object  <工程或源码> <程序.o> [--debug] [--module 模块.eproj|模块.ec] [--replace-output]\n")
+       <<Str("  易模块可用 run 或 build 独立试跑。object 加 --module-test 时保留入口和临时子程序。\n")
        <<Str("  ecc build   <工程或源码> <可执行文件> [--debug]\n")
        <<Str("  ecc run     <工程或源码> [-D名称[=值]] [-- 运行参数...]\n");
 }
@@ -226,7 +227,7 @@ struct Options {
     QStringList definitions,modules,arguments,supports;
     bool support=false;
     bool console=false,module=false,json=false,types=false,scan=false,disk=false;
-    bool debug=false,replaceOutput=false,targetSet=false,keepGoing=false;
+    bool debug=false,replaceOutput=false,targetSet=false,keepGoing=false,moduleTest=false;
 };
 Options parseOptions(const Str &cmd,const QStringList &args) {
     Options opt;
@@ -282,6 +283,7 @@ Options parseOptions(const Str &cmd,const QStringList &args) {
         else if(arg=="--keep-going" && cmd=="check") opt.keepGoing=true;
         else if(arg=="--disk" && cmd=="verify") opt.disk=true;
         else if(arg=="--debug" && emitFile) opt.debug=true;
+        else if(arg=="--module-test" && cmd=="object") opt.moduleTest=true;
         else if(arg=="--replace-output" && (cmd=="object" || cmd=="export" || cmd=="build")) opt.replaceOutput=true;
         else if(arg=="-o" && emitFile && opt.dest.isEmpty()) opt.dest=value("-o 需要输出路径");
         else if(acceptsDest && opt.dest.isEmpty() && !arg.isEmpty() && !arg.startsWith('-')) opt.dest=arg;
@@ -398,6 +400,7 @@ int run(const QStringList &args) {
     }
     Stats stats;
     auto p=e::open(path,&stats);
+    require(!opt.moduleTest || p.index.value("类型")=="易模块","--module-test 仅用于易模块");
     if(!opt.targetSet && !opt.target.originalFormat &&
        (cmd=="check" || cmd=="inputs" || cmd=="preprocess" || cmd=="ir" || cmd=="object" || cmd=="build" || cmd=="run")) {
         opt.target=MacroTarget::projectDefault(p);
@@ -517,7 +520,10 @@ int run(const QStringList &args) {
             auto ext=QFileInfo(dest).suffix().toLower();
             checkOutput(cmd=="object" && (ext=="o" || ext=="obj"));
             if(cmd=="build") build(p,dest,opt.debug,opt.target,notice);
-            else saveFile(dest,compile(p,cmd=="ir"?Output::IR:Output::Object,opt.debug,opt.target,notice));
+            else {
+                const auto kind=cmd=="ir"?Output::IR:opt.moduleTest?Output::ProgramObject:Output::Object;
+                saveFile(dest,compile(p,kind,opt.debug,opt.target,notice));
+            }
             buildMessage(out,"已生成 "+dest);
         }
     } else if(cmd=="run") {

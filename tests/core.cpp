@@ -275,9 +275,12 @@ void testProject() {
     test(p.files==q.files && p.index==q.index,"工程读写");
     auto module=Project::createModule("数学");
     auto exported=decodeLegacy(encodeLegacy(module,{}),{});
+    const auto methods=Source::parse(exported).units.first().methods;
     test(exported.index["类型"]=="易模块" && exported.paths("窗口").isEmpty() &&
-         Source::parse(exported).units.first().methods.first().head.fields.value(2)=="公开",
-         "新建易模块工程应有可直接导出的公开命令");
+         exported.index["初始化子程序"]=="_启动子程序" && methods.size()==3 &&
+         methods[0].name()=="_启动子程序" && methods[0].body.value(0).text=="_临时子程序 ()" &&
+         methods[1].name()=="_临时子程序" && methods[2].head.fields.value(2)=="公开",
+         "新建易模块提供初始化、可编辑的测试调用和公开命令");
     reject([&]{p.write(file);},"工程已存在");
     auto f=p.paths("源码").first();
     p.files[f]+="' 修改\n";
@@ -2790,7 +2793,65 @@ void testModuleInterfaces() {
          cached==contents(moduleInterface(edited.index.value("模块").toArray().first().toObject())),
          "编辑本地声明不改变模块接口");
 }
+void testModuleEntry() {
+    QTemporaryDir dir;
+    auto mod=Project::createModule("独立运行");
+    const auto file=mod.editableSources().first();
+    mod.files[file]=R"ecc(.版本 2
+.程序集 入口
+.子程序 _启动子程序, 整数型
+调试输出 (“开始”)
+_临时子程序 ()
+调试输出 (“结束”)
+返回 (0)
+.子程序 _临时子程序
+.局部变量 次数, 整数型, 静态
+次数 ＝ 次数 ＋ 1
+调试输出 (“ModuleTestOnly”, 次数)
+.子程序 公开命令, 整数型, 公开
+返回 (42)
+)ecc";
+    const auto original=mod.files;
+    const Str output="开始\nModuleTestOnly 1\n结束\n";
+    test(run(mod)==output && run(mod,{},0,{},true)==output,"直接运行和调试均在调用位置执行一次模块测试");
+    const auto ir=compile(mod,Output::IR,true);
+    test(!ir.contains("@main(") && !ir.contains("ModuleTestOnly"),"即使带调试信息，发布的原生模块也不带入口和测试内容");
+    auto source=decodeLegacy(encodeLegacy(mod,{},LegacyFormat::Program),{});
+    test(source.index["类型"]=="易模块" && run(source)==output,".e 模块源码保留测试语句和局部变量");
+    const auto ec=encodeLegacy(source,{},LegacyFormat::Module);
+    auto published=decodeLegacy(ec,{});
+    const auto methods=Source::parse(published).units.first().methods;
+    test(methods.size()==3 && methods[1].name()=="_临时子程序" && methods[1].locals.isEmpty() &&
+         methods[0].body.value(1).text=="_临时子程序 ()" && !ec.contains("ModuleTestOnly") &&
+         methods[1].body.size()==1 && methods[1].body.first().text.isEmpty() &&
+         encodeLegacy(published,{},LegacyFormat::Module)==ec && run(published)=="开始\n结束\n",
+         "编译 .ec 保留调用及空声明，清空临时子程序的内容和变量");
+    const auto path=dir.filePath("模块/独立运行.eproj"),binary=dir.filePath("发布.ec");
+    mod.write(path);saveFile(binary,ec);
+    for(const auto &ref:{path,binary}) {
+        auto app=console("_临时子程序 ()\n调试输出 (公开命令 ())\n返回 (0)\n.子程序 _临时子程序\n调试输出 (“主程序”)");
+        Dependencies::addModule(app,ref);
+        test(run(app,{},0,{},true)=="开始\n结束\n主程序\n42\n",
+             "调试调用方只运行模块初始化，保留主程序同名子程序 "+ref);
+        if(ref==path) {
+            auto embedded=decodeLegacy(encodeLegacy(app,{},LegacyFormat::Program),{});
+            test(run(embedded)=="开始\n结束\n主程序\n42\n","源码模块嵌入 .e 不带入测试代码");
+        }
+    }
+    auto parent=console("调试输出 (“父模块”)\n_临时子程序 ()\n返回 (0)\n.子程序 _临时子程序\n调试输出 (公开命令 ())");
+    parent.index["类型"]="易模块";
+    Dependencies::addModule(parent,path);
+    test(run(parent)=="开始\n结束\n父模块\n42\n","直接运行父模块时仅父模块保留测试逻辑");
+    test(mod.files==original && Project::read(path).files==original,"试跑、发布和引用不修改源文件");
+    mod.files[file].replace("\n_临时子程序 ()\n","\n");
+    test(run(mod)=="开始\n结束\n","没有显式调用时不自动追加测试");
+    mod.files[file].replace("_启动子程序","自定入口");
+    reject([&]{run(mod);},"易模块缺少 _启动子程序");
+    mod.index["初始化子程序"]="自定入口";
+    test(run(mod)=="开始\n结束\n","按工程记录的初始化子程序运行");
+}
 void testNewModuleExports() {
+    testModuleEntry();
     QTemporaryDir dir;
     {
         auto numbers=Project::createModule("计数器");

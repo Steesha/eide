@@ -216,7 +216,7 @@ struct Generator {
     bool checkBody(Proc &f,QStringList *errors);
     void mainFunction();
     void linkedBodies(QStringList *errors);
-    void generate(bool keepGoing);
+    void generate(Output kind);
     V convert(V x,T t);
     V toText(V x);
     V literal(const Bytes &data,T t=Text);

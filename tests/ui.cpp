@@ -3032,6 +3032,18 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         QTest::keyClick(w.editor()->textEdit(),Qt::Key_F8,Qt::ControlModifier|Qt::ShiftModifier);paused(7,1);
         w.runAction->trigger();finish();
         check(w.log->toPlainText().contains("合计为 28") && !w.modified,"运行到返回后继续执行");
+        w.open("examples/源码模块/时长/时长.eproj");flush();
+        check(w.runnable() && !w.buildsProgram() && w.runAction->isEnabled(),"易模块可以直接试跑");
+        auto test=w.editor()->textEdit()->document()->find("调试输出");
+        check(!test.isNull(),"模块测试语句");
+        const int testLine=test.blockNumber()+1;
+        w.editor()->go(testLine);w.editor()->toggleBreakpoint();
+        QApplication::setActiveWindow(&w);flush();
+        QTest::keyClick(w.editor()->textEdit(),Qt::Key_F5);paused(testLine,2);
+        check(w.calls->topLevelItem(0)->text(0)=="_临时子程序" && w.calls->topLevelItem(1)->text(0)=="_启动子程序",
+              "F5 从模块初始化进入临时子程序，支持断点和调用栈");
+        w.runAction->trigger();finish();
+        check(w.log->toPlainText().count("时长模块自测 3723")==1 && !w.modified,"继续运行模块测试一次且不修改源码");
         auto resources=Project::create("自动清理",false);
         const auto entry=resources.editableSources().first();
         resources.files[entry]=R"ecc(.版本 2
@@ -3329,7 +3341,16 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
               w.cmake.entries.isEmpty() && w.cmake.target.isEmpty() && !w.cmake.explicitTarget,
               "重开工程不执行 CMake 脚本，也不继承目标");
         auto mod=Project::createModule("校验");
-        mod.files[mod.paths("源码").first()]=".版本 2\n.程序集 工具\n.子程序 数据, 整数型, 公开\n返回 (MODULE_STATUS)\n";
+        mod.files[mod.paths("源码").first()]=R"ecc(.版本 2
+.程序集 工具
+.子程序 _启动子程序, 整数型
+_临时子程序 ()
+返回 (0)
+.子程序 _临时子程序
+调试输出 (“ModuleTest”, 数据 ())
+.子程序 数据, 整数型, 公开
+返回 (MODULE_STATUS)
+)ecc";
         auto module=folder.filePath("模块/校验.eproj");
         mod.write(module);
         auto script=mod.writeCMake(module);
@@ -3338,8 +3359,13 @@ target_compile_definitions(other PRIVATE CMAKE_STATUS=0)
         click("cmakeCheck");log=finish();
         check(log.contains("退出码 0") && !QFileInfo::exists(w.cmake.build+"/modules/Debug/校验.ec") &&
               log.contains("module_ecc_check") && !log.contains("正在运行"),"易模块检查应校验对应配置且不写入构建产物\n"+log);
+        click("cmakeRun");log=finish();
+        check(log.count("ModuleTest 5")==1 && log.contains("退出码 0") &&
+              !QFileInfo::exists(w.cmake.build+"/modules/Debug/校验.ec"),
+              "CMake 单独运行易模块按目标展开宏，不发布 .ec\n"+log);
         click("cmakeBuild");log=finish();
-        check(log.contains("退出码 0") && QFileInfo::exists(w.cmake.build+"/modules/Debug/校验.ec"),
+        check(log.contains("退出码 0") && QFileInfo::exists(w.cmake.build+"/modules/Debug/校验.ec") &&
+              !readFile(w.cmake.build+"/modules/Debug/校验.ec").contains("ModuleTest"),
               "构建易模块应生成对应配置的 .ec\n"+log);
 
         auto lib=Project::createSupport("算法");
@@ -3385,10 +3411,13 @@ easy_add_executable(example PROJECT "使用/示例.eproj" MODULES duration)
         click("cmakeBuild");log=finish();
         check(log.contains("退出码 0") && !QFileInfo::exists(w.cmake.build+"/modules"),
               "源码模块单独构建无需 .ec\n"+log);
+        click("cmakeRun");log=finish();
+        check(log.count("时长模块自测 3723")==1 && log.contains("退出码 0"),
+              "CMake 可以直接运行子目录的源码模块\n"+log);
         w.open(nested);w.cmake.generator=generator;
         check(QFileInfo(w.cmake.source)==QFileInfo(group),"应用子目录使用声明该目标的 CMakeLists.txt");
         click("cmakeRun");log=finish();
-        check(w.cmake.target=="example" && log.contains("3723 秒") && log.contains("退出码 0"),
+        check(w.cmake.target=="example" && log.contains("3723 秒") && !log.contains("时长模块自测") && log.contains("退出码 0"),
               "从主工程运行带子目录源码模块的程序\n"+log);
         w.close();
     }
@@ -3435,12 +3464,12 @@ easy_add_executable(example PROJECT "使用/示例.eproj" MODULES duration)
         const auto file=temp.filePath("生成.ec");
         Workbench w;
         w.show();flush();
-        check(w.open(path,false) && !w.runnable() && originalFormat(w.project)==LegacyFormat::Program,
+        check(w.open(path,false) && w.runnable() && !w.buildsProgram() && originalFormat(w.project)==LegacyFormat::Program,
               "未识别 .e 模块源码");
         if(auto target=w.findChild<QAction*>("buildTarget-win32")) check(target->isChecked(),"原版模块默认 Windows x86");
-        check(w.buildTarget.name()=="Windows-x86" && !w.runAction->isEnabled() &&
+        check(w.buildTarget.name()=="Windows-x86" && w.runAction->isEnabled()==w.buildTarget.runnableHere() &&
               w.buildAction->isEnabled() && !w.findChild<QAction*>("recoverModule")->isEnabled(),
-              "模块源码允许编译，不能直接运行");
+              "模块源码在可用的 Windows x86 目标上允许直接运行，保留 F7 编译");
         QApplication::setActiveWindow(&w);flush();
         w.checkAction->trigger();
         check(w.log->toPlainText().contains(".ec 生成和回读校验通过") &&

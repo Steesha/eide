@@ -76,6 +76,7 @@ struct Source {
     QVector<Unit> units;
     QVector<Line> declarations;
     static Source parse(const Project &p,const QMap<Str,QVector<int>> &originalLines={});
+    void clearModuleTests(const Project &p,bool publishRoot);
     void checkClassContracts(bool allowMissingBase=false) const;
 private:
     void lowerClassExtensions();

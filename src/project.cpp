@@ -258,13 +258,25 @@ Project Project::create(const Str &name, bool window) {
 Project Project::createModule(const Str &name) {
     auto p=create(name,false);
     p.index["类型"]="易模块";
-    p.files[p.paths("源码").first()]=".版本 2\n.程序集 程序集1\n.子程序 命令1, 整数型, 公开\n返回 (0)\n";
+    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+.程序集 程序集1
+
+.子程序 _启动子程序, 整数型, , 模块初始化
+_临时子程序 ()
+返回 (0)
+
+.子程序 _临时子程序, , , 在这里编写模块测试。发布和被引用时会清空本子程序。
+
+.子程序 命令1, 整数型, 公开
+返回 (0)
+)ecc";
     return p;
 }
 Project Project::createSupport(const Str &name) {
-    auto p=createModule(name);
+    auto p=create(name,false);
     p.index["类型"]="支持库";
     p.index["库版本"]="1.0";
+    p.files[p.paths("源码").first()]=".版本 2\n.程序集 程序集1\n.子程序 命令1, 整数型, 公开\n返回 (0)\n";
     return p;
 }
 Str Stats::summary() const {

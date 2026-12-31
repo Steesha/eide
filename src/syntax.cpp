@@ -332,4 +332,23 @@ Source Source::parse(const Project &p,const QMap<Str,QVector<int>> &originalLine
     out.checkClassContracts(!p.index["模块"].toArray().isEmpty());
     return out;
 }
+void Source::clearModuleTests(const Project &p,bool publishRoot) {
+    // The original compiler keeps the declaration and every call site.
+    // Only the module being run as the root can execute its test code.
+    if(!publishRoot && p.linkedSources.isEmpty()) return;
+    for(auto &unit:units) {
+        if(unit.head.directive=="类") continue;
+        const bool imported=p.linkedSources.contains(unit.head.file);
+        if(!imported && !publishRoot) continue;
+        for(auto &method:unit.methods) {
+            const auto name=method.name();
+            if((imported?p.linkedOriginalNames.value(name.toCaseFolded(),name):name)!="_临时子程序") continue;
+            method.locals.clear();
+            // The .ec writer in the original IDE leaves a single blank
+            // editor row. Preserve an already empty, zero-row record too.
+            if(!method.body.isEmpty())
+                method.body={splitLine({},method.head.number+1,method.head.file)};
+        }
+    }
+}
 } // namespace e

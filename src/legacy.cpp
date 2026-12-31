@@ -1453,6 +1453,9 @@ Bytes encodeLegacy(const Project &input,const Str &libDir,LegacyFormat format) {
     if(st.layout.contains("最后编号")) st.next=id(st.layout["最后编号"]);
     auto initializers=Dependencies::embedSourceModules(p);
     auto src=Source::parse(p,originalLines);
+    // Saving a module source (.e) or reproducing an existing .ec verbatim
+    // must not discard editable code. Explicit .ec publication strips tests.
+    src.clearModuleTests(p,module && (format==LegacyFormat::Module || !originalModule || sys.isEmpty()));
     addModuleInitializers(p,src,initializers);
     prepareLegacyTarget(p,src);
     ModuleImports imports;
