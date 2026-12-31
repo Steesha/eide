@@ -1125,7 +1125,7 @@ QStringList Dependencies::inputs(const Project &p,const Str &entry) const {
         if(!path.endsWith(".eproj",Qt::CaseInsensitive)) return;
         // Use the on-disk index. Legacy interface migration can remove
         // members from the in-memory project while they remain build inputs.
-        auto index=json(readFile(path));
+        auto index=readProjectIndex(readFile(path));
         for(auto kind:{"源码","窗口","支持库","资源"})
             for(auto member:index[kind].toArray())
                 result<<QDir(project.root).absoluteFilePath(member.toString());

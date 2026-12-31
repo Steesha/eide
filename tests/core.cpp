@@ -121,7 +121,8 @@ void testLexer() {
 }
 void testProjectFormat() {
     auto p=Project::create("列式工程",false);
-    test(projectText(p.index)==dump(p.index),"纯源码工程保留原有格式");
+    test(projectText(p.index)==".易工程 3, 程序, 列式工程\n\n.源码\n源码/程序集1.ecc\n\n.支持库\n支持库/krnln.elib\n",
+         "纯源码工程直接列出路径");
     const Json arg{{"编号",1157697601},{"名称","hwnd"},{"标志",0},{"数组",""}};
     auto extra=arg;
     extra["编号"]=4294967295.0;
@@ -159,43 +160,108 @@ void testProjectFormat() {
     const auto plain=dump(p.index);
     const auto text=projectText(p.index);
     test(dump(p.index)==plain,"写入工程不改变内存中的原始字段");
-    auto disk=json(text);
-    auto data=disk.value("原格式").toObject();
-    test(disk["版本"]==2 && text.indexOf("\"源码\"")<text.indexOf("\"原格式\"") &&
-         data["列"].toObject()["变量"]==List{"编号","名称","标志","数组"},"还原表排在工程配置之后");
-    test(data["DLL命令"].toArray().first().toArray().at(3).toArray().first()==List{1157697601,"hwnd"} &&
-         text.contains("\n        [1157697601, \"hwnd\"],\n"),"参数独占一行并省略默认标志与数组");
-    const auto units=data["程序集"].toArray();
-    test(units.at(0).toArray().size()==5 && units.at(1).toArray().last()=="0300000002000000" &&
-         !text.contains("0200000003000000") && !text.contains("\"差异\":"),
-         "常规方法顺序由声明推导，特殊顺序和字节修正保留");
-    test(readProjectIndex(plain)==p.index && readProjectIndex(text)==p.index &&
-         projectText(readProjectIndex(text))==text,"两版工程完整保留编号、所属、空值、扩展字段与字节差异");
-    auto bad=[&](const Str &key,const QJsonValue &value,const Str &reason) {
-        auto changed=data;
-        changed[key]=value;
-        auto index=disk;
-        index["原格式"]=changed;
-        reject([&]{readProjectIndex(dump(index));},reason);
+    test(text.startsWith(".易工程 3, 程序, 列式工程\n") && text.indexOf("\n.源码\n")<text.indexOf("\n.原格式\n") &&
+         !text.contains("\"格式\"") && !text.contains("\"名称\""),"工程配置在前且无重复字段名");
+    test(text.contains("  .DLL命令\n  167841856, BringWindowToTop, 2\n    1157697601, hwnd\n") &&
+         text.contains("  13, 结构, 1\n    1157697601, hwnd\n"),"参数和成员跟随所属记录，默认标志与维度省略");
+    test(text.contains("  1, 调试, 源码/调试.ecc\n    2, 测试\n      1157697601, hwnd\n") &&
+         text.contains("0300000002000000") && !text.contains("0200000003000000") &&
+         text.contains(".变量引用 ab, 7, {{1, “01”}}"),"声明顺序由子程序推导，特殊顺序和修正保留");
+    test(readProjectIndex(text)==p.index && projectText(readProjectIndex(text))==text,
+         "保留编号、所属、空值、扩展字段与字节差异");
+    auto dos=text;
+    dos="\xef\xbb\xbf"+dos.replace("\n","\r\n");
+    test(readProjectIndex(dos)==p.index,"带 BOM 和 CRLF 的工程");
+    reject([&]{readProjectIndex(plain);},".易工程");
+    auto invalid=[](const Bytes &data,const Str &reason) {
+        reject([&]{readProjectIndex(data);},reason);
     };
-    bad("列",Json{},"列定义");
-    bad("全局变量",single(List{42}),"第 1 行无效");
-    bad("常量资源",single(List{42,"甲",1,2}),"第 1 行无效");
-    bad("DLL命令",single(List{42,"甲",0,single(List{-1,"a"})}),"第 1 行无效");
-    bad("全局变量",single(List{42,"甲",Json{{"标志",3}}}),"第 1 行无效");
-    bad("数据类型",single(List{4294967296.0,"甲"}),"第 1 行无效");
-    auto newer=disk;
-    newer["版本"]=3;
-    reject([&]{readProjectIndex(dump(newer));},"不支持的工程格式或版本");
+    invalid(".易工程 2, 程序, 旧工程\n","不支持的工程格式或版本");
+    const Bytes header=".易工程 3, 程序, 示例\n";
+    invalid(header+".源码\n启动.ecc\n.源码\n","第 4 行");
+    invalid(header+"  .源码\n","缩进");
+    invalid(header+".窗口\n 窗口.efrm\n","第 3 行");
+    invalid(header+".模块\n, 缺少路径\n","模块需要工程路径");
+    invalid(header+".支持库\n“未闭合\n","引号");
+    invalid(header+".支持库\n路径, 库\n","一项");
+    invalid(header+".宏定义\nX, 1\nX, 2\n","重复名称");
+    invalid(header+".映射 甲, 甲\n","重复");
+    invalid(header+".项 (甲, 甲)\n","列名");
+    invalid(header+".选项 ~abc\n","二进制");
+    invalid(header+".选项 {1, 2\n","花括号");
+    invalid(header+".选项 abc\\\n","续行");
+    invalid(header+".选项 "+Bytes(70,'{')+Bytes(70,'}')+"\n","嵌套");
+    const auto section=header+"\n.原格式\n  .DLL命令\n";
+    invalid(section+"  , 名称\n","记录需要编号");
+    auto stripped=section+"  42\n    43,, 2\n    44, _符号_0000002b\n";
+    const auto restored=readProjectIndex(stripped);
+    const auto dll=restored["原格式"].toObject()["DLL命令"].toArray().first().toObject();
+    test(dll["名称"]=="_符号_0000002a" && dll["参数"].toArray().first().toObject()["名称"]=="_符号_0000002b" &&
+         projectText(restored)==stripped,"仅省略能从本行编号精确推导的占位名");
+    invalid(section+"  42, 甲, 1, 2\n","列数");
+    invalid(section+"  42, 甲\n    -1, 参数\n","编号");
+    invalid(section+"  4294967296, 甲\n","编号");
+    invalid(section+"  42, 甲\n    .标志 2\n","重复分段");
     QTemporaryDir temp;
     auto file=temp.filePath("工程.eproj");
     p.write(file);
-    test(readFile(file)==text && Project::read(file).index==p.index,"新建工程以紧凑格式写出");
-    saveFile(file,plain);
-    auto old=Project::read(file);
-    test(old.index==p.index && readFile(file)==plain,"读取旧工程不改写文件");
-    old.write(file,true);
-    test(readFile(file)==text && Project::read(file).files==p.files,"保存旧工程后无损切换紧凑格式");
+    test(readFile(file)==text && Project::read(file).index==p.index,"新建工程写出分段文本");
+    saveFile(file,dos);
+    auto reopened=Project::read(file);
+    test(reopened.index==p.index && readFile(file)==dos,"打开工程不改写内容");
+    reopened.write(file,true);
+    test(readFile(file)==text && Project::read(file).files==p.files,"保存时统一 UTF-8 和 LF");
+
+    // An addition touches only its own row, including at the end of a table.
+    auto appended=p;
+    appended.add("源码","源码/工具.ecc",".版本 2\n.程序集 工具\n");
+    auto expected=text;
+    expected.replace("源码/程序集1.ecc\n","源码/程序集1.ecc\n源码/工具.ecc\n");
+    test(projectText(appended.index)==expected,"新增源码只新增一行");
+    auto withArg=call;
+    withArg["参数"]=List{arg,Json{{"编号",19},{"名称","标题"},{"标志",0},{"数组",""}},extra};
+    auto withLayout=layout;
+    withLayout["DLL命令"]=List{withArg};
+    auto more=p.index;
+    more["原格式"]=withLayout;
+    expected=text;
+    const auto at=expected.indexOf("    1157697601, hwnd\n",expected.indexOf(".DLL命令"));
+    expected.insert(expected.indexOf('\n',at)+1,"    19, 标题\n");
+    test(projectText(more)==expected,"新增参数只新增一行");
+
+    auto tricky=p.index;
+    tricky["名称"]="含 , 号的工程";
+    tricky["宏定义"]=Json{{"调试",true},{"开关",false},{"版本","1.0"},{"序号",1},{"空串",""}};
+    tricky["模块"]=List{"../时长/时长.eproj",Json{{"路径","无别名.eproj"}},Json{{"名称","计算"},{"路径","计算/计算.eproj"},
+                         {"接口",Json{{"子程序",List{Json{{"名称","示例"},{"参数",List{"a","b"}}}}}}}}};
+    tricky["附加 内容"]=List{"",true,false,QJsonValue::Null,"真","假","空值","映射","分组","~a",".","..","./foo",
+                              ".隐藏","中文，顿号","中,文","  ","{甲}","(甲)","“双引号”","\"引号","A\\",
+                              "A\nB\t\r","A\\nB","1","01","-1e4",0,0.000032,-14.5,4294967295.0,
+                              List{},Json{},Str(QChar::Null),Str::fromUtf8("𠀀")};
+    tricky["映射"]=Json{{"一,二",42},{"三,四","3"}};
+    tricky["深层"]=List{List{Json{{"/",42},{"./子项",List{1,2}}},List{false,Json{}},true}};
+    auto longBinary=layout;
+    longBinary["内容"]=Str("00abff").repeated(800);
+    longBinary["文本"]=Str::fromUtf8("𠀀,甲乙").repeated(200);
+    tricky["原格式"]=longBinary;
+    const auto encoded=projectText(tricky);
+    test(encoded.contains(".内容 ~") && encoded.contains("\\\n  |") &&
+         encoded.contains(".模块\n../时长/时长.eproj\n无别名.eproj,\n计算/计算.eproj, 计算\n") &&
+         !encoded.contains("\"子程序\":") &&
+         readProjectIndex(encoded)==tricky && projectText(readProjectIndex(encoded))==encoded,
+         "工程名、混合模块引用、文本转义、嵌套接口、长还原数据和数值类型无损");
+    auto lib=Project::createSupport("示例").index;
+    lib["命令编号"]=Json{{"A",0},{"B",1}};
+    lib["英文名"]=Json{{"A","A1"},{"C","C1"}};
+    lib["成员命令"]=Json{};
+    const auto table=projectText(lib);
+    test(table.contains(".映射 命令编号, 英文名, 成员命令\nA, 0, A1\nB, 1\nC,, C1\n") &&
+         readProjectIndex(table)==lib,"同名命令合并成一行，缺失单元格和空映射不丢失");
+    auto modules=readProjectIndex(header+".模块\n../甲/甲.eproj\n");
+    const auto base=projectText(modules);
+    modules["模块"]=List{"../甲/甲.eproj",Json{{"路径","../乙,库/乙.eproj"},{"名称","乙"}}};
+    test(projectText(modules)==base+"“../乙,库/乙.eproj”, 乙\n" &&
+         readProjectIndex(projectText(modules))==modules,"新增具名模块不改变已有路径行");
 }
 void testProject() {
     testProjectFormat();

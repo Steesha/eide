@@ -1,42 +1,37 @@
-{
-    "格式": "易工程",
-    "版本": 1,
-    "类型": "支持库",
-    "名称": "eImgConverter",
-    "说明": "图像格式转换支持库",
-    "标识": "8FA3AA46276847db8F28E57E7FB97B7F",
-    "库版本": "2.0",
-    "命令分类": [{"名称":"图像转换"}],
-    "源码": ["图像转换.ecc"],
-    "命令编号": {
-        "转换到JPG": 0,
-        "转换到BMP": 1,
-        "转换到TIF": 2,
-        "转换到PNG": 3,
-        "转换到PPM": 4,
-        "转换到PGM": 5,
-        "转换到PBM": 6,
-        "转换到PCX": 7,
-        "转换到PIC": 8,
-        "转换到SGI": 9
-    },
-    "英文名": {
-        "转换到JPG": "ConvertToJPG",
-        "转换到BMP": "ConvertToBMP",
-        "转换到TIF": "ConvertToTIF",
-        "转换到PNG": "ConvertToPNG",
-        "转换到PPM": "ConvertToPPM",
-        "转换到PGM": "ConvertToPGM",
-        "转换到PBM": "ConvertToPBM",
-        "转换到PCX": "ConvertToPCX",
-        "转换到PIC": "ConvertToPIC",
-        "转换到SGI": "ConvertToSGI"
-    },
-    "默认值": {
-        "转换到JPG": {"2": false, "3": 75, "4": true, "5": 0},
-        "转换到TIF": {"2": false},
-        "转换到PNG": {"2": 24},
-        "转换到PPM": {"2": true},
-        "转换到PGM": {"2": true}
-    }
-}
+.易工程 3, 支持库, eImgConverter
+.说明 图像格式转换支持库
+.标识 8FA3AA46276847db8F28E57E7FB97B7F
+.库版本 “2.0”
+
+.源码
+图像转换.ecc
+
+.映射 命令编号, 英文名
+转换到BMP, 1, ConvertToBMP
+转换到JPG, 0, ConvertToJPG
+转换到PBM, 6, ConvertToPBM
+转换到PCX, 7, ConvertToPCX
+转换到PGM, 5, ConvertToPGM
+转换到PIC, 8, ConvertToPIC
+转换到PNG, 3, ConvertToPNG
+转换到PPM, 4, ConvertToPPM
+转换到SGI, 9, ConvertToSGI
+转换到TIF, 2, ConvertToTIF
+
+.命令分类 (名称)
+图像转换
+
+.默认值 分组
+  .转换到JPG 映射
+  “2”, 假
+  “3”, 75
+  “4”, 真
+  “5”, 0
+  .转换到PGM 映射
+  “2”, 真
+  .转换到PNG 映射
+  “2”, 24
+  .转换到PPM 映射
+  “2”, 真
+  .转换到TIF 映射
+  “2”, 假

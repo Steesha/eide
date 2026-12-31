@@ -1,131 +1,56 @@
-{
-  "格式": "易工程",
-  "版本": 1,
-  "类型": "支持库",
-  "名称": "EXMLParser",
-  "说明": "XML解析支持库",
-  "标识": "BE2297B7415349c8A55BC9DFEB6DD11A",
-  "库版本": "2.2",
-  "命令分类": [{"名称":"匹配通配符"}],
-  "源码": [
-    "文档.ecc",
-    "节点.ecc",
-    "取值.ecc"
-  ],
-  "对象类型": {
-    "XML树": {
-      "编号": 1,
-      "平台类型": "平台XML树"
-    }
-  },
-  "类型英文名": {
-    "XML树": "EXMLParser"
-  },
-  "成员命令": {
-    "XML树_创建": "XML树.创建",
-    "XML树_导入": "XML树.导入",
-    "XML树_导出到文件": "XML树.导出到文件",
-    "XML树_释放": "XML树.释放",
-    "XML树_取根节点名": "XML树.取根节点名",
-    "XML树_取子节点数": "XML树.取子节点数",
-    "XML树_取子节点名": "XML树.取子节点名",
-    "XML树_取节点值": "XML树.取节点值",
-    "XML树_取二进制值": "XML树.取二进制值",
-    "XML树_取全部属性名": "XML树.取全部属性名",
-    "XML树_取属性值": "XML树.取属性值",
-    "XML树_插入节点": "XML树.插入节点",
-    "XML树_插入属性": "XML树.插入属性",
-    "XML树_删除节点": "XML树.删除节点",
-    "XML树_删除属性": "XML树.删除属性",
-    "XML树_修改节点名": "XML树.修改节点名",
-    "XML树_修改节点值": "XML树.修改节点值",
-    "XML树_修改二进制值": "XML树.修改二进制值",
-    "XML树_修改属性名": "XML树.修改属性名",
-    "XML树_修改属性值": "XML树.修改属性值",
-    "XML树_批量删除节点": "XML树.批量删除节点",
-    "XML树_批量取节点值": "XML树.批量取节点值",
-    "XML树_批量修改节点值": "XML树.批量修改节点值",
-    "XML树_取根节点名文本": "XML树.取根节点名文本",
-    "XML树_取子节点个数": "XML树.取子节点个数",
-    "XML树_取所有子节点名": "XML树.取所有子节点名",
-    "XML树_取节点值文本": "XML树.取节点值文本",
-    "XML树_取节点值字节集": "XML树.取节点值字节集",
-    "XML树_取属性个数": "XML树.取属性个数",
-    "XML树_取所有属性名": "XML树.取所有属性名",
-    "XML树_取属性值文本": "XML树.取属性值文本",
-    "XML树_取XML数据": "XML树.取XML数据",
-    "XML树_取节点名文本": "XML树.取节点名文本"
-  },
-  "命令编号": {
-    "XML树_创建": 0,
-    "XML树_导入": 1,
-    "XML树_导出到文件": 2,
-    "XML树_释放": 3,
-    "XML树_取根节点名": 4,
-    "XML树_取子节点数": 5,
-    "XML树_取子节点名": 6,
-    "XML树_取节点值": 7,
-    "XML树_取二进制值": 8,
-    "XML树_取全部属性名": 9,
-    "XML树_取属性值": 10,
-    "XML树_插入节点": 11,
-    "XML树_插入属性": 12,
-    "XML树_删除节点": 13,
-    "XML树_删除属性": 14,
-    "XML树_修改节点名": 15,
-    "XML树_修改节点值": 16,
-    "XML树_修改二进制值": 17,
-    "XML树_修改属性名": 18,
-    "XML树_修改属性值": 19,
-    "XML树_批量删除节点": 20,
-    "XML树_批量取节点值": 21,
-    "XML树_批量修改节点值": 22,
-    "匹配通配符": 23,
-    "XML树_取根节点名文本": 30,
-    "XML树_取子节点个数": 31,
-    "XML树_取所有子节点名": 32,
-    "XML树_取节点值文本": 33,
-    "XML树_取节点值字节集": 34,
-    "XML树_取属性个数": 35,
-    "XML树_取所有属性名": 36,
-    "XML树_取属性值文本": 37,
-    "XML树_取XML数据": 38,
-    "XML树_取节点名文本": 39
-  },
-  "英文名": {
-    "XML树_创建": "CreateNewTree",
-    "XML树_导入": "LoadFrom",
-    "XML树_导出到文件": "WriteToFile",
-    "XML树_释放": "Release",
-    "XML树_取根节点名": "GetRootNodeCaption",
-    "XML树_取子节点数": "GetChildNodeNumber",
-    "XML树_取子节点名": "GetChildNodeCaption",
-    "XML树_取节点值": "GetChildNodeValue",
-    "XML树_取二进制值": "GetBinaryValue",
-    "XML树_取全部属性名": "GetNodeAttrName",
-    "XML树_取属性值": "GetNodeAttrValue",
-    "XML树_插入节点": "InsertNode",
-    "XML树_插入属性": "InsertAttr",
-    "XML树_删除节点": "DelNode",
-    "XML树_删除属性": "DelAttr",
-    "XML树_修改节点名": "ModifyNodeCaption",
-    "XML树_修改节点值": "ModifyNodeValue",
-    "XML树_修改二进制值": "ModifyNodeBinaryValue",
-    "XML树_修改属性名": "ModifyNodeAttrCaption",
-    "XML树_修改属性值": "ModifyNodeAttrValue",
-    "XML树_批量删除节点": "BatchDeleteNode",
-    "XML树_批量取节点值": "BatchGetNodeValue",
-    "XML树_批量修改节点值": "BatchModifyNodeValue",
-    "匹配通配符": "BlurMatch",
-    "XML树_取根节点名文本": "GetRootNodeCaption",
-    "XML树_取子节点个数": "GetChildNodeNumber",
-    "XML树_取所有子节点名": "GetAllChildNodeCaption",
-    "XML树_取节点值文本": "GetChildNodeValue",
-    "XML树_取节点值字节集": "GetBinaryValue",
-    "XML树_取属性个数": "GetNodeAttrCount",
-    "XML树_取所有属性名": "GetNodeAllAttrName",
-    "XML树_取属性值文本": "GetNodeAttrValue",
-    "XML树_取XML数据": "GetXMLData",
-    "XML树_取节点名文本": "GetNodeCaption"
-  }
-}
+.易工程 3, 支持库, EXMLParser
+.说明 XML解析支持库
+.标识 BE2297B7415349c8A55BC9DFEB6DD11A
+.库版本 “2.2”
+
+.源码
+文档.ecc
+节点.ecc
+取值.ecc
+
+.映射 命令编号, 英文名, 成员命令
+XML树_修改二进制值, 17, ModifyNodeBinaryValue, XML树.修改二进制值
+XML树_修改属性值, 19, ModifyNodeAttrValue, XML树.修改属性值
+XML树_修改属性名, 18, ModifyNodeAttrCaption, XML树.修改属性名
+XML树_修改节点值, 16, ModifyNodeValue, XML树.修改节点值
+XML树_修改节点名, 15, ModifyNodeCaption, XML树.修改节点名
+XML树_创建, 0, CreateNewTree, XML树.创建
+XML树_删除属性, 14, DelAttr, XML树.删除属性
+XML树_删除节点, 13, DelNode, XML树.删除节点
+XML树_取XML数据, 38, GetXMLData, XML树.取XML数据
+XML树_取二进制值, 8, GetBinaryValue, XML树.取二进制值
+XML树_取全部属性名, 9, GetNodeAttrName, XML树.取全部属性名
+XML树_取子节点个数, 31, GetChildNodeNumber, XML树.取子节点个数
+XML树_取子节点名, 6, GetChildNodeCaption, XML树.取子节点名
+XML树_取子节点数, 5, GetChildNodeNumber, XML树.取子节点数
+XML树_取属性个数, 35, GetNodeAttrCount, XML树.取属性个数
+XML树_取属性值, 10, GetNodeAttrValue, XML树.取属性值
+XML树_取属性值文本, 37, GetNodeAttrValue, XML树.取属性值文本
+XML树_取所有子节点名, 32, GetAllChildNodeCaption, XML树.取所有子节点名
+XML树_取所有属性名, 36, GetNodeAllAttrName, XML树.取所有属性名
+XML树_取根节点名, 4, GetRootNodeCaption, XML树.取根节点名
+XML树_取根节点名文本, 30, GetRootNodeCaption, XML树.取根节点名文本
+XML树_取节点值, 7, GetChildNodeValue, XML树.取节点值
+XML树_取节点值字节集, 34, GetBinaryValue, XML树.取节点值字节集
+XML树_取节点值文本, 33, GetChildNodeValue, XML树.取节点值文本
+XML树_取节点名文本, 39, GetNodeCaption, XML树.取节点名文本
+XML树_导入, 1, LoadFrom, XML树.导入
+XML树_导出到文件, 2, WriteToFile, XML树.导出到文件
+XML树_批量修改节点值, 22, BatchModifyNodeValue, XML树.批量修改节点值
+XML树_批量删除节点, 20, BatchDeleteNode, XML树.批量删除节点
+XML树_批量取节点值, 21, BatchGetNodeValue, XML树.批量取节点值
+XML树_插入属性, 12, InsertAttr, XML树.插入属性
+XML树_插入节点, 11, InsertNode, XML树.插入节点
+XML树_释放, 3, Release, XML树.释放
+匹配通配符, 23, BlurMatch
+
+.命令分类 (名称)
+匹配通配符
+
+.对象类型 分组
+  .XML树 映射
+  平台类型, 平台XML树
+  编号, 1
+
+.类型英文名 映射
+XML树, EXMLParser

@@ -1,574 +1,545 @@
-{
-  "格式": "易工程",
-  "版本": 1,
-  "类型": "支持库",
-  "名称": "OPenGL",
-  "说明": "OPenGL支持库",
-  "标识": "F05D3E4CE9E84d0f82332D62BAF6447F",
-  "库版本": "2.0",
-  "命令分类": [
-    {"名称":"设备操作","命令":["选择像素格式","置像素格式","创建着色描述表","置当前着色描述表","删除着色描述表","取任意设备句柄","显示光标","释放设备句柄"]},
-    {"名称":"坐标变换","命令":["矩阵复位","选择矩阵模式","坐标平移","坐标旋转","坐标缩放","创建透视投影","创建正投影","设置视口","矩阵入栈","矩阵出栈","载入矩阵","乘入矩阵","创建对称透视投影","设置观察坐标"]},
-    {"名称":"建模操作","命令":["开始画","停止画","设置点","画矩形","设置正面","设置裁剪平面","设置多边形模式","设置线型","设置图案填充","标记边界线","矩形剪切","设置线宽","设置点大小","设置曲线控制点","设置曲线点","设置曲线等分点","画曲线","设置曲面控制点","设置曲面点","设置曲面等分网格","画曲面"]},
-    {"名称":"测试运算","命令":["设置画面质量","通道混合测试","混合测试","深度测试","模板测试","模板测试操作"]},
-    {"名称":"缓存操作","命令":["交换缓存","结束绘图操作","强制结束绘图操作","操作累积缓存","清除缓存","清除累积缓存","清除颜色缓存","清除深度缓存","清除模板缓存","清除颜色索引","设置颜色","设置颜色索引"]},
-    {"名称":"显示效果","命令":["启用功能","停用功能","设置光源参数","设置光照模式","设置材质","设置材质颜色","设置雾","设置法向量","设置明暗模式"]},
-    {"名称":"纹理图片","命令":["绑定纹理号","纹理控制","定义一维纹理图片","定义二维纹理图片","设置纹理映射坐标","设置纹理映射方式","生成纹理号","生成纹理坐标","载入位图数据","是否存在纹理号","删除纹理号","载入TGA图片"]},
-    {"名称":"显示列表","命令":["开始创建列表","停止创建列表","生成列表号","调用列表","是否存在列表","删除列表列","设置偏移列表数","调用多显示列表"]},
-    {"名称":"光栅操作","命令":["设置光栅位置","画出位图","复制像素","设置像素存储字节数","像素缩放"]},
-    {"名称":"文字轮廓","命令":["是否为双字节字符","创建文字轮廓"]},
-    {"名称":"特殊模型","命令":["创建实心球","创建空心球","创建实心正方体","创建空心正方体","创建实心圆锥体","创建空心圆锥体","创建实心圆环","创建空心圆环","创建实心十二面体","创建空心十二面体","创建实心八面体","创建空心八面体","创建实心四面体","创建空心四面体","创建实心二十面体","创建空心二十面体","创建实心圆柱体","创建空心圆柱体","创建实心圆台","创建空心圆台"]},
-    {"名称":"其他","命令":["取错误信息文本","载入3DS文件"]},
-    {"名称":"交互操作","命令":["清空名字栈","名字入栈","名字出栈","置栈顶名字","进入选择模式","到屏幕坐标","到空间坐标"]}
-  ],
-  "源码": [
-    "图形.ecc"
-  ],
-  "命令编号": {
-    "选择像素格式": 0,
-    "置像素格式": 1,
-    "创建着色描述表": 2,
-    "置当前着色描述表": 3,
-    "删除着色描述表": 4,
-    "取任意设备句柄": 5,
-    "显示光标": 6,
-    "释放设备句柄": 7,
-    "矩阵复位": 8,
-    "选择矩阵模式": 9,
-    "坐标平移": 10,
-    "坐标旋转": 11,
-    "坐标缩放": 12,
-    "创建透视投影": 13,
-    "创建正投影": 14,
-    "设置视口": 15,
-    "矩阵入栈": 16,
-    "矩阵出栈": 17,
-    "载入矩阵": 18,
-    "乘入矩阵": 19,
-    "创建对称透视投影": 20,
-    "开始画": 21,
-    "停止画": 22,
-    "设置点": 23,
-    "画矩形": 24,
-    "设置正面": 25,
-    "设置裁剪平面": 26,
-    "设置多边形模式": 27,
-    "设置线型": 28,
-    "设置图案填充": 29,
-    "标记边界线": 30,
-    "矩形剪切": 31,
-    "设置画面质量": 32,
-    "通道混合测试": 33,
-    "混合测试": 34,
-    "深度测试": 35,
-    "模板测试": 36,
-    "模板测试操作": 37,
-    "交换缓存": 38,
-    "结束绘图操作": 39,
-    "强制结束绘图操作": 40,
-    "操作累积缓存": 41,
-    "清除缓存": 42,
-    "清除累积缓存": 43,
-    "清除颜色缓存": 44,
-    "清除深度缓存": 45,
-    "清除模板缓存": 46,
-    "清除颜色索引": 47,
-    "设置颜色": 48,
-    "设置颜色索引": 49,
-    "启用功能": 50,
-    "停用功能": 51,
-    "设置光源参数": 52,
-    "设置光照模式": 53,
-    "设置材质": 54,
-    "设置材质颜色": 55,
-    "设置雾": 56,
-    "设置法向量": 57,
-    "设置明暗模式": 58,
-    "绑定纹理号": 59,
-    "纹理控制": 60,
-    "定义一维纹理图片": 61,
-    "定义二维纹理图片": 62,
-    "设置纹理映射坐标": 63,
-    "设置纹理映射方式": 64,
-    "生成纹理号": 65,
-    "生成纹理坐标": 66,
-    "载入位图数据": 67,
-    "开始创建列表": 68,
-    "停止创建列表": 69,
-    "生成列表号": 70,
-    "调用列表": 71,
-    "是否存在列表": 72,
-    "删除列表列": 73,
-    "设置偏移列表数": 74,
-    "调用多显示列表": 75,
-    "设置光栅位置": 76,
-    "画出位图": 77,
-    "复制像素": 78,
-    "设置像素存储字节数": 79,
-    "像素缩放": 80,
-    "是否为双字节字符": 81,
-    "创建文字轮廓": 82,
-    "创建实心球": 83,
-    "创建空心球": 84,
-    "创建实心正方体": 85,
-    "创建空心正方体": 86,
-    "创建实心圆锥体": 87,
-    "创建空心圆锥体": 88,
-    "创建实心圆环": 89,
-    "创建空心圆环": 90,
-    "创建实心十二面体": 91,
-    "创建空心十二面体": 92,
-    "创建实心八面体": 93,
-    "创建空心八面体": 94,
-    "创建实心四面体": 95,
-    "创建空心四面体": 96,
-    "创建实心二十面体": 97,
-    "创建空心二十面体": 98,
-    "创建实心圆柱体": 99,
-    "创建空心圆柱体": 100,
-    "取错误信息文本": 101,
-    "设置观察坐标": 102,
-    "载入3DS文件": 103,
-    "创建实心圆台": 104,
-    "创建空心圆台": 105,
-    "设置线宽": 106,
-    "设置点大小": 107,
-    "设置曲线控制点": 108,
-    "设置曲线点": 109,
-    "设置曲线等分点": 110,
-    "画曲线": 111,
-    "设置曲面控制点": 112,
-    "设置曲面点": 113,
-    "设置曲面等分网格": 114,
-    "画曲面": 115,
-    "是否存在纹理号": 116,
-    "删除纹理号": 117,
-    "清空名字栈": 118,
-    "名字入栈": 119,
-    "名字出栈": 120,
-    "置栈顶名字": 121,
-    "进入选择模式": 122,
-    "到屏幕坐标": 123,
-    "到空间坐标": 124,
-    "载入TGA图片": 125
-  },
-  "英文名": {
-    "选择像素格式": "ChoosePixelFormat",
-    "置像素格式": "SetPixelFormat",
-    "创建着色描述表": "wglCreateContext",
-    "置当前着色描述表": "wglMakeCurrent",
-    "删除着色描述表": "wglDeleteContext",
-    "取任意设备句柄": "gethdc",
-    "显示光标": "ShowCursor",
-    "释放设备句柄": "ReleaseDC",
-    "矩阵复位": "glLoadIdentity",
-    "选择矩阵模式": "glMatrixMode",
-    "坐标平移": "glTranslate",
-    "坐标旋转": "glRotate",
-    "坐标缩放": "glScale",
-    "创建透视投影": "glFrustum",
-    "创建正投影": "glOrtho",
-    "设置视口": "glViewport",
-    "矩阵入栈": "glPushMatrix",
-    "矩阵出栈": "glPopMatrix",
-    "载入矩阵": "glLoadMatrix",
-    "乘入矩阵": "glMultMatrix",
-    "创建对称透视投影": "gluPerspective",
-    "开始画": "glBegin",
-    "停止画": "glEnd",
-    "设置点": "glVertex",
-    "画矩形": "glRect",
-    "设置正面": "glFrontFace",
-    "设置裁剪平面": "glClipPlane",
-    "设置多边形模式": "glPolygonMode",
-    "设置线型": "glLineStipple",
-    "设置图案填充": "glPolygonStipple",
-    "标记边界线": "glEdgeFlag",
-    "矩形剪切": "glScissor",
-    "设置画面质量": "glHint",
-    "通道混合测试": "glAlphaFunc",
-    "混合测试": "glBlendFunc",
-    "深度测试": "glDepthFunc",
-    "模板测试": "glStencilFunc",
-    "模板测试操作": "glStencilOp",
-    "交换缓存": "SwapBuffers",
-    "结束绘图操作": "glFinish",
-    "强制结束绘图操作": "glFlush",
-    "操作累积缓存": "glAccum",
-    "清除缓存": "glClear",
-    "清除累积缓存": "glClearAccum",
-    "清除颜色缓存": "glClearColor",
-    "清除深度缓存": "glClearDepth",
-    "清除模板缓存": "glClearStencil",
-    "清除颜色索引": "glClearIndex",
-    "设置颜色": "glColor",
-    "设置颜色索引": "glIndex",
-    "启用功能": "glEnable",
-    "停用功能": "glDisable",
-    "设置光源参数": "glLight",
-    "设置光照模式": "glLightModel",
-    "设置材质": "glMaterial",
-    "设置材质颜色": "glColorMaterial",
-    "设置雾": "glFog",
-    "设置法向量": "glNormal",
-    "设置明暗模式": "glShadeModel",
-    "绑定纹理号": "glBindTexture",
-    "纹理控制": "glTexParameter",
-    "定义一维纹理图片": "glTexImage1D",
-    "定义二维纹理图片": "glTexImage2D",
-    "设置纹理映射坐标": "glTexCoord",
-    "设置纹理映射方式": "glTexEnv",
-    "生成纹理号": "glGenTextures",
-    "生成纹理坐标": "glTexGen",
-    "载入位图数据": "auxDIBImageLoad",
-    "开始创建列表": "glNewList",
-    "停止创建列表": "glEndList",
-    "生成列表号": "glGenLists",
-    "调用列表": "glCallList",
-    "是否存在列表": "glIsList",
-    "删除列表列": "glDeleteLists",
-    "设置偏移列表数": "glListBase",
-    "调用多显示列表": "glCallLists",
-    "设置光栅位置": "glRasterPos",
-    "画出位图": "glBitmap",
-    "复制像素": "glCopyPixels",
-    "设置像素存储字节数": "glPixelStore",
-    "像素缩放": "glPixelZoom",
-    "是否为双字节字符": "IsDBCSLeadByte",
-    "创建文字轮廓": "wglUseFontOutlines",
-    "创建实心球": "glutSolidSphere",
-    "创建空心球": "glutWireSphere",
-    "创建实心正方体": "glutSolidCube",
-    "创建空心正方体": "glutWireCube",
-    "创建实心圆锥体": "glutSolidCone",
-    "创建空心圆锥体": "glutWireCone",
-    "创建实心圆环": "glutSolidTorus",
-    "创建空心圆环": "glutWireTorus",
-    "创建实心十二面体": "glutSolidDodecahedron",
-    "创建空心十二面体": "glutWireDodecahedron",
-    "创建实心八面体": "glutSolidOctahedron",
-    "创建空心八面体": "glutWireOctahedron",
-    "创建实心四面体": "glutSolidTetrahedron",
-    "创建空心四面体": "glutWireTetrahedron",
-    "创建实心二十面体": "glutSolidIcosahedron",
-    "创建空心二十面体": "glutWireIcosahedron",
-    "创建实心圆柱体": "glutSolidcylinder",
-    "创建空心圆柱体": "glutWirecylinder",
-    "取错误信息文本": "glGetError",
-    "设置观察坐标": "gluLookAt",
-    "载入3DS文件": "glLoad3DS",
-    "创建实心圆台": "glutSolidtaper",
-    "创建空心圆台": "glutWiretaper",
-    "设置线宽": "glLineWidth",
-    "设置点大小": "glPointSize",
-    "设置曲线控制点": "glMap1",
-    "设置曲线点": "glEvalCoord1",
-    "设置曲线等分点": "glMapGrid1",
-    "画曲线": "glEvalMesh1",
-    "设置曲面控制点": "glMap2",
-    "设置曲面点": "glEvalCoord2",
-    "设置曲面等分网格": "glMapGrid2",
-    "画曲面": "glEvalMesh2",
-    "是否存在纹理号": "glIsTexture",
-    "删除纹理号": "glDeleteTextures",
-    "清空名字栈": "glInitNames",
-    "名字入栈": "glPushName",
-    "名字出栈": "glPopName",
-    "置栈顶名字": "glLoadName",
-    "进入选择模式": "glSelect",
-    "到屏幕坐标": "gluProject",
-    "到空间坐标": "gluUnProject",
-    "载入TGA图片": "glTGALoad"
-  },
-  "类型编号": {
-    "像素格式": 1
-  },
-  "类型英文名": {
-    "像素格式": "PIXELFORMATDESCRIPTOR"
-  },
-  "成员英文名": {
-    "像素格式": {
-      "cDepthBits": "cDepthBits",
-      "cStencilBits": "cStencilBits",
-      "保留位": "bReserved",
-      "像素类型": "iPixelType",
-      "可视遮罩层": "dwVisibleMask",
-      "大小": "nSize",
-      "层类型": "iLayerType",
-      "标志": "dwFlags",
-      "版本": "nVersion",
-      "累计缓存位": "cAccumBits",
-      "红色位": "cRedBits",
-      "红色累计位": "cAccumRedBits",
-      "红色转换位": "cRedShift",
-      "绿色位": "cGreenBits",
-      "绿色累计位": "cAccumGreenBits",
-      "绿色转换位": "cGreenShift",
-      "色彩深度": "cColorBits",
-      "蓝色位": "cBlueBits",
-      "蓝色累计位": "cAccumBlueBits",
-      "蓝色转换位": "cBlueShift",
-      "衰减遮罩层": "dwDamageMask",
-      "辅助缓存位": "cAuxBuffers",
-      "通道累计位": "cAccumAlphaBits",
-      "通道缓存": "cAlphaBits",
-      "通道转换位": "cAlphaShift",
-      "遮罩层": "dwLayerMask"
-    }
-  },
-  "常量英文名": {
-    "GL_画入窗口的像素格式": "PFD_DRAW_TO_WINDOW",
-    "GL_支持GDI像素格式": "PFD_SUPPORT_GDI",
-    "GL_支持OPENGL像素格式": "PFD_SUPPORT_OPENGL",
-    "GL_双缓存像素格式": "PFD_DOUBLEBUFFER",
-    "GL_观察矩阵": "GL_MODELVIEW",
-    "GL_投影矩阵": "GL_PROJECTION",
-    "GL_纹理矩阵": "GL_TEXTURE",
-    "GL_点集": "GL_POINTS",
-    "GL_线段": "GL_LINES",
-    "GL_闭合线段": "GL_LINE_LOOP",
-    "GL_连续线段": "GL_LINE_STRIP",
-    "GL_三角形": "GL_TRIANGLES",
-    "GL_连续三角形": "GL_TRIANGLE_STRIP",
-    "GL_扇形三角形": "GL_TRIANGLE_FAN",
-    "GL_四边形": "GL_QUADS",
-    "GL_连续四边形": "GL_QUAD_STRIP",
-    "GL_凸多边形": "GL_POLYGON",
-    "GL_顺时针": "GL_CW",
-    "GL_逆时针": "GL_CCW",
-    "GL_零号裁剪面": "GL_CLIP_PLANE0",
-    "GL_一号裁剪面": "GL_CLIP_PLANE1",
-    "GL_二号裁剪面": "GL_CLIP_PLANE2",
-    "GL_三号裁剪面": "GL_CLIP_PLANE3",
-    "GL_四号裁剪面": "GL_CLIP_PLANE4",
-    "GL_五号裁剪面": "GL_CLIP_PLANE5",
-    "GL_正面": "GL_FRONT",
-    "GL_背面": "GL_BACK",
-    "GL_正面和背面": "GL_FRONT_AND_BACK",
-    "GL_点": "GL_POINT",
-    "GL_线": "GL_LINE",
-    "GL_面": "GL_FILL",
-    "GL_透视修正质量": "GL_PERSPECTIVE_CORRECTION_HINT",
-    "GL_点质量": "GL_POINT_SMOOTH_HINT",
-    "GL_线质量": "GL_LINE_SMOOTH_HINT",
-    "GL_多边形质量": "GL_POLYGON_SMOOTH_HINT",
-    "GL_雾质量": "GL_FOG_HINT",
-    "GL_不考虑": "GL_DONT_CARE",
-    "GL_快速": "GL_FASTEST",
-    "GL_最佳": "GL_NICEST",
-    "GL_失效": "GL_NEVER",
-    "GL_小于": "GL_LESS",
-    "GL_等于": "GL_EQUAL",
-    "GL_小于等于": "GL_LEQUAL",
-    "GL_大于": "GL_GREATER",
-    "GL_不等于": "GL_NOTEQUAL",
-    "GL_大于等于": "GL_GEQUAL",
-    "GL_有效": "GL_ALWAYS",
-    "GL_保持当前值": "GL_KEEP",
-    "GL_替换当前值": "GL_REPLACE",
-    "GL_增加当前值": "GL_INCR",
-    "GL_减去当前值": "GL_DECR",
-    "GL_倒置当前值": "GL_INVERT",
-    "GL_源值颜色比例": "GL_SRC_COLOR",
-    "GL_源值颜色比例反": "GL_ONE_MINUS_SRC_COLOR",
-    "GL_源值通道比例": "GL_SRC_ALPHA",
-    "GL_源值通道比例反": "GL_ONE_MINUS_SRC_ALPHA",
-    "GL_目标值通道比例": "GL_DST_ALPHA",
-    "GL_目标值通道比例反": "GL_ONE_MINUS_DST_ALPHA",
-    "GL_目标值颜色比例": "GL_DST_COLOR",
-    "GL_目标值颜色比例反": "GL_ONE_MINUS_DST_COLOR",
-    "GL_源值饱和通道": "GL_SRC_ALPHA_SATURATE",
-    "GL_获取缓存": "GL_ACCUM",
-    "GL_载入缓存": "GL_LOAD",
-    "GL_返回缓存": "GL_RETURN",
-    "GL_缩放缓存": "GL_MULT",
-    "GL_加入缓存": "GL_ADD",
-    "GL_深度缓存位": "GL_DEPTH_BUFFER_BIT",
-    "GL_累积缓存位": "GL_ACCUM_BUFFER_BIT",
-    "GL_模板缓存位": "GL_STENCIL_BUFFER_BIT",
-    "GL_颜色缓存位": "GL_COLOR_BUFFER_BIT",
-    "GL_通道测试": "GL_ALPHA_TEST",
-    "GL_混合测试": "GL_BLEND",
-    "GL_材质颜色": "GL_COLOR_MATERIAL",
-    "GL_深度测试": "GL_DEPTH_TEST",
-    "GL_雾": "GL_FOG",
-    "GL_光照": "GL_LIGHTING",
-    "GL_线型": "GL_LINE_STIPPLE",
-    "GL_单位法向量": "GL_NORMALIZE",
-    "GL_精选面": "GL_CULL_FACE",
-    "GL_图案填充": "GL_POLYGON_STIPPLE",
-    "GL_裁剪测试": "GL_SCISSOR_TEST",
-    "GL_模板测试": "GL_STENCIL_TEST",
-    "GL_一维纹理": "GL_TEXTURE_1D",
-    "GL_二维纹理": "GL_TEXTURE_2D",
-    "GL_生成S向纹理": "GL_TEXTURE_GEN_S",
-    "GL_生成T向纹理": "GL_TEXTURE_GEN_T",
-    "GL_零号光源": "GL_LIGHT0",
-    "GL_一号光源": "GL_LIGHT1",
-    "GL_二号光源": "GL_LIGHT2",
-    "GL_三号光源": "GL_LIGHT3",
-    "GL_四号光源": "GL_LIGHT4",
-    "GL_五号光源": "GL_LIGHT5",
-    "GL_六号光源": "GL_LIGHT6",
-    "GL_七号光源": "GL_LIGHT7",
-    "GL_环境光": "GL_AMBIENT",
-    "GL_漫反射光": "GL_DIFFUSE",
-    "GL_镜面光": "GL_SPECULAR",
-    "GL_光源位置": "GL_POSITION",
-    "GL_光源聚光方向": "GL_SPOT_DIRECTION",
-    "GL_光源聚光指数": "GL_SPOT_EXPONENT",
-    "GL_点光源聚光截止角": "GL_SPOT_CUTOFF",
-    "GL_常量衰减": "GL_CONSTANT_ATTENUATION",
-    "GL_线形衰减": "GL_LINEAR_ATTENUATION",
-    "GL_二次方衰减": "GL_QUADRATIC_ATTENUATION",
-    "GL_光源观察点模式": "GL_LIGHT_MODEL_LOCAL_VIEWER",
-    "GL_双面光模式": "GL_LIGHT_MODEL_TWO_SIDE",
-    "GL_全局光模式": "GL_LIGHT_MODEL_AMBIENT",
-    "GL_散射光": "GL_EMISSION",
-    "GL_亮光": "GL_SHININESS",
-    "GL_环境光和漫反射光": "GL_AMBIENT_AND_DIFFUSE",
-    "GL_颜色索引": "GL_COLOR_INDEXES",
-    "GL_雾索引": "GL_FOG_INDEX",
-    "GL_雾密度": "GL_FOG_DENSITY",
-    "GL_雾起点": "GL_FOG_START",
-    "GL_雾终点": "GL_FOG_END",
-    "GL_雾模式": "GL_FOG_MODE",
-    "GL_线性": "GL_LINEAR",
-    "GL_雾颜色": "GL_FOG_COLOR",
-    "GL_雾模式1": "GL_EXP",
-    "GL_雾模式2": "GL_EXP2",
-    "GL_平坦": "GL_FLAT",
-    "GL_光滑": "GL_SMOOTH",
-    "GL_纹理插值约束": "GL_CLAMP",
-    "GL_纹理重复约束": "GL_REPEAT",
-    "GL_放大纹理滤波": "GL_TEXTURE_MAG_FILTER",
-    "GL_缩小纹理滤波": "GL_TEXTURE_MIN_FILTER",
-    "GL_S向纹理约束": "GL_TEXTURE_WRAP_S",
-    "GL_T向纹理约束": "GL_TEXTURE_WRAP_T",
-    "GL_最近滤镜": "GL_NEAREST",
-    "GL_线性滤镜": "GL_LINEAR",
-    "GL_最近多贴图滤镜": "GL_NEAREST_MIPMAP_NEAREST",
-    "GL_多贴图线性内插滤镜": "GL_LINEAR_MIPMAP_NEAREST",
-    "GL_线性内插多贴图滤镜": "GL_NEAREST_MIPMAP_LINEAR",
-    "GL_内插多贴图的线性内插滤镜": "GL_LINEAR_MIPMAP_LINEAR",
-    "GL_单个颜色索引": "GL_COLOR_INDEX",
-    "GL_模板索引": "GL_STENCIL_INDEX",
-    "GL_红色分量": "GL_RED",
-    "GL_绿色分量": "GL_GREEN",
-    "GL_蓝色分量": "GL_BLUE",
-    "GL_混合通道分量": "GL_ALPHA",
-    "GL_红绿蓝分量": "GL_RGB",
-    "GL_红绿蓝混合通道分量": "GL_RGBA",
-    "GL_亮度": "GL_LUMINANCE",
-    "GL_亮度和混合通道分量": "GL_LUMINANCE_ALPHA",
-    "GL_纹理映射模式": "GL_TEXTURE_ENV_MODE",
-    "GL_纹理映射颜色": "GL_TEXTURE_ENV_COLOR",
-    "GL_调节处理": "GL_MODULATE",
-    "GL_粘贴处理": "GL_DECAL",
-    "GL_S分量": "GL_S",
-    "GL_T分量": "GL_T",
-    "GL_纹理生成模式": "GL_TEXTURE_GEN_MODE",
-    "GL_模型平面": "GL_OBJECT_PLANE",
-    "GL_观测平面": "GL_EYE_PLANE",
-    "GL_观测线性插值": "GL_EYE_LINEAR",
-    "GL_模型线性插值": "GL_OBJECT_LINEAR",
-    "GL_纹理贴图形状": "GL_SPHERE_MAP",
-    "GL_编译列表": "GL_COMPILE",
-    "GL_编译并且执行列表": "GL_COMPILE_AND_EXECUTE",
-    "GL_颜色类型": "GL_COLOR",
-    "GL_深度类型": "GL_DEPTH",
-    "GL_模板类型": "GL_STENCIL",
-    "GL_光滑线": "GL_LINE_SMOOTH",
-    "GL_光滑点": "GL_POINT_SMOOTH",
-    "GL_曲线坐标": "GL_MAP1_VERTEX_3",
-    "GL_曲面坐标": "GL_MAP2_VERTEX_3",
-    "GL_自动法向量": "GL_AUTO_NORMAL"
-  },
-  "默认值": {
-    "坐标平移": {
-      "0": 0,
-      "1": 0,
-      "2": 0
-    },
-    "坐标缩放": {
-      "0": 1,
-      "1": 1,
-      "2": 1
-    },
-    "设置点": {
-      "0": 0,
-      "1": 0,
-      "2": 0
-    },
-    "清除累积缓存": {
-      "0": 0,
-      "1": 0,
-      "2": 0,
-      "3": 0
-    },
-    "清除颜色缓存": {
-      "0": 0,
-      "1": 0,
-      "2": 0,
-      "3": 0
-    },
-    "清除深度缓存": {
-      "0": 1
-    },
-    "清除模板缓存": {
-      "0": 0
-    },
-    "清除颜色索引": {
-      "0": 0
-    },
-    "设置颜色": {
-      "0": 0,
-      "1": 0,
-      "2": 0,
-      "3": 1
-    },
-    "定义一维纹理图片": {
-      "0": 0
-    },
-    "定义二维纹理图片": {
-      "0": 0
-    },
-    "创建文字轮廓": {
-      "6": true
-    }
-  },
-  "值或数组": {
-    "设置光源参数": [
-      2
-    ],
-    "设置光照模式": [
-      1
-    ],
-    "设置材质": [
-      2
-    ],
-    "设置雾": [
-      1
-    ],
-    "纹理控制": [
-      2
-    ],
-    "设置纹理映射方式": [
-      1
-    ],
-    "生成纹理号": [
-      1
-    ],
-    "生成纹理坐标": [
-      2
-    ],
-    "删除纹理号": [
-      1
-    ]
-  },
-  "参数名": {
-    "载入3DS文件": {
-      "0": "3DS文件名"
-    }
-  }
-}
+.易工程 3, 支持库, OPenGL
+.说明 OPenGL支持库
+.标识 F05D3E4CE9E84d0f82332D62BAF6447F
+.库版本 “2.0”
+
+.源码
+图形.ecc
+
+.映射 命令编号, 英文名
+乘入矩阵, 19, glMultMatrix
+交换缓存, 38, SwapBuffers
+停止创建列表, 69, glEndList
+停止画, 22, glEnd
+停用功能, 51, glDisable
+像素缩放, 80, glPixelZoom
+创建实心二十面体, 97, glutSolidIcosahedron
+创建实心八面体, 93, glutSolidOctahedron
+创建实心十二面体, 91, glutSolidDodecahedron
+创建实心四面体, 95, glutSolidTetrahedron
+创建实心圆台, 104, glutSolidtaper
+创建实心圆柱体, 99, glutSolidcylinder
+创建实心圆环, 89, glutSolidTorus
+创建实心圆锥体, 87, glutSolidCone
+创建实心正方体, 85, glutSolidCube
+创建实心球, 83, glutSolidSphere
+创建对称透视投影, 20, gluPerspective
+创建文字轮廓, 82, wglUseFontOutlines
+创建正投影, 14, glOrtho
+创建着色描述表, 2, wglCreateContext
+创建空心二十面体, 98, glutWireIcosahedron
+创建空心八面体, 94, glutWireOctahedron
+创建空心十二面体, 92, glutWireDodecahedron
+创建空心四面体, 96, glutWireTetrahedron
+创建空心圆台, 105, glutWiretaper
+创建空心圆柱体, 100, glutWirecylinder
+创建空心圆环, 90, glutWireTorus
+创建空心圆锥体, 88, glutWireCone
+创建空心正方体, 86, glutWireCube
+创建空心球, 84, glutWireSphere
+创建透视投影, 13, glFrustum
+删除列表列, 73, glDeleteLists
+删除着色描述表, 4, wglDeleteContext
+删除纹理号, 117, glDeleteTextures
+到屏幕坐标, 123, gluProject
+到空间坐标, 124, gluUnProject
+取任意设备句柄, 5, gethdc
+取错误信息文本, 101, glGetError
+名字入栈, 119, glPushName
+名字出栈, 120, glPopName
+启用功能, 50, glEnable
+坐标平移, 10, glTranslate
+坐标旋转, 11, glRotate
+坐标缩放, 12, glScale
+复制像素, 78, glCopyPixels
+定义一维纹理图片, 61, glTexImage1D
+定义二维纹理图片, 62, glTexImage2D
+开始创建列表, 68, glNewList
+开始画, 21, glBegin
+强制结束绘图操作, 40, glFlush
+操作累积缓存, 41, glAccum
+是否为双字节字符, 81, IsDBCSLeadByte
+是否存在列表, 72, glIsList
+是否存在纹理号, 116, glIsTexture
+显示光标, 6, ShowCursor
+标记边界线, 30, glEdgeFlag
+模板测试, 36, glStencilFunc
+模板测试操作, 37, glStencilOp
+深度测试, 35, glDepthFunc
+混合测试, 34, glBlendFunc
+清空名字栈, 118, glInitNames
+清除模板缓存, 46, glClearStencil
+清除深度缓存, 45, glClearDepth
+清除累积缓存, 43, glClearAccum
+清除缓存, 42, glClear
+清除颜色索引, 47, glClearIndex
+清除颜色缓存, 44, glClearColor
+生成列表号, 70, glGenLists
+生成纹理号, 65, glGenTextures
+生成纹理坐标, 66, glTexGen
+画出位图, 77, glBitmap
+画曲线, 111, glEvalMesh1
+画曲面, 115, glEvalMesh2
+画矩形, 24, glRect
+矩形剪切, 31, glScissor
+矩阵入栈, 16, glPushMatrix
+矩阵出栈, 17, glPopMatrix
+矩阵复位, 8, glLoadIdentity
+纹理控制, 60, glTexParameter
+绑定纹理号, 59, glBindTexture
+结束绘图操作, 39, glFinish
+置像素格式, 1, SetPixelFormat
+置当前着色描述表, 3, wglMakeCurrent
+置栈顶名字, 121, glLoadName
+设置偏移列表数, 74, glListBase
+设置像素存储字节数, 79, glPixelStore
+设置光栅位置, 76, glRasterPos
+设置光源参数, 52, glLight
+设置光照模式, 53, glLightModel
+设置图案填充, 29, glPolygonStipple
+设置多边形模式, 27, glPolygonMode
+设置明暗模式, 58, glShadeModel
+设置曲线控制点, 108, glMap1
+设置曲线点, 109, glEvalCoord1
+设置曲线等分点, 110, glMapGrid1
+设置曲面控制点, 112, glMap2
+设置曲面点, 113, glEvalCoord2
+设置曲面等分网格, 114, glMapGrid2
+设置材质, 54, glMaterial
+设置材质颜色, 55, glColorMaterial
+设置正面, 25, glFrontFace
+设置法向量, 57, glNormal
+设置点, 23, glVertex
+设置点大小, 107, glPointSize
+设置画面质量, 32, glHint
+设置纹理映射坐标, 63, glTexCoord
+设置纹理映射方式, 64, glTexEnv
+设置线型, 28, glLineStipple
+设置线宽, 106, glLineWidth
+设置裁剪平面, 26, glClipPlane
+设置观察坐标, 102, gluLookAt
+设置视口, 15, glViewport
+设置雾, 56, glFog
+设置颜色, 48, glColor
+设置颜色索引, 49, glIndex
+调用列表, 71, glCallList
+调用多显示列表, 75, glCallLists
+载入3DS文件, 103, glLoad3DS
+载入TGA图片, 125, glTGALoad
+载入位图数据, 67, auxDIBImageLoad
+载入矩阵, 18, glLoadMatrix
+进入选择模式, 122, glSelect
+选择像素格式, 0, ChoosePixelFormat
+选择矩阵模式, 9, glMatrixMode
+通道混合测试, 33, glAlphaFunc
+释放设备句柄, 7, ReleaseDC
+
+.映射 类型编号, 类型英文名
+像素格式, 1, PIXELFORMATDESCRIPTOR
+
+.值或数组 映射
+删除纹理号, {1}
+生成纹理号, {1}
+生成纹理坐标, {2}
+纹理控制, {2}
+设置光源参数, {2}
+设置光照模式, {1}
+设置材质, {2}
+设置纹理映射方式, {1}
+设置雾, {1}
+
+.参数名 分组
+  .载入3DS文件 映射
+  “0”, 3DS文件名
+
+.命令分类 (名称)
+设备操作
+  .命令
+  选择像素格式
+  置像素格式
+  创建着色描述表
+  置当前着色描述表
+  删除着色描述表
+  取任意设备句柄
+  显示光标
+  释放设备句柄
+坐标变换
+  .命令
+  矩阵复位
+  选择矩阵模式
+  坐标平移
+  坐标旋转
+  坐标缩放
+  创建透视投影
+  创建正投影
+  设置视口
+  矩阵入栈
+  矩阵出栈
+  载入矩阵
+  乘入矩阵
+  创建对称透视投影
+  设置观察坐标
+建模操作
+  .命令
+  开始画
+  停止画
+  设置点
+  画矩形
+  设置正面
+  设置裁剪平面
+  设置多边形模式
+  设置线型
+  设置图案填充
+  标记边界线
+  矩形剪切
+  设置线宽
+  设置点大小
+  设置曲线控制点
+  设置曲线点
+  设置曲线等分点
+  画曲线
+  设置曲面控制点
+  设置曲面点
+  设置曲面等分网格
+  画曲面
+测试运算
+  .命令
+  设置画面质量
+  通道混合测试
+  混合测试
+  深度测试
+  模板测试
+  模板测试操作
+缓存操作
+  .命令
+  交换缓存
+  结束绘图操作
+  强制结束绘图操作
+  操作累积缓存
+  清除缓存
+  清除累积缓存
+  清除颜色缓存
+  清除深度缓存
+  清除模板缓存
+  清除颜色索引
+  设置颜色
+  设置颜色索引
+显示效果
+  .命令
+  启用功能
+  停用功能
+  设置光源参数
+  设置光照模式
+  设置材质
+  设置材质颜色
+  设置雾
+  设置法向量
+  设置明暗模式
+纹理图片
+  .命令
+  绑定纹理号
+  纹理控制
+  定义一维纹理图片
+  定义二维纹理图片
+  设置纹理映射坐标
+  设置纹理映射方式
+  生成纹理号
+  生成纹理坐标
+  载入位图数据
+  是否存在纹理号
+  删除纹理号
+  载入TGA图片
+显示列表
+  .命令
+  开始创建列表
+  停止创建列表
+  生成列表号
+  调用列表
+  是否存在列表
+  删除列表列
+  设置偏移列表数
+  调用多显示列表
+光栅操作
+  .命令
+  设置光栅位置
+  画出位图
+  复制像素
+  设置像素存储字节数
+  像素缩放
+文字轮廓
+  .命令
+  是否为双字节字符
+  创建文字轮廓
+特殊模型
+  .命令
+  创建实心球
+  创建空心球
+  创建实心正方体
+  创建空心正方体
+  创建实心圆锥体
+  创建空心圆锥体
+  创建实心圆环
+  创建空心圆环
+  创建实心十二面体
+  创建空心十二面体
+  创建实心八面体
+  创建空心八面体
+  创建实心四面体
+  创建空心四面体
+  创建实心二十面体
+  创建空心二十面体
+  创建实心圆柱体
+  创建空心圆柱体
+  创建实心圆台
+  创建空心圆台
+其他
+  .命令
+  取错误信息文本
+  载入3DS文件
+交互操作
+  .命令
+  清空名字栈
+  名字入栈
+  名字出栈
+  置栈顶名字
+  进入选择模式
+  到屏幕坐标
+  到空间坐标
+
+.常量英文名 映射
+GL_S分量, GL_S
+GL_S向纹理约束, GL_TEXTURE_WRAP_S
+GL_T分量, GL_T
+GL_T向纹理约束, GL_TEXTURE_WRAP_T
+GL_一号光源, GL_LIGHT1
+GL_一号裁剪面, GL_CLIP_PLANE1
+GL_一维纹理, GL_TEXTURE_1D
+GL_七号光源, GL_LIGHT7
+GL_三号光源, GL_LIGHT3
+GL_三号裁剪面, GL_CLIP_PLANE3
+GL_三角形, GL_TRIANGLES
+GL_不等于, GL_NOTEQUAL
+GL_不考虑, GL_DONT_CARE
+GL_二号光源, GL_LIGHT2
+GL_二号裁剪面, GL_CLIP_PLANE2
+GL_二次方衰减, GL_QUADRATIC_ATTENUATION
+GL_二维纹理, GL_TEXTURE_2D
+GL_五号光源, GL_LIGHT5
+GL_五号裁剪面, GL_CLIP_PLANE5
+GL_亮光, GL_SHININESS
+GL_亮度, GL_LUMINANCE
+GL_亮度和混合通道分量, GL_LUMINANCE_ALPHA
+GL_保持当前值, GL_KEEP
+GL_倒置当前值, GL_INVERT
+GL_光源位置, GL_POSITION
+GL_光源聚光指数, GL_SPOT_EXPONENT
+GL_光源聚光方向, GL_SPOT_DIRECTION
+GL_光源观察点模式, GL_LIGHT_MODEL_LOCAL_VIEWER
+GL_光滑, GL_SMOOTH
+GL_光滑点, GL_POINT_SMOOTH
+GL_光滑线, GL_LINE_SMOOTH
+GL_光照, GL_LIGHTING
+GL_全局光模式, GL_LIGHT_MODEL_AMBIENT
+GL_六号光源, GL_LIGHT6
+GL_内插多贴图的线性内插滤镜, GL_LINEAR_MIPMAP_LINEAR
+GL_减去当前值, GL_DECR
+GL_凸多边形, GL_POLYGON
+GL_加入缓存, GL_ADD
+GL_单个颜色索引, GL_COLOR_INDEX
+GL_单位法向量, GL_NORMALIZE
+GL_双缓存像素格式, PFD_DOUBLEBUFFER
+GL_双面光模式, GL_LIGHT_MODEL_TWO_SIDE
+GL_四号光源, GL_LIGHT4
+GL_四号裁剪面, GL_CLIP_PLANE4
+GL_四边形, GL_QUADS
+GL_图案填充, GL_POLYGON_STIPPLE
+GL_增加当前值, GL_INCR
+GL_多贴图线性内插滤镜, GL_LINEAR_MIPMAP_NEAREST
+GL_多边形质量, GL_POLYGON_SMOOTH_HINT
+GL_大于, GL_GREATER
+GL_大于等于, GL_GEQUAL
+GL_失效, GL_NEVER
+GL_小于, GL_LESS
+GL_小于等于, GL_LEQUAL
+GL_常量衰减, GL_CONSTANT_ATTENUATION
+GL_平坦, GL_FLAT
+GL_快速, GL_FASTEST
+GL_扇形三角形, GL_TRIANGLE_FAN
+GL_投影矩阵, GL_PROJECTION
+GL_支持GDI像素格式, PFD_SUPPORT_GDI
+GL_支持OPENGL像素格式, PFD_SUPPORT_OPENGL
+GL_放大纹理滤波, GL_TEXTURE_MAG_FILTER
+GL_散射光, GL_EMISSION
+GL_曲线坐标, GL_MAP1_VERTEX_3
+GL_曲面坐标, GL_MAP2_VERTEX_3
+GL_替换当前值, GL_REPLACE
+GL_最佳, GL_NICEST
+GL_最近多贴图滤镜, GL_NEAREST_MIPMAP_NEAREST
+GL_最近滤镜, GL_NEAREST
+GL_有效, GL_ALWAYS
+GL_材质颜色, GL_COLOR_MATERIAL
+GL_模型平面, GL_OBJECT_PLANE
+GL_模型线性插值, GL_OBJECT_LINEAR
+GL_模板测试, GL_STENCIL_TEST
+GL_模板类型, GL_STENCIL
+GL_模板索引, GL_STENCIL_INDEX
+GL_模板缓存位, GL_STENCIL_BUFFER_BIT
+GL_正面, GL_FRONT
+GL_正面和背面, GL_FRONT_AND_BACK
+GL_深度测试, GL_DEPTH_TEST
+GL_深度类型, GL_DEPTH
+GL_深度缓存位, GL_DEPTH_BUFFER_BIT
+GL_混合测试, GL_BLEND
+GL_混合通道分量, GL_ALPHA
+GL_源值通道比例, GL_SRC_ALPHA
+GL_源值通道比例反, GL_ONE_MINUS_SRC_ALPHA
+GL_源值颜色比例, GL_SRC_COLOR
+GL_源值颜色比例反, GL_ONE_MINUS_SRC_COLOR
+GL_源值饱和通道, GL_SRC_ALPHA_SATURATE
+GL_漫反射光, GL_DIFFUSE
+GL_点, GL_POINT
+GL_点光源聚光截止角, GL_SPOT_CUTOFF
+GL_点质量, GL_POINT_SMOOTH_HINT
+GL_点集, GL_POINTS
+GL_环境光, GL_AMBIENT
+GL_环境光和漫反射光, GL_AMBIENT_AND_DIFFUSE
+GL_生成S向纹理, GL_TEXTURE_GEN_S
+GL_生成T向纹理, GL_TEXTURE_GEN_T
+GL_画入窗口的像素格式, PFD_DRAW_TO_WINDOW
+GL_目标值通道比例, GL_DST_ALPHA
+GL_目标值通道比例反, GL_ONE_MINUS_DST_ALPHA
+GL_目标值颜色比例, GL_DST_COLOR
+GL_目标值颜色比例反, GL_ONE_MINUS_DST_COLOR
+GL_等于, GL_EQUAL
+GL_粘贴处理, GL_DECAL
+GL_精选面, GL_CULL_FACE
+GL_累积缓存位, GL_ACCUM_BUFFER_BIT
+GL_红绿蓝分量, GL_RGB
+GL_红绿蓝混合通道分量, GL_RGBA
+GL_红色分量, GL_RED
+GL_纹理插值约束, GL_CLAMP
+GL_纹理映射模式, GL_TEXTURE_ENV_MODE
+GL_纹理映射颜色, GL_TEXTURE_ENV_COLOR
+GL_纹理生成模式, GL_TEXTURE_GEN_MODE
+GL_纹理矩阵, GL_TEXTURE
+GL_纹理贴图形状, GL_SPHERE_MAP
+GL_纹理重复约束, GL_REPEAT
+GL_线, GL_LINE
+GL_线型, GL_LINE_STIPPLE
+GL_线形衰减, GL_LINEAR_ATTENUATION
+GL_线性, GL_LINEAR
+GL_线性内插多贴图滤镜, GL_NEAREST_MIPMAP_LINEAR
+GL_线性滤镜, GL_LINEAR
+GL_线段, GL_LINES
+GL_线质量, GL_LINE_SMOOTH_HINT
+GL_绿色分量, GL_GREEN
+GL_编译列表, GL_COMPILE
+GL_编译并且执行列表, GL_COMPILE_AND_EXECUTE
+GL_缩小纹理滤波, GL_TEXTURE_MIN_FILTER
+GL_缩放缓存, GL_MULT
+GL_背面, GL_BACK
+GL_自动法向量, GL_AUTO_NORMAL
+GL_获取缓存, GL_ACCUM
+GL_蓝色分量, GL_BLUE
+GL_裁剪测试, GL_SCISSOR_TEST
+GL_观察矩阵, GL_MODELVIEW
+GL_观测平面, GL_EYE_PLANE
+GL_观测线性插值, GL_EYE_LINEAR
+GL_调节处理, GL_MODULATE
+GL_载入缓存, GL_LOAD
+GL_返回缓存, GL_RETURN
+GL_连续三角形, GL_TRIANGLE_STRIP
+GL_连续四边形, GL_QUAD_STRIP
+GL_连续线段, GL_LINE_STRIP
+GL_逆时针, GL_CCW
+GL_透视修正质量, GL_PERSPECTIVE_CORRECTION_HINT
+GL_通道测试, GL_ALPHA_TEST
+GL_镜面光, GL_SPECULAR
+GL_闭合线段, GL_LINE_LOOP
+GL_零号光源, GL_LIGHT0
+GL_零号裁剪面, GL_CLIP_PLANE0
+GL_雾, GL_FOG
+GL_雾密度, GL_FOG_DENSITY
+GL_雾模式, GL_FOG_MODE
+GL_雾模式1, GL_EXP
+GL_雾模式2, GL_EXP2
+GL_雾索引, GL_FOG_INDEX
+GL_雾终点, GL_FOG_END
+GL_雾质量, GL_FOG_HINT
+GL_雾起点, GL_FOG_START
+GL_雾颜色, GL_FOG_COLOR
+GL_面, GL_FILL
+GL_顺时针, GL_CW
+GL_颜色类型, GL_COLOR
+GL_颜色索引, GL_COLOR_INDEXES
+GL_颜色缓存位, GL_COLOR_BUFFER_BIT
+
+.成员英文名 分组
+  .像素格式 映射
+  cDepthBits, cDepthBits
+  cStencilBits, cStencilBits
+  保留位, bReserved
+  像素类型, iPixelType
+  可视遮罩层, dwVisibleMask
+  大小, nSize
+  层类型, iLayerType
+  标志, dwFlags
+  版本, nVersion
+  累计缓存位, cAccumBits
+  红色位, cRedBits
+  红色累计位, cAccumRedBits
+  红色转换位, cRedShift
+  绿色位, cGreenBits
+  绿色累计位, cAccumGreenBits
+  绿色转换位, cGreenShift
+  色彩深度, cColorBits
+  蓝色位, cBlueBits
+  蓝色累计位, cAccumBlueBits
+  蓝色转换位, cBlueShift
+  衰减遮罩层, dwDamageMask
+  辅助缓存位, cAuxBuffers
+  通道累计位, cAccumAlphaBits
+  通道缓存, cAlphaBits
+  通道转换位, cAlphaShift
+  遮罩层, dwLayerMask
+
+.默认值 分组
+  .创建文字轮廓 映射
+  “6”, 真
+  .坐标平移 映射
+  “0”, 0
+  “1”, 0
+  “2”, 0
+  .坐标缩放 映射
+  “0”, 1
+  “1”, 1
+  “2”, 1
+  .定义一维纹理图片 映射
+  “0”, 0
+  .定义二维纹理图片 映射
+  “0”, 0
+  .清除模板缓存 映射
+  “0”, 0
+  .清除深度缓存 映射
+  “0”, 1
+  .清除累积缓存 映射
+  “0”, 0
+  “1”, 0
+  “2”, 0
+  “3”, 0
+  .清除颜色索引 映射
+  “0”, 0
+  .清除颜色缓存 映射
+  “0”, 0
+  “1”, 0
+  “2”, 0
+  “3”, 0
+  .设置点 映射
+  “0”, 0
+  “1”, 0
+  “2”, 0
+  .设置颜色 映射
+  “0”, 0
+  “1”, 0
+  “2”, 0
+  “3”, 1

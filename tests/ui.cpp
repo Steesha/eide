@@ -438,6 +438,10 @@ class UiTest {
         check(derived->source().contains("公开 重写 终结") && derived->source().contains("参考 可空, 示例"),
               "类方法表格切换终结不破坏重写和参数标志  "+derived->source());
         check(w.save(false),"保存带宏和新类的工程");
+        const auto stored=readFile(entry);
+        check(stored.startsWith(".易工程 3, ") && stored.contains("\n.宏定义\n") &&
+              stored.contains("\n启用, 真\n") && stored.contains("\n选项, “7”\n") &&
+              stored.contains("\n.源码\n"),"IDE 按行保存源码和工程宏，保留逻辑值与数字文本的区别");
         auto saved=Project::read(entry);
         check(saved.index.value("宏定义").toObject()==Json{{"启用",true},{"未启用",false},{"系数",2},{"选项","7"}} &&
               saved.files[file]==original.toUtf8() &&

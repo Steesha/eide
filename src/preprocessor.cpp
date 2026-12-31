@@ -665,7 +665,7 @@ Project preprocess(const Project &p,const MacroTarget &target,bool compact,QMap<
     // target must leave the original definitions intact for the next one.
     const auto definitions=p.index.value("宏定义");
     result.index.remove("宏定义");
-    require(definitions.isUndefined() || definitions.isObject(),"工程的宏定义必须是 JSON 对象");
+    require(definitions.isUndefined() || definitions.isObject(),"工程宏定义应按名称和值分列");
     const auto names=definitions.toObject().keys();
     for(const auto &file:p.editableSources()) {
         auto text=utf8(p.files.value(file));

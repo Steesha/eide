@@ -19,7 +19,7 @@ Str unfield(const Str &s) {
     if(s.startsWith('"') || s.startsWith("“")) return unquote(s);
     return s;
 }
-Str physicalName(const Str &s,Id n) {return s=="_符号_"+hex(n)?Str{}:s;}
+Str physicalName(const Str &s,Id n) {return s==symbolPlaceholder(n)?Str{}:s;}
 
 namespace {
 const QMap<int,Str> tags{
@@ -136,7 +136,7 @@ Bytes restore(Bytes canonical,const Json &info) {
 }
 Str clean(const Str &v,Id n) {
     static const QRegularExpression invalid("[\\s,，'\"“”\\x00]");
-    if(v.isEmpty() || v.contains(invalid)) return "_符号_"+hex(n);
+    if(v.isEmpty() || v.contains(invalid)) return symbolPlaceholder(n);
     return v;
 }
 // Section 5 starts with the last output path and an optional table of
@@ -190,7 +190,7 @@ Str readName(State &st,Json &meta,const Bytes &b,Id owner=0,Id type=0) {
 }
 Bytes encodedName(const Json &meta,const Str &s,const State *st=nullptr) {
     auto n=id(meta["编号"]);
-    if(st && st->conversion==LegacyFormat::Program && s=="_符号_"+hex(n))
+    if(st && st->conversion==LegacyFormat::Program && s==symbolPlaceholder(n))
         return toGb(n==st->entry?Str("_启动子程序"):s);
     auto b=bytes(meta["原名"]);
     if(meta.contains("原名") && clean(gb(b),n)==s) return b;

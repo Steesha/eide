@@ -146,7 +146,7 @@ QStringList Project::localResources() const {
     return list;
 }
 void Project::validate() const {
-    require(index["格式"] == "易工程" && index["版本"].toInt() == 1, "不支持的工程格式或版本");
+    require(index["格式"] == "易工程" && index["版本"] == projectVersion, "不支持的工程格式或版本");
     require(!index.contains("源码支持库") || index["源码支持库"].isArray(),"源码支持库应为工程路径数组");
     require(!index.contains("模块") || index["模块"].isArray(),"易模块引用应为数组");
     QSet<Str> seen;

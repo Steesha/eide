@@ -39,11 +39,12 @@ void saveFile(const Str &path, const Bytes &bytes);
 Str utf8(const Bytes &bytes);
 Json json(const Bytes &bytes);
 Bytes dump(const Json &j);
-// Only .eproj files use the compact legacy declaration tables.
+inline constexpr int projectVersion=3;
 Json readProjectIndex(const Bytes &bytes);
 Bytes projectText(const Json &index);
 Str safeName(const Str &s);
 Str hex(Id v);
+inline Str symbolPlaceholder(Id id) {return "_符号_"+hex(id);}
 Str quote(Str s);
 Str unquote(const Str &s);
 Str gb(const Bytes &s);
@@ -52,7 +53,7 @@ Str basicType(Id type);
 Id basicId(const Str &name);
 
 struct Project {
-    Json index{{"格式", "易工程"}, {"版本", 1}, {"类型", "程序"}};
+    Json index{{"格式", "易工程"}, {"版本", projectVersion}, {"类型", "程序"}};
     QMap<Str, Bytes> files;
     Str root; // Local base directory for external references, never serialized.
     Str entryPath; // Open document path for 取程序名称 (3/4). Never written to the project.

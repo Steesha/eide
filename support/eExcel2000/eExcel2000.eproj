@@ -1,137 +1,190 @@
-{
-    "格式": "易工程",
-    "版本": 1,
-    "类型": "支持库",
-    "名称": "eExcel2000",
-    "说明": "EXCEL2000支持库",
-    "标识": "F86EC5989E044d42BC98C692C0B54727",
-    "库版本": "2.0",
-    "源码": ["Excel程序.ecc","Excel工作簿.ecc","Excel图表.ecc"],
-    "对象类型": {
-        "Excel程序": {"编号":1,"平台类型":"系统Excel程序","组件":true,"事件":[{"名称":"工作簿打开"}]},
-        "Excel工作簿": {"编号":2,"平台类型":"系统Excel工作簿","组件":true},
-        "Excel图表": {"编号":3,"平台类型":"系统Excel图表","组件":true}
-    },
-    "类型英文名": {
-        "Excel程序": "ExcelApp",
-        "Excel工作簿": "ExcelWorkbooks",
-        "Excel图表": "ExcelCharts"
-    },
-    "成员英文名": {
-        "Excel程序": {"位置":"WindowState","允许事件":"EnableEvents","全屏显示":"DisplayFullscreen","可视":"visible","宽":"Width","宽度":"width","左":"LeftPos","左边":"left","打印机":"ActivePrinter","是否已创建":"IsCreate","显示":"Display","显示比例":"Zoom","标记":"tag","标题":"Title","版本":"Version","禁止":"disable","顶":"TopPos","顶边":"top","高度":"height","默认字体名":"DefaultFontName","默认字体大小":"DefaultFontSize","鼠标指针":"MousePointer"},
-        "Excel工作簿": {"内容":"Content","内容格式":"SetNumberFormatLocal","列宽":"ColumnWidth","可视":"visible","垂直对齐方式":"VerticalAlignment","字体":"FONT","字体上标":"Superscript","字体下标":"Subscript","字体下标线":"Underline","字体倾斜":"Italic","字体加粗":"Bold","字体名":"FontName","字体大小":"FontSize","字体穿透线":"Strikethrough","字体阴影":"Shadow","字体颜色":"RGBColor","宽度":"width","尾单元格":"RangeLast","左边":"left","是否缩进":"AddIndent","是否自动换行":"WrapText","是否适应列宽":"ShrinkToFit","标记":"tag","水平对齐方式":"HorizontalAlignment","禁止":"disable","缩进量":"IndentLevel","背景图":"BackgroundPicture","行高":"RowHeight","表格名":"SheetName","表格序号":"SheetID","表格数量":"SheetsCount","阅读顺序":"ReadingOrder","顶边":"top","首单元格":"RangeFirst","高度":"height","默认宽度":"DefaultWidth","默认高度":"DefaultHeight","鼠标指针":"MousePointer"},
-        "Excel图表": {"X轴尾":"XLast","X轴标题":"XTitle","X轴首":"XFirst","Y轴尾":"YLast","Y轴标题":"YTitle","Y轴首":"YFirst","可视":"visible","图表类型":"ChartType","宽":"WidthCount","宽度":"width","左":"LeftPos","左边":"left","标记":"tag","标题":"Title","禁止":"disable","绘制方式":"PlotBy","顶":"TopPos","顶边":"top","高":"HeightCount","高度":"height","鼠标指针":"MousePointer"}
-    },
-    "成员命令": {
-        "Excel程序_创建": "Excel程序.创建",
-        "Excel程序_释放": "Excel程序.释放",
-        "Excel程序_退出": "Excel程序.退出",
-        "Excel程序_激活窗口": "Excel程序.激活窗口",
-        "Excel程序_取错误信息": "Excel程序.取错误信息",
-        "Excel工作簿_置程序": "Excel工作簿.置程序",
-        "Excel工作簿_释放": "Excel工作簿.释放",
-        "Excel工作簿_打开": "Excel工作簿.打开",
-        "Excel工作簿_关闭": "Excel工作簿.关闭",
-        "Excel工作簿_保存": "Excel工作簿.保存",
-        "Excel工作簿_打印预览": "Excel工作簿.打印预览",
-        "Excel工作簿_打印": "Excel工作簿.打印",
-        "Excel工作簿_激活表格": "Excel工作簿.激活表格",
-        "Excel工作簿_激活工作簿": "Excel工作簿.激活工作簿",
-        "Excel工作簿_新增表格": "Excel工作簿.新增表格",
-        "Excel工作簿_删除表格": "Excel工作簿.删除表格",
-        "Excel工作簿_移动表格": "Excel工作簿.移动表格",
-        "Excel工作簿_添加图片": "Excel工作簿.添加图片",
-        "Excel工作簿_清空": "Excel工作簿.清空",
-        "Excel工作簿_合并": "Excel工作簿.合并",
-        "Excel工作簿_解除合并": "Excel工作簿.解除合并",
-        "Excel工作簿_选定": "Excel工作簿.选定",
-        "Excel工作簿_自动调整": "Excel工作簿.自动调整",
-        "Excel工作簿_置单元格边框": "Excel工作簿.置单元格边框",
-        "Excel工作簿_取错误信息": "Excel工作簿.取错误信息",
-        "Excel图表_置表格": "Excel图表.置表格",
-        "Excel图表_释放": "Excel图表.释放",
-        "Excel图表_设置系列": "Excel图表.设置系列",
-        "Excel图表_添加": "Excel图表.添加",
-        "Excel图表_取错误信息": "Excel图表.取错误信息"
-    },
-    "命令编号": {
-        "Excel程序_创建": 0,
-        "Excel程序_释放": 1,
-        "Excel程序_退出": 3,
-        "Excel程序_激活窗口": 4,
-        "Excel程序_取错误信息": 36,
-        "Excel工作簿_置程序": 6,
-        "Excel工作簿_释放": 7,
-        "Excel工作簿_打开": 14,
-        "Excel工作簿_关闭": 15,
-        "Excel工作簿_保存": 16,
-        "Excel工作簿_打印预览": 17,
-        "Excel工作簿_打印": 18,
-        "Excel工作簿_激活表格": 19,
-        "Excel工作簿_激活工作簿": 20,
-        "Excel工作簿_新增表格": 21,
-        "Excel工作簿_删除表格": 22,
-        "Excel工作簿_移动表格": 23,
-        "Excel工作簿_添加图片": 24,
-        "Excel工作簿_清空": 25,
-        "Excel工作簿_合并": 26,
-        "Excel工作簿_解除合并": 27,
-        "Excel工作簿_选定": 28,
-        "Excel工作簿_自动调整": 29,
-        "Excel工作簿_置单元格边框": 30,
-        "Excel工作簿_取错误信息": 37,
-        "Excel图表_置表格": 31,
-        "Excel图表_释放": 32,
-        "Excel图表_设置系列": 34,
-        "Excel图表_添加": 35,
-        "Excel图表_取错误信息": 38
-    },
-    "英文名": {
-        "Excel程序_创建": "Create",
-        "Excel程序_释放": "Release",
-        "Excel程序_退出": "Quit",
-        "Excel程序_激活窗口": "ActivateApp",
-        "Excel工作簿_置程序": "SetExcelApp",
-        "Excel工作簿_释放": "Release",
-        "Excel工作簿_打开": "Open",
-        "Excel工作簿_关闭": "Close",
-        "Excel工作簿_打印预览": "PrintPreview",
-        "Excel工作簿_打印": "PrintOut",
-        "Excel工作簿_激活表格": "ActivateSheet",
-        "Excel工作簿_激活工作簿": "ActivateBook",
-        "Excel工作簿_新增表格": "AddSheet",
-        "Excel工作簿_删除表格": "DeleteSheet",
-        "Excel工作簿_移动表格": "Move",
-        "Excel工作簿_添加图片": "AddPicture",
-        "Excel工作簿_清空": "ClearRange",
-        "Excel工作簿_合并": "Merge",
-        "Excel工作簿_解除合并": "UnMerge",
-        "Excel工作簿_选定": "Select",
-        "Excel工作簿_自动调整": "AutoFit",
-        "Excel工作簿_置单元格边框": "BorderAround",
-        "Excel图表_置表格": "SetSheet",
-        "Excel图表_释放": "Release",
-        "Excel图表_设置系列": "SetSeries",
-        "Excel图表_添加": "AddChart"
-    },
-    "默认值": {
-        "Excel工作簿_打印": {"0":-1,"1":-1,"2":1,"3":true,"4":"","5":false,"6":false,"7":""},
-        "Excel工作簿_添加图片": {"1":false,"2":true},
-        "Excel工作簿_置单元格边框": {"0":1,"1":2,"2":0}
-    },
-    "名称或索引": {
-        "Excel工作簿_移动表格": [0]
-    },
-    "扩展命令": ["Excel程序_取错误信息","Excel工作簿_取错误信息","Excel图表_取错误信息"],
-    "不可用命令": [
-        {"编号":2,"所属类型":1,"名称":"取程序对象","说明":"需要 Windows Excel COM 对象，原生文档组件不提供此接口","返回":"对象","英文名":"GetApp"},
-        {"编号":5,"所属类型":1,"名称":"模拟按键","说明":"模拟按键依赖外部 Excel 窗口，原生工作簿仅处理本地文档","英文名":"SendKeys","参数":["键值 文本型","[等待 逻辑型]"]},
-        {"编号":8,"所属类型":2,"名称":"运行宏","说明":"原生办公库只处理静态文档，不执行宏","返回":"逻辑型","英文名":"RunMacro","参数":["宏名 文本型"]},
-        {"编号":9,"所属类型":2,"名称":"取工作簿集对象","说明":"需要 Windows Excel COM 对象，原生文档组件不提供此接口","返回":"对象","英文名":"GetBooks"},
-        {"编号":10,"所属类型":2,"名称":"取工作簿对象","说明":"需要 Windows Excel COM 对象，原生文档组件不提供此接口","返回":"对象","英文名":"GetBook"},
-        {"编号":11,"所属类型":2,"名称":"取表格集对象","说明":"需要 Windows Excel COM 对象，原生文档组件不提供此接口","返回":"对象","英文名":"GetSheets"},
-        {"编号":12,"所属类型":2,"名称":"取表格对象","说明":"需要 Windows Excel COM 对象，原生文档组件不提供此接口","返回":"对象","英文名":"GetSheet"},
-        {"编号":13,"所属类型":2,"名称":"取单元格对象","说明":"需要 Windows Excel COM 对象，原生文档组件不提供此接口","返回":"对象","英文名":"GetRange"},
-        {"编号":33,"所属类型":3,"名称":"取图表对象","说明":"需要 Windows Excel COM 对象，原生文档组件不提供此接口","返回":"对象","英文名":"GetChart"}
-    ]
-}
+.易工程 3, 支持库, eExcel2000
+.说明 EXCEL2000支持库
+.标识 F86EC5989E044d42BC98C692C0B54727
+.库版本 “2.0”
+
+.源码
+Excel程序.ecc
+Excel工作簿.ecc
+Excel图表.ecc
+
+.映射 命令编号, 英文名, 成员命令
+Excel图表_取错误信息, 38,, Excel图表.取错误信息
+Excel图表_添加, 35, AddChart, Excel图表.添加
+Excel图表_置表格, 31, SetSheet, Excel图表.置表格
+Excel图表_设置系列, 34, SetSeries, Excel图表.设置系列
+Excel图表_释放, 32, Release, Excel图表.释放
+Excel工作簿_保存, 16,, Excel工作簿.保存
+Excel工作簿_关闭, 15, Close, Excel工作簿.关闭
+Excel工作簿_删除表格, 22, DeleteSheet, Excel工作簿.删除表格
+Excel工作簿_取错误信息, 37,, Excel工作簿.取错误信息
+Excel工作簿_合并, 26, Merge, Excel工作簿.合并
+Excel工作簿_打印, 18, PrintOut, Excel工作簿.打印
+Excel工作簿_打印预览, 17, PrintPreview, Excel工作簿.打印预览
+Excel工作簿_打开, 14, Open, Excel工作簿.打开
+Excel工作簿_新增表格, 21, AddSheet, Excel工作簿.新增表格
+Excel工作簿_添加图片, 24, AddPicture, Excel工作簿.添加图片
+Excel工作簿_清空, 25, ClearRange, Excel工作簿.清空
+Excel工作簿_激活工作簿, 20, ActivateBook, Excel工作簿.激活工作簿
+Excel工作簿_激活表格, 19, ActivateSheet, Excel工作簿.激活表格
+Excel工作簿_移动表格, 23, Move, Excel工作簿.移动表格
+Excel工作簿_置单元格边框, 30, BorderAround, Excel工作簿.置单元格边框
+Excel工作簿_置程序, 6, SetExcelApp, Excel工作簿.置程序
+Excel工作簿_自动调整, 29, AutoFit, Excel工作簿.自动调整
+Excel工作簿_解除合并, 27, UnMerge, Excel工作簿.解除合并
+Excel工作簿_选定, 28, Select, Excel工作簿.选定
+Excel工作簿_释放, 7, Release, Excel工作簿.释放
+Excel程序_创建, 0, Create, Excel程序.创建
+Excel程序_取错误信息, 36,, Excel程序.取错误信息
+Excel程序_激活窗口, 4, ActivateApp, Excel程序.激活窗口
+Excel程序_退出, 3, Quit, Excel程序.退出
+Excel程序_释放, 1, Release, Excel程序.释放
+
+.不可用命令 (编号, 名称, 英文名, 所属类型, 说明, 返回)
+2, 取程序对象, GetApp, 1, 需要 Windows Excel COM 对象，原生文档组件不提供此接口, 对象
+5, 模拟按键, SendKeys, 1, 模拟按键依赖外部 Excel 窗口，原生工作簿仅处理本地文档
+  .参数
+  键值 文本型
+  [等待 逻辑型]
+8, 运行宏, RunMacro, 2, 原生办公库只处理静态文档，不执行宏, 逻辑型
+  .参数
+  宏名 文本型
+9, 取工作簿集对象, GetBooks, 2, 需要 Windows Excel COM 对象，原生文档组件不提供此接口, 对象
+10, 取工作簿对象, GetBook, 2, 需要 Windows Excel COM 对象，原生文档组件不提供此接口, 对象
+11, 取表格集对象, GetSheets, 2, 需要 Windows Excel COM 对象，原生文档组件不提供此接口, 对象
+12, 取表格对象, GetSheet, 2, 需要 Windows Excel COM 对象，原生文档组件不提供此接口, 对象
+13, 取单元格对象, GetRange, 2, 需要 Windows Excel COM 对象，原生文档组件不提供此接口, 对象
+33, 取图表对象, GetChart, 3, 需要 Windows Excel COM 对象，原生文档组件不提供此接口, 对象
+
+.名称或索引 映射
+Excel工作簿_移动表格, {0}
+
+.对象类型 分组
+  .Excel图表 映射
+  平台类型, 系统Excel图表
+  组件, 真
+  编号, 3
+  .Excel工作簿 映射
+  平台类型, 系统Excel工作簿
+  组件, 真
+  编号, 2
+  .Excel程序 分组
+    .事件 (名称)
+    工作簿打开
+    .平台类型 系统Excel程序
+    .组件 真
+    .编号 1
+
+.成员英文名 分组
+  .Excel图表 映射
+  X轴尾, XLast
+  X轴标题, XTitle
+  X轴首, XFirst
+  Y轴尾, YLast
+  Y轴标题, YTitle
+  Y轴首, YFirst
+  可视, visible
+  图表类型, ChartType
+  宽, WidthCount
+  宽度, width
+  左, LeftPos
+  左边, left
+  标记, tag
+  标题, Title
+  禁止, disable
+  绘制方式, PlotBy
+  顶, TopPos
+  顶边, top
+  高, HeightCount
+  高度, height
+  鼠标指针, MousePointer
+  .Excel工作簿 映射
+  内容, Content
+  内容格式, SetNumberFormatLocal
+  列宽, ColumnWidth
+  可视, visible
+  垂直对齐方式, VerticalAlignment
+  字体, FONT
+  字体上标, Superscript
+  字体下标, Subscript
+  字体下标线, Underline
+  字体倾斜, Italic
+  字体加粗, Bold
+  字体名, FontName
+  字体大小, FontSize
+  字体穿透线, Strikethrough
+  字体阴影, Shadow
+  字体颜色, RGBColor
+  宽度, width
+  尾单元格, RangeLast
+  左边, left
+  是否缩进, AddIndent
+  是否自动换行, WrapText
+  是否适应列宽, ShrinkToFit
+  标记, tag
+  水平对齐方式, HorizontalAlignment
+  禁止, disable
+  缩进量, IndentLevel
+  背景图, BackgroundPicture
+  行高, RowHeight
+  表格名, SheetName
+  表格序号, SheetID
+  表格数量, SheetsCount
+  阅读顺序, ReadingOrder
+  顶边, top
+  首单元格, RangeFirst
+  高度, height
+  默认宽度, DefaultWidth
+  默认高度, DefaultHeight
+  鼠标指针, MousePointer
+  .Excel程序 映射
+  位置, WindowState
+  允许事件, EnableEvents
+  全屏显示, DisplayFullscreen
+  可视, visible
+  宽, Width
+  宽度, width
+  左, LeftPos
+  左边, left
+  打印机, ActivePrinter
+  是否已创建, IsCreate
+  显示, Display
+  显示比例, Zoom
+  标记, tag
+  标题, Title
+  版本, Version
+  禁止, disable
+  顶, TopPos
+  顶边, top
+  高度, height
+  默认字体名, DefaultFontName
+  默认字体大小, DefaultFontSize
+  鼠标指针, MousePointer
+
+.扩展命令
+Excel程序_取错误信息
+Excel工作簿_取错误信息
+Excel图表_取错误信息
+
+.类型英文名 映射
+Excel图表, ExcelCharts
+Excel工作簿, ExcelWorkbooks
+Excel程序, ExcelApp
+
+.默认值 分组
+  .Excel工作簿_打印 映射
+  “0”, -1
+  “1”, -1
+  “2”, 1
+  “3”, 真
+  “4”, “”
+  “5”, 假
+  “6”, 假
+  “7”, “”
+  .Excel工作簿_添加图片 映射
+  “1”, 假
+  “2”, 真
+  .Excel工作簿_置单元格边框 映射
+  “0”, 1
+  “1”, 2
+  “2”, 0

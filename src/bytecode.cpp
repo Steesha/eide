@@ -9,7 +9,6 @@
 namespace e {
 using namespace wire;
 namespace {
-Str placeholder(Id id) {return "_符号_"+hex(id);}
 Str number(double x) {
     if(x>=-9223372036854775808.0 && x<9223372036854775808.0 && std::trunc(x)==x)
         return Str::number(qint64(x));
@@ -51,7 +50,7 @@ static bool isObject(Id id) {
 }
 Str Symbols::define(Id id,Str s,Id owner,Id tp) {
     if(s.isEmpty() || s.contains(QChar::Null) || s.contains('\n') || s.contains('\r'))
-        s=placeholder(id);
+        s=symbolPlaceholder(id);
     if(!items.contains(id)) items[id]={s,owner,tp};
     else {
         scoped[{items[id].owner,id}]=items[id];
@@ -145,7 +144,7 @@ Id Symbols::retiredMember(Id id,Id owner) const {
 }
 Str Symbols::name(Id id) const {
     auto s=item(id).name;
-    return s.isEmpty()?placeholder(id):s;
+    return s.isEmpty()?symbolPlaceholder(id):s;
 }
 Id Symbols::find(const Str &s,Id owner,int category) const {
     if(s.startsWith("_符号_")) {
@@ -471,7 +470,7 @@ struct Decoder {
         }
         if(root) *root=id;
         bool missing=!symbols.items.contains(id);
-        Expr x{Expr::Name,missing?placeholder(id):symbols.name(id)};
+        Expr x{Expr::Name,missing?symbolPlaceholder(id):symbols.name(id)};
         if(id && symbols.formOfUnit.value(symbols.unit)==id) x.text="本窗口";
         // Track real references, including array indices, rather than
         // scanning serialized data where strings can contain the same bytes.

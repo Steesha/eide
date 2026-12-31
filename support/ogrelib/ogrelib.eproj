@@ -1,2681 +1,1830 @@
-{
-  "格式": "易工程",
-  "版本": 1,
-  "类型": "支持库",
-  "名称": "ogrelib",
-  "说明": "DirectX3D支持库",
-  "标识": "2EAE87405D754ad780D8FE57432002EA",
-  "库版本": "2.0",
-  "命令分类": [
-    {"名称":"纹理","命令":["纹理关联","校验立方体纹理","校验纹理","校验立方纹理","生成法线贴图","创建空立方体纹理","从文件创建立方体纹理","从文件创建立方体纹理扩展","从内存文件创建立方体纹理","从内存文件创建立方体纹理扩展","创建空纹理","从文件创建纹理","从文件创建纹理扩展","从内存文件创建纹理","从内存文件创建纹理扩展","创建空立体纹理","从文件创建立体纹理","从文件创建立体纹理扩展","从内存文件创建立体纹理","从内存文件创建立体纹理扩展","从文件中取图像","从资源中取图像","从文件中加载页面","从内存中加载页面","保存页面","保存纹理","保存立体"]},
-    {"名称":"模型","命令":["清空模型","计算模型边界盒","计算模型边界球","计算顶点的法向量","计算正切向量","模型子集到单一三角形带","模型子集到连续带","创建模型","使用灵活顶点格式创建模型","是否相交","从文件中载入模型","保存模型"]},
-    {"名称":"其它","命令":["合成颜色","浮点型到整型"]}
-  ],
-  "源码": [
-    "三维数学.ecc",
-    "三维资源.ecc",
-    "三维模型.ecc",
-    "三维设备.ecc",
-    "三维图像.ecc"
-  ],
-  "对象类型": {
-    "三维向量": {
-      "编号": 2,
-      "平台类型": "平台三维向量"
-    },
-    "四维向量": {
-      "编号": 3,
-      "平台类型": "平台四维向量"
-    },
-    "变换矩阵": {
-      "编号": 4,
-      "平台类型": "平台变换矩阵"
-    },
-    "平面": {
-      "编号": 5,
-      "平台类型": "平台平面"
-    },
-    "三维页面": {
-      "编号": 8,
-      "平台类型": "平台三维页面"
-    },
-    "设备": {
-      "编号": 9,
-      "平台类型": "平台设备"
-    },
-    "资源": {
-      "编号": 14,
-      "平台类型": "平台资源"
-    },
-    "纹理": {
-      "编号": 15,
-      "平台类型": "平台纹理"
-    },
-    "基础纹理": {
-      "编号": 16,
-      "平台类型": "平台基础纹理"
-    },
-    "立体纹理": {
-      "编号": 17,
-      "平台类型": "平台立体纹理"
-    },
-    "立方体纹理": {
-      "编号": 18,
-      "平台类型": "平台立方体纹理"
-    },
-    "顶点缓冲": {
-      "编号": 19,
-      "平台类型": "平台顶点缓冲"
-    },
-    "顶点着色器": {
-      "编号": 21,
-      "平台类型": "平台顶点着色器"
-    },
-    "顶点声明": {
-      "编号": 23,
-      "平台类型": "平台顶点声明"
-    },
-    "索引缓冲": {
-      "编号": 24,
-      "平台类型": "平台索引缓冲"
-    },
-    "模型": {
-      "编号": 26,
-      "平台类型": "平台模型"
-    },
-    "状态块": {
-      "编号": 32,
-      "平台类型": "平台状态块"
-    },
-    "交换链": {
-      "编号": 33,
-      "平台类型": "平台交换链"
-    },
-    "立体": {
-      "编号": 37,
-      "平台类型": "平台立体"
-    },
-    "像素着色器": {
-      "编号": 39,
-      "平台类型": "平台像素着色器"
-    }
-  },
-  "类型编号": {
-    "矩形": 1,
-    "四元数": 6,
-    "视见区": 7,
-    "摄像机": 10,
-    "灯光": 11,
-    "材质": 12,
-    "全局唯一标识符": 13,
-    "顶点缓冲描述": 20,
-    "顶点成员": 22,
-    "索引缓冲描述": 25,
-    "设备参数": 27,
-    "颜色": 28,
-    "页面信息": 29,
-    "锁定矩形区域": 30,
-    "调色板单元": 31,
-    "显示模式": 34,
-    "立体空间": 35,
-    "空间描述": 36,
-    "设备技术特性": 38,
-    "图像文件信息": 40,
-    "相交信息": 69
-  },
-  "类型英文名": {
-    "矩形": "Rect",
-    "三维向量": "Vector3",
-    "四维向量": "Vector4",
-    "变换矩阵": "Matrix",
-    "平面": "Plane",
-    "四元数": "Quaternion",
-    "视见区": "ViewPort",
-    "三维页面": "Direct3DSurface",
-    "设备": "Device",
-    "摄像机": "Camera",
-    "灯光": "Light",
-    "材质": "Material",
-    "全局唯一标识符": "GUID",
-    "资源": "IDirect3DResource9",
-    "纹理": "IDirect3DTexture9",
-    "基础纹理": "IDirect3DBaseTexture9",
-    "立体纹理": "IDirect3DVolumeTexture9",
-    "立方体纹理": "IDirect3DCubeTexture9",
-    "顶点缓冲": "IDirect3DVertexBuffer9",
-    "顶点缓冲描述": "D3DVERTEXBUFFER_DESC",
-    "顶点着色器": "IDirect3DVertexShader9",
-    "顶点成员": "D3DVERTEXELEMENT9",
-    "顶点声明": "IDirect3DVertexDeclaration9",
-    "索引缓冲": "IDirect3DIndexBuffer9",
-    "索引缓冲描述": "D3DINDEXBUFFER_DESC",
-    "模型": "ID3DXMesh",
-    "设备参数": "D3DPRESENT_PARAMETERS",
-    "颜色": "Colour",
-    "页面信息": "SurfaceDest",
-    "锁定矩形区域": "LockedRect",
-    "调色板单元": "PaletteEntry",
-    "状态块": "Direct3DStateBlock",
-    "交换链": "Direct3DSwapChain",
-    "显示模式": "DisplayMode",
-    "立体空间": "D3DBOX",
-    "空间描述": "D3DVOLUME_DESC",
-    "立体": "IDirect3DVolume9",
-    "设备技术特性": "D3DCAPS9",
-    "像素着色器": "IDirect3DPixelShader9",
-    "图像文件信息": "D3DXIMAGE_INFO",
-    "灯光类型": "LightType",
-    "设备常量": "DeviceConst",
-    "渲染状态": "RenderState",
-    "渲染状态值": "RenderStateValue",
-    "取样器状态类型": "D3DSAMPLERSTATETYPE",
-    "纹理寻址模式": "D3DTEXTUREADDRESS",
-    "纹理过滤类型": "D3DTEXTUREFILTERTYPE",
-    "纹理层状态类型": "D3DTEXTURESTAGESTATETYPE",
-    "纹理层操作": "D3DTEXTUREOP",
-    "纹理层颜色常量": "D3DTA",
-    "纹理层坐标": "D3DTSS_TCI",
-    "纹理层坐标变换": "D3DTEXTURETRANSFORMFLAGS",
-    "页面格式": "D3DFORMAT",
-    "资源类型": "D3DRESOURCETYPE",
-    "资源用途": "D3DUSAGE",
-    "多重采样类型": "D3DMULTISAMPLE_TYPE",
-    "内存池类型": "D3DPOOL",
-    "变换状态": "D3DTRANSFORMSTATETYPE",
-    "立方体面": "D3DCUBEMAP_FACES",
-    "灵活顶点格式": "D3DFVF",
-    "顶点成员类型": "D3DDECLTYPE",
-    "顶点成员方法": "D3DDECLMETHOD",
-    "顶点成员用途": "D3DDECLUSAGE",
-    "纹理通道过滤": "D3DX_FILTER",
-    "图像文件格式": "D3DXIMAGE_FILEFORMAT",
-    "模型创建标志": "D3DXMESH",
-    "模型优化标志": "D3DXMESHOPT",
-    "模型属性表": "D3DXATTRIBUTERANGE",
-    "相交信息": "D3DXINTERSECTINFO"
-  },
-  "成员英文名": {
-    "矩形": {
-      "右边": "right",
-      "左边": "left",
-      "底边": "bottom",
-      "顶边": "top"
-    },
-    "三维向量": {
-      "X": "X",
-      "Y": "Y",
-      "Z": "Z"
-    },
-    "四维向量": {
-      "W": "W",
-      "X": "X",
-      "Y": "Y",
-      "Z": "Z"
-    },
-    "变换矩阵": {
-      "_11": "_11",
-      "_12": "_12",
-      "_13": "_13",
-      "_14": "_14",
-      "_21": "_21",
-      "_22": "_22",
-      "_23": "_23",
-      "_24": "_24",
-      "_31": "_31",
-      "_32": "_32",
-      "_33": "_33",
-      "_34": "_34",
-      "_41": "_41",
-      "_42": "_42",
-      "_43": "_43",
-      "_44": "_44"
-    },
-    "平面": {
-      "a": "a",
-      "b": "b",
-      "c": "c",
-      "d": "d"
-    },
-    "四元数": {
-      "W": "W",
-      "X": "X",
-      "Y": "Y",
-      "Z": "Z"
-    },
-    "视见区": {
-      "宽度": "Width",
-      "最大变换值": "MaxZ",
-      "最小变换值": "MinZ",
-      "顶点横坐标": "Left",
-      "顶点纵坐标": "Top",
-      "高度": "Height"
-    },
-    "灯光": {
-      "位置": "Position",
-      "内径": "Theta",
-      "外径": "Phi",
-      "方向": "Direction",
-      "漫射光颜色": "DiffuseColour",
-      "灯光类型": "Type",
-      "环境光颜色": "AmbientColour",
-      "衰减值0": "Attenuation0",
-      "衰减值1": "Attenuation1",
-      "衰减值2": "Attenuation2",
-      "衰减因子": "Falloff",
-      "距离": "Range",
-      "镜面光颜色": "SpecularColour"
-    },
-    "材质": {
-      "强度": "Power",
-      "漫射光颜色": "DiffuseColour",
-      "环境光颜色": "AmbientColour",
-      "自发光颜色": "EmissiveColour",
-      "镜面光颜色": "SpecularColour"
-    },
-    "全局唯一标识符": {
-      "数据1": "data1",
-      "数据2": "data2",
-      "数据3": "data3",
-      "数据4": "data4"
-    },
-    "顶点缓冲描述": {
-      "使用": "Usage",
-      "像素格式": "Format",
-      "内存池": "Pool",
-      "大小": "Size",
-      "灵活顶点": "FVF",
-      "资源类型": "Type"
-    },
-    "顶点成员": {
-      "偏移": "Offset",
-      "序号": "Stream",
-      "方法": "Method",
-      "用途": "Useage",
-      "用途索引": "UseageIndex",
-      "类型": "Type"
-    },
-    "索引缓冲描述": {
-      "使用": "Usage",
-      "像素格式": "Format",
-      "内存池": "Pool",
-      "大小": "Size",
-      "资源类型": "Type"
-    },
-    "设备参数": {
-      "交换效果": "SwapEffect",
-      "交换间隔": "PresentationInterval",
-      "后台缓冲页面像素格式": "BackBufferFormat",
-      "后台缓冲页面宽度": "BackBufferWidth",
-      "后台缓冲页面数量": "BackBufferCount",
-      "后台缓冲页面高度": "BackBufferHeight",
-      "多重采样类型": "MultiSampleType",
-      "多重采样质量等级": "MultiSampleQuality",
-      "屏幕刷新率": "FullScreen_RefreshRateInHz",
-      "深度缓冲的格式": "AutoDepthStencilFormat",
-      "窗口模式": "Windowed",
-      "自动创建深度缓冲": "EnableAutoDepthStencil",
-      "设备窗口句柄": "hDeviceWindow",
-      "附加特性": "Flags"
-    },
-    "颜色": {
-      "红色": "Red",
-      "绿色": "Green",
-      "蓝色": "Blue",
-      "透明": "Alpha"
-    },
-    "页面信息": {
-      "内存分配类型": "Pool",
-      "多重采样类型": "MultiSampleType",
-      "多重采样质量等级": "MultiSampleQuality",
-      "宽度": "Width",
-      "格式": "Format",
-      "用途": "Usage",
-      "资源类型": "Type",
-      "高度": "Height"
-    },
-    "锁定矩形区域": {
-      "锁定的数据": "pBits",
-      "页面行距": "Pitch"
-    },
-    "调色板单元": {
-      "兰色值": "blue",
-      "红色值": "red",
-      "绿色值": "green",
-      "透明值": "alpha"
-    },
-    "显示模式": {
-      "刷新率": "RefreshRate",
-      "宽度": "Width",
-      "页面格式": "Format",
-      "高度": "Height"
-    },
-    "立体空间": {
-      "前": "Front",
-      "右": "Right",
-      "后": "Back",
-      "左": "Left",
-      "底": "Bottom",
-      "顶": "Top"
-    },
-    "空间描述": {
-      "使用": "Usage",
-      "内存池": "Pool",
-      "宽": "Width",
-      "深": "Deep",
-      "空间像素格式": "Format",
-      "资源类型": "Type",
-      "高": "Height"
-    },
-    "设备技术特性": {
-      "交换间隔": "PresentationIntervals",
-      "体积纹理三维的最大值": "MaxVolumeExtent",
-      "像素着色器版本": "PixelShaderVersion",
-      "光栅绘制特性": "RasterCaps",
-      "最大图元数": "MaxPrimitiveCount",
-      "最大纹理宽度": "MaxTextureWidth",
-      "最大纹理混合层数量": "MaxTextureBlendStages",
-      "最大纹理高度": "MaxTextureHeight",
-      "最大顶点混合矩阵个数": "MaxVertexBlendMatrices",
-      "最大顶点混合矩阵索引": "MaxVertexBlendMatrixIndex",
-      "模板缓冲特性": "StencilCaps",
-      "混杂纹理映射特性": "TextureCaps",
-      "混杂驱动图元特性": "PrimitiveMiscCaps",
-      "源混合特性": "SrcBlendCaps",
-      "目标混合特性": "DestBlendCaps",
-      "纹理对象的寻址特性": "TextureAddressCaps",
-      "纹理操作特性": "TextureOpCaps",
-      "设备特性": "DevCaps",
-      "设备类型": "DeviceType",
-      "设备适配镶嵌特性": "DevCaps2",
-      "适配器序号": "AdapterOrdinal",
-      "阿尔法测试比较特性": "AlphaCmpCaps",
-      "顶点处理特性": "VertexProcessingCaps",
-      "顶点着色器版本": "VertexShaderVersion",
-      "驱动特性": "Caps",
-      "驱动特性2": "Caps2"
-    },
-    "图像文件信息": {
-      "图像格式": "ImageFileFormat",
-      "格式": "Format",
-      "源图宽": "Width",
-      "源图深": "Depth",
-      "源图渐进级数": "MipLevels",
-      "源图高": "Height",
-      "纹理类型": "ResourceType"
-    },
-    "灯光类型": {
-      "点光源": "PointLight",
-      "直射光": "DirectionalLight",
-      "聚光灯": "Spotlight"
-    },
-    "设备常量": {
-      "FPU保护": "D3DCREATE_FPU_PRESERVE",
-      "LOD偏移调节": "D3DPRASTERCAPS_MIPMAPLODBIAS",
-      "UV坐标分别寻址": "D3DPTADDRESSCAPS_INDEPENDENTUV",
-      "一个屏幕刷新周期": "D3DPRESENT_INTERVAL_ONE",
-      "一次镜像模式": "D3DPTADDRESSCAPS_MIRRORONCE",
-      "三个屏幕刷新周期": "D3DPRESENT_INTERVAL_THREE",
-      "三角形列": "D3DPT_TRIANGLELIST",
-      "三角形带": "D3DPT_TRIANGLESTRIP",
-      "三角扇形": "D3DPT_TRIANGLEFAN",
-      "不支持映射曲面环境": "D3DPTEXTURECAPS_NOPROJECTEDBUMPENV",
-      "二个屏幕刷新周期": "D3DPRESENT_INTERVAL_TWO",
-      "二的幂体积纹理": "D3DPTEXTURECAPS_VOLUMEMAP_POW2",
-      "二的幂立体纹理": "D3DPTEXTURECAPS_CUBEMAP_POW2",
-      "二的幂纹理": "D3DPTEXTURECAPS_POW2",
-      "五次贝塞尔曲线和B样条": "D3DDEVCAPS_QUINTICRTPATCHES",
-      "从内存中取纹理": "D3DDEVCAPS_TEXTURESYSTEMMEMORY",
-      "从单独的内存池纹理化": "D3DDEVCAPS_SEPARATETEXTUREMEMORIES",
-      "从显存中取纹理": "D3DDEVCAPS_TEXTUREVIDEOMEMORY",
-      "从非本地显存中取纹理": "D3DDEVCAPS_TEXTURENONLOCALVIDMEM",
-      "代替显卡驱动程序管理": "D3DCREATE_DISABLE_DRIVER_MANAGEMENT",
-      "传统深度偏移": "D3DPRASTERCAPS_DEPTHBIAS",
-      "伽马斜面调节": "D3DCAPS2_FULLSCREENGAMMA",
-      "体积纹理": "D3DPTEXTURECAPS_VOLUMEMAP",
-      "使用W深度缓冲": "D3DPRASTERCAPS_WBUFFER",
-      "使用非二的幂的2D纹理": "D3DPTEXTURECAPS_NONPOW2CONDITIONAL",
-      "像素状态": "D3DSBT_PIXELSTATE",
-      "内存执行缓冲区": "D3DDEVCAPS_EXECUTESYSTEMMEMORY",
-      "剪切测试": "D3DPRASTERCAPS_SCISSORTEST",
-      "动态纹理": "D3DCAPS2_DYNAMICTEXTURES",
-      "变换过的内存缓冲区和发光顶点": "D3DDEVCAPS_TLVERTEXSYSTEMMEMORY",
-      "变换过的显存缓冲区和发光顶点": "D3DDEVCAPS_TLVERTEXVIDEOMEMORY",
-      "各向异性过滤": "D3DPRASTERCAPS_ANISOTROPY",
-      "四个屏幕刷新周期": "D3DPRESENT_INTERVAL_FOUR",
-      "场景光栅化的硬件加速": "D3DDEVCAPS_HWRASTERIZATION",
-      "基于W的雾化": "D3DPRASTERCAPS_WFOG",
-      "基于Z的雾化": "D3DPRASTERCAPS_ZFOG",
-      "基于范围的雾化": "D3DPRASTERCAPS_FOGRANGE",
-      "复制缓冲页面": "D3DCLEAR_STENCIL",
-      "多顶点共享相同偏移": "D3DDEVCAPS2_VERTEXELEMENTSCANSHARESTREAMOFFSET",
-      "定位多重采样开关": "D3DPRASTERCAPS_MULTISAMPLE_TOGGLE",
-      "截取纹理寻址": "D3DPTADDRESSCAPS_CLAMP",
-      "执行Z测试": "D3DPRASTERCAPS_ZTEST",
-      "执行面消隐": "D3DPRASTERCAPS_ZBUFFERLESSHSR",
-      "投影": "D3DPTEXTURECAPS_PROJECTED",
-      "抖动": "D3DPRASTERCAPS_DITHER",
-      "拉伸块复制纹理源": "D3DDEVCAPS2_CAN_STRETCHRECT_FROM_TEXTURES",
-      "显存执行缓冲区": "D3DDEVCAPS_EXECUTEVIDEOMEMORY",
-      "曲面表面": "D3DDEVCAPS_NPATCHES",
-      "曲面表面置换贴图": "D3DDEVCAPS2_DMAPNPATCH",
-      "根据雾值表计算雾值": "D3DPRASTERCAPS_FOGTABLE",
-      "正方形纹理": "D3DPTEXTURECAPS_SQUAREONLY",
-      "流偏移": "D3DDEVCAPS2_STREAMOFFSET",
-      "深度斜率偏移补偿": "D3DPRASTERCAPS_SLOPESCALEDEPTHBIAS",
-      "深度缓冲区": "D3DCLEAR_ZBUFFER",
-      "混合顶点处理": "D3DCREATE_MIXED_VERTEXPROCESSING",
-      "渐进映射体积纹理": "D3DPTEXTURECAPS_MIPVOLUMEMAP",
-      "渐进映射立方体纹理": "D3DPTEXTURECAPS_MIPCUBEMAP",
-      "渐进映射纹理": "D3DPTEXTURECAPS_MIPMAP",
-      "渲染目标页面": "D3DCLEAR_TARGET",
-      "点列": "D3DPT_POINTLIST",
-      "环绕纹理寻址": "D3DPTADDRESSCAPS_WRAP",
-      "矩形和三角路径": "D3DDEVCAPS_RTPATCHES",
-      "硬件加速": "D3DDEVTYPE_HAL",
-      "硬件支持变换和光照": "D3DDEVCAPS_HWTRANSFORMANDLIGHT",
-      "硬件顶点处理": "D3DCREATE_HARDWARE_VERTEXPROCESSING",
-      "立即交换": "D3DPRESENT_INTERVAL_IMMEDIATE",
-      "立方体纹理": "D3DPTEXTURECAPS_CUBEMAP",
-      "第三方设备插件": "D3DDEVTYPE_SW",
-      "管理资源": "D3DCAPS2_CANMANAGERESOURCE",
-      "纯设备": "D3DDEVCAPS_PUREDEVICE",
-      "纹理块复制": "D3DDEVCAPS_CANBLTSYSTONONLOCAL",
-      "纹理索引与尺寸不成比例": "D3DPTEXTURECAPS_TEXREPEATNOTSCALEDBYSIZE",
-      "线列": "D3DPT_LINELIST",
-      "线带": "D3DPT_LINESTRIP",
-      "绘制变换过的和发光的顶点图元": "D3DDEVCAPS_DRAWPRIMTLVERTEX",
-      "翻转缓冲区后保留后台": "D3DSWAPEFFECT_FLIP",
-      "翻转缓冲区后保留后台1": "D3DSWAPEFFECT_COPY",
-      "翻转缓冲区后清除后台": "D3DSWAPEFFECT_DISCARD",
-      "自动伽马校正": "D3DCAPS2_CANCALIBRATEGAMMA",
-      "自动生成渐进映射": "D3DCAPS2_CANAUTOGENMIPMAP",
-      "计算雾值并插值": "D3DPRASTERCAPS_FOGVERTEX",
-      "设备支持DrawPrimitives2": "D3DDEVCAPS_DRAWPRIMITIVES2",
-      "设备支持扩展的DrawPrimitives2": "D3DDEVCAPS_DRAWPRIMITIVES2EX",
-      "调色板阿尔法": "D3DPTEXTURECAPS_ALPHAPALETTE",
-      "软件加速": "D3DDEVTYPE_REF",
-      "软件顶点处理": "D3DCREATE_SOFTWARE_VERTEXPROCESSING",
-      "边框颜色模式": "D3DPTADDRESSCAPS_BORDER",
-      "返回扫描线": "D3DCAPS_READ_SCANLINE",
-      "迭代恰当的颜色透视": "D3DPRASTERCAPS_COLORPERSPECTIVE",
-      "适配镶嵌RT纹理碎片": "D3DDEVCAPS2_ADAPTIVETESSRTPATCH",
-      "适配镶嵌曲面表面": "D3DDEVCAPS2_ADAPTIVETESSNPATCH",
-      "透视角修正纹理": "D3DPTEXTURECAPS_PERSPECTIVE",
-      "采用多线程": "D3DCREATE_MULTITHREADED",
-      "镜像纹理寻址": "D3DPTADDRESSCAPS_MIRROR",
-      "阿尔法纹理像素": "D3DPTEXTURECAPS_ALPHA",
-      "页面翻转之后等待渲染命令": "D3DDEVCAPS_CANRENDERAFTERFLIP",
-      "顶点和像素状态": "D3DSBT_ALL",
-      "顶点状态": "D3DSBT_VERTEXSTATE",
-      "预采样曲面表面置换贴图": "D3DDEVCAPS2_PRESAMPLEDDMAPNPATCH",
-      "驱动所有主适配器": "D3DCREATE_ADAPTERGROUP_DEVICE"
-    },
-    "渲染状态": {
-      "Z缓冲": "D3DRS_ZENABLE",
-      "允许抖动": "D3DRS_DITHERENABLE",
-      "光照效果": "D3DRS_LIGHTING",
-      "图元裁剪": "D3DRS_CLIPPING",
-      "填充模式": "D3DRS_FILLMODE",
-      "放射材质源": "D3DRS_EMISSIVEMATERIALSOURCE",
-      "标准顶点法线": "D3DRS_NORMALIZENORMALS",
-      "模板缓冲": "D3DRS_STENCILENABLE",
-      "深度缓存写权限": "D3DRS_ZWRITEENABLE",
-      "深度缓存比较深度值": "D3DRS_ZFUNC",
-      "源混合模式": "D3DRS_SRCBLEND",
-      "漫反射材质源": "D3DRS_DIFFUSEMATERIALSOURCE",
-      "烟雾开始范围": "D3DRS_FOGSTART",
-      "烟雾效果": "D3DRS_FOGENABLE",
-      "烟雾模式": "D3DRS_FOGTABLEMODE",
-      "烟雾浓度": "D3DRS_FOGDENSITY",
-      "烟雾结束范围": "D3DRS_FOGEND",
-      "烟雾颜色": "D3DRS_FOGCOLOR",
-      "环境光材质源": "D3DRS_AMBIENTMATERIALSOURCE",
-      "环境光颜色": "D3DRS_AMBIENT",
-      "目标混合模式": "D3DRS_DESTBLEND",
-      "着色模式": "D3DRS_SHADEMODE",
-      "纹理因子": "D3DRS_TEXTUREFACTOR",
-      "背面剔除模式": "D3DRS_CULLMODE",
-      "镜面反射效果": "D3DRS_SPECULARENABLE",
-      "镜面反射材质源": "D3DRS_SPECULARMATERIALSOURCE",
-      "阿尔法参考值": "D3DRS_ALPHAREF",
-      "阿尔法比较参数": "D3DRS_ALPHAFUNC",
-      "阿尔法测试": "D3DRS_ALPHATESTENABLE",
-      "阿尔法透明度混合": "D3DRS_ALPHABLENDENABLE",
-      "顶点烟雾模式": "D3DRS_FOGVERTEXMODE",
-      "顶点色": "D3DRS_COLORVERTEX"
-    },
-    "渲染状态值": {
-      "不剔除背面": "D3DCULL_NONE",
-      "不等于时覆盖": "D3DCMP_NOTEQUAL",
-      "关闭Z缓冲": "D3DZB_FALSE",
-      "填充点": "D3DFILL_POINT",
-      "填充边": "D3DFILL_WIREFRAME",
-      "填充面": "D3DFILL_SOLID",
-      "大于时覆盖": "D3DCMP_GREATER",
-      "大于等于时覆盖": "D3DCMP_GREATEREQUAL",
-      "小于时覆盖": "D3DCMP_LESS",
-      "小于等于时覆盖": "D3DCMP_LESSEQUAL",
-      "平面着色": "D3DSHADE_FLAT",
-      "当前材质颜色": "D3DMCS_MATERIAL",
-      "总是覆盖": "D3DCMP_ALWAYS",
-      "打开W缓冲": "D3DZB_USEW",
-      "打开Z缓冲": "D3DZB_TRUE",
-      "无烟雾效果": "D3DFOG_NONE",
-      "永远不覆盖": "D3DCMP_NEVER",
-      "烟雾效果公式": "D3DFOG_EXP",
-      "烟雾效果公式2": "D3DFOG_EXP2",
-      "相等时覆盖": "D3DCMP_EQUAL",
-      "线性烟雾效果": "D3DFOG_LINEAR",
-      "逆时针剔除背面": "D3DCULL_CCW",
-      "顶点漫反射颜色": "D3DMCS_COLOR1",
-      "顶点镜面反射颜色": "D3DMCS_COLOR2",
-      "顺时针剔除背面": "D3DCULL_CW",
-      "高洛德着色": "D3DSHADE_GOURAUD"
-    },
-    "取样器状态类型": {
-      "伽玛校正系数": "D3DSAMP_SRGBTEXTURE",
-      "位移贴图偏移": "D3DSAMP_DMAPOFFSET",
-      "多元素纹理元素索引": "D3DSAMP_ELEMENTINDEX",
-      "多纹理层次细节指数": "D3DSAMP_MIPMAPLODBIAS",
-      "多纹理过滤": "D3DSAMP_MIPFILTER",
-      "寻址模式U": "D3DSAMP_ADDRESSU",
-      "寻址模式V": "D3DSAMP_ADDRESSV",
-      "寻址模式W": "D3DSAMP_ADDRESSW",
-      "放大过滤": "D3DSAMP_MAGFILTER",
-      "最大各向异性指数": "D3DSAMP_MAXANISOTROPY",
-      "最大多纹理层次": "D3DSAMP_MAXMIPLEVEL",
-      "缩小过滤": "D3DSAMP_MINFILTER",
-      "置边框颜色": "D3DSAMP_BORDERCOLOR"
-    },
-    "纹理寻址模式": {
-      "一次镜像模式": "D3DTADDRESS_MIRRORONCE",
-      "截取模式": "D3DTADDRESS_CLAMP",
-      "环绕模式": "D3DTADDRESS_WRAP",
-      "边框颜色模式": "D3DTADDRESS_BORDER",
-      "镜像模式": "D3DTADDRESS_MIRROR"
-    },
-    "纹理过滤类型": {
-      "各向异性纹理过滤": "D3DTEXF_ANISOTROPIC",
-      "最近点取样": "D3DTEXF_POINT",
-      "禁止": "D3DTEXF_NONE",
-      "线性纹理过滤": "D3DTEXF_LINEAR",
-      "锥体四次过滤": "D3DTEXF_PYRAMIDALQUAD",
-      "高斯四次过滤": "D3DTEXF_GAUSSIANQUAD"
-    },
-    "纹理层状态类型": {
-      "D3DTSS_CONSTANT": "D3DTSS_CONSTANT",
-      "D3DTSS_RESULTARG": "D3DTSS_RESULTARG",
-      "凹凸映射00": "D3DTSS_BUMPENVMAT00",
-      "凹凸映射01": "D3DTSS_BUMPENVMAT01",
-      "凹凸映射10": "D3DTSS_BUMPENVMAT10",
-      "凹凸映射11": "D3DTSS_BUMPENVMAT11",
-      "凹凸贴图位移": "D3DTSS_BUMPENVLOFFSET",
-      "凹凸贴图因子": "D3DTSS_BUMPENVLSCALE",
-      "坐标变换": "D3DTSS_TEXTURETRANSFORMFLAGS",
-      "纹理坐标": "D3DTSS_TEXCOORDINDEX",
-      "透明操作参数一": "D3DTSS_ALPHAARG1",
-      "透明操作参数三": "D3DTSS_ALPHAARG0",
-      "透明操作参数二": "D3DTSS_ALPHAARG2",
-      "透明通道操作": "D3DTSS_ALPHAOP",
-      "颜色操作参数一": "D3DTSS_COLORARG1",
-      "颜色操作参数三": "D3DTSS_COLORARG0",
-      "颜色操作参数二": "D3DTSS_COLORARG2",
-      "颜色通道操作": "D3DTSS_COLOROP"
-    },
-    "纹理层操作": {
-      "乖加": "D3DTOP_MULTIPLYADD",
-      "乘": "D3DTOP_MODULATE",
-      "乘除2": "D3DTOP_MODULATE2X",
-      "乘除4": "D3DTOP_MODULATE4X",
-      "减": "D3DTOP_SUBTRACT",
-      "凹凸加亮环境贴图": "D3DTOP_BUMPENVMAPLUMINANCE",
-      "凹凸环境贴图": "D3DTOP_BUMPENVMAP",
-      "加": "D3DTOP_ADD",
-      "参数一": "D3DTOP_SELECTARG1",
-      "参数二": "D3DTOP_SELECTARG2",
-      "因子透明混合": "D3DTOP_BLENDFACTORALPHA",
-      "增加光滑": "D3DTOP_ADDSMOOTH",
-      "当前纹理透明混合": "D3DTOP_BLENDCURRENTALPHA",
-      "有符号加": "D3DTOP_ADDSIGNED",
-      "有符号加除2": "D3DTOP_ADDSIGNED2X",
-      "点积": "D3DTOP_DOTPRODUCT3",
-      "禁止": "D3DTOP_DISABLE",
-      "纹理透明混合": "D3DTOP_BLENDTEXTUREALPHA",
-      "线性插值": "D3DTOP_LERP",
-      "调整反透明加颜色": "D3DTOP_MODULATEINVALPHA_ADDCOLOR",
-      "调整反颜色加透明": "D3DTOP_MODULATEINVCOLOR_ADDALPHA",
-      "调整透明加颜色": "D3DTOP_MODULATEALPHA_ADDCOLOR",
-      "调整颜色加透明": "D3DTOP_MODULATECOLOR_ADDALPHA",
-      "预乘": "D3DTOP_PREMODULATE",
-      "预乘纹理透明混合": "D3DTOP_BLENDTEXTUREALPHAPM",
-      "颜色透明混合": "D3DTOP_BLENDDIFFUSEALPHA"
-    },
-    "纹理层颜色常量": {
-      "反转颜色": "D3DTA_COMPLEMENT",
-      "当前颜色": "D3DTA_CURRENT",
-      "漫射颜色": "D3DTA_DIFFUSE",
-      "纹理因子": "D3DTA_TFACTOR",
-      "纹理颜色": "D3DTA_TEXTURE",
-      "选择掩码": "D3DTA_SELECTMASK",
-      "透明值复制": "D3DTA_ALPHAREPLICATE",
-      "镜面颜色": "D3DTA_SPECULAR"
-    },
-    "纹理层坐标": {
-      "摄像机反射向量": "D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR",
-      "摄像机顶点位置": "D3DTSS_TCI_CAMERASPACEPOSITION",
-      "摄像机顶点法线": "D3DTSS_TCI_CAMERASPACENORMAL",
-      "球面映射": "D3DTSS_TCI_SPHEREMAP",
-      "顶点纹理坐标": "D3DTSS_TCI_PASSTHRU"
-    },
-    "纹理层坐标变换": {
-      "一个": "D3DTTFF_COUNT1",
-      "三个": "D3DTTFF_COUNT3",
-      "二个": "D3DTTFF_COUNT2",
-      "四个": "D3DTTFF_COUNT4",
-      "投影": "D3DTTFF_PROJECTED",
-      "禁止": "D3DTTFF_DISABLE"
-    },
-    "页面格式": {
-      "Q16W16V16U16": "D3DFMT_Q16W16V16U16",
-      "Q8W8V8U8": "D3DFMT_Q8W8V8U8",
-      "V16U16": "D3DFMT_V16U16",
-      "V8U8": "D3DFMT_V8U8",
-      "Z缓冲区16位": "D3DFMT_D16",
-      "Z缓冲区32位": "D3DFMT_D32",
-      "不可锁定格式": "D3DFMT_D24FS8",
-      "亮6V5U5": "D3DFMT_L6V5U5",
-      "亮度16": "D3DFMT_L16",
-      "亮度8": "D3DFMT_L8",
-      "保1红5绿5蓝5": "D3DFMT_X1R5G5B5",
-      "保4红4绿4蓝4": "D3DFMT_X4R4G4B4",
-      "保8亮8V8U8": "D3DFMT_X8L8V8U8",
-      "保8红8绿8蓝8": "D3DFMT_X8R8G8B8",
-      "保8蓝8绿8红8": "D3DFMT_X8B8G8R8",
-      "可锁定16位Z缓冲区": "D3DFMT_D16_LOCKABLE",
-      "可锁定格式": "D3DFMT_D32F_LOCKABLE",
-      "未知格式": "D3DFMT_UNKNOWN",
-      "正常压缩V8U8": "D3DFMT_CxV8U8",
-      "深15模1": "D3DFMT_D15S1",
-      "深24保4模4": "D3DFMT_D24X4S4",
-      "深24保8": "D3DFMT_D24X8",
-      "深24模8": "D3DFMT_D24S8",
-      "索引8": "D3DFMT_P8",
-      "索引缓冲深度16位": "D3DFMT_INDEX16",
-      "索引缓冲深度32位": "D3DFMT_INDEX32",
-      "红16浮点": "D3DFMT_R16F",
-      "红32浮点": "D3DFMT_R32F",
-      "红3绿3蓝2": "D3DFMT_R3G3B2",
-      "红5绿6蓝5": "D3DFMT_R5G6B5",
-      "红8绿8蓝8": "D3DFMT_R8G8B8",
-      "绿16红16": "D3DFMT_G16R16",
-      "绿16红16浮点": "D3DFMT_G16R16F",
-      "绿32红32浮点": "D3DFMT_G32R32F",
-      "透16蓝16绿16红16": "D3DFMT_A16B16G16R16",
-      "透16蓝16绿16红16浮点": "D3DFMT_A16B16G16R16F",
-      "透1红5绿5蓝5": "D3DFMT_A1R5G5B5",
-      "透2W10V10U10": "D3DFMT_A2W10V10U10",
-      "透2红10绿10蓝10": "D3DFMT_A2R10G10B10",
-      "透2蓝10绿10红10": "D3DFMT_A2B10G10R10",
-      "透32蓝32绿32红32浮点": "D3DFMT_A32B32G32R32F",
-      "透4亮4": "D3DFMT_A4L4",
-      "透4红4绿4蓝4": "D3DFMT_A4R4G4B4",
-      "透8亮8": "D3DFMT_A8L8",
-      "透8索8": "D3DFMT_A8P8",
-      "透8红3绿3蓝2": "D3DFMT_A8R3G3B2",
-      "透8红8绿8蓝8": "D3DFMT_A8R8G8B8",
-      "透8蓝8绿8红8": "D3DFMT_A8B8G8R8",
-      "透明色8": "D3DFMT_A8",
-      "顶点缓冲": "D3DFMT_VERTEXDATA"
-    },
-    "资源类型": {
-      "立体": "D3DRTYPE_VOLUME",
-      "立体纹理": "D3DRTYPE_VOLUMETEXTURE",
-      "立方体纹理": "D3DRTYPE_CUBETEXTURE",
-      "索引缓冲": "D3DRTYPE_INDEXBUFFER",
-      "纹理": "D3DRTYPE_TEXTURE",
-      "页面": "D3DRTYPE_SURFACE",
-      "顶点缓冲": "D3DRTYPE_VERTEXBUFFER"
-    },
-    "资源用途": {
-      "不会被裁减": "D3DUSAGE_DONOTCLIP",
-      "只写缓冲区": "D3DUSAGE_WRITEONLY",
-      "深度模板缓冲区": "D3DUSAGE_DEPTHSTENCIL",
-      "渲染目标": "D3DUSAGE_RENDERTARGET",
-      "绘制曲面表面": "D3DUSAGE_NPATCHES",
-      "绘制点": "D3DUSAGE_POINTS",
-      "绘制高顺序图元": "D3DUSAGE_RTPATCHES",
-      "置换贴图": "D3DUSAGE_DMAP",
-      "自动生成渐进映射": "D3DUSAGE_AUTOGENMIPMAP",
-      "软件顶点处理": "D3DUSAGE_SOFTWAREPROCESSING",
-      "需要动态内存": "D3DUSAGE_DYNAMIC"
-    },
-    "多重采样类型": {
-      "七点采样": "D3DMULTISAMPLE_7_SAMPLES",
-      "三点采样": "D3DMULTISAMPLE_3_SAMPLES",
-      "九点采样": "D3DMULTISAMPLE_9_SAMPLES",
-      "二点采样": "D3DMULTISAMPLE_2_SAMPLES",
-      "五点采样": "D3DMULTISAMPLE_5_SAMPLES",
-      "八点采样": "D3DMULTISAMPLE_8_SAMPLES",
-      "六点采样": "D3DMULTISAMPLE_6_SAMPLES",
-      "十一点采样": "D3DMULTISAMPLE_11_SAMPLES",
-      "十三点采样": "D3DMULTISAMPLE_13_SAMPLES",
-      "十二点采样": "D3DMULTISAMPLE_12_SAMPLES",
-      "十五点采样": "D3DMULTISAMPLE_15_SAMPLES",
-      "十六点采样": "D3DMULTISAMPLE_16_SAMPLES",
-      "十四点采样": "D3DMULTISAMPLE_14_SAMPLES",
-      "十点采样": "D3DMULTISAMPLE_10_SAMPLES",
-      "启用多重采样质量值": "D3DMULTISAMPLE_NONMASKABLE",
-      "四点采样": "D3DMULTISAMPLE_4_SAMPLES",
-      "禁用任何全景采样": "D3DMULTISAMPLE_NONE"
-    },
-    "内存池类型": {
-      "最合适地方": "D3DPOOL_DEFAULT",
-      "系统内存": "D3DPOOL_SYSTEMMEM",
-      "系统内存1": "D3DPOOL_SCRATCH",
-      "系统管理资源": "D3DPOOL_MANAGED"
-    },
-    "变换状态": {
-      "世界变换矩阵": "D3DTS_WORLD",
-      "投影变换矩阵": "D3DTS_PROJECTION",
-      "纹理层的坐标变换矩阵0": "D3DTS_TEXTURE0",
-      "纹理层的坐标变换矩阵1": "D3DTS_TEXTURE1",
-      "纹理层的坐标变换矩阵2": "D3DTS_TEXTURE2",
-      "纹理层的坐标变换矩阵3": "D3DTS_TEXTURE3",
-      "纹理层的坐标变换矩阵4": "D3DTS_TEXTURE4",
-      "纹理层的坐标变换矩阵5": "D3DTS_TEXTURE5",
-      "纹理层的坐标变换矩阵6": "D3DTS_TEXTURE6",
-      "纹理层的坐标变换矩阵7": "D3DTS_TEXTURE7",
-      "视图变换矩阵": "D3DTS_VIEW"
-    },
-    "立方体面": {
-      "X轴正面": "D3DCUBEMAP_FACE_POSITIVE_X",
-      "X轴负面": "D3DCUBEMAP_FACE_NEGATIVE_X",
-      "Y轴正面": "D3DCUBEMAP_FACE_POSITIVE_Y",
-      "Y轴负面": "D3DCUBEMAP_FACE_NEGATIVE_Y",
-      "Z轴正面": "D3DCUBEMAP_FACE_POSITIVE_Z",
-      "Z轴负面": "D3DCUBEMAP_FACE_NEGATIVE_Z"
-    },
-    "灵活顶点格式": {
-      "一个纹理": "D3DFVF_TEX1",
-      "一维纹理": "D3DFVF_TEXTUREFORMAT1",
-      "七个纹理": "D3DFVF_TEX7",
-      "三个纹理": "D3DFVF_TEX3",
-      "三维纹理": "D3DFVF_TEXTUREFORMAT3",
-      "二个纹理": "D3DFVF_TEX2",
-      "二维纹理": "D3DFVF_TEXTUREFORMAT2",
-      "五个纹理": "D3DFVF_TEX5",
-      "位置": "D3DFVF_XYZ",
-      "八个纹理": "D3DFVF_TEX8",
-      "六个纹理": "D3DFVF_TEX6",
-      "变换后位置": "D3DFVF_XYZRHW",
-      "四个纹理": "D3DFVF_TEX4",
-      "四维纹理": "D3DFVF_TEXTUREFORMAT4",
-      "坐标掩码": "D3DFVF_POSITION_MASK",
-      "法线": "D3DFVF_NORMAL",
-      "漫射颜色": "D3DFVF_DIFFUSE",
-      "点大小": "D3DFVF_PSIZE",
-      "纹理标志掩码": "D3DFVF_TEXCOUNT_MASK",
-      "镜面颜色": "D3DFVF_SPECULAR",
-      "零个纹理": "D3DFVF_TEX0"
-    },
-    "顶点成员类型": {
-      "D3DDECLTYPE_DEC3N": "D3DDECLTYPE_DEC3N",
-      "D3DDECLTYPE_FLOAT16_2": "D3DDECLTYPE_FLOAT16_2",
-      "D3DDECLTYPE_FLOAT16_4": "D3DDECLTYPE_FLOAT16_4",
-      "D3DDECLTYPE_UDEC3": "D3DDECLTYPE_UDEC3",
-      "D3DDECLTYPE_USHORT2N": "D3DDECLTYPE_USHORT2N",
-      "D3DDECLTYPE_USHORT4N": "D3DDECLTYPE_USHORT4N",
-      "一维浮点型": "D3DDECLTYPE_FLOAT1",
-      "三维浮点型": "D3DDECLTYPE_FLOAT3",
-      "二维浮点型": "D3DDECLTYPE_FLOAT2",
-      "二维短整型": "D3DDECLTYPE_SHORT2",
-      "二维短整型正": "D3DDECLTYPE_SHORT2N",
-      "四维字节型": "D3DDECLTYPE_UBYTE4",
-      "四维字节型正": "D3DDECLTYPE_UBYTE4N",
-      "四维浮点型": "D3DDECLTYPE_FLOAT4",
-      "四维短整型": "D3DDECLTYPE_SHORT4",
-      "四维短整型正": "D3DDECLTYPE_SHORT4N",
-      "未使用": "D3DDECLTYPE_UNUSED",
-      "颜色": "D3DDECLTYPE_D3DCOLOR"
-    },
-    "顶点成员方法": {
-      "叉积正切": "D3DDECLMETHOD_CROSSUV",
-      "查找": "D3DDECLMETHOD_LOOKUP",
-      "查找采样": "D3DDECLMETHOD_LOOKUPPRESAMPLED",
-      "横向正切": "D3DDECLMETHOD_PARTIALU",
-      "横向纵向": "D3DDECLMETHOD_UV",
-      "纵向正切": "D3DDECLMETHOD_PARTIALV",
-      "默认": "D3DDECLMETHOD_DEFAULT"
-    },
-    "顶点成员用途": {
-      "位置": "D3DDECLUSAGE_POSITION",
-      "副法线": "D3DDECLUSAGE_BINORMAL",
-      "变换后位置": "D3DDECLUSAGE_POSITIONT",
-      "正切值": "D3DDECLUSAGE_TANGENT",
-      "法线": "D3DDECLUSAGE_NORMAL",
-      "深度": "D3DDECLUSAGE_DEPTH",
-      "混合加权": "D3DDECLUSAGE_BLENDWEIGHT",
-      "混合索引": "D3DDECLUSAGE_BLENDINDICES",
-      "点大小": "D3DDECLUSAGE_PSIZE",
-      "纹理坐标": "D3DDECLUSAGE_TEXCOORD",
-      "采样": "D3DDECLUSAGE_SAMPLE",
-      "镶嵌因子": "D3DDECLUSAGE_TESSFACTOR",
-      "雾": "D3DDECLUSAGE_FOG",
-      "颜色": "D3DDECLUSAGE_COLOR"
-    },
-    "纹理通道过滤": {
-      "U轴镜像": "D3DX_FILTER_MIRROR_U",
-      "V轴镜像": "D3DX_FILTER_MIRROR_V",
-      "W轴镜像": "D3DX_FILTER_MIRROR_W",
-      "sRGB颜色空间": "D3DX_FILTER_SRGB",
-      "不支持放缩或过滤": "D3DX_FILTER_NONE",
-      "最近点采样过滤": "D3DX_FILTER_POINT",
-      "用抖动运算产生": "D3DX_FILTER_DITHER",
-      "由区域生成目标点": "D3DX_FILTER_BOX",
-      "由点生成目标点": "D3DX_FILTER_TRIANGLE",
-      "线性纹理过滤": "D3DX_FILTER_LINEAR",
-      "输入数据在sRGB颜色空间": "D3DX_FILTER_SRGB_IN",
-      "输出数据在sRGB颜色空间": "D3DX_FILTER_SRGB_OUT",
-      "镜像": "D3DX_FILTER_MIRROR"
-    },
-    "图像文件格式": {
-      "BMP": "D3DXIFF_BMP",
-      "DDS": "D3DXIFF_DDS",
-      "DIB": "D3DXIFF_DIB",
-      "JPG": "D3DXIFF_JPG",
-      "PNG": "D3DXIFF_PNG",
-      "PPM": "D3DXIFF_PPM",
-      "TGA": "D3DXIFF_TGA"
-    },
-    "模型创建标志": {
-      "32位": "D3DXMESH_32BIT",
-      "不会被裁减": "D3DXMESH_DONOTCLIP",
-      "硬件处理": "D3DXMESH_USEHWONLY",
-      "索引动态内存": "D3DXMESH_IB_DYNAMIC",
-      "索引只写": "D3DXMESH_IB_WRITEONLY",
-      "索引系统内存": "D3DXMESH_IB_SYSTEMMEM",
-      "索引系统管理资源": "D3DXMESH_IB_MANAGED",
-      "索引软件处理": "D3DXMESH_IB_SOFTWAREPROCESSING",
-      "绘制曲面表面": "D3DXMESH_NPATCHES",
-      "绘制点": "D3DXMESH_POINTS",
-      "绘制高顺序图元": "D3DXMESH_RTPATCHES",
-      "缓冲动态内存": "D3DXMESH_DYNAMIC",
-      "缓冲只写": "D3DXMESH_WRITEONLY",
-      "缓冲系统内存": "D3DXMESH_SYSTEMMEM",
-      "缓冲系统管理资源": "D3DXMESH_MANAGED",
-      "缓冲软件处理": "D3DXMESH_SOFTWAREPROCESSING",
-      "顶点共享": "D3DXMESH_VB_SHARE",
-      "顶点动态内存": "D3DXMESH_VB_DYNAMIC",
-      "顶点只写": "D3DXMESH_VB_WRITEONLY",
-      "顶点系统内存": "D3DXMESH_VB_SYSTEMMEM",
-      "顶点系统管理资源": "D3DXMESH_VB_MANAGED",
-      "顶点软件处理": "D3DXMESH_VB_SOFTWAREPROCESSING"
-    },
-    "模型优化标志": {
-      "三角形带长": "D3DXMESHOPT_STRIPREORDER",
-      "不分割共享顶点": "D3DXMESHOPT_DONOTSPLIT",
-      "忽略顶点": "D3DXMESHOPT_IGNOREVERTS",
-      "紧缩": "D3DXMESHOPT_COMPACT",
-      "设备依赖": "D3DXMESHOPT_DEVICEINDEPENDENT",
-      "调整属性": "D3DXMESHOPT_ATTRSORT",
-      "顶点缓冲": "D3DXMESHOPT_VERTEXCACHE"
-    },
-    "模型属性表": {
-      "开始面": "FaceStart",
-      "开始顶点": "VertexStart",
-      "标识符": "AttribId",
-      "面数量": "FaceCount",
-      "顶点数量": "VertexCount"
-    },
-    "相交信息": {
-      "三角形索引": "FaceIndex",
-      "距离": "Dist",
-      "重心坐标U分量": "U",
-      "重心坐标V分量": "V"
-    }
-  },
-  "枚举": [
-    {
-      "编号": 41,
-      "名称": "灯光类型",
-      "英文名": "LightType",
-      "成员": [
-        ["点光源", 1],
-        ["直射光", 3],
-        ["聚光灯", 2]
-      ]
-    },
-    {
-      "编号": 42,
-      "名称": "设备常量",
-      "英文名": "DeviceConst",
-      "成员": [
-        ["硬件加速", 1],
-        ["软件加速", 2],
-        ["第三方设备插件", 3],
-        ["FPU保护", 2],
-        ["采用多线程", 4],
-        ["纯设备", 1048576],
-        ["软件顶点处理", 32],
-        ["硬件顶点处理", 64],
-        ["混合顶点处理", 128],
-        ["代替显卡驱动程序管理", 256],
-        ["驱动所有主适配器", 512],
-        ["渲染目标页面", 1],
-        ["深度缓冲区", 2],
-        ["复制缓冲页面", 4],
-        ["点列", 1],
-        ["线列", 2],
-        ["线带", 3],
-        ["三角形列", 4],
-        ["三角形带", 5],
-        ["三角扇形", 6],
-        ["顶点和像素状态", 1],
-        ["像素状态", 2],
-        ["顶点状态", 3],
-        ["返回扫描线", 131072],
-        ["伽马斜面调节", 131072],
-        ["自动伽马校正", 1048576],
-        ["管理资源", 268435456],
-        ["动态纹理", 536870912],
-        ["自动生成渐进映射", 1073741824],
-        ["立即交换", -2147483648],
-        ["一个屏幕刷新周期", 1],
-        ["二个屏幕刷新周期", 2],
-        ["三个屏幕刷新周期", 4],
-        ["四个屏幕刷新周期", 8],
-        ["抖动", 1],
-        ["执行Z测试", 16],
-        ["计算雾值并插值", 128],
-        ["根据雾值表计算雾值", 256],
-        ["LOD偏移调节", 8192],
-        ["执行面消隐", 32768],
-        ["基于范围的雾化", 65536],
-        ["各向异性过滤", 131072],
-        ["使用W深度缓冲", 262144],
-        ["基于W的雾化", 1048576],
-        ["基于Z的雾化", 2097152],
-        ["迭代恰当的颜色透视", 4194304],
-        ["剪切测试", 16777216],
-        ["深度斜率偏移补偿", 33554432],
-        ["传统深度偏移", 67108864],
-        ["定位多重采样开关", 134217728],
-        ["透视角修正纹理", 1],
-        ["二的幂纹理", 2],
-        ["阿尔法纹理像素", 4],
-        ["正方形纹理", 32],
-        ["纹理索引与尺寸不成比例", 64],
-        ["调色板阿尔法", 128],
-        ["使用非二的幂的2D纹理", 256],
-        ["投影", 1024],
-        ["立方体纹理", 2048],
-        ["体积纹理", 8192],
-        ["渐进映射纹理", 16384],
-        ["渐进映射体积纹理", 32768],
-        ["渐进映射立方体纹理", 65536],
-        ["二的幂立体纹理", 131072],
-        ["二的幂体积纹理", 262144],
-        ["不支持映射曲面环境", 2097152],
-        ["环绕纹理寻址", 1],
-        ["镜像纹理寻址", 2],
-        ["截取纹理寻址", 4],
-        ["边框颜色模式", 8],
-        ["UV坐标分别寻址", 16],
-        ["一次镜像模式", 32],
-        ["流偏移", 1],
-        ["曲面表面置换贴图", 2],
-        ["适配镶嵌RT纹理碎片", 4],
-        ["适配镶嵌曲面表面", 8],
-        ["拉伸块复制纹理源", 16],
-        ["预采样曲面表面置换贴图", 32],
-        ["多顶点共享相同偏移", 64],
-        ["内存执行缓冲区", 16],
-        ["显存执行缓冲区", 32],
-        ["变换过的内存缓冲区和发光顶点", 64],
-        ["变换过的显存缓冲区和发光顶点", 128],
-        ["从内存中取纹理", 256],
-        ["从显存中取纹理", 512],
-        ["绘制变换过的和发光的顶点图元", 1024],
-        ["页面翻转之后等待渲染命令", 2048],
-        ["从非本地显存中取纹理", 4096],
-        ["设备支持DrawPrimitives2", 8192],
-        ["从单独的内存池纹理化", 16384],
-        ["设备支持扩展的DrawPrimitives2", 32768],
-        ["硬件支持变换和光照", 65536],
-        ["纹理块复制", 131072],
-        ["场景光栅化的硬件加速", 524288],
-        ["纯设备", 1048576],
-        ["五次贝塞尔曲线和B样条", 2097152],
-        ["矩形和三角路径", 4194304],
-        ["曲面表面", 16777216],
-        ["翻转缓冲区后清除后台", 1],
-        ["翻转缓冲区后保留后台", 2],
-        ["翻转缓冲区后保留后台1", 3]
-      ],
-      "保留同名成员": true
-    },
-    {
-      "编号": 43,
-      "名称": "渲染状态",
-      "英文名": "RenderState",
-      "成员": [
-        ["Z缓冲", 7],
-        ["填充模式", 8],
-        ["着色模式", 9],
-        ["深度缓存写权限", 14],
-        ["深度缓存比较深度值", 23],
-        ["阿尔法测试", 15],
-        ["阿尔法参考值", 24],
-        ["阿尔法比较参数", 25],
-        ["背面剔除模式", 22],
-        ["允许抖动", 26],
-        ["源混合模式", 19],
-        ["目标混合模式", 20],
-        ["阿尔法透明度混合", 27],
-        ["镜面反射效果", 29],
-        ["烟雾效果", 28],
-        ["烟雾颜色", 34],
-        ["烟雾模式", 35],
-        ["烟雾开始范围", 36],
-        ["烟雾结束范围", 37],
-        ["烟雾浓度", 38],
-        ["顶点烟雾模式", 140],
-        ["模板缓冲", 52],
-        ["图元裁剪", 136],
-        ["光照效果", 137],
-        ["环境光颜色", 139],
-        ["顶点色", 141],
-        ["标准顶点法线", 143],
-        ["漫反射材质源", 145],
-        ["镜面反射材质源", 146],
-        ["环境光材质源", 147],
-        ["放射材质源", 148],
-        ["纹理因子", 60]
-      ]
-    },
-    {
-      "编号": 44,
-      "名称": "渲染状态值",
-      "英文名": "RenderStateValue",
-      "成员": [
-        ["关闭Z缓冲", 0],
-        ["打开Z缓冲", 1],
-        ["打开W缓冲", 2],
-        ["填充点", 0],
-        ["填充边", 2],
-        ["填充面", 3],
-        ["平面着色", 1],
-        ["高洛德着色", 2],
-        ["不剔除背面", 1],
-        ["顺时针剔除背面", 2],
-        ["逆时针剔除背面", 3],
-        ["永远不覆盖", 1],
-        ["小于时覆盖", 2],
-        ["相等时覆盖", 3],
-        ["小于等于时覆盖", 4],
-        ["大于时覆盖", 5],
-        ["不等于时覆盖", 6],
-        ["大于等于时覆盖", 7],
-        ["总是覆盖", 8],
-        ["无烟雾效果", 0],
-        ["烟雾效果公式", 1],
-        ["烟雾效果公式2", 2],
-        ["线性烟雾效果", 3],
-        ["当前材质颜色", 0],
-        ["顶点漫反射颜色", 1],
-        ["顶点镜面反射颜色", 2]
-      ]
-    },
-    {
-      "编号": 45,
-      "名称": "取样器状态类型",
-      "英文名": "D3DSAMPLERSTATETYPE",
-      "成员": [
-        ["寻址模式U", 1],
-        ["寻址模式V", 2],
-        ["寻址模式W", 3],
-        ["置边框颜色", 4],
-        ["放大过滤", 5],
-        ["缩小过滤", 6],
-        ["多纹理过滤", 7],
-        ["多纹理层次细节指数", 8],
-        ["最大多纹理层次", 9],
-        ["最大各向异性指数", 10],
-        ["伽玛校正系数", 11],
-        ["多元素纹理元素索引", 12],
-        ["位移贴图偏移", 13]
-      ]
-    },
-    {
-      "编号": 46,
-      "名称": "纹理寻址模式",
-      "英文名": "D3DTEXTUREADDRESS",
-      "成员": [
-        ["环绕模式", 1],
-        ["镜像模式", 2],
-        ["截取模式", 3],
-        ["边框颜色模式", 4],
-        ["一次镜像模式", 5]
-      ]
-    },
-    {
-      "编号": 47,
-      "名称": "纹理过滤类型",
-      "英文名": "D3DTEXTUREFILTERTYPE",
-      "成员": [
-        ["禁止", 0],
-        ["最近点取样", 1],
-        ["线性纹理过滤", 2],
-        ["各向异性纹理过滤", 3],
-        ["锥体四次过滤", 6],
-        ["高斯四次过滤", 7]
-      ]
-    },
-    {
-      "编号": 48,
-      "名称": "纹理层状态类型",
-      "英文名": "D3DTEXTURESTAGESTATETYPE",
-      "成员": [
-        ["颜色通道操作", 1],
-        ["颜色操作参数一", 2],
-        ["颜色操作参数二", 3],
-        ["透明通道操作", 4],
-        ["透明操作参数一", 5],
-        ["透明操作参数二", 6],
-        ["凹凸映射00", 7],
-        ["凹凸映射01", 8],
-        ["凹凸映射10", 9],
-        ["凹凸映射11", 10],
-        ["纹理坐标", 11],
-        ["凹凸贴图因子", 22],
-        ["凹凸贴图位移", 23],
-        ["坐标变换", 24],
-        ["颜色操作参数三", 26],
-        ["透明操作参数三", 27],
-        ["D3DTSS_RESULTARG", 28],
-        ["D3DTSS_CONSTANT", 32]
-      ]
-    },
-    {
-      "编号": 49,
-      "名称": "纹理层操作",
-      "英文名": "D3DTEXTUREOP",
-      "成员": [
-        ["禁止", 1],
-        ["参数一", 2],
-        ["参数二", 3],
-        ["乘", 4],
-        ["乘除2", 5],
-        ["乘除4", 6],
-        ["加", 7],
-        ["有符号加", 8],
-        ["有符号加除2", 9],
-        ["减", 10],
-        ["增加光滑", 11],
-        ["颜色透明混合", 12],
-        ["纹理透明混合", 13],
-        ["因子透明混合", 14],
-        ["预乘纹理透明混合", 15],
-        ["当前纹理透明混合", 16],
-        ["预乘", 17],
-        ["调整透明加颜色", 18],
-        ["调整颜色加透明", 19],
-        ["调整反透明加颜色", 20],
-        ["调整反颜色加透明", 21],
-        ["凹凸环境贴图", 22],
-        ["凹凸加亮环境贴图", 23],
-        ["点积", 24],
-        ["乖加", 25],
-        ["线性插值", 26]
-      ]
-    },
-    {
-      "编号": 50,
-      "名称": "纹理层颜色常量",
-      "英文名": "D3DTA",
-      "成员": [
-        ["当前颜色", 1],
-        ["漫射颜色", 0],
-        ["选择掩码", 15],
-        ["镜面颜色", 4],
-        [
-          "",
-          null
-        ],
-        ["纹理颜色", 2],
-        ["纹理因子", 3],
-        ["透明值复制", 32],
-        ["反转颜色", 16]
-      ]
-    },
-    {
-      "编号": 51,
-      "名称": "纹理层坐标",
-      "英文名": "D3DTSS_TCI",
-      "成员": [
-        ["顶点纹理坐标", 0],
-        ["摄像机顶点法线", 65536],
-        ["摄像机顶点位置", 131072],
-        ["摄像机反射向量", 196608],
-        ["球面映射", 262144]
-      ]
-    },
-    {
-      "编号": 52,
-      "名称": "纹理层坐标变换",
-      "英文名": "D3DTEXTURETRANSFORMFLAGS",
-      "成员": [
-        ["禁止", 0],
-        ["一个", 1],
-        ["二个", 2],
-        ["三个", 3],
-        ["四个", 4],
-        ["投影", 256]
-      ]
-    },
-    {
-      "编号": 53,
-      "名称": "页面格式",
-      "英文名": "D3DFORMAT",
-      "成员": [
-        ["未知格式", 0],
-        ["红8绿8蓝8", 20],
-        ["透8红8绿8蓝8", 21],
-        ["保8红8绿8蓝8", 22],
-        ["红5绿6蓝5", 23],
-        ["保1红5绿5蓝5", 24],
-        ["透1红5绿5蓝5", 25],
-        ["透4红4绿4蓝4", 26],
-        ["红3绿3蓝2", 27],
-        ["透明色8", 28],
-        ["透8红3绿3蓝2", 29],
-        ["保4红4绿4蓝4", 30],
-        ["透2蓝10绿10红10", 31],
-        ["透8蓝8绿8红8", 32],
-        ["保8蓝8绿8红8", 33],
-        ["绿16红16", 34],
-        ["透2红10绿10蓝10", 35],
-        ["透16蓝16绿16红16", 36],
-        ["透8索8", 40],
-        ["索引8", 41],
-        ["亮度8", 50],
-        ["亮度16", 81],
-        ["透8亮8", 51],
-        ["透4亮4", 52],
-        ["V8U8", 60],
-        ["Q8W8V8U8", 63],
-        ["V16U16", 64],
-        ["Q16W16V16U16", 110],
-        ["正常压缩V8U8", 117],
-        ["亮6V5U5", 61],
-        ["保8亮8V8U8", 62],
-        ["透2W10V10U10", 67],
-        ["可锁定16位Z缓冲区", 70],
-        ["Z缓冲区32位", 71],
-        ["深15模1", 73],
-        ["深24模8", 75],
-        ["深24保8", 77],
-        ["深24保4模4", 79],
-        ["可锁定格式", 82],
-        ["不可锁定格式", 83],
-        ["Z缓冲区16位", 80],
-        ["顶点缓冲", 100],
-        ["索引缓冲深度16位", 101],
-        ["索引缓冲深度32位", 102],
-        ["红16浮点", 111],
-        ["绿16红16浮点", 112],
-        ["透16蓝16绿16红16浮点", 113],
-        ["红32浮点", 114],
-        ["绿32红32浮点", 115],
-        ["透32蓝32绿32红32浮点", 116]
-      ]
-    },
-    {
-      "编号": 54,
-      "名称": "资源类型",
-      "英文名": "D3DRESOURCETYPE",
-      "成员": [
-        ["页面", 1],
-        ["立体", 2],
-        ["纹理", 3],
-        ["立体纹理", 4],
-        ["立方体纹理", 5],
-        ["顶点缓冲", 6],
-        ["索引缓冲", 7]
-      ]
-    },
-    {
-      "编号": 55,
-      "名称": "资源用途",
-      "英文名": "D3DUSAGE",
-      "成员": [
-        ["自动生成渐进映射", 1024],
-        ["深度模板缓冲区", 2],
-        ["置换贴图", 16384],
-        ["不会被裁减", 32],
-        ["需要动态内存", 512],
-        ["绘制曲面表面", 256],
-        ["绘制点", 64],
-        ["渲染目标", 1],
-        ["绘制高顺序图元", 128],
-        ["软件顶点处理", 16],
-        ["只写缓冲区", 8]
-      ]
-    },
-    {
-      "编号": 56,
-      "名称": "多重采样类型",
-      "英文名": "D3DMULTISAMPLE_TYPE",
-      "成员": [
-        ["禁用任何全景采样", 0],
-        ["启用多重采样质量值", 1],
-        ["二点采样", 2],
-        ["三点采样", 3],
-        ["四点采样", 4],
-        ["五点采样", 5],
-        ["六点采样", 6],
-        ["七点采样", 7],
-        ["八点采样", 8],
-        ["九点采样", 9],
-        ["十点采样", 10],
-        ["十一点采样", 11],
-        ["十二点采样", 12],
-        ["十三点采样", 13],
-        ["十四点采样", 14],
-        ["十五点采样", 15],
-        ["十六点采样", 16]
-      ]
-    },
-    {
-      "编号": 57,
-      "名称": "内存池类型",
-      "英文名": "D3DPOOL",
-      "成员": [
-        ["最合适地方", 0],
-        ["系统管理资源", 1],
-        ["系统内存", 2],
-        ["系统内存1", 3]
-      ]
-    },
-    {
-      "编号": 58,
-      "名称": "变换状态",
-      "英文名": "D3DTRANSFORMSTATETYPE",
-      "成员": [
-        ["视图变换矩阵", 2],
-        ["投影变换矩阵", 3],
-        ["纹理层的坐标变换矩阵0", 16],
-        ["纹理层的坐标变换矩阵1", 17],
-        ["纹理层的坐标变换矩阵2", 18],
-        ["纹理层的坐标变换矩阵3", 19],
-        ["纹理层的坐标变换矩阵4", 20],
-        ["纹理层的坐标变换矩阵5", 21],
-        ["纹理层的坐标变换矩阵6", 22],
-        ["纹理层的坐标变换矩阵7", 23],
-        ["世界变换矩阵", 256]
-      ]
-    },
-    {
-      "编号": 59,
-      "名称": "立方体面",
-      "英文名": "D3DCUBEMAP_FACES",
-      "成员": [
-        ["X轴正面", 0],
-        ["X轴负面", 1],
-        ["Y轴正面", 2],
-        ["Y轴负面", 3],
-        ["Z轴正面", 4],
-        ["Z轴负面", 5]
-      ]
-    },
-    {
-      "编号": 60,
-      "名称": "灵活顶点格式",
-      "英文名": "D3DFVF",
-      "成员": [
-        ["漫射颜色", 64],
-        ["法线", 16],
-        ["点大小", 32],
-        ["镜面颜色", 128],
-        ["位置", 2],
-        ["变换后位置", 4],
-        ["零个纹理", 0],
-        ["一个纹理", 256],
-        ["二个纹理", 512],
-        ["三个纹理", 768],
-        ["四个纹理", 1024],
-        ["五个纹理", 1280],
-        ["六个纹理", 1536],
-        ["七个纹理", 1792],
-        ["八个纹理", 2048],
-        ["一维纹理", 3],
-        ["二维纹理", 0],
-        ["三维纹理", 1],
-        ["四维纹理", 2],
-        ["坐标掩码", 16398],
-        ["纹理标志掩码", 3840]
-      ]
-    },
-    {
-      "编号": 61,
-      "名称": "顶点成员类型",
-      "英文名": "D3DDECLTYPE",
-      "成员": [
-        ["一维浮点型", 0],
-        ["二维浮点型", 1],
-        ["三维浮点型", 2],
-        ["四维浮点型", 3],
-        ["颜色", 4],
-        ["四维字节型", 5],
-        ["二维短整型", 6],
-        ["四维短整型", 7],
-        ["四维字节型正", 8],
-        ["二维短整型正", 9],
-        ["四维短整型正", 10],
-        ["D3DDECLTYPE_USHORT2N", 11],
-        ["D3DDECLTYPE_USHORT4N", 12],
-        ["D3DDECLTYPE_UDEC3", 13],
-        ["D3DDECLTYPE_DEC3N", 14],
-        ["D3DDECLTYPE_FLOAT16_2", 15],
-        ["D3DDECLTYPE_FLOAT16_4", 16],
-        ["未使用", 17]
-      ]
-    },
-    {
-      "编号": 62,
-      "名称": "顶点成员方法",
-      "英文名": "D3DDECLMETHOD",
-      "成员": [
-        ["默认", 0],
-        ["横向正切", 1],
-        ["纵向正切", 2],
-        ["叉积正切", 3],
-        ["横向纵向", 4],
-        ["查找", 5],
-        ["查找采样", 6]
-      ]
-    },
-    {
-      "编号": 63,
-      "名称": "顶点成员用途",
-      "英文名": "D3DDECLUSAGE",
-      "成员": [
-        ["位置", 0],
-        ["混合加权", 1],
-        ["混合索引", 2],
-        ["法线", 3],
-        ["点大小", 4],
-        ["纹理坐标", 5],
-        ["正切值", 6],
-        ["副法线", 7],
-        ["镶嵌因子", 8],
-        ["变换后位置", 9],
-        ["颜色", 10],
-        ["雾", 11],
-        ["深度", 12],
-        ["采样", 13]
-      ]
-    },
-    {
-      "编号": 64,
-      "名称": "纹理通道过滤",
-      "英文名": "D3DX_FILTER",
-      "成员": [
-        ["不支持放缩或过滤", 1],
-        ["最近点采样过滤", 2],
-        ["线性纹理过滤", 3],
-        ["由点生成目标点", 4],
-        ["由区域生成目标点", 5],
-        ["U轴镜像", 65536],
-        ["V轴镜像", 131072],
-        ["W轴镜像", 262144],
-        ["镜像", 458752],
-        ["用抖动运算产生", 524288],
-        ["输入数据在sRGB颜色空间", 1048576],
-        ["输出数据在sRGB颜色空间", 2097152],
-        ["sRGB颜色空间", 3145728]
-      ]
-    },
-    {
-      "编号": 65,
-      "名称": "图像文件格式",
-      "英文名": "D3DXIMAGE_FILEFORMAT",
-      "成员": [
-        ["BMP", 0],
-        ["DDS", 4],
-        ["DIB", 6],
-        ["JPG", 1],
-        ["PNG", 3],
-        ["PPM", 5],
-        ["TGA", 2]
-      ]
-    },
-    {
-      "编号": 66,
-      "名称": "模型创建标志",
-      "英文名": "D3DXMESH",
-      "成员": [
-        ["32位", 1],
-        ["不会被裁减", 2],
-        ["绘制点", 4],
-        ["绘制高顺序图元", 8],
-        ["绘制曲面表面", 16384],
-        ["顶点系统内存", 16],
-        ["顶点系统管理资源", 32],
-        ["顶点只写", 64],
-        ["顶点动态内存", 128],
-        ["顶点软件处理", 32768],
-        ["索引系统内存", 256],
-        ["索引系统管理资源", 512],
-        ["索引只写", 1024],
-        ["索引动态内存", 2048],
-        ["索引软件处理", 65536],
-        ["顶点共享", 4096],
-        ["硬件处理", 8192],
-        ["缓冲系统内存", 272],
-        ["缓冲系统管理资源", 544],
-        ["缓冲只写", 1088],
-        ["缓冲动态内存", 2176],
-        ["缓冲软件处理", 98304]
-      ]
-    },
-    {
-      "编号": 67,
-      "名称": "模型优化标志",
-      "英文名": "D3DXMESHOPT",
-      "成员": [
-        ["紧缩", 16777216],
-        ["调整属性", 33554432],
-        ["顶点缓冲", 67108864],
-        ["三角形带长", 134217728],
-        ["忽略顶点", 268435456],
-        ["不分割共享顶点", 536870912],
-        ["设备依赖", 4194304]
-      ]
-    },
-    {
-      "编号": 68,
-      "名称": "模型属性表",
-      "英文名": "D3DXATTRIBUTERANGE",
-      "成员": [
-        ["标识符", 0],
-        ["开始面", 0],
-        ["面数量", 0],
-        ["开始顶点", 0],
-        ["顶点数量", 0]
-      ]
-    }
-  ],
-  "成员命令": {
-    "资源_释放私有数据": "资源.释放私有数据",
-    "资源_置私有数据": "资源.置私有数据",
-    "资源_取设备": "资源.取设备",
-    "资源_取级数": "资源.取级数",
-    "资源_取优先级": "资源.取优先级",
-    "资源_取私有数据": "资源.取私有数据",
-    "资源_取类型": "资源.取类型",
-    "资源_预加载": "资源.预加载",
-    "资源_置优先级": "资源.置优先级",
-    "基础纹理_释放私有数据": "基础纹理.释放私有数据",
-    "基础纹理_生成多纹理子级别": "基础纹理.生成多纹理子级别",
-    "基础纹理_取过滤类型": "基础纹理.取过滤类型",
-    "基础纹理_取设备": "基础纹理.取设备",
-    "基础纹理_取级数": "基础纹理.取级数",
-    "基础纹理_取精细级别": "基础纹理.取精细级别",
-    "基础纹理_取优先级": "基础纹理.取优先级",
-    "基础纹理_取私有数据": "基础纹理.取私有数据",
-    "基础纹理_取类型": "基础纹理.取类型",
-    "基础纹理_预加载": "基础纹理.预加载",
-    "基础纹理_置过滤类型": "基础纹理.置过滤类型",
-    "基础纹理_置精细级别": "基础纹理.置精细级别",
-    "基础纹理_置优先级": "基础纹理.置优先级",
-    "基础纹理_置私有数据": "基础纹理.置私有数据",
-    "立方体纹理_增加脏区域": "立方体纹理.增加脏区域",
-    "立方体纹理_释放私有数据": "立方体纹理.释放私有数据",
-    "立方体纹理_生成多纹理子级别": "立方体纹理.生成多纹理子级别",
-    "立方体纹理_取过滤类型": "立方体纹理.取过滤类型",
-    "立方体纹理_取立方体面页面": "立方体纹理.取立方体面页面",
-    "立方体纹理_取设备": "立方体纹理.取设备",
-    "立方体纹理_取级数": "立方体纹理.取级数",
-    "立方体纹理_取级别信息": "立方体纹理.取级别信息",
-    "立方体纹理_取精细级别": "立方体纹理.取精细级别",
-    "立方体纹理_取优先级": "立方体纹理.取优先级",
-    "立方体纹理_取私有数据": "立方体纹理.取私有数据",
-    "立方体纹理_取类型": "立方体纹理.取类型",
-    "立方体纹理_预加载": "立方体纹理.预加载",
-    "立方体纹理_置过滤类型": "立方体纹理.置过滤类型",
-    "立方体纹理_置精细级别": "立方体纹理.置精细级别",
-    "立方体纹理_置优先级": "立方体纹理.置优先级",
-    "立方体纹理_置私有数据": "立方体纹理.置私有数据",
-    "立方体纹理_写入数据": "立方体纹理.写入数据",
-    "立方体纹理_读出数据": "立方体纹理.读出数据",
-    "索引缓冲_释放私有数据": "索引缓冲.释放私有数据",
-    "索引缓冲_取索引信息": "索引缓冲.取索引信息",
-    "索引缓冲_取设备": "索引缓冲.取设备",
-    "索引缓冲_取优先级": "索引缓冲.取优先级",
-    "索引缓冲_取私有数据": "索引缓冲.取私有数据",
-    "索引缓冲_取类型": "索引缓冲.取类型",
-    "索引缓冲_预加载": "索引缓冲.预加载",
-    "索引缓冲_置优先级": "索引缓冲.置优先级",
-    "索引缓冲_置私有数据": "索引缓冲.置私有数据",
-    "索引缓冲_写入数据": "索引缓冲.写入数据",
-    "索引缓冲_读出数据": "索引缓冲.读出数据",
-    "纹理_增加脏区域": "纹理.增加脏区域",
-    "纹理_释放私有数据": "纹理.释放私有数据",
-    "纹理_生成多纹理子级别": "纹理.生成多纹理子级别",
-    "纹理_取过滤类型": "纹理.取过滤类型",
-    "纹理_取设备": "纹理.取设备",
-    "纹理_取级数": "纹理.取级数",
-    "纹理_取级别信息": "纹理.取级别信息",
-    "纹理_取精细级别": "纹理.取精细级别",
-    "纹理_取优先级": "纹理.取优先级",
-    "纹理_取私有数据": "纹理.取私有数据",
-    "纹理_取级别页面": "纹理.取级别页面",
-    "纹理_取类型": "纹理.取类型",
-    "纹理_写入数据": "纹理.写入数据",
-    "纹理_读出数据": "纹理.读出数据",
-    "顶点缓冲_释放私有数据": "顶点缓冲.释放私有数据",
-    "顶点缓冲_取缓冲信息": "顶点缓冲.取缓冲信息",
-    "顶点缓冲_取设备": "顶点缓冲.取设备",
-    "顶点缓冲_取优先级": "顶点缓冲.取优先级",
-    "顶点缓冲_取私有数据": "顶点缓冲.取私有数据",
-    "顶点缓冲_取类型": "顶点缓冲.取类型",
-    "顶点缓冲_预加载": "顶点缓冲.预加载",
-    "顶点缓冲_置优先级": "顶点缓冲.置优先级",
-    "顶点缓冲_置私有数据": "顶点缓冲.置私有数据",
-    "顶点缓冲_写入数据": "顶点缓冲.写入数据",
-    "顶点缓冲_读出数据": "顶点缓冲.读出数据",
-    "立体_释放私有数据": "立体.释放私有数据",
-    "立体_取父容器": "立体.取父容器",
-    "立体_取信息": "立体.取信息",
-    "立体_取设备": "立体.取设备",
-    "立体_取私有数据": "立体.取私有数据",
-    "立体_置私有数据": "立体.置私有数据",
-    "立体_写入数据": "立体.写入数据",
-    "立体_读出数据": "立体.读出数据",
-    "立体纹理_增加脏区域": "立体纹理.增加脏区域",
-    "立体纹理_释放私有数据": "立体纹理.释放私有数据",
-    "立体纹理_生成多纹理子级别": "立体纹理.生成多纹理子级别",
-    "立体纹理_取过滤类型": "立体纹理.取过滤类型",
-    "立体纹理_取设备": "立体纹理.取设备",
-    "立体纹理_取级数": "立体纹理.取级数",
-    "立体纹理_取级别信息": "立体纹理.取级别信息",
-    "立体纹理_取精细级别": "立体纹理.取精细级别",
-    "立体纹理_取优先级": "立体纹理.取优先级",
-    "立体纹理_取私有数据": "立体纹理.取私有数据",
-    "立体纹理_取类型": "立体纹理.取类型",
-    "立体纹理_取级别立体": "立体纹理.取级别立体",
-    "立体纹理_预加载": "立体纹理.预加载",
-    "立体纹理_置过滤类型": "立体纹理.置过滤类型",
-    "立体纹理_置精细级别": "立体纹理.置精细级别",
-    "立体纹理_置优先级": "立体纹理.置优先级",
-    "立体纹理_置私有数据": "立体纹理.置私有数据",
-    "立体纹理_写入数据": "立体纹理.写入数据",
-    "立体纹理_读出数据": "立体纹理.读出数据",
-    "顶点声明_取声明": "顶点声明.取声明",
-    "顶点声明_取设备": "顶点声明.取设备",
-    "设备_设置纹理": "设备.设置纹理",
-    "三维页面_取页面信息": "三维页面.取页面信息",
-    "三维页面_锁定页面": "三维页面.锁定页面",
-    "三维页面_页面解锁": "三维页面.页面解锁",
-    "设备_创建设备": "设备.创建设备",
-    "设备_设置灯光": "设备.设置灯光",
-    "设备_启用灯光": "设备.启用灯光",
-    "设备_设置材质": "设备.设置材质",
-    "设备_清除后台缓冲": "设备.清除后台缓冲",
-    "设备_开始场景": "设备.开始场景",
-    "设备_结束场景": "设备.结束场景",
-    "设备_交换页面": "设备.交换页面",
-    "设备_创建顶点缓冲": "设备.创建顶点缓冲",
-    "设备_渲染图元": "设备.渲染图元",
-    "设备_渲染索引图元": "设备.渲染索引图元",
-    "设备_置源数据流": "设备.置源数据流",
-    "设备_置灵活顶点格式": "设备.置灵活顶点格式",
-    "设备_置渲染状态": "设备.置渲染状态",
-    "设备_置变换矩阵": "设备.置变换矩阵",
-    "设备_置纹理调色板": "设备.置纹理调色板",
-    "设备_置光标位置": "设备.置光标位置",
-    "设备_置光标属性": "设备.置光标属性",
-    "设备_置Z模板缓冲页面": "设备.置Z模板缓冲页面",
-    "设备_置索引缓冲": "设备.置索引缓冲",
-    "设备_置曲面表面模式": "设备.置曲面表面模式",
-    "设备_置调色板单元": "设备.置调色板单元",
-    "设备_置渲染对象": "设备.置渲染对象",
-    "设备_置取样器状态": "设备.置取样器状态",
-    "设备_置顶点处理模式": "设备.置顶点处理模式",
-    "设备_置纹理层状态": "设备.置纹理层状态",
-    "设备_取设备特性": "设备.取设备特性",
-    "设备_取后台缓冲页面": "设备.取后台缓冲页面",
-    "设备_取深度缓冲页面": "设备.取深度缓冲页面",
-    "设备_取显示模式": "设备.取显示模式",
-    "设备_复制前台缓冲页面": "设备.复制前台缓冲页面",
-    "设备_取灵活顶点格式": "设备.取灵活顶点格式",
-    "设备_取灯光": "设备.取灯光",
-    "设备_取灯光状态": "设备.取灯光状态",
-    "设备_取材质": "设备.取材质",
-    "设备_取渲染状态": "设备.取渲染状态",
-    "设备_取渲染目标页面": "设备.取渲染目标页面",
-    "设备_取顶点处理模式": "设备.取顶点处理模式",
-    "设备_取变换矩阵": "设备.取变换矩阵",
-    "设备_取视见区": "设备.取视见区",
-    "设备_取纹理": "设备.取纹理",
-    "设备_显示光标": "设备.显示光标",
-    "设备_拉伸块复制": "设备.拉伸块复制",
-    "设备_测试协作等级状态": "设备.测试协作等级状态",
-    "设备_块复制": "设备.块复制",
-    "设备_创建新状态块": "设备.创建新状态块",
-    "设备_开始记录状态块": "设备.开始记录状态块",
-    "设备_结束记录状态块": "设备.结束记录状态块",
-    "设备_填充颜色": "设备.填充颜色",
-    "设备_创建附加交换链": "设备.创建附加交换链",
-    "设备_创建索引缓冲": "设备.创建索引缓冲",
-    "设备_创建离屏页面": "设备.创建离屏页面",
-    "设备_创建渲染目标页面": "设备.创建渲染目标页面",
-    "设备_创建顶点着色器声明": "设备.创建顶点着色器声明",
-    "设备_置顶点着色器声明": "设备.置顶点着色器声明",
-    "设备_取顶点着色器声明": "设备.取顶点着色器声明",
-    "设备_重置": "设备.重置",
-    "设备_验证纹理和渲染状态": "设备.验证纹理和渲染状态",
-    "设备_创建纹理": "设备.创建纹理",
-    "设备_创建立方体纹理": "设备.创建立方体纹理",
-    "设备_创建立体纹理": "设备.创建立体纹理",
-    "设备_修改变换矩阵公式": "设备.修改变换矩阵公式",
-    "设备_创建顶点着色器": "设备.创建顶点着色器",
-    "设备_置顶点着色器常量": "设备.置顶点着色器常量",
-    "设备_置顶点着色器常量1": "设备.置顶点着色器常量1",
-    "设备_置顶点着色器": "设备.置顶点着色器",
-    "设备_取顶点着色器": "设备.取顶点着色器",
-    "设备_创建像素着色器": "设备.创建像素着色器",
-    "设备_置像素着色器常量": "设备.置像素着色器常量",
-    "设备_置像素着色器常量1": "设备.置像素着色器常量1",
-    "设备_置像素着色器": "设备.置像素着色器",
-    "设备_取像素着色器": "设备.取像素着色器",
-    "设备_取适配器数量": "设备.取适配器数量",
-    "设备_取适配器模式列表": "设备.取适配器模式列表",
-    "设备_取当前显示模式": "设备.取当前显示模式",
-    "设备_检测设备类型": "设备.检测设备类型",
-    "设备_检测设备页面格式": "设备.检测设备页面格式",
-    "顶点着色器_取设备": "顶点着色器.取设备",
-    "状态块_应用状态块": "状态块.应用状态块",
-    "状态块_捕获设备状态": "状态块.捕获设备状态",
-    "状态块_取设备": "状态块.取设备",
-    "交换链_取后台缓冲页面": "交换链.取后台缓冲页面",
-    "交换链_取设备": "交换链.取设备",
-    "交换链_取显示模式": "交换链.取显示模式",
-    "交换链_复制前台缓冲页面": "交换链.复制前台缓冲页面",
-    "交换链_取设备参数": "交换链.取设备参数",
-    "交换链_交换页面": "交换链.交换页面",
-    "像素着色器_取设备": "像素着色器.取设备",
-    "三维向量_加上": "三维向量.加上",
-    "三维向量_减去": "三维向量.减去",
-    "三维向量_求叉乘": "三维向量.求叉乘",
-    "三维向量_求点乘": "三维向量.求点乘",
-    "三维向量_取向量长度": "三维向量.取向量长度",
-    "三维向量_规格化向量": "三维向量.规格化向量",
-    "三维向量_缩放向量": "三维向量.缩放向量",
-    "三维向量_变换向量": "三维向量.变换向量",
-    "三维向量_变换坐标": "三维向量.变换坐标",
-    "三维向量_标准变换向量": "三维向量.标准变换向量",
-    "三维向量_到屏幕空间": "三维向量.到屏幕空间",
-    "三维向量_到对象空间": "三维向量.到对象空间",
-    "三维向量_线形内插值": "三维向量.线形内插值",
-    "四维向量_加上": "四维向量.加上",
-    "四维向量_减去": "四维向量.减去",
-    "四维向量_求叉乘": "四维向量.求叉乘",
-    "四维向量_求点乘": "四维向量.求点乘",
-    "四维向量_取向量长度": "四维向量.取向量长度",
-    "四维向量_规格化向量": "四维向量.规格化向量",
-    "四维向量_缩放向量": "四维向量.缩放向量",
-    "四维向量_变换向量": "四维向量.变换向量",
-    "变换矩阵_建仿射变换矩阵": "变换矩阵.建仿射变换矩阵",
-    "变换矩阵_求行列式值": "变换矩阵.求行列式值",
-    "变换矩阵_建单位矩阵": "变换矩阵.建单位矩阵",
-    "变换矩阵_求逆矩阵": "变换矩阵.求逆矩阵",
-    "变换矩阵_是否为单位矩阵": "变换矩阵.是否为单位矩阵",
-    "变换矩阵_建观察矩阵": "变换矩阵.建观察矩阵",
-    "变换矩阵_矩阵相乘": "变换矩阵.矩阵相乘",
-    "变换矩阵_建正交投影矩阵": "变换矩阵.建正交投影矩阵",
-    "变换矩阵_自定义正交投影矩阵": "变换矩阵.自定义正交投影矩阵",
-    "变换矩阵_建透视投影矩阵": "变换矩阵.建透视投影矩阵",
-    "变换矩阵_建透视投影矩阵扩展": "变换矩阵.建透视投影矩阵扩展",
-    "变换矩阵_建平面反射矩阵": "变换矩阵.建平面反射矩阵",
-    "变换矩阵_建绕任意轴旋转矩阵": "变换矩阵.建绕任意轴旋转矩阵",
-    "变换矩阵_建四元数旋转矩阵": "变换矩阵.建四元数旋转矩阵",
-    "变换矩阵_建X轴旋转矩阵": "变换矩阵.建X轴旋转矩阵",
-    "变换矩阵_建Y轴旋转矩阵": "变换矩阵.建Y轴旋转矩阵",
-    "变换矩阵_建Z轴旋转矩阵": "变换矩阵.建Z轴旋转矩阵",
-    "变换矩阵_建缩放矩阵": "变换矩阵.建缩放矩阵",
-    "变换矩阵_建平移矩阵": "变换矩阵.建平移矩阵",
-    "变换矩阵_求转置矩阵": "变换矩阵.求转置矩阵",
-    "平面_创建平面": "平面.创建平面",
-    "平面_创建平面扩展": "平面.创建平面扩展",
-    "平面_求点乘四维向量": "平面.求点乘四维向量",
-    "平面_求点乘三维向量": "平面.求点乘三维向量",
-    "平面_求正规点乘三维向量": "平面.求正规点乘三维向量",
-    "平面_求直线平面交点": "平面.求直线平面交点",
-    "模型_克隆模型": "模型.克隆模型",
-    "模型_灵活顶点克隆模型": "模型.灵活顶点克隆模型",
-    "模型_画子模型": "模型.画子模型",
-    "模型_取顶点定义": "模型.取顶点定义",
-    "模型_取设备": "模型.取设备",
-    "模型_取灵活顶点": "模型.取灵活顶点",
-    "模型_取索引缓冲": "模型.取索引缓冲",
-    "模型_取每顶点字节数": "模型.取每顶点字节数",
-    "模型_取面数": "模型.取面数",
-    "模型_取顶点数": "模型.取顶点数",
-    "模型_取选顶": "模型.取选顶",
-    "模型_取顶点缓冲": "模型.取顶点缓冲",
-    "模型_写入属性数据": "模型.写入属性数据",
-    "模型_读属性数据": "模型.读属性数据",
-    "模型_写入顶点数据": "模型.写入顶点数据",
-    "模型_读顶点数据": "模型.读顶点数据",
-    "模型_写入索引数据": "模型.写入索引数据",
-    "模型_读索引数据": "模型.读索引数据"
-  },
-  "命令编号": {
-    "资源_释放私有数据": 2,
-    "资源_置私有数据": 3,
-    "资源_取设备": 4,
-    "资源_取级数": 5,
-    "资源_取优先级": 6,
-    "资源_取私有数据": 7,
-    "资源_取类型": 8,
-    "资源_预加载": 9,
-    "资源_置优先级": 10,
-    "基础纹理_释放私有数据": 13,
-    "基础纹理_生成多纹理子级别": 14,
-    "基础纹理_取过滤类型": 15,
-    "基础纹理_取设备": 16,
-    "基础纹理_取级数": 17,
-    "基础纹理_取精细级别": 18,
-    "基础纹理_取优先级": 19,
-    "基础纹理_取私有数据": 20,
-    "基础纹理_取类型": 21,
-    "基础纹理_预加载": 22,
-    "基础纹理_置过滤类型": 23,
-    "基础纹理_置精细级别": 24,
-    "基础纹理_置优先级": 25,
-    "基础纹理_置私有数据": 26,
-    "立方体纹理_增加脏区域": 29,
-    "立方体纹理_释放私有数据": 30,
-    "立方体纹理_生成多纹理子级别": 31,
-    "立方体纹理_取过滤类型": 32,
-    "立方体纹理_取立方体面页面": 33,
-    "立方体纹理_取设备": 34,
-    "立方体纹理_取级数": 35,
-    "立方体纹理_取级别信息": 36,
-    "立方体纹理_取精细级别": 37,
-    "立方体纹理_取优先级": 38,
-    "立方体纹理_取私有数据": 39,
-    "立方体纹理_取类型": 40,
-    "立方体纹理_预加载": 41,
-    "立方体纹理_置过滤类型": 42,
-    "立方体纹理_置精细级别": 43,
-    "立方体纹理_置优先级": 44,
-    "立方体纹理_置私有数据": 45,
-    "立方体纹理_写入数据": 46,
-    "立方体纹理_读出数据": 47,
-    "索引缓冲_释放私有数据": 50,
-    "索引缓冲_取索引信息": 51,
-    "索引缓冲_取设备": 52,
-    "索引缓冲_取优先级": 53,
-    "索引缓冲_取私有数据": 54,
-    "索引缓冲_取类型": 55,
-    "索引缓冲_预加载": 56,
-    "索引缓冲_置优先级": 57,
-    "索引缓冲_置私有数据": 58,
-    "索引缓冲_写入数据": 59,
-    "索引缓冲_读出数据": 60,
-    "纹理_增加脏区域": 63,
-    "纹理_释放私有数据": 64,
-    "纹理_生成多纹理子级别": 65,
-    "纹理_取过滤类型": 66,
-    "纹理_取设备": 67,
-    "纹理_取级数": 68,
-    "纹理_取级别信息": 69,
-    "纹理_取精细级别": 70,
-    "纹理_取优先级": 71,
-    "纹理_取私有数据": 72,
-    "纹理_取级别页面": 73,
-    "纹理_取类型": 74,
-    "纹理_写入数据": 75,
-    "纹理_读出数据": 76,
-    "顶点缓冲_释放私有数据": 79,
-    "顶点缓冲_取缓冲信息": 80,
-    "顶点缓冲_取设备": 81,
-    "顶点缓冲_取优先级": 82,
-    "顶点缓冲_取私有数据": 83,
-    "顶点缓冲_取类型": 84,
-    "顶点缓冲_预加载": 85,
-    "顶点缓冲_置优先级": 86,
-    "顶点缓冲_置私有数据": 87,
-    "顶点缓冲_写入数据": 88,
-    "顶点缓冲_读出数据": 89,
-    "立体_释放私有数据": 92,
-    "立体_取父容器": 93,
-    "立体_取信息": 94,
-    "立体_取设备": 95,
-    "立体_取私有数据": 96,
-    "立体_置私有数据": 97,
-    "立体_写入数据": 98,
-    "立体_读出数据": 99,
-    "立体纹理_增加脏区域": 102,
-    "立体纹理_释放私有数据": 103,
-    "立体纹理_生成多纹理子级别": 104,
-    "立体纹理_取过滤类型": 105,
-    "立体纹理_取设备": 106,
-    "立体纹理_取级数": 107,
-    "立体纹理_取级别信息": 108,
-    "立体纹理_取精细级别": 109,
-    "立体纹理_取优先级": 110,
-    "立体纹理_取私有数据": 111,
-    "立体纹理_取类型": 112,
-    "立体纹理_取级别立体": 113,
-    "立体纹理_预加载": 114,
-    "立体纹理_置过滤类型": 115,
-    "立体纹理_置精细级别": 116,
-    "立体纹理_置优先级": 117,
-    "立体纹理_置私有数据": 118,
-    "立体纹理_写入数据": 119,
-    "立体纹理_读出数据": 120,
-    "顶点声明_取声明": 123,
-    "顶点声明_取设备": 124,
-    "设备_设置纹理": 134,
-    "三维页面_取页面信息": 138,
-    "三维页面_锁定页面": 139,
-    "三维页面_页面解锁": 140,
-    "设备_创建设备": 144,
-    "设备_设置灯光": 145,
-    "设备_启用灯光": 146,
-    "设备_设置材质": 147,
-    "设备_清除后台缓冲": 148,
-    "设备_开始场景": 149,
-    "设备_结束场景": 150,
-    "设备_交换页面": 151,
-    "设备_创建顶点缓冲": 152,
-    "设备_渲染图元": 153,
-    "设备_渲染索引图元": 154,
-    "设备_置源数据流": 155,
-    "设备_置灵活顶点格式": 156,
-    "设备_置渲染状态": 157,
-    "设备_置变换矩阵": 158,
-    "设备_置纹理调色板": 160,
-    "设备_置光标位置": 161,
-    "设备_置光标属性": 162,
-    "设备_置Z模板缓冲页面": 163,
-    "设备_置索引缓冲": 165,
-    "设备_置曲面表面模式": 166,
-    "设备_置调色板单元": 167,
-    "设备_置渲染对象": 168,
-    "设备_置取样器状态": 169,
-    "设备_置顶点处理模式": 170,
-    "设备_置纹理层状态": 171,
-    "设备_取设备特性": 172,
-    "设备_取后台缓冲页面": 173,
-    "设备_取深度缓冲页面": 174,
-    "设备_取显示模式": 175,
-    "设备_复制前台缓冲页面": 176,
-    "设备_取灵活顶点格式": 177,
-    "设备_取灯光": 178,
-    "设备_取灯光状态": 179,
-    "设备_取材质": 180,
-    "设备_取渲染状态": 181,
-    "设备_取渲染目标页面": 182,
-    "设备_取顶点处理模式": 183,
-    "设备_取变换矩阵": 184,
-    "设备_取视见区": 186,
-    "设备_取纹理": 187,
-    "设备_显示光标": 188,
-    "设备_拉伸块复制": 189,
-    "设备_测试协作等级状态": 190,
-    "设备_块复制": 191,
-    "设备_创建新状态块": 192,
-    "设备_开始记录状态块": 193,
-    "设备_结束记录状态块": 194,
-    "设备_填充颜色": 195,
-    "设备_创建附加交换链": 196,
-    "设备_创建索引缓冲": 198,
-    "设备_创建离屏页面": 199,
-    "设备_创建渲染目标页面": 200,
-    "设备_创建顶点着色器声明": 201,
-    "设备_置顶点着色器声明": 202,
-    "设备_取顶点着色器声明": 203,
-    "设备_重置": 204,
-    "设备_验证纹理和渲染状态": 205,
-    "设备_创建纹理": 206,
-    "设备_创建立方体纹理": 207,
-    "设备_创建立体纹理": 208,
-    "设备_修改变换矩阵公式": 209,
-    "设备_创建顶点着色器": 210,
-    "设备_置顶点着色器常量": 211,
-    "设备_置顶点着色器常量1": 212,
-    "设备_置顶点着色器": 213,
-    "设备_取顶点着色器": 214,
-    "设备_创建像素着色器": 215,
-    "设备_置像素着色器常量": 216,
-    "设备_置像素着色器常量1": 217,
-    "设备_置像素着色器": 218,
-    "设备_取像素着色器": 219,
-    "设备_取适配器数量": 220,
-    "设备_取适配器模式列表": 221,
-    "设备_取当前显示模式": 222,
-    "设备_检测设备类型": 223,
-    "设备_检测设备页面格式": 224,
-    "顶点着色器_取设备": 227,
-    "状态块_应用状态块": 230,
-    "状态块_捕获设备状态": 231,
-    "状态块_取设备": 232,
-    "交换链_取后台缓冲页面": 235,
-    "交换链_取设备": 236,
-    "交换链_取显示模式": 237,
-    "交换链_复制前台缓冲页面": 238,
-    "交换链_取设备参数": 239,
-    "交换链_交换页面": 240,
-    "像素着色器_取设备": 243,
-    "纹理关联": 244,
-    "校验立方体纹理": 245,
-    "校验纹理": 246,
-    "校验立方纹理": 247,
-    "生成法线贴图": 248,
-    "创建空立方体纹理": 249,
-    "从文件创建立方体纹理": 250,
-    "从文件创建立方体纹理扩展": 251,
-    "从内存文件创建立方体纹理": 252,
-    "从内存文件创建立方体纹理扩展": 253,
-    "创建空纹理": 254,
-    "从文件创建纹理": 255,
-    "从文件创建纹理扩展": 256,
-    "从内存文件创建纹理": 257,
-    "从内存文件创建纹理扩展": 258,
-    "创建空立体纹理": 259,
-    "从文件创建立体纹理": 260,
-    "从文件创建立体纹理扩展": 261,
-    "从内存文件创建立体纹理": 262,
-    "从内存文件创建立体纹理扩展": 263,
-    "从文件中取图像": 271,
-    "从资源中取图像": 272,
-    "从文件中加载页面": 274,
-    "从内存中加载页面": 275,
-    "保存页面": 284,
-    "保存纹理": 285,
-    "保存立体": 286,
-    "合成颜色": 287,
-    "浮点型到整型": 288,
-    "三维向量_加上": 289,
-    "三维向量_减去": 290,
-    "三维向量_求叉乘": 291,
-    "三维向量_求点乘": 292,
-    "三维向量_取向量长度": 293,
-    "三维向量_规格化向量": 294,
-    "三维向量_缩放向量": 295,
-    "三维向量_变换向量": 296,
-    "三维向量_变换坐标": 297,
-    "三维向量_标准变换向量": 298,
-    "三维向量_到屏幕空间": 299,
-    "三维向量_到对象空间": 300,
-    "三维向量_线形内插值": 301,
-    "四维向量_加上": 302,
-    "四维向量_减去": 303,
-    "四维向量_求叉乘": 304,
-    "四维向量_求点乘": 305,
-    "四维向量_取向量长度": 306,
-    "四维向量_规格化向量": 307,
-    "四维向量_缩放向量": 308,
-    "四维向量_变换向量": 309,
-    "变换矩阵_建仿射变换矩阵": 310,
-    "变换矩阵_求行列式值": 311,
-    "变换矩阵_建单位矩阵": 312,
-    "变换矩阵_求逆矩阵": 313,
-    "变换矩阵_是否为单位矩阵": 314,
-    "变换矩阵_建观察矩阵": 315,
-    "变换矩阵_矩阵相乘": 316,
-    "变换矩阵_建正交投影矩阵": 317,
-    "变换矩阵_自定义正交投影矩阵": 318,
-    "变换矩阵_建透视投影矩阵": 319,
-    "变换矩阵_建透视投影矩阵扩展": 320,
-    "变换矩阵_建平面反射矩阵": 321,
-    "变换矩阵_建绕任意轴旋转矩阵": 322,
-    "变换矩阵_建四元数旋转矩阵": 323,
-    "变换矩阵_建X轴旋转矩阵": 324,
-    "变换矩阵_建Y轴旋转矩阵": 325,
-    "变换矩阵_建Z轴旋转矩阵": 326,
-    "变换矩阵_建缩放矩阵": 327,
-    "变换矩阵_建平移矩阵": 328,
-    "变换矩阵_求转置矩阵": 329,
-    "平面_创建平面": 330,
-    "平面_创建平面扩展": 331,
-    "平面_求点乘四维向量": 332,
-    "平面_求点乘三维向量": 333,
-    "平面_求正规点乘三维向量": 334,
-    "平面_求直线平面交点": 335,
-    "清空模型": 336,
-    "计算顶点的法向量": 339,
-    "计算正切向量": 340,
-    "模型子集到单一三角形带": 341,
-    "模型子集到连续带": 342,
-    "创建模型": 343,
-    "使用灵活顶点格式创建模型": 344,
-    "是否相交": 345,
-    "从文件中载入模型": 346,
-    "保存模型": 349,
-    "模型_克隆模型": 356,
-    "模型_灵活顶点克隆模型": 357,
-    "模型_画子模型": 360,
-    "模型_取顶点定义": 363,
-    "模型_取设备": 364,
-    "模型_取灵活顶点": 365,
-    "模型_取索引缓冲": 366,
-    "模型_取每顶点字节数": 367,
-    "模型_取面数": 368,
-    "模型_取顶点数": 369,
-    "模型_取选顶": 370,
-    "模型_取顶点缓冲": 371,
-    "模型_写入属性数据": 372,
-    "模型_读属性数据": 373,
-    "模型_写入顶点数据": 374,
-    "模型_读顶点数据": 375,
-    "模型_写入索引数据": 376,
-    "模型_读索引数据": 377
-  },
-  "英文名": {
-    "资源_释放私有数据": "FreePrivateData",
-    "资源_置私有数据": "SetPrivateData",
-    "资源_取设备": "GetDevice",
-    "资源_取级数": "GetLevelCount",
-    "资源_取优先级": "GetPriority",
-    "资源_取私有数据": "GetPrivateData",
-    "资源_取类型": "GetType",
-    "资源_预加载": "PreLoad",
-    "资源_置优先级": "SetPriority",
-    "基础纹理_释放私有数据": "FreePrivateData",
-    "基础纹理_生成多纹理子级别": "GenerateMipSubLevels",
-    "基础纹理_取过滤类型": "GetAutoGenFilterType",
-    "基础纹理_取设备": "GetDevice",
-    "基础纹理_取级数": "GetLevelCount",
-    "基础纹理_取精细级别": "GetLOD",
-    "基础纹理_取优先级": "GetPriority",
-    "基础纹理_取私有数据": "GetPrivateData",
-    "基础纹理_取类型": "GetType",
-    "基础纹理_预加载": "PreLoad",
-    "基础纹理_置过滤类型": "SetAutoGenFilterType",
-    "基础纹理_置精细级别": "SetLOD",
-    "基础纹理_置优先级": "SetPriority",
-    "基础纹理_置私有数据": "SetPrivateData",
-    "立方体纹理_增加脏区域": "AddDirtyRect",
-    "立方体纹理_释放私有数据": "FreePrivateData",
-    "立方体纹理_生成多纹理子级别": "GenerateMipSubLevels",
-    "立方体纹理_取过滤类型": "GetAutoGenFilterType",
-    "立方体纹理_取立方体面页面": "GetCubeMapSurface",
-    "立方体纹理_取设备": "GetDevice",
-    "立方体纹理_取级数": "GetLevelCount",
-    "立方体纹理_取级别信息": "GetLevelDesc",
-    "立方体纹理_取精细级别": "GetLOD",
-    "立方体纹理_取优先级": "GetPriority",
-    "立方体纹理_取私有数据": "GetPrivateData",
-    "立方体纹理_取类型": "GetType",
-    "立方体纹理_预加载": "PreLoad",
-    "立方体纹理_置过滤类型": "SetAutoGenFilterType",
-    "立方体纹理_置精细级别": "SetLOD",
-    "立方体纹理_置优先级": "SetPriority",
-    "立方体纹理_置私有数据": "SetPrivateData",
-    "立方体纹理_写入数据": "WriteData",
-    "立方体纹理_读出数据": "ReadData",
-    "索引缓冲_释放私有数据": "FreePrivateData",
-    "索引缓冲_取索引信息": "GetDesc",
-    "索引缓冲_取设备": "GetDevice",
-    "索引缓冲_取优先级": "GetPriority",
-    "索引缓冲_取私有数据": "GetPrivateData",
-    "索引缓冲_取类型": "GetType",
-    "索引缓冲_预加载": "PreLoad",
-    "索引缓冲_置优先级": "SetPriority",
-    "索引缓冲_置私有数据": "SetPrivateData",
-    "索引缓冲_写入数据": "WriteData",
-    "索引缓冲_读出数据": "ReadData",
-    "纹理_增加脏区域": "AddDirtyRect",
-    "纹理_释放私有数据": "FreePrivateData",
-    "纹理_生成多纹理子级别": "GenerateMipSubLevels",
-    "纹理_取过滤类型": "GetAutoGenFilterType",
-    "纹理_取设备": "GetDevice",
-    "纹理_取级数": "GetLevelCount",
-    "纹理_取级别信息": "GetLevelDesc",
-    "纹理_取精细级别": "GetLOD",
-    "纹理_取优先级": "GetPriority",
-    "纹理_取私有数据": "GetPrivateData",
-    "纹理_取级别页面": "GetSurfaceLevel",
-    "纹理_取类型": "GetType",
-    "纹理_写入数据": "WriteData",
-    "纹理_读出数据": "ReadData",
-    "顶点缓冲_释放私有数据": "FreePrivateData",
-    "顶点缓冲_取缓冲信息": "GetDesc",
-    "顶点缓冲_取设备": "GetDevice",
-    "顶点缓冲_取优先级": "GetPriority",
-    "顶点缓冲_取私有数据": "GetPrivateData",
-    "顶点缓冲_取类型": "GetType",
-    "顶点缓冲_预加载": "PreLoad",
-    "顶点缓冲_置优先级": "SetPriority",
-    "顶点缓冲_置私有数据": "SetPrivateData",
-    "顶点缓冲_写入数据": "WriteData",
-    "顶点缓冲_读出数据": "ReadData",
-    "立体_释放私有数据": "FreePrivateData",
-    "立体_取父容器": "GetContainer",
-    "立体_取信息": "GetDesc",
-    "立体_取设备": "GetDevice",
-    "立体_取私有数据": "GetPrivateData",
-    "立体_置私有数据": "SetPrivateData",
-    "立体_写入数据": "WriteData",
-    "立体_读出数据": "ReadData",
-    "立体纹理_增加脏区域": "AddDirtyBox",
-    "立体纹理_释放私有数据": "FreePrivateData",
-    "立体纹理_生成多纹理子级别": "GenerateMipSubLevels",
-    "立体纹理_取过滤类型": "GetAutoGenFilterType",
-    "立体纹理_取设备": "GetDevice",
-    "立体纹理_取级数": "GetLevelCount",
-    "立体纹理_取级别信息": "GetLevelDesc",
-    "立体纹理_取精细级别": "GetLOD",
-    "立体纹理_取优先级": "GetPriority",
-    "立体纹理_取私有数据": "GetPrivateData",
-    "立体纹理_取类型": "GetType",
-    "立体纹理_取级别立体": "GetVolumeLevel",
-    "立体纹理_预加载": "PreLoad",
-    "立体纹理_置过滤类型": "SetAutoGenFilterType",
-    "立体纹理_置精细级别": "SetLOD",
-    "立体纹理_置优先级": "SetPriority",
-    "立体纹理_置私有数据": "SetPrivateData",
-    "立体纹理_写入数据": "WriteData",
-    "立体纹理_读出数据": "ReadData",
-    "顶点声明_取声明": "GetDeclaration",
-    "顶点声明_取设备": "GetDevice",
-    "设备_设置纹理": "SetTexture",
-    "三维页面_取页面信息": "GetSurfaceInfo",
-    "三维页面_锁定页面": "LockRect",
-    "三维页面_页面解锁": "UnlockRect",
-    "设备_创建设备": "CreateDevice",
-    "设备_设置灯光": "SetLight",
-    "设备_启用灯光": "Enablelight",
-    "设备_设置材质": "SetMaterial",
-    "设备_清除后台缓冲": "Clear",
-    "设备_开始场景": "BeginScene",
-    "设备_结束场景": "EndScene",
-    "设备_交换页面": "Present",
-    "设备_创建顶点缓冲": "CreateVertexBuffer",
-    "设备_渲染图元": "DrawPrimitive",
-    "设备_渲染索引图元": "DrawIndexedPrimitive",
-    "设备_置源数据流": "SetStreamSource",
-    "设备_置灵活顶点格式": "SetFVF",
-    "设备_置渲染状态": "SetRenderState",
-    "设备_置变换矩阵": "SetTransform",
-    "设备_置纹理调色板": "SetCurrentTexturePalette",
-    "设备_置光标位置": "SetCursorPosition",
-    "设备_置光标属性": "SetCursorProperties",
-    "设备_置Z模板缓冲页面": "SetDepthStencilSurface",
-    "设备_置索引缓冲": "SetIndices",
-    "设备_置曲面表面模式": "SetNPatchMode",
-    "设备_置调色板单元": "SetPaletteEntries",
-    "设备_置渲染对象": "SetRenderTarget",
-    "设备_置取样器状态": "SetSamplerState",
-    "设备_置顶点处理模式": "SetVertexProcessing",
-    "设备_置纹理层状态": "SetTextureStageState",
-    "设备_取设备特性": "GetDeviceCaps",
-    "设备_取后台缓冲页面": "GetBackBuffer",
-    "设备_取深度缓冲页面": "GetDepthStencilSurface",
-    "设备_取显示模式": "GetDisplayMode",
-    "设备_复制前台缓冲页面": "GetFrontBufferData",
-    "设备_取灵活顶点格式": "GetFVF",
-    "设备_取灯光": "GetLight",
-    "设备_取灯光状态": "GetLightEnable",
-    "设备_取材质": "GetMaterial",
-    "设备_取渲染状态": "GetRenderState",
-    "设备_取渲染目标页面": "GetRenderTarget",
-    "设备_取顶点处理模式": "GetVertexProcessing",
-    "设备_取变换矩阵": "GetTransform",
-    "设备_取视见区": "GetViewport",
-    "设备_取纹理": "GetTexture",
-    "设备_显示光标": "ShowCursor",
-    "设备_拉伸块复制": "StretchRect",
-    "设备_测试协作等级状态": "TestCooperativeLevel",
-    "设备_块复制": "UpdateSurface",
-    "设备_创建新状态块": "CreateStateBlock",
-    "设备_开始记录状态块": "BeginStateBlock",
-    "设备_结束记录状态块": "EndStateBlock",
-    "设备_填充颜色": "ColorFill",
-    "设备_创建附加交换链": "CreateAdditionalSwapChain",
-    "设备_创建索引缓冲": "CreateIndexBuffer",
-    "设备_创建离屏页面": "CreateOffscreenPlainSurface",
-    "设备_创建渲染目标页面": "CreateRenderTarget",
-    "设备_创建顶点着色器声明": "CreateVertexDeclaration",
-    "设备_置顶点着色器声明": "SetVertexDeclaration",
-    "设备_取顶点着色器声明": "GetVertexDeclaration",
-    "设备_重置": "Reset",
-    "设备_验证纹理和渲染状态": "ValidateDevice",
-    "设备_创建纹理": "CreateTexture",
-    "设备_创建立方体纹理": "CreateCubeTexture",
-    "设备_创建立体纹理": "CreateVolumeTexture",
-    "设备_修改变换矩阵公式": "MultiplyTransform",
-    "设备_创建顶点着色器": "CreateVertexShader",
-    "设备_置顶点着色器常量": "SetVertexShaderConstantF",
-    "设备_置顶点着色器常量1": "SetVertexShaderConstantF",
-    "设备_置顶点着色器": "SetVertexShader",
-    "设备_取顶点着色器": "GetVertexShader",
-    "设备_创建像素着色器": "CreatePixelShader",
-    "设备_置像素着色器常量": "SetPixelShaderConstantF",
-    "设备_置像素着色器常量1": "SetPixelShaderConstantF",
-    "设备_置像素着色器": "SetPixelShader",
-    "设备_取像素着色器": "GetPixelShader",
-    "设备_取适配器数量": "GetAdapterCount",
-    "设备_取适配器模式列表": "EnumAdapterModes",
-    "设备_取当前显示模式": "GetAdapterDisplayMode",
-    "设备_检测设备类型": "CheckDeviceType",
-    "设备_检测设备页面格式": "CheckDeviceFormat",
-    "顶点着色器_取设备": "GetDevice",
-    "状态块_应用状态块": "Apply",
-    "状态块_捕获设备状态": "Capture",
-    "状态块_取设备": "GetDevice",
-    "交换链_取后台缓冲页面": "GetBackBuffer",
-    "交换链_取设备": "GetDevice",
-    "交换链_取显示模式": "GetDisplayMode",
-    "交换链_复制前台缓冲页面": "GetFrontBufferData",
-    "交换链_取设备参数": "GetPresentParameters",
-    "交换链_交换页面": "Present",
-    "像素着色器_取设备": "GetDevice",
-    "纹理关联": "TextureCombine",
-    "校验立方体纹理": "D3DXCheckCubeTextureRequirements",
-    "校验纹理": "D3DXCheckTextureRequirements",
-    "校验立方纹理": "D3DXCheckVolumeTextureRequirements",
-    "生成法线贴图": "D3DXComputeNormalMap",
-    "创建空立方体纹理": "D3DXCreateCubeTexture",
-    "从文件创建立方体纹理": "D3DXCreateCubeTextureFromFile",
-    "从文件创建立方体纹理扩展": "D3DXCreateCubeTextureFromFileEx",
-    "从内存文件创建立方体纹理": "D3DXCreateCubeTextureFromFileInMemory",
-    "从内存文件创建立方体纹理扩展": "D3DXCreateCubeTextureFromFileInMemoryEx",
-    "创建空纹理": "D3DXCreateTexture",
-    "从文件创建纹理": "D3DXCreateTextureFromFile",
-    "从文件创建纹理扩展": "D3DXCreateTextureFromFileEx",
-    "从内存文件创建纹理": "D3DXCreateTextureFromFileInMemory",
-    "从内存文件创建纹理扩展": "D3DXCreateTextureFromFileInMemoryEx",
-    "创建空立体纹理": "D3DXCreateVolumeTexture",
-    "从文件创建立体纹理": "D3DXCreateVolumeTextureFromFile",
-    "从文件创建立体纹理扩展": "D3DXCreateVolumeTextureFromFileEx",
-    "从内存文件创建立体纹理": "D3DXCreateVolumeTextureFromFileInMemory",
-    "从内存文件创建立体纹理扩展": "D3DXCreateVolumeTextureFromFileInMemoryEx",
-    "从文件中取图像": "D3DXGetImageInfoFromFile",
-    "从资源中取图像": "D3DXGetImageInfoFromFileInMemory",
-    "从文件中加载页面": "D3DXLoadSurfaceFromFile",
-    "从内存中加载页面": "D3DXLoadSurfaceFromFileInMemory",
-    "保存页面": "D3DXSaveSurfaceToFile",
-    "保存纹理": "D3DXSaveTextureToFile",
-    "保存立体": "D3DXSaveVolumeToFile",
-    "合成颜色": "TransColor",
-    "浮点型到整型": "FloatToInt",
-    "三维向量_加上": "D3DXVec3Add",
-    "三维向量_减去": "D3DXVec3Subtract",
-    "三维向量_求叉乘": "D3DXVec3Cross",
-    "三维向量_求点乘": "D3DXVec3Dot",
-    "三维向量_取向量长度": "D3DXVec3Length",
-    "三维向量_规格化向量": "D3DXVec3Normalize",
-    "三维向量_缩放向量": "D3DXVec3Scale",
-    "三维向量_变换向量": "D3DXVec3Transform",
-    "三维向量_变换坐标": "D3DXVec3TransformCoord",
-    "三维向量_标准变换向量": "D3DXVec3TransformNormal",
-    "三维向量_到屏幕空间": "D3DXVec3Project",
-    "三维向量_到对象空间": "D3DXVec3Unproject",
-    "三维向量_线形内插值": "D3DXVec3Lerp",
-    "四维向量_加上": "D3DXVec4Add",
-    "四维向量_减去": "D3DXVec4Subtract",
-    "四维向量_求叉乘": "D3DXVec4Cross",
-    "四维向量_求点乘": "D3DXVec4Dot",
-    "四维向量_取向量长度": "D3DXVec4Length",
-    "四维向量_规格化向量": "D3DXVec4Normalize",
-    "四维向量_缩放向量": "D3DXVec4Scale",
-    "四维向量_变换向量": "D3DXVec4Transform",
-    "变换矩阵_建仿射变换矩阵": "D3DXMatrixAffineTransformation",
-    "变换矩阵_求行列式值": "D3DXMatrixDeterminant",
-    "变换矩阵_建单位矩阵": "D3DXMatrixIdentity",
-    "变换矩阵_求逆矩阵": "D3DXMatrixInverse",
-    "变换矩阵_是否为单位矩阵": "D3DXMatrixIsIdentity",
-    "变换矩阵_建观察矩阵": "D3DXMatrixLookAtLH",
-    "变换矩阵_矩阵相乘": "D3DXMatrixMultiply",
-    "变换矩阵_建正交投影矩阵": "D3DXMatrixOrthoLH",
-    "变换矩阵_自定义正交投影矩阵": "D3DXMatrixOrthoOffCenterLH",
-    "变换矩阵_建透视投影矩阵": "D3DXMatrixPerspectiveFovLH",
-    "变换矩阵_建透视投影矩阵扩展": "D3DXMatrixPerspectiveLH",
-    "变换矩阵_建平面反射矩阵": "D3DXMatrixReflect",
-    "变换矩阵_建绕任意轴旋转矩阵": "D3DXMatrixRotationAxis",
-    "变换矩阵_建四元数旋转矩阵": "D3DXMatrixRotationQuaternion",
-    "变换矩阵_建X轴旋转矩阵": "D3DXMatrixRotationX",
-    "变换矩阵_建Y轴旋转矩阵": "D3DXMatrixRotationY",
-    "变换矩阵_建Z轴旋转矩阵": "D3DXMatrixRotationZ",
-    "变换矩阵_建缩放矩阵": "D3DXMatrixScaling",
-    "变换矩阵_建平移矩阵": "D3DXMatrixTranslation",
-    "变换矩阵_求转置矩阵": "D3DXMatrixTranspose",
-    "平面_创建平面": "D3DXPlaneFromPointNormal",
-    "平面_创建平面扩展": "D3DXPlaneFromPoints",
-    "平面_求点乘四维向量": "D3DXPlaneDot",
-    "平面_求点乘三维向量": "D3DXPlaneDotCoord",
-    "平面_求正规点乘三维向量": "D3DXPlaneDotNormal",
-    "平面_求直线平面交点": "D3DXPlaneIntersectLine",
-    "清空模型": "D3DXCleanMesh",
-    "计算顶点的法向量": "D3DXComputeNormals",
-    "计算正切向量": "D3DXComputeTangent",
-    "模型子集到单一三角形带": "D3DXConvertMeshSubsetToSingleStrip",
-    "模型子集到连续带": "D3DXConvertMeshSubsetToStrips",
-    "创建模型": "D3DXCreateMesh",
-    "使用灵活顶点格式创建模型": "D3DXCreateMeshFVF",
-    "是否相交": "D3DXIntersect",
-    "从文件中载入模型": "D3DXLoadMeshFromX",
-    "保存模型": "D3DXSaveMeshToX",
-    "模型_克隆模型": "CloneMesh",
-    "模型_灵活顶点克隆模型": "CloneMeshFVF",
-    "模型_画子模型": "DrawSubset",
-    "模型_取顶点定义": "GetDeclaration",
-    "模型_取设备": "GetDevice",
-    "模型_取灵活顶点": "GetFVF",
-    "模型_取索引缓冲": "GetIndexBuffer",
-    "模型_取每顶点字节数": "GetNumBytesPerVertex",
-    "模型_取面数": "GetNumFaces",
-    "模型_取顶点数": "GetNumVertices",
-    "模型_取选顶": "GetOptions",
-    "模型_取顶点缓冲": "GetVertexBuffer",
-    "模型_写入属性数据": "WriteAttributeBuffer",
-    "模型_读属性数据": "ReadAttributeBuffer",
-    "模型_写入顶点数据": "WriteVertexBuffer",
-    "模型_读顶点数据": "ReadVertexBuffer",
-    "模型_写入索引数据": "WriteIndexBuffer",
-    "模型_读索引数据": "ReadIndexBuffer"
-  },
-  "默认值": {
-    "资源_置私有数据": {
-      "2": 0
-    },
-    "基础纹理_置私有数据": {
-      "2": 0
-    },
-    "立方体纹理_置私有数据": {
-      "2": 0
-    },
-    "索引缓冲_置私有数据": {
-      "2": 0
-    },
-    "顶点缓冲_置私有数据": {
-      "2": 0
-    },
-    "立体_置私有数据": {
-      "2": 0
-    },
-    "立体纹理_置私有数据": {
-      "2": 0
-    }
-  },
-  "参数名": {
-    "三维向量_减去": {
-      "0": "参数向量",
-      "1": "参数向量"
-    },
-    "四维向量_求叉乘": {
-      "0": "参数向量",
-      "1": "参数向量"
-    },
-    "平面_创建平面扩展": {
-      "0": "空间点坐标",
-      "1": "空间点坐标",
-      "2": "空间点坐标"
-    }
-  },
-  "隐式参考": {
-    "设备_创建顶点缓冲": [4],
-    "设备_取设备特性": [0],
-    "设备_取后台缓冲页面": [2],
-    "设备_取深度缓冲页面": [0],
-    "设备_取显示模式": [1],
-    "设备_取渲染目标页面": [1],
-    "设备_取变换矩阵": [1],
-    "设备_取视见区": [0],
-    "设备_取纹理": [1],
-    "设备_创建新状态块": [1],
-    "设备_结束记录状态块": [0],
-    "设备_创建附加交换链": [1],
-    "设备_创建索引缓冲": [3],
-    "设备_创建离屏页面": [4],
-    "设备_创建渲染目标页面": [6],
-    "设备_创建顶点着色器声明": [1],
-    "设备_取顶点着色器声明": [0],
-    "设备_创建纹理": [6],
-    "设备_创建立方体纹理": [5],
-    "设备_创建立体纹理": [7],
-    "设备_创建顶点着色器": [1],
-    "设备_取顶点着色器": [0],
-    "设备_创建像素着色器": [1],
-    "设备_取像素着色器": [0],
-    "设备_取当前显示模式": [1],
-    "顶点着色器_取设备": [0],
-    "状态块_取设备": [0],
-    "交换链_取后台缓冲页面": [1],
-    "交换链_取设备": [0],
-    "交换链_取显示模式": [0],
-    "交换链_取设备参数": [0],
-    "像素着色器_取设备": [0],
-    "从文件创建纹理": [2],
-    "从文件创建纹理扩展": [
-      11,
-      12
-    ],
-    "从文件中取图像": [1],
-    "从资源中取图像": [1],
-    "从文件中加载页面": [7],
-    "从内存中加载页面": [7],
-    "清空模型": [2],
-    "模型子集到单一三角形带": [3],
-    "模型子集到连续带": [3],
-    "创建模型": [5],
-    "使用灵活顶点格式创建模型": [5],
-    "从文件中载入模型": [6],
-    "模型_克隆模型": [3],
-    "模型_灵活顶点克隆模型": [3],
-    "模型_取设备": [0],
-    "模型_取索引缓冲": [0],
-    "模型_取顶点缓冲": [0]
-  },
-  "不可用命令": [
-    {
-      "编号": 137,
-      "名称": "取设备环境",
-      "说明": "设备环境句柄仅适用于原 Windows 图形驱动。",
-      "所属类型": 8,
-      "返回": "整数型",
-      "英文名": "GetDC"
-    },
-    {
-      "编号": 141,
-      "名称": "释放设备环境",
-      "说明": "设备环境句柄仅适用于原 Windows 图形驱动。",
-      "所属类型": 8,
-      "参数": [
-        "设备环境句柄 整数型"
-      ],
-      "返回": "逻辑型",
-      "英文名": "ReleaseDC"
-    },
-    {
-      "编号": 159,
-      "名称": "置剪裁平面系数",
-      "说明": "原接口只提供单个小数型参数，无法安全读取完整的四个平面系数。",
-      "所属类型": 9,
-      "参数": [
-        "序号 整数型",
-        "系数 小数型"
-      ],
-      "返回": "逻辑型",
-      "英文名": "SetClipPlane"
-    },
-    {
-      "编号": 164,
-      "名称": "置对话框模式",
-      "说明": "该命令只适用于 Windows 全屏驱动中的 GDI 对话框。",
-      "所属类型": 9,
-      "参数": [
-        "启用对话框 逻辑型"
-      ],
-      "返回": "逻辑型",
-      "英文名": "SetDialogBoxMode"
-    },
-    {
-      "编号": 185,
-      "名称": "取剪裁平面系数",
-      "说明": "原接口只提供单个小数型参数，无法安全读取完整的四个平面系数。",
-      "所属类型": 9,
-      "参数": [
-        "序号 整数型"
-      ],
-      "返回": "小数型",
-      "英文名": "GetClipPlane"
-    },
-    {
-      "编号": 337,
-      "名称": "计算模型边界盒",
-      "说明": "原命令要求连续顶点地址。原生实现不读取原始进程地址。",
-      "参数": [
-        "第一个顶点地址 三维向量",
-        "顶点个数 整数型",
-        "顶点大小 整数型",
-        "最小点 三维向量",
-        "最大点 三维向量"
-      ],
-      "返回": "逻辑型",
-      "英文名": "D3DXComputeBoundingBox"
-    },
-    {
-      "编号": 338,
-      "名称": "计算模型边界球",
-      "说明": "原命令要求连续顶点地址。原生实现不读取原始进程地址。",
-      "参数": [
-        "第一个顶点地址 三维向量",
-        "顶点个数 整数型",
-        "顶点大小 整数型",
-        "中心坐标 三维向量",
-        "半径 小数型 参考"
-      ],
-      "返回": "逻辑型",
-      "英文名": "D3DXComputeBoundingSphere"
-    },
-    {
-      "编号": 362,
-      "名称": "取属性表",
-      "说明": "原库将模型属性表声明为枚举，没有足够的字段容纳每组面和顶点的范围。",
-      "所属类型": 26,
-      "参数": [
-        "属性表 模型属性表 参考 数组"
-      ],
-      "返回": "逻辑型",
-      "英文名": "GetAttributeTable"
-    }
-  ],
-  "通用对象": {
-    "设备.设置纹理": {
-      "1": [
-        "纹理",
-        "基础纹理",
-        "立体纹理",
-        "立方体纹理"
-      ]
-    }
-  }
-}
+.易工程 3, 支持库, ogrelib
+.说明 DirectX3D支持库
+.标识 2EAE87405D754ad780D8FE57432002EA
+.库版本 “2.0”
+
+.源码
+三维数学.ecc
+三维资源.ecc
+三维模型.ecc
+三维设备.ecc
+三维图像.ecc
+
+.映射 命令编号, 英文名, 成员命令
+三维向量_减去, 290, D3DXVec3Subtract, 三维向量.减去
+三维向量_到对象空间, 300, D3DXVec3Unproject, 三维向量.到对象空间
+三维向量_到屏幕空间, 299, D3DXVec3Project, 三维向量.到屏幕空间
+三维向量_加上, 289, D3DXVec3Add, 三维向量.加上
+三维向量_取向量长度, 293, D3DXVec3Length, 三维向量.取向量长度
+三维向量_变换向量, 296, D3DXVec3Transform, 三维向量.变换向量
+三维向量_变换坐标, 297, D3DXVec3TransformCoord, 三维向量.变换坐标
+三维向量_标准变换向量, 298, D3DXVec3TransformNormal, 三维向量.标准变换向量
+三维向量_求叉乘, 291, D3DXVec3Cross, 三维向量.求叉乘
+三维向量_求点乘, 292, D3DXVec3Dot, 三维向量.求点乘
+三维向量_线形内插值, 301, D3DXVec3Lerp, 三维向量.线形内插值
+三维向量_缩放向量, 295, D3DXVec3Scale, 三维向量.缩放向量
+三维向量_规格化向量, 294, D3DXVec3Normalize, 三维向量.规格化向量
+三维页面_取页面信息, 138, GetSurfaceInfo, 三维页面.取页面信息
+三维页面_锁定页面, 139, LockRect, 三维页面.锁定页面
+三维页面_页面解锁, 140, UnlockRect, 三维页面.页面解锁
+交换链_交换页面, 240, Present, 交换链.交换页面
+交换链_取后台缓冲页面, 235, GetBackBuffer, 交换链.取后台缓冲页面
+交换链_取显示模式, 237, GetDisplayMode, 交换链.取显示模式
+交换链_取设备, 236, GetDevice, 交换链.取设备
+交换链_取设备参数, 239, GetPresentParameters, 交换链.取设备参数
+交换链_复制前台缓冲页面, 238, GetFrontBufferData, 交换链.复制前台缓冲页面
+从内存中加载页面, 275, D3DXLoadSurfaceFromFileInMemory
+从内存文件创建立体纹理, 262, D3DXCreateVolumeTextureFromFileInMemory
+从内存文件创建立体纹理扩展, 263, D3DXCreateVolumeTextureFromFileInMemoryEx
+从内存文件创建立方体纹理, 252, D3DXCreateCubeTextureFromFileInMemory
+从内存文件创建立方体纹理扩展, 253, D3DXCreateCubeTextureFromFileInMemoryEx
+从内存文件创建纹理, 257, D3DXCreateTextureFromFileInMemory
+从内存文件创建纹理扩展, 258, D3DXCreateTextureFromFileInMemoryEx
+从文件中加载页面, 274, D3DXLoadSurfaceFromFile
+从文件中取图像, 271, D3DXGetImageInfoFromFile
+从文件中载入模型, 346, D3DXLoadMeshFromX
+从文件创建立体纹理, 260, D3DXCreateVolumeTextureFromFile
+从文件创建立体纹理扩展, 261, D3DXCreateVolumeTextureFromFileEx
+从文件创建立方体纹理, 250, D3DXCreateCubeTextureFromFile
+从文件创建立方体纹理扩展, 251, D3DXCreateCubeTextureFromFileEx
+从文件创建纹理, 255, D3DXCreateTextureFromFile
+从文件创建纹理扩展, 256, D3DXCreateTextureFromFileEx
+从资源中取图像, 272, D3DXGetImageInfoFromFileInMemory
+使用灵活顶点格式创建模型, 344, D3DXCreateMeshFVF
+保存模型, 349, D3DXSaveMeshToX
+保存立体, 286, D3DXSaveVolumeToFile
+保存纹理, 285, D3DXSaveTextureToFile
+保存页面, 284, D3DXSaveSurfaceToFile
+像素着色器_取设备, 243, GetDevice, 像素着色器.取设备
+创建模型, 343, D3DXCreateMesh
+创建空立体纹理, 259, D3DXCreateVolumeTexture
+创建空立方体纹理, 249, D3DXCreateCubeTexture
+创建空纹理, 254, D3DXCreateTexture
+变换矩阵_建X轴旋转矩阵, 324, D3DXMatrixRotationX, 变换矩阵.建X轴旋转矩阵
+变换矩阵_建Y轴旋转矩阵, 325, D3DXMatrixRotationY, 变换矩阵.建Y轴旋转矩阵
+变换矩阵_建Z轴旋转矩阵, 326, D3DXMatrixRotationZ, 变换矩阵.建Z轴旋转矩阵
+变换矩阵_建仿射变换矩阵, 310, D3DXMatrixAffineTransformation, 变换矩阵.建仿射变换矩阵
+变换矩阵_建单位矩阵, 312, D3DXMatrixIdentity, 变换矩阵.建单位矩阵
+变换矩阵_建四元数旋转矩阵, 323, D3DXMatrixRotationQuaternion, 变换矩阵.建四元数旋转矩阵
+变换矩阵_建平移矩阵, 328, D3DXMatrixTranslation, 变换矩阵.建平移矩阵
+变换矩阵_建平面反射矩阵, 321, D3DXMatrixReflect, 变换矩阵.建平面反射矩阵
+变换矩阵_建正交投影矩阵, 317, D3DXMatrixOrthoLH, 变换矩阵.建正交投影矩阵
+变换矩阵_建绕任意轴旋转矩阵, 322, D3DXMatrixRotationAxis, 变换矩阵.建绕任意轴旋转矩阵
+变换矩阵_建缩放矩阵, 327, D3DXMatrixScaling, 变换矩阵.建缩放矩阵
+变换矩阵_建观察矩阵, 315, D3DXMatrixLookAtLH, 变换矩阵.建观察矩阵
+变换矩阵_建透视投影矩阵, 319, D3DXMatrixPerspectiveFovLH, 变换矩阵.建透视投影矩阵
+变换矩阵_建透视投影矩阵扩展, 320, D3DXMatrixPerspectiveLH, 变换矩阵.建透视投影矩阵扩展
+变换矩阵_是否为单位矩阵, 314, D3DXMatrixIsIdentity, 变换矩阵.是否为单位矩阵
+变换矩阵_求行列式值, 311, D3DXMatrixDeterminant, 变换矩阵.求行列式值
+变换矩阵_求转置矩阵, 329, D3DXMatrixTranspose, 变换矩阵.求转置矩阵
+变换矩阵_求逆矩阵, 313, D3DXMatrixInverse, 变换矩阵.求逆矩阵
+变换矩阵_矩阵相乘, 316, D3DXMatrixMultiply, 变换矩阵.矩阵相乘
+变换矩阵_自定义正交投影矩阵, 318, D3DXMatrixOrthoOffCenterLH, 变换矩阵.自定义正交投影矩阵
+合成颜色, 287, TransColor
+四维向量_减去, 303, D3DXVec4Subtract, 四维向量.减去
+四维向量_加上, 302, D3DXVec4Add, 四维向量.加上
+四维向量_取向量长度, 306, D3DXVec4Length, 四维向量.取向量长度
+四维向量_变换向量, 309, D3DXVec4Transform, 四维向量.变换向量
+四维向量_求叉乘, 304, D3DXVec4Cross, 四维向量.求叉乘
+四维向量_求点乘, 305, D3DXVec4Dot, 四维向量.求点乘
+四维向量_缩放向量, 308, D3DXVec4Scale, 四维向量.缩放向量
+四维向量_规格化向量, 307, D3DXVec4Normalize, 四维向量.规格化向量
+基础纹理_取优先级, 19, GetPriority, 基础纹理.取优先级
+基础纹理_取私有数据, 20, GetPrivateData, 基础纹理.取私有数据
+基础纹理_取类型, 21, GetType, 基础纹理.取类型
+基础纹理_取精细级别, 18, GetLOD, 基础纹理.取精细级别
+基础纹理_取级数, 17, GetLevelCount, 基础纹理.取级数
+基础纹理_取设备, 16, GetDevice, 基础纹理.取设备
+基础纹理_取过滤类型, 15, GetAutoGenFilterType, 基础纹理.取过滤类型
+基础纹理_生成多纹理子级别, 14, GenerateMipSubLevels, 基础纹理.生成多纹理子级别
+基础纹理_置优先级, 25, SetPriority, 基础纹理.置优先级
+基础纹理_置私有数据, 26, SetPrivateData, 基础纹理.置私有数据
+基础纹理_置精细级别, 24, SetLOD, 基础纹理.置精细级别
+基础纹理_置过滤类型, 23, SetAutoGenFilterType, 基础纹理.置过滤类型
+基础纹理_释放私有数据, 13, FreePrivateData, 基础纹理.释放私有数据
+基础纹理_预加载, 22, PreLoad, 基础纹理.预加载
+平面_创建平面, 330, D3DXPlaneFromPointNormal, 平面.创建平面
+平面_创建平面扩展, 331, D3DXPlaneFromPoints, 平面.创建平面扩展
+平面_求正规点乘三维向量, 334, D3DXPlaneDotNormal, 平面.求正规点乘三维向量
+平面_求点乘三维向量, 333, D3DXPlaneDotCoord, 平面.求点乘三维向量
+平面_求点乘四维向量, 332, D3DXPlaneDot, 平面.求点乘四维向量
+平面_求直线平面交点, 335, D3DXPlaneIntersectLine, 平面.求直线平面交点
+是否相交, 345, D3DXIntersect
+校验立方体纹理, 245, D3DXCheckCubeTextureRequirements
+校验立方纹理, 247, D3DXCheckVolumeTextureRequirements
+校验纹理, 246, D3DXCheckTextureRequirements
+模型_克隆模型, 356, CloneMesh, 模型.克隆模型
+模型_写入属性数据, 372, WriteAttributeBuffer, 模型.写入属性数据
+模型_写入索引数据, 376, WriteIndexBuffer, 模型.写入索引数据
+模型_写入顶点数据, 374, WriteVertexBuffer, 模型.写入顶点数据
+模型_取每顶点字节数, 367, GetNumBytesPerVertex, 模型.取每顶点字节数
+模型_取灵活顶点, 365, GetFVF, 模型.取灵活顶点
+模型_取索引缓冲, 366, GetIndexBuffer, 模型.取索引缓冲
+模型_取设备, 364, GetDevice, 模型.取设备
+模型_取选顶, 370, GetOptions, 模型.取选顶
+模型_取面数, 368, GetNumFaces, 模型.取面数
+模型_取顶点定义, 363, GetDeclaration, 模型.取顶点定义
+模型_取顶点数, 369, GetNumVertices, 模型.取顶点数
+模型_取顶点缓冲, 371, GetVertexBuffer, 模型.取顶点缓冲
+模型_灵活顶点克隆模型, 357, CloneMeshFVF, 模型.灵活顶点克隆模型
+模型_画子模型, 360, DrawSubset, 模型.画子模型
+模型_读属性数据, 373, ReadAttributeBuffer, 模型.读属性数据
+模型_读索引数据, 377, ReadIndexBuffer, 模型.读索引数据
+模型_读顶点数据, 375, ReadVertexBuffer, 模型.读顶点数据
+模型子集到单一三角形带, 341, D3DXConvertMeshSubsetToSingleStrip
+模型子集到连续带, 342, D3DXConvertMeshSubsetToStrips
+浮点型到整型, 288, FloatToInt
+清空模型, 336, D3DXCleanMesh
+状态块_取设备, 232, GetDevice, 状态块.取设备
+状态块_应用状态块, 230, Apply, 状态块.应用状态块
+状态块_捕获设备状态, 231, Capture, 状态块.捕获设备状态
+生成法线贴图, 248, D3DXComputeNormalMap
+立体_写入数据, 98, WriteData, 立体.写入数据
+立体_取信息, 94, GetDesc, 立体.取信息
+立体_取父容器, 93, GetContainer, 立体.取父容器
+立体_取私有数据, 96, GetPrivateData, 立体.取私有数据
+立体_取设备, 95, GetDevice, 立体.取设备
+立体_置私有数据, 97, SetPrivateData, 立体.置私有数据
+立体_读出数据, 99, ReadData, 立体.读出数据
+立体_释放私有数据, 92, FreePrivateData, 立体.释放私有数据
+立体纹理_写入数据, 119, WriteData, 立体纹理.写入数据
+立体纹理_取优先级, 110, GetPriority, 立体纹理.取优先级
+立体纹理_取私有数据, 111, GetPrivateData, 立体纹理.取私有数据
+立体纹理_取类型, 112, GetType, 立体纹理.取类型
+立体纹理_取精细级别, 109, GetLOD, 立体纹理.取精细级别
+立体纹理_取级别信息, 108, GetLevelDesc, 立体纹理.取级别信息
+立体纹理_取级别立体, 113, GetVolumeLevel, 立体纹理.取级别立体
+立体纹理_取级数, 107, GetLevelCount, 立体纹理.取级数
+立体纹理_取设备, 106, GetDevice, 立体纹理.取设备
+立体纹理_取过滤类型, 105, GetAutoGenFilterType, 立体纹理.取过滤类型
+立体纹理_增加脏区域, 102, AddDirtyBox, 立体纹理.增加脏区域
+立体纹理_生成多纹理子级别, 104, GenerateMipSubLevels, 立体纹理.生成多纹理子级别
+立体纹理_置优先级, 117, SetPriority, 立体纹理.置优先级
+立体纹理_置私有数据, 118, SetPrivateData, 立体纹理.置私有数据
+立体纹理_置精细级别, 116, SetLOD, 立体纹理.置精细级别
+立体纹理_置过滤类型, 115, SetAutoGenFilterType, 立体纹理.置过滤类型
+立体纹理_读出数据, 120, ReadData, 立体纹理.读出数据
+立体纹理_释放私有数据, 103, FreePrivateData, 立体纹理.释放私有数据
+立体纹理_预加载, 114, PreLoad, 立体纹理.预加载
+立方体纹理_写入数据, 46, WriteData, 立方体纹理.写入数据
+立方体纹理_取优先级, 38, GetPriority, 立方体纹理.取优先级
+立方体纹理_取私有数据, 39, GetPrivateData, 立方体纹理.取私有数据
+立方体纹理_取立方体面页面, 33, GetCubeMapSurface, 立方体纹理.取立方体面页面
+立方体纹理_取类型, 40, GetType, 立方体纹理.取类型
+立方体纹理_取精细级别, 37, GetLOD, 立方体纹理.取精细级别
+立方体纹理_取级别信息, 36, GetLevelDesc, 立方体纹理.取级别信息
+立方体纹理_取级数, 35, GetLevelCount, 立方体纹理.取级数
+立方体纹理_取设备, 34, GetDevice, 立方体纹理.取设备
+立方体纹理_取过滤类型, 32, GetAutoGenFilterType, 立方体纹理.取过滤类型
+立方体纹理_增加脏区域, 29, AddDirtyRect, 立方体纹理.增加脏区域
+立方体纹理_生成多纹理子级别, 31, GenerateMipSubLevels, 立方体纹理.生成多纹理子级别
+立方体纹理_置优先级, 44, SetPriority, 立方体纹理.置优先级
+立方体纹理_置私有数据, 45, SetPrivateData, 立方体纹理.置私有数据
+立方体纹理_置精细级别, 43, SetLOD, 立方体纹理.置精细级别
+立方体纹理_置过滤类型, 42, SetAutoGenFilterType, 立方体纹理.置过滤类型
+立方体纹理_读出数据, 47, ReadData, 立方体纹理.读出数据
+立方体纹理_释放私有数据, 30, FreePrivateData, 立方体纹理.释放私有数据
+立方体纹理_预加载, 41, PreLoad, 立方体纹理.预加载
+索引缓冲_写入数据, 59, WriteData, 索引缓冲.写入数据
+索引缓冲_取优先级, 53, GetPriority, 索引缓冲.取优先级
+索引缓冲_取私有数据, 54, GetPrivateData, 索引缓冲.取私有数据
+索引缓冲_取类型, 55, GetType, 索引缓冲.取类型
+索引缓冲_取索引信息, 51, GetDesc, 索引缓冲.取索引信息
+索引缓冲_取设备, 52, GetDevice, 索引缓冲.取设备
+索引缓冲_置优先级, 57, SetPriority, 索引缓冲.置优先级
+索引缓冲_置私有数据, 58, SetPrivateData, 索引缓冲.置私有数据
+索引缓冲_读出数据, 60, ReadData, 索引缓冲.读出数据
+索引缓冲_释放私有数据, 50, FreePrivateData, 索引缓冲.释放私有数据
+索引缓冲_预加载, 56, PreLoad, 索引缓冲.预加载
+纹理_写入数据, 75, WriteData, 纹理.写入数据
+纹理_取优先级, 71, GetPriority, 纹理.取优先级
+纹理_取私有数据, 72, GetPrivateData, 纹理.取私有数据
+纹理_取类型, 74, GetType, 纹理.取类型
+纹理_取精细级别, 70, GetLOD, 纹理.取精细级别
+纹理_取级别信息, 69, GetLevelDesc, 纹理.取级别信息
+纹理_取级别页面, 73, GetSurfaceLevel, 纹理.取级别页面
+纹理_取级数, 68, GetLevelCount, 纹理.取级数
+纹理_取设备, 67, GetDevice, 纹理.取设备
+纹理_取过滤类型, 66, GetAutoGenFilterType, 纹理.取过滤类型
+纹理_增加脏区域, 63, AddDirtyRect, 纹理.增加脏区域
+纹理_生成多纹理子级别, 65, GenerateMipSubLevels, 纹理.生成多纹理子级别
+纹理_读出数据, 76, ReadData, 纹理.读出数据
+纹理_释放私有数据, 64, FreePrivateData, 纹理.释放私有数据
+纹理关联, 244, TextureCombine
+计算正切向量, 340, D3DXComputeTangent
+计算顶点的法向量, 339, D3DXComputeNormals
+设备_交换页面, 151, Present, 设备.交换页面
+设备_修改变换矩阵公式, 209, MultiplyTransform, 设备.修改变换矩阵公式
+设备_创建像素着色器, 215, CreatePixelShader, 设备.创建像素着色器
+设备_创建新状态块, 192, CreateStateBlock, 设备.创建新状态块
+设备_创建渲染目标页面, 200, CreateRenderTarget, 设备.创建渲染目标页面
+设备_创建离屏页面, 199, CreateOffscreenPlainSurface, 设备.创建离屏页面
+设备_创建立体纹理, 208, CreateVolumeTexture, 设备.创建立体纹理
+设备_创建立方体纹理, 207, CreateCubeTexture, 设备.创建立方体纹理
+设备_创建索引缓冲, 198, CreateIndexBuffer, 设备.创建索引缓冲
+设备_创建纹理, 206, CreateTexture, 设备.创建纹理
+设备_创建设备, 144, CreateDevice, 设备.创建设备
+设备_创建附加交换链, 196, CreateAdditionalSwapChain, 设备.创建附加交换链
+设备_创建顶点着色器, 210, CreateVertexShader, 设备.创建顶点着色器
+设备_创建顶点着色器声明, 201, CreateVertexDeclaration, 设备.创建顶点着色器声明
+设备_创建顶点缓冲, 152, CreateVertexBuffer, 设备.创建顶点缓冲
+设备_取像素着色器, 219, GetPixelShader, 设备.取像素着色器
+设备_取变换矩阵, 184, GetTransform, 设备.取变换矩阵
+设备_取后台缓冲页面, 173, GetBackBuffer, 设备.取后台缓冲页面
+设备_取当前显示模式, 222, GetAdapterDisplayMode, 设备.取当前显示模式
+设备_取显示模式, 175, GetDisplayMode, 设备.取显示模式
+设备_取材质, 180, GetMaterial, 设备.取材质
+设备_取深度缓冲页面, 174, GetDepthStencilSurface, 设备.取深度缓冲页面
+设备_取渲染状态, 181, GetRenderState, 设备.取渲染状态
+设备_取渲染目标页面, 182, GetRenderTarget, 设备.取渲染目标页面
+设备_取灯光, 178, GetLight, 设备.取灯光
+设备_取灯光状态, 179, GetLightEnable, 设备.取灯光状态
+设备_取灵活顶点格式, 177, GetFVF, 设备.取灵活顶点格式
+设备_取纹理, 187, GetTexture, 设备.取纹理
+设备_取视见区, 186, GetViewport, 设备.取视见区
+设备_取设备特性, 172, GetDeviceCaps, 设备.取设备特性
+设备_取适配器数量, 220, GetAdapterCount, 设备.取适配器数量
+设备_取适配器模式列表, 221, EnumAdapterModes, 设备.取适配器模式列表
+设备_取顶点处理模式, 183, GetVertexProcessing, 设备.取顶点处理模式
+设备_取顶点着色器, 214, GetVertexShader, 设备.取顶点着色器
+设备_取顶点着色器声明, 203, GetVertexDeclaration, 设备.取顶点着色器声明
+设备_启用灯光, 146, Enablelight, 设备.启用灯光
+设备_块复制, 191, UpdateSurface, 设备.块复制
+设备_填充颜色, 195, ColorFill, 设备.填充颜色
+设备_复制前台缓冲页面, 176, GetFrontBufferData, 设备.复制前台缓冲页面
+设备_开始场景, 149, BeginScene, 设备.开始场景
+设备_开始记录状态块, 193, BeginStateBlock, 设备.开始记录状态块
+设备_拉伸块复制, 189, StretchRect, 设备.拉伸块复制
+设备_显示光标, 188, ShowCursor, 设备.显示光标
+设备_检测设备类型, 223, CheckDeviceType, 设备.检测设备类型
+设备_检测设备页面格式, 224, CheckDeviceFormat, 设备.检测设备页面格式
+设备_测试协作等级状态, 190, TestCooperativeLevel, 设备.测试协作等级状态
+设备_清除后台缓冲, 148, Clear, 设备.清除后台缓冲
+设备_渲染图元, 153, DrawPrimitive, 设备.渲染图元
+设备_渲染索引图元, 154, DrawIndexedPrimitive, 设备.渲染索引图元
+设备_结束场景, 150, EndScene, 设备.结束场景
+设备_结束记录状态块, 194, EndStateBlock, 设备.结束记录状态块
+设备_置Z模板缓冲页面, 163, SetDepthStencilSurface, 设备.置Z模板缓冲页面
+设备_置像素着色器, 218, SetPixelShader, 设备.置像素着色器
+设备_置像素着色器常量, 216, SetPixelShaderConstantF, 设备.置像素着色器常量
+设备_置像素着色器常量1, 217, SetPixelShaderConstantF, 设备.置像素着色器常量1
+设备_置光标位置, 161, SetCursorPosition, 设备.置光标位置
+设备_置光标属性, 162, SetCursorProperties, 设备.置光标属性
+设备_置取样器状态, 169, SetSamplerState, 设备.置取样器状态
+设备_置变换矩阵, 158, SetTransform, 设备.置变换矩阵
+设备_置曲面表面模式, 166, SetNPatchMode, 设备.置曲面表面模式
+设备_置渲染对象, 168, SetRenderTarget, 设备.置渲染对象
+设备_置渲染状态, 157, SetRenderState, 设备.置渲染状态
+设备_置源数据流, 155, SetStreamSource, 设备.置源数据流
+设备_置灵活顶点格式, 156, SetFVF, 设备.置灵活顶点格式
+设备_置索引缓冲, 165, SetIndices, 设备.置索引缓冲
+设备_置纹理层状态, 171, SetTextureStageState, 设备.置纹理层状态
+设备_置纹理调色板, 160, SetCurrentTexturePalette, 设备.置纹理调色板
+设备_置调色板单元, 167, SetPaletteEntries, 设备.置调色板单元
+设备_置顶点处理模式, 170, SetVertexProcessing, 设备.置顶点处理模式
+设备_置顶点着色器, 213, SetVertexShader, 设备.置顶点着色器
+设备_置顶点着色器声明, 202, SetVertexDeclaration, 设备.置顶点着色器声明
+设备_置顶点着色器常量, 211, SetVertexShaderConstantF, 设备.置顶点着色器常量
+设备_置顶点着色器常量1, 212, SetVertexShaderConstantF, 设备.置顶点着色器常量1
+设备_设置材质, 147, SetMaterial, 设备.设置材质
+设备_设置灯光, 145, SetLight, 设备.设置灯光
+设备_设置纹理, 134, SetTexture, 设备.设置纹理
+设备_重置, 204, Reset, 设备.重置
+设备_验证纹理和渲染状态, 205, ValidateDevice, 设备.验证纹理和渲染状态
+资源_取优先级, 6, GetPriority, 资源.取优先级
+资源_取私有数据, 7, GetPrivateData, 资源.取私有数据
+资源_取类型, 8, GetType, 资源.取类型
+资源_取级数, 5, GetLevelCount, 资源.取级数
+资源_取设备, 4, GetDevice, 资源.取设备
+资源_置优先级, 10, SetPriority, 资源.置优先级
+资源_置私有数据, 3, SetPrivateData, 资源.置私有数据
+资源_释放私有数据, 2, FreePrivateData, 资源.释放私有数据
+资源_预加载, 9, PreLoad, 资源.预加载
+顶点声明_取声明, 123, GetDeclaration, 顶点声明.取声明
+顶点声明_取设备, 124, GetDevice, 顶点声明.取设备
+顶点着色器_取设备, 227, GetDevice, 顶点着色器.取设备
+顶点缓冲_写入数据, 88, WriteData, 顶点缓冲.写入数据
+顶点缓冲_取优先级, 82, GetPriority, 顶点缓冲.取优先级
+顶点缓冲_取私有数据, 83, GetPrivateData, 顶点缓冲.取私有数据
+顶点缓冲_取类型, 84, GetType, 顶点缓冲.取类型
+顶点缓冲_取缓冲信息, 80, GetDesc, 顶点缓冲.取缓冲信息
+顶点缓冲_取设备, 81, GetDevice, 顶点缓冲.取设备
+顶点缓冲_置优先级, 86, SetPriority, 顶点缓冲.置优先级
+顶点缓冲_置私有数据, 87, SetPrivateData, 顶点缓冲.置私有数据
+顶点缓冲_读出数据, 89, ReadData, 顶点缓冲.读出数据
+顶点缓冲_释放私有数据, 79, FreePrivateData, 顶点缓冲.释放私有数据
+顶点缓冲_预加载, 85, PreLoad, 顶点缓冲.预加载
+
+.映射 类型编号, 类型英文名
+三维向量,, Vector3
+三维页面,, Direct3DSurface
+交换链,, Direct3DSwapChain
+像素着色器,, IDirect3DPixelShader9
+全局唯一标识符, 13, GUID
+内存池类型,, D3DPOOL
+取样器状态类型,, D3DSAMPLERSTATETYPE
+变换状态,, D3DTRANSFORMSTATETYPE
+变换矩阵,, Matrix
+四元数, 6, Quaternion
+四维向量,, Vector4
+图像文件信息, 40, D3DXIMAGE_INFO
+图像文件格式,, D3DXIMAGE_FILEFORMAT
+基础纹理,, IDirect3DBaseTexture9
+多重采样类型,, D3DMULTISAMPLE_TYPE
+平面,, Plane
+摄像机, 10, Camera
+显示模式, 34, DisplayMode
+材质, 12, Material
+模型,, ID3DXMesh
+模型优化标志,, D3DXMESHOPT
+模型创建标志,, D3DXMESH
+模型属性表,, D3DXATTRIBUTERANGE
+渲染状态,, RenderState
+渲染状态值,, RenderStateValue
+灯光, 11, Light
+灯光类型,, LightType
+灵活顶点格式,, D3DFVF
+状态块,, Direct3DStateBlock
+相交信息, 69, D3DXINTERSECTINFO
+矩形, 1, Rect
+空间描述, 36, D3DVOLUME_DESC
+立体,, IDirect3DVolume9
+立体空间, 35, D3DBOX
+立体纹理,, IDirect3DVolumeTexture9
+立方体纹理,, IDirect3DCubeTexture9
+立方体面,, D3DCUBEMAP_FACES
+索引缓冲,, IDirect3DIndexBuffer9
+索引缓冲描述, 25, D3DINDEXBUFFER_DESC
+纹理,, IDirect3DTexture9
+纹理寻址模式,, D3DTEXTUREADDRESS
+纹理层坐标,, D3DTSS_TCI
+纹理层坐标变换,, D3DTEXTURETRANSFORMFLAGS
+纹理层操作,, D3DTEXTUREOP
+纹理层状态类型,, D3DTEXTURESTAGESTATETYPE
+纹理层颜色常量,, D3DTA
+纹理过滤类型,, D3DTEXTUREFILTERTYPE
+纹理通道过滤,, D3DX_FILTER
+视见区, 7, ViewPort
+设备,, Device
+设备参数, 27, D3DPRESENT_PARAMETERS
+设备常量,, DeviceConst
+设备技术特性, 38, D3DCAPS9
+调色板单元, 31, PaletteEntry
+资源,, IDirect3DResource9
+资源用途,, D3DUSAGE
+资源类型,, D3DRESOURCETYPE
+锁定矩形区域, 30, LockedRect
+页面信息, 29, SurfaceDest
+页面格式,, D3DFORMAT
+顶点声明,, IDirect3DVertexDeclaration9
+顶点成员, 22, D3DVERTEXELEMENT9
+顶点成员方法,, D3DDECLMETHOD
+顶点成员用途,, D3DDECLUSAGE
+顶点成员类型,, D3DDECLTYPE
+顶点着色器,, IDirect3DVertexShader9
+顶点缓冲,, IDirect3DVertexBuffer9
+顶点缓冲描述, 20, D3DVERTEXBUFFER_DESC
+颜色, 28, Colour
+
+.不可用命令 (编号, 名称, 英文名, 所属类型, 说明, 返回)
+137, 取设备环境, GetDC, 8, 设备环境句柄仅适用于原 Windows 图形驱动。, 整数型
+141, 释放设备环境, ReleaseDC, 8, 设备环境句柄仅适用于原 Windows 图形驱动。, 逻辑型
+  .参数
+  设备环境句柄 整数型
+159, 置剪裁平面系数, SetClipPlane, 9, 原接口只提供单个小数型参数，无法安全读取完整的四个平面系数。, 逻辑型
+  .参数
+  序号 整数型
+  系数 小数型
+164, 置对话框模式, SetDialogBoxMode, 9, 该命令只适用于 Windows 全屏驱动中的 GDI 对话框。, 逻辑型
+  .参数
+  启用对话框 逻辑型
+185, 取剪裁平面系数, GetClipPlane, 9, 原接口只提供单个小数型参数，无法安全读取完整的四个平面系数。, 小数型
+  .参数
+  序号 整数型
+337, 计算模型边界盒, D3DXComputeBoundingBox,, 原命令要求连续顶点地址。原生实现不读取原始进程地址。, 逻辑型
+  .参数
+  第一个顶点地址 三维向量
+  顶点个数 整数型
+  顶点大小 整数型
+  最小点 三维向量
+  最大点 三维向量
+338, 计算模型边界球, D3DXComputeBoundingSphere,, 原命令要求连续顶点地址。原生实现不读取原始进程地址。, 逻辑型
+  .参数
+  第一个顶点地址 三维向量
+  顶点个数 整数型
+  顶点大小 整数型
+  中心坐标 三维向量
+  半径 小数型 参考
+362, 取属性表, GetAttributeTable, 26, 原库将模型属性表声明为枚举，没有足够的字段容纳每组面和顶点的范围。, 逻辑型
+  .参数
+  属性表 模型属性表 参考 数组
+
+.参数名 分组
+  .三维向量_减去 映射
+  “0”, 参数向量
+  “1”, 参数向量
+  .四维向量_求叉乘 映射
+  “0”, 参数向量
+  “1”, 参数向量
+  .平面_创建平面扩展 映射
+  “0”, 空间点坐标
+  “1”, 空间点坐标
+  “2”, 空间点坐标
+
+.命令分类 (名称)
+纹理
+  .命令
+  纹理关联
+  校验立方体纹理
+  校验纹理
+  校验立方纹理
+  生成法线贴图
+  创建空立方体纹理
+  从文件创建立方体纹理
+  从文件创建立方体纹理扩展
+  从内存文件创建立方体纹理
+  从内存文件创建立方体纹理扩展
+  创建空纹理
+  从文件创建纹理
+  从文件创建纹理扩展
+  从内存文件创建纹理
+  从内存文件创建纹理扩展
+  创建空立体纹理
+  从文件创建立体纹理
+  从文件创建立体纹理扩展
+  从内存文件创建立体纹理
+  从内存文件创建立体纹理扩展
+  从文件中取图像
+  从资源中取图像
+  从文件中加载页面
+  从内存中加载页面
+  保存页面
+  保存纹理
+  保存立体
+模型
+  .命令
+  清空模型
+  计算模型边界盒
+  计算模型边界球
+  计算顶点的法向量
+  计算正切向量
+  模型子集到单一三角形带
+  模型子集到连续带
+  创建模型
+  使用灵活顶点格式创建模型
+  是否相交
+  从文件中载入模型
+  保存模型
+其它
+  .命令
+  合成颜色
+  浮点型到整型
+
+.对象类型 分组
+  .三维向量 映射
+  平台类型, 平台三维向量
+  编号, 2
+  .三维页面 映射
+  平台类型, 平台三维页面
+  编号, 8
+  .交换链 映射
+  平台类型, 平台交换链
+  编号, 33
+  .像素着色器 映射
+  平台类型, 平台像素着色器
+  编号, 39
+  .变换矩阵 映射
+  平台类型, 平台变换矩阵
+  编号, 4
+  .四维向量 映射
+  平台类型, 平台四维向量
+  编号, 3
+  .基础纹理 映射
+  平台类型, 平台基础纹理
+  编号, 16
+  .平面 映射
+  平台类型, 平台平面
+  编号, 5
+  .模型 映射
+  平台类型, 平台模型
+  编号, 26
+  .状态块 映射
+  平台类型, 平台状态块
+  编号, 32
+  .立体 映射
+  平台类型, 平台立体
+  编号, 37
+  .立体纹理 映射
+  平台类型, 平台立体纹理
+  编号, 17
+  .立方体纹理 映射
+  平台类型, 平台立方体纹理
+  编号, 18
+  .索引缓冲 映射
+  平台类型, 平台索引缓冲
+  编号, 24
+  .纹理 映射
+  平台类型, 平台纹理
+  编号, 15
+  .设备 映射
+  平台类型, 平台设备
+  编号, 9
+  .资源 映射
+  平台类型, 平台资源
+  编号, 14
+  .顶点声明 映射
+  平台类型, 平台顶点声明
+  编号, 23
+  .顶点着色器 映射
+  平台类型, 平台顶点着色器
+  编号, 21
+  .顶点缓冲 映射
+  平台类型, 平台顶点缓冲
+  编号, 19
+
+.成员英文名 分组
+  .三维向量 映射
+  X, X
+  Y, Y
+  Z, Z
+  .全局唯一标识符 映射
+  数据1, data1
+  数据2, data2
+  数据3, data3
+  数据4, data4
+  .内存池类型 映射
+  最合适地方, D3DPOOL_DEFAULT
+  系统内存, D3DPOOL_SYSTEMMEM
+  系统内存1, D3DPOOL_SCRATCH
+  系统管理资源, D3DPOOL_MANAGED
+  .取样器状态类型 映射
+  伽玛校正系数, D3DSAMP_SRGBTEXTURE
+  位移贴图偏移, D3DSAMP_DMAPOFFSET
+  多元素纹理元素索引, D3DSAMP_ELEMENTINDEX
+  多纹理层次细节指数, D3DSAMP_MIPMAPLODBIAS
+  多纹理过滤, D3DSAMP_MIPFILTER
+  寻址模式U, D3DSAMP_ADDRESSU
+  寻址模式V, D3DSAMP_ADDRESSV
+  寻址模式W, D3DSAMP_ADDRESSW
+  放大过滤, D3DSAMP_MAGFILTER
+  最大各向异性指数, D3DSAMP_MAXANISOTROPY
+  最大多纹理层次, D3DSAMP_MAXMIPLEVEL
+  缩小过滤, D3DSAMP_MINFILTER
+  置边框颜色, D3DSAMP_BORDERCOLOR
+  .变换状态 映射
+  世界变换矩阵, D3DTS_WORLD
+  投影变换矩阵, D3DTS_PROJECTION
+  纹理层的坐标变换矩阵0, D3DTS_TEXTURE0
+  纹理层的坐标变换矩阵1, D3DTS_TEXTURE1
+  纹理层的坐标变换矩阵2, D3DTS_TEXTURE2
+  纹理层的坐标变换矩阵3, D3DTS_TEXTURE3
+  纹理层的坐标变换矩阵4, D3DTS_TEXTURE4
+  纹理层的坐标变换矩阵5, D3DTS_TEXTURE5
+  纹理层的坐标变换矩阵6, D3DTS_TEXTURE6
+  纹理层的坐标变换矩阵7, D3DTS_TEXTURE7
+  视图变换矩阵, D3DTS_VIEW
+  .变换矩阵 映射
+  _11, _11
+  _12, _12
+  _13, _13
+  _14, _14
+  _21, _21
+  _22, _22
+  _23, _23
+  _24, _24
+  _31, _31
+  _32, _32
+  _33, _33
+  _34, _34
+  _41, _41
+  _42, _42
+  _43, _43
+  _44, _44
+  .四元数 映射
+  W, W
+  X, X
+  Y, Y
+  Z, Z
+  .四维向量 映射
+  W, W
+  X, X
+  Y, Y
+  Z, Z
+  .图像文件信息 映射
+  图像格式, ImageFileFormat
+  格式, Format
+  源图宽, Width
+  源图深, Depth
+  源图渐进级数, MipLevels
+  源图高, Height
+  纹理类型, ResourceType
+  .图像文件格式 映射
+  BMP, D3DXIFF_BMP
+  DDS, D3DXIFF_DDS
+  DIB, D3DXIFF_DIB
+  JPG, D3DXIFF_JPG
+  PNG, D3DXIFF_PNG
+  PPM, D3DXIFF_PPM
+  TGA, D3DXIFF_TGA
+  .多重采样类型 映射
+  七点采样, D3DMULTISAMPLE_7_SAMPLES
+  三点采样, D3DMULTISAMPLE_3_SAMPLES
+  九点采样, D3DMULTISAMPLE_9_SAMPLES
+  二点采样, D3DMULTISAMPLE_2_SAMPLES
+  五点采样, D3DMULTISAMPLE_5_SAMPLES
+  八点采样, D3DMULTISAMPLE_8_SAMPLES
+  六点采样, D3DMULTISAMPLE_6_SAMPLES
+  十一点采样, D3DMULTISAMPLE_11_SAMPLES
+  十三点采样, D3DMULTISAMPLE_13_SAMPLES
+  十二点采样, D3DMULTISAMPLE_12_SAMPLES
+  十五点采样, D3DMULTISAMPLE_15_SAMPLES
+  十六点采样, D3DMULTISAMPLE_16_SAMPLES
+  十四点采样, D3DMULTISAMPLE_14_SAMPLES
+  十点采样, D3DMULTISAMPLE_10_SAMPLES
+  启用多重采样质量值, D3DMULTISAMPLE_NONMASKABLE
+  四点采样, D3DMULTISAMPLE_4_SAMPLES
+  禁用任何全景采样, D3DMULTISAMPLE_NONE
+  .平面 映射
+  a, a
+  b, b
+  c, c
+  d, d
+  .显示模式 映射
+  刷新率, RefreshRate
+  宽度, Width
+  页面格式, Format
+  高度, Height
+  .材质 映射
+  强度, Power
+  漫射光颜色, DiffuseColour
+  环境光颜色, AmbientColour
+  自发光颜色, EmissiveColour
+  镜面光颜色, SpecularColour
+  .模型优化标志 映射
+  三角形带长, D3DXMESHOPT_STRIPREORDER
+  不分割共享顶点, D3DXMESHOPT_DONOTSPLIT
+  忽略顶点, D3DXMESHOPT_IGNOREVERTS
+  紧缩, D3DXMESHOPT_COMPACT
+  设备依赖, D3DXMESHOPT_DEVICEINDEPENDENT
+  调整属性, D3DXMESHOPT_ATTRSORT
+  顶点缓冲, D3DXMESHOPT_VERTEXCACHE
+  .模型创建标志 映射
+  32位, D3DXMESH_32BIT
+  不会被裁减, D3DXMESH_DONOTCLIP
+  硬件处理, D3DXMESH_USEHWONLY
+  索引动态内存, D3DXMESH_IB_DYNAMIC
+  索引只写, D3DXMESH_IB_WRITEONLY
+  索引系统内存, D3DXMESH_IB_SYSTEMMEM
+  索引系统管理资源, D3DXMESH_IB_MANAGED
+  索引软件处理, D3DXMESH_IB_SOFTWAREPROCESSING
+  绘制曲面表面, D3DXMESH_NPATCHES
+  绘制点, D3DXMESH_POINTS
+  绘制高顺序图元, D3DXMESH_RTPATCHES
+  缓冲动态内存, D3DXMESH_DYNAMIC
+  缓冲只写, D3DXMESH_WRITEONLY
+  缓冲系统内存, D3DXMESH_SYSTEMMEM
+  缓冲系统管理资源, D3DXMESH_MANAGED
+  缓冲软件处理, D3DXMESH_SOFTWAREPROCESSING
+  顶点共享, D3DXMESH_VB_SHARE
+  顶点动态内存, D3DXMESH_VB_DYNAMIC
+  顶点只写, D3DXMESH_VB_WRITEONLY
+  顶点系统内存, D3DXMESH_VB_SYSTEMMEM
+  顶点系统管理资源, D3DXMESH_VB_MANAGED
+  顶点软件处理, D3DXMESH_VB_SOFTWAREPROCESSING
+  .模型属性表 映射
+  开始面, FaceStart
+  开始顶点, VertexStart
+  标识符, AttribId
+  面数量, FaceCount
+  顶点数量, VertexCount
+  .渲染状态 映射
+  Z缓冲, D3DRS_ZENABLE
+  允许抖动, D3DRS_DITHERENABLE
+  光照效果, D3DRS_LIGHTING
+  图元裁剪, D3DRS_CLIPPING
+  填充模式, D3DRS_FILLMODE
+  放射材质源, D3DRS_EMISSIVEMATERIALSOURCE
+  标准顶点法线, D3DRS_NORMALIZENORMALS
+  模板缓冲, D3DRS_STENCILENABLE
+  深度缓存写权限, D3DRS_ZWRITEENABLE
+  深度缓存比较深度值, D3DRS_ZFUNC
+  源混合模式, D3DRS_SRCBLEND
+  漫反射材质源, D3DRS_DIFFUSEMATERIALSOURCE
+  烟雾开始范围, D3DRS_FOGSTART
+  烟雾效果, D3DRS_FOGENABLE
+  烟雾模式, D3DRS_FOGTABLEMODE
+  烟雾浓度, D3DRS_FOGDENSITY
+  烟雾结束范围, D3DRS_FOGEND
+  烟雾颜色, D3DRS_FOGCOLOR
+  环境光材质源, D3DRS_AMBIENTMATERIALSOURCE
+  环境光颜色, D3DRS_AMBIENT
+  目标混合模式, D3DRS_DESTBLEND
+  着色模式, D3DRS_SHADEMODE
+  纹理因子, D3DRS_TEXTUREFACTOR
+  背面剔除模式, D3DRS_CULLMODE
+  镜面反射效果, D3DRS_SPECULARENABLE
+  镜面反射材质源, D3DRS_SPECULARMATERIALSOURCE
+  阿尔法参考值, D3DRS_ALPHAREF
+  阿尔法比较参数, D3DRS_ALPHAFUNC
+  阿尔法测试, D3DRS_ALPHATESTENABLE
+  阿尔法透明度混合, D3DRS_ALPHABLENDENABLE
+  顶点烟雾模式, D3DRS_FOGVERTEXMODE
+  顶点色, D3DRS_COLORVERTEX
+  .渲染状态值 映射
+  不剔除背面, D3DCULL_NONE
+  不等于时覆盖, D3DCMP_NOTEQUAL
+  关闭Z缓冲, D3DZB_FALSE
+  填充点, D3DFILL_POINT
+  填充边, D3DFILL_WIREFRAME
+  填充面, D3DFILL_SOLID
+  大于时覆盖, D3DCMP_GREATER
+  大于等于时覆盖, D3DCMP_GREATEREQUAL
+  小于时覆盖, D3DCMP_LESS
+  小于等于时覆盖, D3DCMP_LESSEQUAL
+  平面着色, D3DSHADE_FLAT
+  当前材质颜色, D3DMCS_MATERIAL
+  总是覆盖, D3DCMP_ALWAYS
+  打开W缓冲, D3DZB_USEW
+  打开Z缓冲, D3DZB_TRUE
+  无烟雾效果, D3DFOG_NONE
+  永远不覆盖, D3DCMP_NEVER
+  烟雾效果公式, D3DFOG_EXP
+  烟雾效果公式2, D3DFOG_EXP2
+  相等时覆盖, D3DCMP_EQUAL
+  线性烟雾效果, D3DFOG_LINEAR
+  逆时针剔除背面, D3DCULL_CCW
+  顶点漫反射颜色, D3DMCS_COLOR1
+  顶点镜面反射颜色, D3DMCS_COLOR2
+  顺时针剔除背面, D3DCULL_CW
+  高洛德着色, D3DSHADE_GOURAUD
+  .灯光 映射
+  位置, Position
+  内径, Theta
+  外径, Phi
+  方向, Direction
+  漫射光颜色, DiffuseColour
+  灯光类型, Type
+  环境光颜色, AmbientColour
+  衰减值0, Attenuation0
+  衰减值1, Attenuation1
+  衰减值2, Attenuation2
+  衰减因子, Falloff
+  距离, Range
+  镜面光颜色, SpecularColour
+  .灯光类型 映射
+  点光源, PointLight
+  直射光, DirectionalLight
+  聚光灯, Spotlight
+  .灵活顶点格式 映射
+  一个纹理, D3DFVF_TEX1
+  一维纹理, D3DFVF_TEXTUREFORMAT1
+  七个纹理, D3DFVF_TEX7
+  三个纹理, D3DFVF_TEX3
+  三维纹理, D3DFVF_TEXTUREFORMAT3
+  二个纹理, D3DFVF_TEX2
+  二维纹理, D3DFVF_TEXTUREFORMAT2
+  五个纹理, D3DFVF_TEX5
+  位置, D3DFVF_XYZ
+  八个纹理, D3DFVF_TEX8
+  六个纹理, D3DFVF_TEX6
+  变换后位置, D3DFVF_XYZRHW
+  四个纹理, D3DFVF_TEX4
+  四维纹理, D3DFVF_TEXTUREFORMAT4
+  坐标掩码, D3DFVF_POSITION_MASK
+  法线, D3DFVF_NORMAL
+  漫射颜色, D3DFVF_DIFFUSE
+  点大小, D3DFVF_PSIZE
+  纹理标志掩码, D3DFVF_TEXCOUNT_MASK
+  镜面颜色, D3DFVF_SPECULAR
+  零个纹理, D3DFVF_TEX0
+  .相交信息 映射
+  三角形索引, FaceIndex
+  距离, Dist
+  重心坐标U分量, U
+  重心坐标V分量, V
+  .矩形 映射
+  右边, right
+  左边, left
+  底边, bottom
+  顶边, top
+  .空间描述 映射
+  使用, Usage
+  内存池, Pool
+  宽, Width
+  深, Deep
+  空间像素格式, Format
+  资源类型, Type
+  高, Height
+  .立体空间 映射
+  前, Front
+  右, Right
+  后, Back
+  左, Left
+  底, Bottom
+  顶, Top
+  .立方体面 映射
+  X轴正面, D3DCUBEMAP_FACE_POSITIVE_X
+  X轴负面, D3DCUBEMAP_FACE_NEGATIVE_X
+  Y轴正面, D3DCUBEMAP_FACE_POSITIVE_Y
+  Y轴负面, D3DCUBEMAP_FACE_NEGATIVE_Y
+  Z轴正面, D3DCUBEMAP_FACE_POSITIVE_Z
+  Z轴负面, D3DCUBEMAP_FACE_NEGATIVE_Z
+  .索引缓冲描述 映射
+  使用, Usage
+  像素格式, Format
+  内存池, Pool
+  大小, Size
+  资源类型, Type
+  .纹理寻址模式 映射
+  一次镜像模式, D3DTADDRESS_MIRRORONCE
+  截取模式, D3DTADDRESS_CLAMP
+  环绕模式, D3DTADDRESS_WRAP
+  边框颜色模式, D3DTADDRESS_BORDER
+  镜像模式, D3DTADDRESS_MIRROR
+  .纹理层坐标 映射
+  摄像机反射向量, D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR
+  摄像机顶点位置, D3DTSS_TCI_CAMERASPACEPOSITION
+  摄像机顶点法线, D3DTSS_TCI_CAMERASPACENORMAL
+  球面映射, D3DTSS_TCI_SPHEREMAP
+  顶点纹理坐标, D3DTSS_TCI_PASSTHRU
+  .纹理层坐标变换 映射
+  一个, D3DTTFF_COUNT1
+  三个, D3DTTFF_COUNT3
+  二个, D3DTTFF_COUNT2
+  四个, D3DTTFF_COUNT4
+  投影, D3DTTFF_PROJECTED
+  禁止, D3DTTFF_DISABLE
+  .纹理层操作 映射
+  乖加, D3DTOP_MULTIPLYADD
+  乘, D3DTOP_MODULATE
+  乘除2, D3DTOP_MODULATE2X
+  乘除4, D3DTOP_MODULATE4X
+  减, D3DTOP_SUBTRACT
+  凹凸加亮环境贴图, D3DTOP_BUMPENVMAPLUMINANCE
+  凹凸环境贴图, D3DTOP_BUMPENVMAP
+  加, D3DTOP_ADD
+  参数一, D3DTOP_SELECTARG1
+  参数二, D3DTOP_SELECTARG2
+  因子透明混合, D3DTOP_BLENDFACTORALPHA
+  增加光滑, D3DTOP_ADDSMOOTH
+  当前纹理透明混合, D3DTOP_BLENDCURRENTALPHA
+  有符号加, D3DTOP_ADDSIGNED
+  有符号加除2, D3DTOP_ADDSIGNED2X
+  点积, D3DTOP_DOTPRODUCT3
+  禁止, D3DTOP_DISABLE
+  纹理透明混合, D3DTOP_BLENDTEXTUREALPHA
+  线性插值, D3DTOP_LERP
+  调整反透明加颜色, D3DTOP_MODULATEINVALPHA_ADDCOLOR
+  调整反颜色加透明, D3DTOP_MODULATEINVCOLOR_ADDALPHA
+  调整透明加颜色, D3DTOP_MODULATEALPHA_ADDCOLOR
+  调整颜色加透明, D3DTOP_MODULATECOLOR_ADDALPHA
+  预乘, D3DTOP_PREMODULATE
+  预乘纹理透明混合, D3DTOP_BLENDTEXTUREALPHAPM
+  颜色透明混合, D3DTOP_BLENDDIFFUSEALPHA
+  .纹理层状态类型 映射
+  D3DTSS_CONSTANT, D3DTSS_CONSTANT
+  D3DTSS_RESULTARG, D3DTSS_RESULTARG
+  凹凸映射00, D3DTSS_BUMPENVMAT00
+  凹凸映射01, D3DTSS_BUMPENVMAT01
+  凹凸映射10, D3DTSS_BUMPENVMAT10
+  凹凸映射11, D3DTSS_BUMPENVMAT11
+  凹凸贴图位移, D3DTSS_BUMPENVLOFFSET
+  凹凸贴图因子, D3DTSS_BUMPENVLSCALE
+  坐标变换, D3DTSS_TEXTURETRANSFORMFLAGS
+  纹理坐标, D3DTSS_TEXCOORDINDEX
+  透明操作参数一, D3DTSS_ALPHAARG1
+  透明操作参数三, D3DTSS_ALPHAARG0
+  透明操作参数二, D3DTSS_ALPHAARG2
+  透明通道操作, D3DTSS_ALPHAOP
+  颜色操作参数一, D3DTSS_COLORARG1
+  颜色操作参数三, D3DTSS_COLORARG0
+  颜色操作参数二, D3DTSS_COLORARG2
+  颜色通道操作, D3DTSS_COLOROP
+  .纹理层颜色常量 映射
+  反转颜色, D3DTA_COMPLEMENT
+  当前颜色, D3DTA_CURRENT
+  漫射颜色, D3DTA_DIFFUSE
+  纹理因子, D3DTA_TFACTOR
+  纹理颜色, D3DTA_TEXTURE
+  选择掩码, D3DTA_SELECTMASK
+  透明值复制, D3DTA_ALPHAREPLICATE
+  镜面颜色, D3DTA_SPECULAR
+  .纹理过滤类型 映射
+  各向异性纹理过滤, D3DTEXF_ANISOTROPIC
+  最近点取样, D3DTEXF_POINT
+  禁止, D3DTEXF_NONE
+  线性纹理过滤, D3DTEXF_LINEAR
+  锥体四次过滤, D3DTEXF_PYRAMIDALQUAD
+  高斯四次过滤, D3DTEXF_GAUSSIANQUAD
+  .纹理通道过滤 映射
+  U轴镜像, D3DX_FILTER_MIRROR_U
+  V轴镜像, D3DX_FILTER_MIRROR_V
+  W轴镜像, D3DX_FILTER_MIRROR_W
+  sRGB颜色空间, D3DX_FILTER_SRGB
+  不支持放缩或过滤, D3DX_FILTER_NONE
+  最近点采样过滤, D3DX_FILTER_POINT
+  用抖动运算产生, D3DX_FILTER_DITHER
+  由区域生成目标点, D3DX_FILTER_BOX
+  由点生成目标点, D3DX_FILTER_TRIANGLE
+  线性纹理过滤, D3DX_FILTER_LINEAR
+  输入数据在sRGB颜色空间, D3DX_FILTER_SRGB_IN
+  输出数据在sRGB颜色空间, D3DX_FILTER_SRGB_OUT
+  镜像, D3DX_FILTER_MIRROR
+  .视见区 映射
+  宽度, Width
+  最大变换值, MaxZ
+  最小变换值, MinZ
+  顶点横坐标, Left
+  顶点纵坐标, Top
+  高度, Height
+  .设备参数 映射
+  交换效果, SwapEffect
+  交换间隔, PresentationInterval
+  后台缓冲页面像素格式, BackBufferFormat
+  后台缓冲页面宽度, BackBufferWidth
+  后台缓冲页面数量, BackBufferCount
+  后台缓冲页面高度, BackBufferHeight
+  多重采样类型, MultiSampleType
+  多重采样质量等级, MultiSampleQuality
+  屏幕刷新率, FullScreen_RefreshRateInHz
+  深度缓冲的格式, AutoDepthStencilFormat
+  窗口模式, Windowed
+  自动创建深度缓冲, EnableAutoDepthStencil
+  设备窗口句柄, hDeviceWindow
+  附加特性, Flags
+  .设备常量 映射
+  FPU保护, D3DCREATE_FPU_PRESERVE
+  LOD偏移调节, D3DPRASTERCAPS_MIPMAPLODBIAS
+  UV坐标分别寻址, D3DPTADDRESSCAPS_INDEPENDENTUV
+  一个屏幕刷新周期, D3DPRESENT_INTERVAL_ONE
+  一次镜像模式, D3DPTADDRESSCAPS_MIRRORONCE
+  三个屏幕刷新周期, D3DPRESENT_INTERVAL_THREE
+  三角形列, D3DPT_TRIANGLELIST
+  三角形带, D3DPT_TRIANGLESTRIP
+  三角扇形, D3DPT_TRIANGLEFAN
+  不支持映射曲面环境, D3DPTEXTURECAPS_NOPROJECTEDBUMPENV
+  二个屏幕刷新周期, D3DPRESENT_INTERVAL_TWO
+  二的幂体积纹理, D3DPTEXTURECAPS_VOLUMEMAP_POW2
+  二的幂立体纹理, D3DPTEXTURECAPS_CUBEMAP_POW2
+  二的幂纹理, D3DPTEXTURECAPS_POW2
+  五次贝塞尔曲线和B样条, D3DDEVCAPS_QUINTICRTPATCHES
+  从内存中取纹理, D3DDEVCAPS_TEXTURESYSTEMMEMORY
+  从单独的内存池纹理化, D3DDEVCAPS_SEPARATETEXTUREMEMORIES
+  从显存中取纹理, D3DDEVCAPS_TEXTUREVIDEOMEMORY
+  从非本地显存中取纹理, D3DDEVCAPS_TEXTURENONLOCALVIDMEM
+  代替显卡驱动程序管理, D3DCREATE_DISABLE_DRIVER_MANAGEMENT
+  传统深度偏移, D3DPRASTERCAPS_DEPTHBIAS
+  伽马斜面调节, D3DCAPS2_FULLSCREENGAMMA
+  体积纹理, D3DPTEXTURECAPS_VOLUMEMAP
+  使用W深度缓冲, D3DPRASTERCAPS_WBUFFER
+  使用非二的幂的2D纹理, D3DPTEXTURECAPS_NONPOW2CONDITIONAL
+  像素状态, D3DSBT_PIXELSTATE
+  内存执行缓冲区, D3DDEVCAPS_EXECUTESYSTEMMEMORY
+  剪切测试, D3DPRASTERCAPS_SCISSORTEST
+  动态纹理, D3DCAPS2_DYNAMICTEXTURES
+  变换过的内存缓冲区和发光顶点, D3DDEVCAPS_TLVERTEXSYSTEMMEMORY
+  变换过的显存缓冲区和发光顶点, D3DDEVCAPS_TLVERTEXVIDEOMEMORY
+  各向异性过滤, D3DPRASTERCAPS_ANISOTROPY
+  四个屏幕刷新周期, D3DPRESENT_INTERVAL_FOUR
+  场景光栅化的硬件加速, D3DDEVCAPS_HWRASTERIZATION
+  基于W的雾化, D3DPRASTERCAPS_WFOG
+  基于Z的雾化, D3DPRASTERCAPS_ZFOG
+  基于范围的雾化, D3DPRASTERCAPS_FOGRANGE
+  复制缓冲页面, D3DCLEAR_STENCIL
+  多顶点共享相同偏移, D3DDEVCAPS2_VERTEXELEMENTSCANSHARESTREAMOFFSET
+  定位多重采样开关, D3DPRASTERCAPS_MULTISAMPLE_TOGGLE
+  截取纹理寻址, D3DPTADDRESSCAPS_CLAMP
+  执行Z测试, D3DPRASTERCAPS_ZTEST
+  执行面消隐, D3DPRASTERCAPS_ZBUFFERLESSHSR
+  投影, D3DPTEXTURECAPS_PROJECTED
+  抖动, D3DPRASTERCAPS_DITHER
+  拉伸块复制纹理源, D3DDEVCAPS2_CAN_STRETCHRECT_FROM_TEXTURES
+  显存执行缓冲区, D3DDEVCAPS_EXECUTEVIDEOMEMORY
+  曲面表面, D3DDEVCAPS_NPATCHES
+  曲面表面置换贴图, D3DDEVCAPS2_DMAPNPATCH
+  根据雾值表计算雾值, D3DPRASTERCAPS_FOGTABLE
+  正方形纹理, D3DPTEXTURECAPS_SQUAREONLY
+  流偏移, D3DDEVCAPS2_STREAMOFFSET
+  深度斜率偏移补偿, D3DPRASTERCAPS_SLOPESCALEDEPTHBIAS
+  深度缓冲区, D3DCLEAR_ZBUFFER
+  混合顶点处理, D3DCREATE_MIXED_VERTEXPROCESSING
+  渐进映射体积纹理, D3DPTEXTURECAPS_MIPVOLUMEMAP
+  渐进映射立方体纹理, D3DPTEXTURECAPS_MIPCUBEMAP
+  渐进映射纹理, D3DPTEXTURECAPS_MIPMAP
+  渲染目标页面, D3DCLEAR_TARGET
+  点列, D3DPT_POINTLIST
+  环绕纹理寻址, D3DPTADDRESSCAPS_WRAP
+  矩形和三角路径, D3DDEVCAPS_RTPATCHES
+  硬件加速, D3DDEVTYPE_HAL
+  硬件支持变换和光照, D3DDEVCAPS_HWTRANSFORMANDLIGHT
+  硬件顶点处理, D3DCREATE_HARDWARE_VERTEXPROCESSING
+  立即交换, D3DPRESENT_INTERVAL_IMMEDIATE
+  立方体纹理, D3DPTEXTURECAPS_CUBEMAP
+  第三方设备插件, D3DDEVTYPE_SW
+  管理资源, D3DCAPS2_CANMANAGERESOURCE
+  纯设备, D3DDEVCAPS_PUREDEVICE
+  纹理块复制, D3DDEVCAPS_CANBLTSYSTONONLOCAL
+  纹理索引与尺寸不成比例, D3DPTEXTURECAPS_TEXREPEATNOTSCALEDBYSIZE
+  线列, D3DPT_LINELIST
+  线带, D3DPT_LINESTRIP
+  绘制变换过的和发光的顶点图元, D3DDEVCAPS_DRAWPRIMTLVERTEX
+  翻转缓冲区后保留后台, D3DSWAPEFFECT_FLIP
+  翻转缓冲区后保留后台1, D3DSWAPEFFECT_COPY
+  翻转缓冲区后清除后台, D3DSWAPEFFECT_DISCARD
+  自动伽马校正, D3DCAPS2_CANCALIBRATEGAMMA
+  自动生成渐进映射, D3DCAPS2_CANAUTOGENMIPMAP
+  计算雾值并插值, D3DPRASTERCAPS_FOGVERTEX
+  设备支持DrawPrimitives2, D3DDEVCAPS_DRAWPRIMITIVES2
+  设备支持扩展的DrawPrimitives2, D3DDEVCAPS_DRAWPRIMITIVES2EX
+  调色板阿尔法, D3DPTEXTURECAPS_ALPHAPALETTE
+  软件加速, D3DDEVTYPE_REF
+  软件顶点处理, D3DCREATE_SOFTWARE_VERTEXPROCESSING
+  边框颜色模式, D3DPTADDRESSCAPS_BORDER
+  返回扫描线, D3DCAPS_READ_SCANLINE
+  迭代恰当的颜色透视, D3DPRASTERCAPS_COLORPERSPECTIVE
+  适配镶嵌RT纹理碎片, D3DDEVCAPS2_ADAPTIVETESSRTPATCH
+  适配镶嵌曲面表面, D3DDEVCAPS2_ADAPTIVETESSNPATCH
+  透视角修正纹理, D3DPTEXTURECAPS_PERSPECTIVE
+  采用多线程, D3DCREATE_MULTITHREADED
+  镜像纹理寻址, D3DPTADDRESSCAPS_MIRROR
+  阿尔法纹理像素, D3DPTEXTURECAPS_ALPHA
+  页面翻转之后等待渲染命令, D3DDEVCAPS_CANRENDERAFTERFLIP
+  顶点和像素状态, D3DSBT_ALL
+  顶点状态, D3DSBT_VERTEXSTATE
+  预采样曲面表面置换贴图, D3DDEVCAPS2_PRESAMPLEDDMAPNPATCH
+  驱动所有主适配器, D3DCREATE_ADAPTERGROUP_DEVICE
+  .设备技术特性 映射
+  交换间隔, PresentationIntervals
+  体积纹理三维的最大值, MaxVolumeExtent
+  像素着色器版本, PixelShaderVersion
+  光栅绘制特性, RasterCaps
+  最大图元数, MaxPrimitiveCount
+  最大纹理宽度, MaxTextureWidth
+  最大纹理混合层数量, MaxTextureBlendStages
+  最大纹理高度, MaxTextureHeight
+  最大顶点混合矩阵个数, MaxVertexBlendMatrices
+  最大顶点混合矩阵索引, MaxVertexBlendMatrixIndex
+  模板缓冲特性, StencilCaps
+  混杂纹理映射特性, TextureCaps
+  混杂驱动图元特性, PrimitiveMiscCaps
+  源混合特性, SrcBlendCaps
+  目标混合特性, DestBlendCaps
+  纹理对象的寻址特性, TextureAddressCaps
+  纹理操作特性, TextureOpCaps
+  设备特性, DevCaps
+  设备类型, DeviceType
+  设备适配镶嵌特性, DevCaps2
+  适配器序号, AdapterOrdinal
+  阿尔法测试比较特性, AlphaCmpCaps
+  顶点处理特性, VertexProcessingCaps
+  顶点着色器版本, VertexShaderVersion
+  驱动特性, Caps
+  驱动特性2, Caps2
+  .调色板单元 映射
+  兰色值, blue
+  红色值, red
+  绿色值, green
+  透明值, alpha
+  .资源用途 映射
+  不会被裁减, D3DUSAGE_DONOTCLIP
+  只写缓冲区, D3DUSAGE_WRITEONLY
+  深度模板缓冲区, D3DUSAGE_DEPTHSTENCIL
+  渲染目标, D3DUSAGE_RENDERTARGET
+  绘制曲面表面, D3DUSAGE_NPATCHES
+  绘制点, D3DUSAGE_POINTS
+  绘制高顺序图元, D3DUSAGE_RTPATCHES
+  置换贴图, D3DUSAGE_DMAP
+  自动生成渐进映射, D3DUSAGE_AUTOGENMIPMAP
+  软件顶点处理, D3DUSAGE_SOFTWAREPROCESSING
+  需要动态内存, D3DUSAGE_DYNAMIC
+  .资源类型 映射
+  立体, D3DRTYPE_VOLUME
+  立体纹理, D3DRTYPE_VOLUMETEXTURE
+  立方体纹理, D3DRTYPE_CUBETEXTURE
+  索引缓冲, D3DRTYPE_INDEXBUFFER
+  纹理, D3DRTYPE_TEXTURE
+  页面, D3DRTYPE_SURFACE
+  顶点缓冲, D3DRTYPE_VERTEXBUFFER
+  .锁定矩形区域 映射
+  锁定的数据, pBits
+  页面行距, Pitch
+  .页面信息 映射
+  内存分配类型, Pool
+  多重采样类型, MultiSampleType
+  多重采样质量等级, MultiSampleQuality
+  宽度, Width
+  格式, Format
+  用途, Usage
+  资源类型, Type
+  高度, Height
+  .页面格式 映射
+  Q16W16V16U16, D3DFMT_Q16W16V16U16
+  Q8W8V8U8, D3DFMT_Q8W8V8U8
+  V16U16, D3DFMT_V16U16
+  V8U8, D3DFMT_V8U8
+  Z缓冲区16位, D3DFMT_D16
+  Z缓冲区32位, D3DFMT_D32
+  不可锁定格式, D3DFMT_D24FS8
+  亮6V5U5, D3DFMT_L6V5U5
+  亮度16, D3DFMT_L16
+  亮度8, D3DFMT_L8
+  保1红5绿5蓝5, D3DFMT_X1R5G5B5
+  保4红4绿4蓝4, D3DFMT_X4R4G4B4
+  保8亮8V8U8, D3DFMT_X8L8V8U8
+  保8红8绿8蓝8, D3DFMT_X8R8G8B8
+  保8蓝8绿8红8, D3DFMT_X8B8G8R8
+  可锁定16位Z缓冲区, D3DFMT_D16_LOCKABLE
+  可锁定格式, D3DFMT_D32F_LOCKABLE
+  未知格式, D3DFMT_UNKNOWN
+  正常压缩V8U8, D3DFMT_CxV8U8
+  深15模1, D3DFMT_D15S1
+  深24保4模4, D3DFMT_D24X4S4
+  深24保8, D3DFMT_D24X8
+  深24模8, D3DFMT_D24S8
+  索引8, D3DFMT_P8
+  索引缓冲深度16位, D3DFMT_INDEX16
+  索引缓冲深度32位, D3DFMT_INDEX32
+  红16浮点, D3DFMT_R16F
+  红32浮点, D3DFMT_R32F
+  红3绿3蓝2, D3DFMT_R3G3B2
+  红5绿6蓝5, D3DFMT_R5G6B5
+  红8绿8蓝8, D3DFMT_R8G8B8
+  绿16红16, D3DFMT_G16R16
+  绿16红16浮点, D3DFMT_G16R16F
+  绿32红32浮点, D3DFMT_G32R32F
+  透16蓝16绿16红16, D3DFMT_A16B16G16R16
+  透16蓝16绿16红16浮点, D3DFMT_A16B16G16R16F
+  透1红5绿5蓝5, D3DFMT_A1R5G5B5
+  透2W10V10U10, D3DFMT_A2W10V10U10
+  透2红10绿10蓝10, D3DFMT_A2R10G10B10
+  透2蓝10绿10红10, D3DFMT_A2B10G10R10
+  透32蓝32绿32红32浮点, D3DFMT_A32B32G32R32F
+  透4亮4, D3DFMT_A4L4
+  透4红4绿4蓝4, D3DFMT_A4R4G4B4
+  透8亮8, D3DFMT_A8L8
+  透8索8, D3DFMT_A8P8
+  透8红3绿3蓝2, D3DFMT_A8R3G3B2
+  透8红8绿8蓝8, D3DFMT_A8R8G8B8
+  透8蓝8绿8红8, D3DFMT_A8B8G8R8
+  透明色8, D3DFMT_A8
+  顶点缓冲, D3DFMT_VERTEXDATA
+  .顶点成员 映射
+  偏移, Offset
+  序号, Stream
+  方法, Method
+  用途, Useage
+  用途索引, UseageIndex
+  类型, Type
+  .顶点成员方法 映射
+  叉积正切, D3DDECLMETHOD_CROSSUV
+  查找, D3DDECLMETHOD_LOOKUP
+  查找采样, D3DDECLMETHOD_LOOKUPPRESAMPLED
+  横向正切, D3DDECLMETHOD_PARTIALU
+  横向纵向, D3DDECLMETHOD_UV
+  纵向正切, D3DDECLMETHOD_PARTIALV
+  默认, D3DDECLMETHOD_DEFAULT
+  .顶点成员用途 映射
+  位置, D3DDECLUSAGE_POSITION
+  副法线, D3DDECLUSAGE_BINORMAL
+  变换后位置, D3DDECLUSAGE_POSITIONT
+  正切值, D3DDECLUSAGE_TANGENT
+  法线, D3DDECLUSAGE_NORMAL
+  深度, D3DDECLUSAGE_DEPTH
+  混合加权, D3DDECLUSAGE_BLENDWEIGHT
+  混合索引, D3DDECLUSAGE_BLENDINDICES
+  点大小, D3DDECLUSAGE_PSIZE
+  纹理坐标, D3DDECLUSAGE_TEXCOORD
+  采样, D3DDECLUSAGE_SAMPLE
+  镶嵌因子, D3DDECLUSAGE_TESSFACTOR
+  雾, D3DDECLUSAGE_FOG
+  颜色, D3DDECLUSAGE_COLOR
+  .顶点成员类型 映射
+  D3DDECLTYPE_DEC3N, D3DDECLTYPE_DEC3N
+  D3DDECLTYPE_FLOAT16_2, D3DDECLTYPE_FLOAT16_2
+  D3DDECLTYPE_FLOAT16_4, D3DDECLTYPE_FLOAT16_4
+  D3DDECLTYPE_UDEC3, D3DDECLTYPE_UDEC3
+  D3DDECLTYPE_USHORT2N, D3DDECLTYPE_USHORT2N
+  D3DDECLTYPE_USHORT4N, D3DDECLTYPE_USHORT4N
+  一维浮点型, D3DDECLTYPE_FLOAT1
+  三维浮点型, D3DDECLTYPE_FLOAT3
+  二维浮点型, D3DDECLTYPE_FLOAT2
+  二维短整型, D3DDECLTYPE_SHORT2
+  二维短整型正, D3DDECLTYPE_SHORT2N
+  四维字节型, D3DDECLTYPE_UBYTE4
+  四维字节型正, D3DDECLTYPE_UBYTE4N
+  四维浮点型, D3DDECLTYPE_FLOAT4
+  四维短整型, D3DDECLTYPE_SHORT4
+  四维短整型正, D3DDECLTYPE_SHORT4N
+  未使用, D3DDECLTYPE_UNUSED
+  颜色, D3DDECLTYPE_D3DCOLOR
+  .顶点缓冲描述 映射
+  使用, Usage
+  像素格式, Format
+  内存池, Pool
+  大小, Size
+  灵活顶点, FVF
+  资源类型, Type
+  .颜色 映射
+  红色, Red
+  绿色, Green
+  蓝色, Blue
+  透明, Alpha
+
+.枚举 (编号, 名称, 英文名, 保留同名成员)
+41, 灯光类型, LightType
+  .成员
+  {点光源, 1}
+  {直射光, 3}
+  {聚光灯, 2}
+42, 设备常量, DeviceConst, 真
+  .成员
+  {硬件加速, 1}
+  {软件加速, 2}
+  {第三方设备插件, 3}
+  {FPU保护, 2}
+  {采用多线程, 4}
+  {纯设备, 1048576}
+  {软件顶点处理, 32}
+  {硬件顶点处理, 64}
+  {混合顶点处理, 128}
+  {代替显卡驱动程序管理, 256}
+  {驱动所有主适配器, 512}
+  {渲染目标页面, 1}
+  {深度缓冲区, 2}
+  {复制缓冲页面, 4}
+  {点列, 1}
+  {线列, 2}
+  {线带, 3}
+  {三角形列, 4}
+  {三角形带, 5}
+  {三角扇形, 6}
+  {顶点和像素状态, 1}
+  {像素状态, 2}
+  {顶点状态, 3}
+  {返回扫描线, 131072}
+  {伽马斜面调节, 131072}
+  {自动伽马校正, 1048576}
+  {管理资源, 268435456}
+  {动态纹理, 536870912}
+  {自动生成渐进映射, 1073741824}
+  {立即交换, -2147483648}
+  {一个屏幕刷新周期, 1}
+  {二个屏幕刷新周期, 2}
+  {三个屏幕刷新周期, 4}
+  {四个屏幕刷新周期, 8}
+  {抖动, 1}
+  {执行Z测试, 16}
+  {计算雾值并插值, 128}
+  {根据雾值表计算雾值, 256}
+  {LOD偏移调节, 8192}
+  {执行面消隐, 32768}
+  {基于范围的雾化, 65536}
+  {各向异性过滤, 131072}
+  {使用W深度缓冲, 262144}
+  {基于W的雾化, 1048576}
+  {基于Z的雾化, 2097152}
+  {迭代恰当的颜色透视, 4194304}
+  {剪切测试, 16777216}
+  {深度斜率偏移补偿, 33554432}
+  {传统深度偏移, 67108864}
+  {定位多重采样开关, 134217728}
+  {透视角修正纹理, 1}
+  {二的幂纹理, 2}
+  {阿尔法纹理像素, 4}
+  {正方形纹理, 32}
+  {纹理索引与尺寸不成比例, 64}
+  {调色板阿尔法, 128}
+  {使用非二的幂的2D纹理, 256}
+  {投影, 1024}
+  {立方体纹理, 2048}
+  {体积纹理, 8192}
+  {渐进映射纹理, 16384}
+  {渐进映射体积纹理, 32768}
+  {渐进映射立方体纹理, 65536}
+  {二的幂立体纹理, 131072}
+  {二的幂体积纹理, 262144}
+  {不支持映射曲面环境, 2097152}
+  {环绕纹理寻址, 1}
+  {镜像纹理寻址, 2}
+  {截取纹理寻址, 4}
+  {边框颜色模式, 8}
+  {UV坐标分别寻址, 16}
+  {一次镜像模式, 32}
+  {流偏移, 1}
+  {曲面表面置换贴图, 2}
+  {适配镶嵌RT纹理碎片, 4}
+  {适配镶嵌曲面表面, 8}
+  {拉伸块复制纹理源, 16}
+  {预采样曲面表面置换贴图, 32}
+  {多顶点共享相同偏移, 64}
+  {内存执行缓冲区, 16}
+  {显存执行缓冲区, 32}
+  {变换过的内存缓冲区和发光顶点, 64}
+  {变换过的显存缓冲区和发光顶点, 128}
+  {从内存中取纹理, 256}
+  {从显存中取纹理, 512}
+  {绘制变换过的和发光的顶点图元, 1024}
+  {页面翻转之后等待渲染命令, 2048}
+  {从非本地显存中取纹理, 4096}
+  {设备支持DrawPrimitives2, 8192}
+  {从单独的内存池纹理化, 16384}
+  {设备支持扩展的DrawPrimitives2, 32768}
+  {硬件支持变换和光照, 65536}
+  {纹理块复制, 131072}
+  {场景光栅化的硬件加速, 524288}
+  {纯设备, 1048576}
+  {五次贝塞尔曲线和B样条, 2097152}
+  {矩形和三角路径, 4194304}
+  {曲面表面, 16777216}
+  {翻转缓冲区后清除后台, 1}
+  {翻转缓冲区后保留后台, 2}
+  {翻转缓冲区后保留后台1, 3}
+43, 渲染状态, RenderState
+  .成员
+  {Z缓冲, 7}
+  {填充模式, 8}
+  {着色模式, 9}
+  {深度缓存写权限, 14}
+  {深度缓存比较深度值, 23}
+  {阿尔法测试, 15}
+  {阿尔法参考值, 24}
+  {阿尔法比较参数, 25}
+  {背面剔除模式, 22}
+  {允许抖动, 26}
+  {源混合模式, 19}
+  {目标混合模式, 20}
+  {阿尔法透明度混合, 27}
+  {镜面反射效果, 29}
+  {烟雾效果, 28}
+  {烟雾颜色, 34}
+  {烟雾模式, 35}
+  {烟雾开始范围, 36}
+  {烟雾结束范围, 37}
+  {烟雾浓度, 38}
+  {顶点烟雾模式, 140}
+  {模板缓冲, 52}
+  {图元裁剪, 136}
+  {光照效果, 137}
+  {环境光颜色, 139}
+  {顶点色, 141}
+  {标准顶点法线, 143}
+  {漫反射材质源, 145}
+  {镜面反射材质源, 146}
+  {环境光材质源, 147}
+  {放射材质源, 148}
+  {纹理因子, 60}
+44, 渲染状态值, RenderStateValue
+  .成员
+  {关闭Z缓冲, 0}
+  {打开Z缓冲, 1}
+  {打开W缓冲, 2}
+  {填充点, 0}
+  {填充边, 2}
+  {填充面, 3}
+  {平面着色, 1}
+  {高洛德着色, 2}
+  {不剔除背面, 1}
+  {顺时针剔除背面, 2}
+  {逆时针剔除背面, 3}
+  {永远不覆盖, 1}
+  {小于时覆盖, 2}
+  {相等时覆盖, 3}
+  {小于等于时覆盖, 4}
+  {大于时覆盖, 5}
+  {不等于时覆盖, 6}
+  {大于等于时覆盖, 7}
+  {总是覆盖, 8}
+  {无烟雾效果, 0}
+  {烟雾效果公式, 1}
+  {烟雾效果公式2, 2}
+  {线性烟雾效果, 3}
+  {当前材质颜色, 0}
+  {顶点漫反射颜色, 1}
+  {顶点镜面反射颜色, 2}
+45, 取样器状态类型, D3DSAMPLERSTATETYPE
+  .成员
+  {寻址模式U, 1}
+  {寻址模式V, 2}
+  {寻址模式W, 3}
+  {置边框颜色, 4}
+  {放大过滤, 5}
+  {缩小过滤, 6}
+  {多纹理过滤, 7}
+  {多纹理层次细节指数, 8}
+  {最大多纹理层次, 9}
+  {最大各向异性指数, 10}
+  {伽玛校正系数, 11}
+  {多元素纹理元素索引, 12}
+  {位移贴图偏移, 13}
+46, 纹理寻址模式, D3DTEXTUREADDRESS
+  .成员
+  {环绕模式, 1}
+  {镜像模式, 2}
+  {截取模式, 3}
+  {边框颜色模式, 4}
+  {一次镜像模式, 5}
+47, 纹理过滤类型, D3DTEXTUREFILTERTYPE
+  .成员
+  {禁止, 0}
+  {最近点取样, 1}
+  {线性纹理过滤, 2}
+  {各向异性纹理过滤, 3}
+  {锥体四次过滤, 6}
+  {高斯四次过滤, 7}
+48, 纹理层状态类型, D3DTEXTURESTAGESTATETYPE
+  .成员
+  {颜色通道操作, 1}
+  {颜色操作参数一, 2}
+  {颜色操作参数二, 3}
+  {透明通道操作, 4}
+  {透明操作参数一, 5}
+  {透明操作参数二, 6}
+  {凹凸映射00, 7}
+  {凹凸映射01, 8}
+  {凹凸映射10, 9}
+  {凹凸映射11, 10}
+  {纹理坐标, 11}
+  {凹凸贴图因子, 22}
+  {凹凸贴图位移, 23}
+  {坐标变换, 24}
+  {颜色操作参数三, 26}
+  {透明操作参数三, 27}
+  {D3DTSS_RESULTARG, 28}
+  {D3DTSS_CONSTANT, 32}
+49, 纹理层操作, D3DTEXTUREOP
+  .成员
+  {禁止, 1}
+  {参数一, 2}
+  {参数二, 3}
+  {乘, 4}
+  {乘除2, 5}
+  {乘除4, 6}
+  {加, 7}
+  {有符号加, 8}
+  {有符号加除2, 9}
+  {减, 10}
+  {增加光滑, 11}
+  {颜色透明混合, 12}
+  {纹理透明混合, 13}
+  {因子透明混合, 14}
+  {预乘纹理透明混合, 15}
+  {当前纹理透明混合, 16}
+  {预乘, 17}
+  {调整透明加颜色, 18}
+  {调整颜色加透明, 19}
+  {调整反透明加颜色, 20}
+  {调整反颜色加透明, 21}
+  {凹凸环境贴图, 22}
+  {凹凸加亮环境贴图, 23}
+  {点积, 24}
+  {乖加, 25}
+  {线性插值, 26}
+50, 纹理层颜色常量, D3DTA
+  .成员
+  {当前颜色, 1}
+  {漫射颜色, 0}
+  {选择掩码, 15}
+  {镜面颜色, 4}
+  {“”, 空值}
+  {纹理颜色, 2}
+  {纹理因子, 3}
+  {透明值复制, 32}
+  {反转颜色, 16}
+51, 纹理层坐标, D3DTSS_TCI
+  .成员
+  {顶点纹理坐标, 0}
+  {摄像机顶点法线, 65536}
+  {摄像机顶点位置, 131072}
+  {摄像机反射向量, 196608}
+  {球面映射, 262144}
+52, 纹理层坐标变换, D3DTEXTURETRANSFORMFLAGS
+  .成员
+  {禁止, 0}
+  {一个, 1}
+  {二个, 2}
+  {三个, 3}
+  {四个, 4}
+  {投影, 256}
+53, 页面格式, D3DFORMAT
+  .成员
+  {未知格式, 0}
+  {红8绿8蓝8, 20}
+  {透8红8绿8蓝8, 21}
+  {保8红8绿8蓝8, 22}
+  {红5绿6蓝5, 23}
+  {保1红5绿5蓝5, 24}
+  {透1红5绿5蓝5, 25}
+  {透4红4绿4蓝4, 26}
+  {红3绿3蓝2, 27}
+  {透明色8, 28}
+  {透8红3绿3蓝2, 29}
+  {保4红4绿4蓝4, 30}
+  {透2蓝10绿10红10, 31}
+  {透8蓝8绿8红8, 32}
+  {保8蓝8绿8红8, 33}
+  {绿16红16, 34}
+  {透2红10绿10蓝10, 35}
+  {透16蓝16绿16红16, 36}
+  {透8索8, 40}
+  {索引8, 41}
+  {亮度8, 50}
+  {亮度16, 81}
+  {透8亮8, 51}
+  {透4亮4, 52}
+  {V8U8, 60}
+  {Q8W8V8U8, 63}
+  {V16U16, 64}
+  {Q16W16V16U16, 110}
+  {正常压缩V8U8, 117}
+  {亮6V5U5, 61}
+  {保8亮8V8U8, 62}
+  {透2W10V10U10, 67}
+  {可锁定16位Z缓冲区, 70}
+  {Z缓冲区32位, 71}
+  {深15模1, 73}
+  {深24模8, 75}
+  {深24保8, 77}
+  {深24保4模4, 79}
+  {可锁定格式, 82}
+  {不可锁定格式, 83}
+  {Z缓冲区16位, 80}
+  {顶点缓冲, 100}
+  {索引缓冲深度16位, 101}
+  {索引缓冲深度32位, 102}
+  {红16浮点, 111}
+  {绿16红16浮点, 112}
+  {透16蓝16绿16红16浮点, 113}
+  {红32浮点, 114}
+  {绿32红32浮点, 115}
+  {透32蓝32绿32红32浮点, 116}
+54, 资源类型, D3DRESOURCETYPE
+  .成员
+  {页面, 1}
+  {立体, 2}
+  {纹理, 3}
+  {立体纹理, 4}
+  {立方体纹理, 5}
+  {顶点缓冲, 6}
+  {索引缓冲, 7}
+55, 资源用途, D3DUSAGE
+  .成员
+  {自动生成渐进映射, 1024}
+  {深度模板缓冲区, 2}
+  {置换贴图, 16384}
+  {不会被裁减, 32}
+  {需要动态内存, 512}
+  {绘制曲面表面, 256}
+  {绘制点, 64}
+  {渲染目标, 1}
+  {绘制高顺序图元, 128}
+  {软件顶点处理, 16}
+  {只写缓冲区, 8}
+56, 多重采样类型, D3DMULTISAMPLE_TYPE
+  .成员
+  {禁用任何全景采样, 0}
+  {启用多重采样质量值, 1}
+  {二点采样, 2}
+  {三点采样, 3}
+  {四点采样, 4}
+  {五点采样, 5}
+  {六点采样, 6}
+  {七点采样, 7}
+  {八点采样, 8}
+  {九点采样, 9}
+  {十点采样, 10}
+  {十一点采样, 11}
+  {十二点采样, 12}
+  {十三点采样, 13}
+  {十四点采样, 14}
+  {十五点采样, 15}
+  {十六点采样, 16}
+57, 内存池类型, D3DPOOL
+  .成员
+  {最合适地方, 0}
+  {系统管理资源, 1}
+  {系统内存, 2}
+  {系统内存1, 3}
+58, 变换状态, D3DTRANSFORMSTATETYPE
+  .成员
+  {视图变换矩阵, 2}
+  {投影变换矩阵, 3}
+  {纹理层的坐标变换矩阵0, 16}
+  {纹理层的坐标变换矩阵1, 17}
+  {纹理层的坐标变换矩阵2, 18}
+  {纹理层的坐标变换矩阵3, 19}
+  {纹理层的坐标变换矩阵4, 20}
+  {纹理层的坐标变换矩阵5, 21}
+  {纹理层的坐标变换矩阵6, 22}
+  {纹理层的坐标变换矩阵7, 23}
+  {世界变换矩阵, 256}
+59, 立方体面, D3DCUBEMAP_FACES
+  .成员
+  {X轴正面, 0}
+  {X轴负面, 1}
+  {Y轴正面, 2}
+  {Y轴负面, 3}
+  {Z轴正面, 4}
+  {Z轴负面, 5}
+60, 灵活顶点格式, D3DFVF
+  .成员
+  {漫射颜色, 64}
+  {法线, 16}
+  {点大小, 32}
+  {镜面颜色, 128}
+  {位置, 2}
+  {变换后位置, 4}
+  {零个纹理, 0}
+  {一个纹理, 256}
+  {二个纹理, 512}
+  {三个纹理, 768}
+  {四个纹理, 1024}
+  {五个纹理, 1280}
+  {六个纹理, 1536}
+  {七个纹理, 1792}
+  {八个纹理, 2048}
+  {一维纹理, 3}
+  {二维纹理, 0}
+  {三维纹理, 1}
+  {四维纹理, 2}
+  {坐标掩码, 16398}
+  {纹理标志掩码, 3840}
+61, 顶点成员类型, D3DDECLTYPE
+  .成员
+  {一维浮点型, 0}
+  {二维浮点型, 1}
+  {三维浮点型, 2}
+  {四维浮点型, 3}
+  {颜色, 4}
+  {四维字节型, 5}
+  {二维短整型, 6}
+  {四维短整型, 7}
+  {四维字节型正, 8}
+  {二维短整型正, 9}
+  {四维短整型正, 10}
+  {D3DDECLTYPE_USHORT2N, 11}
+  {D3DDECLTYPE_USHORT4N, 12}
+  {D3DDECLTYPE_UDEC3, 13}
+  {D3DDECLTYPE_DEC3N, 14}
+  {D3DDECLTYPE_FLOAT16_2, 15}
+  {D3DDECLTYPE_FLOAT16_4, 16}
+  {未使用, 17}
+62, 顶点成员方法, D3DDECLMETHOD
+  .成员
+  {默认, 0}
+  {横向正切, 1}
+  {纵向正切, 2}
+  {叉积正切, 3}
+  {横向纵向, 4}
+  {查找, 5}
+  {查找采样, 6}
+63, 顶点成员用途, D3DDECLUSAGE
+  .成员
+  {位置, 0}
+  {混合加权, 1}
+  {混合索引, 2}
+  {法线, 3}
+  {点大小, 4}
+  {纹理坐标, 5}
+  {正切值, 6}
+  {副法线, 7}
+  {镶嵌因子, 8}
+  {变换后位置, 9}
+  {颜色, 10}
+  {雾, 11}
+  {深度, 12}
+  {采样, 13}
+64, 纹理通道过滤, D3DX_FILTER
+  .成员
+  {不支持放缩或过滤, 1}
+  {最近点采样过滤, 2}
+  {线性纹理过滤, 3}
+  {由点生成目标点, 4}
+  {由区域生成目标点, 5}
+  {U轴镜像, 65536}
+  {V轴镜像, 131072}
+  {W轴镜像, 262144}
+  {镜像, 458752}
+  {用抖动运算产生, 524288}
+  {输入数据在sRGB颜色空间, 1048576}
+  {输出数据在sRGB颜色空间, 2097152}
+  {sRGB颜色空间, 3145728}
+65, 图像文件格式, D3DXIMAGE_FILEFORMAT
+  .成员
+  {BMP, 0}
+  {DDS, 4}
+  {DIB, 6}
+  {JPG, 1}
+  {PNG, 3}
+  {PPM, 5}
+  {TGA, 2}
+66, 模型创建标志, D3DXMESH
+  .成员
+  {32位, 1}
+  {不会被裁减, 2}
+  {绘制点, 4}
+  {绘制高顺序图元, 8}
+  {绘制曲面表面, 16384}
+  {顶点系统内存, 16}
+  {顶点系统管理资源, 32}
+  {顶点只写, 64}
+  {顶点动态内存, 128}
+  {顶点软件处理, 32768}
+  {索引系统内存, 256}
+  {索引系统管理资源, 512}
+  {索引只写, 1024}
+  {索引动态内存, 2048}
+  {索引软件处理, 65536}
+  {顶点共享, 4096}
+  {硬件处理, 8192}
+  {缓冲系统内存, 272}
+  {缓冲系统管理资源, 544}
+  {缓冲只写, 1088}
+  {缓冲动态内存, 2176}
+  {缓冲软件处理, 98304}
+67, 模型优化标志, D3DXMESHOPT
+  .成员
+  {紧缩, 16777216}
+  {调整属性, 33554432}
+  {顶点缓冲, 67108864}
+  {三角形带长, 134217728}
+  {忽略顶点, 268435456}
+  {不分割共享顶点, 536870912}
+  {设备依赖, 4194304}
+68, 模型属性表, D3DXATTRIBUTERANGE
+  .成员
+  {标识符, 0}
+  {开始面, 0}
+  {面数量, 0}
+  {开始顶点, 0}
+  {顶点数量, 0}
+
+.通用对象 分组
+  .设备.设置纹理 映射
+  “1”, {纹理, 基础纹理, 立体纹理, 立方体纹理}
+
+.隐式参考 映射
+交换链_取后台缓冲页面, {1}
+交换链_取显示模式, {0}
+交换链_取设备, {0}
+交换链_取设备参数, {0}
+从内存中加载页面, {7}
+从文件中加载页面, {7}
+从文件中取图像, {1}
+从文件中载入模型, {6}
+从文件创建纹理, {2}
+从文件创建纹理扩展, {11, 12}
+从资源中取图像, {1}
+使用灵活顶点格式创建模型, {5}
+像素着色器_取设备, {0}
+创建模型, {5}
+模型_克隆模型, {3}
+模型_取索引缓冲, {0}
+模型_取设备, {0}
+模型_取顶点缓冲, {0}
+模型_灵活顶点克隆模型, {3}
+模型子集到单一三角形带, {3}
+模型子集到连续带, {3}
+清空模型, {2}
+状态块_取设备, {0}
+设备_创建像素着色器, {1}
+设备_创建新状态块, {1}
+设备_创建渲染目标页面, {6}
+设备_创建离屏页面, {4}
+设备_创建立体纹理, {7}
+设备_创建立方体纹理, {5}
+设备_创建索引缓冲, {3}
+设备_创建纹理, {6}
+设备_创建附加交换链, {1}
+设备_创建顶点着色器, {1}
+设备_创建顶点着色器声明, {1}
+设备_创建顶点缓冲, {4}
+设备_取像素着色器, {0}
+设备_取变换矩阵, {1}
+设备_取后台缓冲页面, {2}
+设备_取当前显示模式, {1}
+设备_取显示模式, {1}
+设备_取深度缓冲页面, {0}
+设备_取渲染目标页面, {1}
+设备_取纹理, {1}
+设备_取视见区, {0}
+设备_取设备特性, {0}
+设备_取顶点着色器, {0}
+设备_取顶点着色器声明, {0}
+设备_结束记录状态块, {0}
+顶点着色器_取设备, {0}
+
+.默认值 分组
+  .基础纹理_置私有数据 映射
+  “2”, 0
+  .立体_置私有数据 映射
+  “2”, 0
+  .立体纹理_置私有数据 映射
+  “2”, 0
+  .立方体纹理_置私有数据 映射
+  “2”, 0
+  .索引缓冲_置私有数据 映射
+  “2”, 0
+  .资源_置私有数据 映射
+  “2”, 0
+  .顶点缓冲_置私有数据 映射
+  “2”, 0

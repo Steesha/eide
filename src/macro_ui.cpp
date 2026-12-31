@@ -31,7 +31,7 @@ void Workbench::macroSettings() {
     definitions->setLineWrapMode(QPlainTextEdit::NoWrap);
     definitions->setPlaceholderText("每行一个宏名或 宏名=值");
     auto original=project.index.value("宏定义");
-    require(original.isUndefined() || original.isObject(),"工程的宏定义必须是 JSON 对象");
+    require(original.isUndefined() || original.isObject(),"工程宏定义应按名称和值分列");
     const auto old=original.toObject();
     QStringList lines;
     for(auto it=old.begin();it!=old.end();++it)

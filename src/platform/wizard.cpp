@@ -29,7 +29,7 @@ Project readProject(const Str &templateFile) {
     require(localPath(templateFile),"模板路径仅支持本地工程");
     QFileInfo info(templateFile);
     require(info.suffix().toLower()=="eproj" && ordinaryFile(info),"请选择本地 .eproj 模板文件");
-    auto index=json(readFile(info.absoluteFilePath()));
+    auto index=readProjectIndex(readFile(info.absoluteFilePath()));
     require(index["格式"]=="易工程" && index["类型"].toString("程序")=="程序","需要易语言应用程序模板");
     qint64 total=info.size();
     for(auto group:{"源码","支持库","窗口","资源"}) for(auto value:index[group].toArray()) {

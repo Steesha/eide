@@ -1,60 +1,119 @@
-{
-    "格式": "易工程",
-    "版本": 1,
-    "类型": "支持库",
-    "名称": "ewizard",
-    "说明": "易向导支持库",
-    "标识": "F4252F5EB88342579B4E216FC410E5D7",
-    "库版本": "2.0",
-    "命令分类": [{"名称":"易向导"}],
-    "源码": ["应用程序向导.ecc"],
-    "枚举": [
-        {"编号":1,"名称":"程序项类型","英文名":"AppItemType","成员":[["程序集",1],["子程序",2],["全局变量",4],["程序集变量",8],["局部变量",16],["子程序参数",32],["数据类型",64],["数据类型成员",128],["DLL命令",256],["DLL命令参数",512],["窗口",1024],["窗口组件",2048],["常量或资源",4096]]},
-        {"编号":2,"名称":"程序项属性","英文名":"AppItemProperty","成员":[["名称",1],["备注",2],["常量或资源值",3],["数据类型",4],["数组类型",5],["静态",6],["参考",7],["可空",8],["公开",9],["收缩",10],["DLL库文件名",11],["DLL库命令名",12]]},
-        {"编号":3,"名称":"程序项数据类型","英文名":"AppItemDataType","成员":[["空白型",0],["字节型",1],["短整数型",2],["整数型",3],["长整数型",4],["小数型",5],["双精度小数型",6],["逻辑型",7],["日期时间型",8],["文本型",9],["字节集型",10]]}
-    ],
-    "成员英文名": {
-        "程序项类型": {"DLL命令":"DllCmd","DLL命令参数":"DllCmdArg","全局变量":"GlobalVar","子程序":"Sub","子程序参数":"SubArg","局部变量":"LocalVar","常量或资源":"Resource","数据类型":"DataType","数据类型成员":"DataTypeElement","程序集":"Module","程序集变量":"ModuleVar","窗口":"Win","窗口组件":"WinControl"},
-        "程序项属性": {"DLL库命令名":"DllLibCmdName","DLL库文件名":"DllLibFileName","公开":"Public","参考":"ByRef","可空":"AllowEmpty","名称":"Name","备注":"Explain","常量或资源值":"Context","收缩":"Hidden","数据类型":"DataType","数组类型":"AryType","静态":"Static"},
-        "程序项数据类型": {"双精度小数型":"double","字节型":"byte","字节集型":"bin","小数型":"float","整数型":"int","文本型":"text","日期时间型":"DateTime","短整数型":"short","空白型":"null","逻辑型":"bool","长整数型":"int64"}
-    },
-    "命令编号": {
-        "复制程序": 0,
-        "复制程序段": 1,
-        "删除程序": 2,
-        "删除程序段": 3,
-        "删除标记程序": 4,
-        "修改程序": 5,
-        "置组件属性": 6,
-        "置语句备注": 7,
-        "置程序信息": 8,
-        "置作者信息": 9,
-        "定义模板变量": 10,
-        "删除模板变量": 11,
-        "清除修改记录": 12,
-        "写出程序": 13,
-        "添加模块引用": 14,
-        "删除模块引用": 15,
-        "置向导输出路径": 16,
-        "写出工程模板": 17
-    },
-    "英文名": {
-        "复制程序": "CopyProgram",
-        "复制程序段": "CopyCode",
-        "删除程序": "RemoveProgram",
-        "删除程序段": "RemoveCode",
-        "删除标记程序": "RemoveMarkedItem",
-        "修改程序": "ModiProgram",
-        "置组件属性": "SetCtrlProperty",
-        "置语句备注": "SetStatmentRemark",
-        "置程序信息": "SetProgramInfo",
-        "置作者信息": "SetAuthorInfo",
-        "定义模板变量": "SetTemplateVar",
-        "删除模板变量": "RemoveTemplateVar",
-        "清除修改记录": "ClearModiRec",
-        "写出程序": "WritePrg",
-        "添加模块引用": "AddEComRef",
-        "删除模块引用": "RemoveEComRef"
-    },
-    "扩展命令": ["置向导输出路径","写出工程模板"]
-}
+.易工程 3, 支持库, ewizard
+.说明 易向导支持库
+.标识 F4252F5EB88342579B4E216FC410E5D7
+.库版本 “2.0”
+
+.源码
+应用程序向导.ecc
+
+.映射 命令编号, 英文名
+修改程序, 5, ModiProgram
+写出工程模板, 17
+写出程序, 13, WritePrg
+删除标记程序, 4, RemoveMarkedItem
+删除模块引用, 15, RemoveEComRef
+删除模板变量, 11, RemoveTemplateVar
+删除程序, 2, RemoveProgram
+删除程序段, 3, RemoveCode
+复制程序, 0, CopyProgram
+复制程序段, 1, CopyCode
+定义模板变量, 10, SetTemplateVar
+添加模块引用, 14, AddEComRef
+清除修改记录, 12, ClearModiRec
+置作者信息, 9, SetAuthorInfo
+置向导输出路径, 16
+置程序信息, 8, SetProgramInfo
+置组件属性, 6, SetCtrlProperty
+置语句备注, 7, SetStatmentRemark
+
+.命令分类 (名称)
+易向导
+
+.成员英文名 分组
+  .程序项属性 映射
+  DLL库命令名, DllLibCmdName
+  DLL库文件名, DllLibFileName
+  公开, Public
+  参考, ByRef
+  可空, AllowEmpty
+  名称, Name
+  备注, Explain
+  常量或资源值, Context
+  收缩, Hidden
+  数据类型, DataType
+  数组类型, AryType
+  静态, Static
+  .程序项数据类型 映射
+  双精度小数型, double
+  字节型, byte
+  字节集型, bin
+  小数型, float
+  整数型, int
+  文本型, text
+  日期时间型, DateTime
+  短整数型, short
+  空白型, null
+  逻辑型, bool
+  长整数型, int64
+  .程序项类型 映射
+  DLL命令, DllCmd
+  DLL命令参数, DllCmdArg
+  全局变量, GlobalVar
+  子程序, Sub
+  子程序参数, SubArg
+  局部变量, LocalVar
+  常量或资源, Resource
+  数据类型, DataType
+  数据类型成员, DataTypeElement
+  程序集, Module
+  程序集变量, ModuleVar
+  窗口, Win
+  窗口组件, WinControl
+
+.扩展命令
+置向导输出路径
+写出工程模板
+
+.枚举 (编号, 名称, 英文名)
+1, 程序项类型, AppItemType
+  .成员
+  {程序集, 1}
+  {子程序, 2}
+  {全局变量, 4}
+  {程序集变量, 8}
+  {局部变量, 16}
+  {子程序参数, 32}
+  {数据类型, 64}
+  {数据类型成员, 128}
+  {DLL命令, 256}
+  {DLL命令参数, 512}
+  {窗口, 1024}
+  {窗口组件, 2048}
+  {常量或资源, 4096}
+2, 程序项属性, AppItemProperty
+  .成员
+  {名称, 1}
+  {备注, 2}
+  {常量或资源值, 3}
+  {数据类型, 4}
+  {数组类型, 5}
+  {静态, 6}
+  {参考, 7}
+  {可空, 8}
+  {公开, 9}
+  {收缩, 10}
+  {DLL库文件名, 11}
+  {DLL库命令名, 12}
+3, 程序项数据类型, AppItemDataType
+  .成员
+  {空白型, 0}
+  {字节型, 1}
+  {短整数型, 2}
+  {整数型, 3}
+  {长整数型, 4}
+  {小数型, 5}
+  {双精度小数型, 6}
+  {逻辑型, 7}
+  {日期时间型, 8}
+  {文本型, 9}
+  {字节集型, 10}

@@ -1,140 +1,255 @@
-{
-    "格式": "易工程",
-    "版本": 1,
-    "类型": "支持库",
-    "名称": "eWord2000",
-    "说明": "WORD2000支持库",
-    "标识": "F30A56A231354a4a81AB13B54EF21665",
-    "库版本": "2.0",
-    "源码": ["Word程序.ecc","Word文档集.ecc","Word图形.ecc"],
-    "对象类型": {
-        "Word程序": {"编号":1,"平台类型":"系统Word程序","组件":true,"事件":[{"名称":"文档即将关闭"}]},
-        "Word文档集": {"编号":2,"平台类型":"系统Word文档集","组件":true},
-        "Word图形": {"编号":3,"平台类型":"系统Word图形"}
-    },
-    "类型英文名": {
-        "Word程序": "WordApp",
-        "Word文档集": "WordDocuments",
-        "Word图形": "WordShapes"
-    },
-    "成员英文名": {
-        "Word程序": {"全屏显示":"DisplayFullScreen","可视":"visible","宽":"WidthCount","宽度":"width","左":"LeftPos","左边":"left","打印机":"ActivaPrinter","是否已创建":"IsCreate","显示":"Display","显示比例":"Zoom","标记":"tag","版本":"Version","禁止":"disable","窗口标题":"WindowTitle","窗口状态":"WindowState","网格线":"GridLines","顶":"TopPos","顶边":"top","高":"HeightCouont","高度":"height","鼠标指针":"MousePointer"},
-        "Word文档集": {"上标":"Superscript","下划线":"UnderLine","下划线颜色":"UnderLineColor","下标":"Subscript","下页边距":"BottomMargin","东亚字体名":"NameFarEast","倾斜":"Italic","其他页送纸盒":"OtherPageTray","内容":"Content","内容总长度":"FullContentLength","分节符类型":"SectionStart","删除线":"StrikeThrough","双删除线":"DoubleStrikeThrough","可视":"visible","右边界距离":"RightMargin","垂直对齐方式":"VerticalAlignment","大写格式":"AllCaps","字体":"FONT","字体加粗":"FontBold","字体动态效果":"Animation","字体名":"FontName","字体大小":"FontSize","字体缩放比":"Scaling","字体隐藏":"Hidden","字体颜色":"FontColor","字符间距":"Spacing","宽度":"width","对齐方式":"Alignment","小写字母":"SmallCaps","尾选定":"SelectionEnd","左边":"left","左边界距离":"LeftMargin","打印两页":"TwoPagesOnOne","文字位置":"TextPosition","文档数量":"DocumentsCount","文档索引":"DocumentsIndex","最小字号":"Kerning","标记":"tag","版式模式":"LayoutMode","着重号":"EmphasisMark","禁止":"disable","空心":"Outline","纸张大小":"PaperSize","行字符数":"CharsLine","装订线位置":"GutterPos","装订线风格":"GutterStyle","边距相等":"MirrorMargins","阅读顺序":"SectionDirection","阳文":"Emboss","阴影":"Shadow","阴文":"Engrave","页宽":"PageWidth","页眉距离":"HeaderDistance","页脚距离":"FooterDistance","页行数":"LinesPage","页面方向":"Orientation","页面设置":"PageSetup","页高":"PageHeight","顶边":"top","顶边界距离":"TopMargin","额外页边距":"Gutter","首选定":"SelectionStart","首页送纸盒":"FirstPageTray","高度":"height","鼠标指针":"MousePointer"}
-    },
-    "成员命令": {
-        "Word程序_创建": "Word程序.创建",
-        "Word程序_释放": "Word程序.释放",
-        "Word程序_退出": "Word程序.退出",
-        "Word程序_激活窗口": "Word程序.激活窗口",
-        "Word程序_取错误信息": "Word程序.取错误信息",
-        "Word文档集_置程序": "Word文档集.置程序",
-        "Word文档集_释放": "Word文档集.释放",
-        "Word文档集_添加文档": "Word文档集.添加文档",
-        "Word文档集_打开": "Word文档集.打开",
-        "Word文档集_关闭": "Word文档集.关闭",
-        "Word文档集_保存": "Word文档集.保存",
-        "Word文档集_打印预览": "Word文档集.打印预览",
-        "Word文档集_关闭打印预览": "Word文档集.关闭打印预览",
-        "Word文档集_激活文档": "Word文档集.激活文档",
-        "Word文档集_输入文本": "Word文档集.输入文本",
-        "Word文档集_全选": "Word文档集.全选",
-        "Word文档集_转到": "Word文档集.转到",
-        "Word文档集_左移": "Word文档集.左移",
-        "Word文档集_右移": "Word文档集.右移",
-        "Word文档集_上移": "Word文档集.上移",
-        "Word文档集_下移": "Word文档集.下移",
-        "Word文档集_取错误信息": "Word文档集.取错误信息",
-        "Word图形_置文档": "Word图形.置文档",
-        "Word图形_释放": "Word图形.释放",
-        "Word图形_添加图片": "Word图形.添加图片",
-        "Word图形_添加图形": "Word图形.添加图形",
-        "Word图形_添加文本框": "Word图形.添加文本框",
-        "Word图形_添加艺术字": "Word图形.添加艺术字",
-        "Word图形_取错误信息": "Word图形.取错误信息"
-    },
-    "命令编号": {
-        "Word程序_创建": 0,
-        "Word程序_释放": 1,
-        "Word程序_退出": 3,
-        "Word程序_激活窗口": 4,
-        "Word程序_取错误信息": 33,
-        "Word文档集_置程序": 5,
-        "Word文档集_释放": 6,
-        "Word文档集_添加文档": 11,
-        "Word文档集_打开": 12,
-        "Word文档集_关闭": 32,
-        "Word文档集_保存": 13,
-        "Word文档集_打印预览": 14,
-        "Word文档集_关闭打印预览": 15,
-        "Word文档集_激活文档": 17,
-        "Word文档集_输入文本": 18,
-        "Word文档集_全选": 19,
-        "Word文档集_转到": 20,
-        "Word文档集_左移": 21,
-        "Word文档集_右移": 22,
-        "Word文档集_上移": 23,
-        "Word文档集_下移": 24,
-        "Word文档集_取错误信息": 34,
-        "Word图形_置文档": 25,
-        "Word图形_释放": 26,
-        "Word图形_添加图片": 28,
-        "Word图形_添加图形": 29,
-        "Word图形_添加文本框": 30,
-        "Word图形_添加艺术字": 31,
-        "Word图形_取错误信息": 35
-    },
-    "英文名": {
-        "Word程序_创建": "Create",
-        "Word程序_释放": "Release",
-        "Word程序_退出": "Quit",
-        "Word程序_激活窗口": "ActivateWindow",
-        "Word文档集_置程序": "SetWordApp",
-        "Word文档集_释放": "Release",
-        "Word文档集_添加文档": "Add",
-        "Word文档集_打开": "Open",
-        "Word文档集_关闭": "Close",
-        "Word文档集_保存": "SaveAs",
-        "Word文档集_打印预览": "PrintPreview",
-        "Word文档集_关闭打印预览": "ClosePrintPreview",
-        "Word文档集_激活文档": "ActivateDoc",
-        "Word文档集_输入文本": "KeyboardInput",
-        "Word文档集_全选": "SelectAll",
-        "Word文档集_转到": "GoTo",
-        "Word文档集_左移": "MoveLeft",
-        "Word文档集_右移": "MoveRight",
-        "Word文档集_上移": "MoveUp",
-        "Word文档集_下移": "MoveDown",
-        "Word图形_置文档": "SetWordDocument",
-        "Word图形_释放": "Release",
-        "Word图形_添加图片": "AddPicture",
-        "Word图形_添加图形": "AddShapes",
-        "Word图形_添加文本框": "AddTextbox",
-        "Word图形_添加艺术字": "AddTextEffect"
-    },
-    "默认值": {
-        "Word文档集_置程序": {"1":true},
-        "Word文档集_输入文本": {"0":0,"1":""},
-        "Word文档集_转到": {"3":""},
-        "Word文档集_左移": {"0":1,"1":1,"2":0},
-        "Word文档集_右移": {"0":1,"1":1,"2":0},
-        "Word文档集_上移": {"0":5,"1":1,"2":0},
-        "Word文档集_下移": {"0":5,"1":1,"2":0},
-        "Word图形_添加图片": {"1":false,"2":true,"3":0,"4":0,"5":100,"6":100},
-        "Word图形_添加图形": {"0":1,"1":0,"2":0,"3":100,"4":100},
-        "Word图形_添加文本框": {"1":3,"2":0,"3":0,"4":100,"5":100},
-        "Word图形_添加艺术字": {"1":0,"2":"宋体","3":36,"4":false,"5":false,"6":0,"7":0}
-    },
-    "扩展命令": ["Word程序_取错误信息","Word文档集_取错误信息","Word图形_取错误信息"],
-    "不可用命令": [
-        {"编号":2,"所属类型":1,"名称":"取程序对象","说明":"需要 Windows Word COM 对象，原生文档组件不提供此接口","返回":"对象","英文名":"GetApp"},
-        {"编号":7,"所属类型":2,"名称":"运行宏","说明":"原生办公库只处理静态文档，不执行宏","返回":"逻辑型","英文名":"RunMacro","参数":["宏名 文本型"]},
-        {"编号":8,"所属类型":2,"名称":"取文档集对象","说明":"需要 Windows Word COM 对象，原生文档组件不提供此接口","返回":"对象","英文名":"GetDocuments"},
-        {"编号":9,"所属类型":2,"名称":"取文档对象","说明":"需要 Windows Word COM 对象，原生文档组件不提供此接口","返回":"对象","英文名":"GetDocument"},
-        {"编号":10,"所属类型":2,"名称":"取选择区对象","说明":"需要 Windows Word COM 对象，原生文档组件不提供此接口","返回":"对象","英文名":"GetSelection"},
-        {"编号":16,"所属类型":2,"名称":"打印","说明":"此打印方法包含 Word 宏和打印驱动参数，请使用原生打印预览","英文名":"PrintOut","参数":["[运行宏 逻辑型]","[文件追加 逻辑型]","[页面范围 整数型]","[输出文件名 文本型]","[起始页 文本型]","[结束页 文本型]","[打印项目 整数型]","[打印份数 整数型]","打印页码 文本型","[页面类型 整数型]","[打印到文件 逻辑型]","[副本 逻辑型]","[水平页数 整数型]","[垂直页数 整数型]","缩放宽度 整数型","缩放高度 整数型"]},
-        {"编号":27,"所属类型":3,"名称":"取图形对象","说明":"需要 Windows Word COM 对象，原生文档组件不提供此接口","返回":"对象","英文名":"GetShapes"}
-    ],
-    "枚举": [
-        {"编号":4,"名称":"度量单位","英文名":"Units","成员":[["字符",1],["词",2],["句子",3],["段落",4],["线",5],["故事",6],["屏幕",7],["片段",8],["列",9],["行",10],["窗口",11],["单元",12],["格式化字符",13],["格式化段落",14],["表格",15],["项目",16]]}
-    ]
-}
+.易工程 3, 支持库, eWord2000
+.说明 WORD2000支持库
+.标识 F30A56A231354a4a81AB13B54EF21665
+.库版本 “2.0”
+
+.源码
+Word程序.ecc
+Word文档集.ecc
+Word图形.ecc
+
+.映射 命令编号, 英文名, 成员命令
+Word图形_取错误信息, 35,, Word图形.取错误信息
+Word图形_添加图形, 29, AddShapes, Word图形.添加图形
+Word图形_添加图片, 28, AddPicture, Word图形.添加图片
+Word图形_添加文本框, 30, AddTextbox, Word图形.添加文本框
+Word图形_添加艺术字, 31, AddTextEffect, Word图形.添加艺术字
+Word图形_置文档, 25, SetWordDocument, Word图形.置文档
+Word图形_释放, 26, Release, Word图形.释放
+Word文档集_上移, 23, MoveUp, Word文档集.上移
+Word文档集_下移, 24, MoveDown, Word文档集.下移
+Word文档集_保存, 13, SaveAs, Word文档集.保存
+Word文档集_全选, 19, SelectAll, Word文档集.全选
+Word文档集_关闭, 32, Close, Word文档集.关闭
+Word文档集_关闭打印预览, 15, ClosePrintPreview, Word文档集.关闭打印预览
+Word文档集_取错误信息, 34,, Word文档集.取错误信息
+Word文档集_右移, 22, MoveRight, Word文档集.右移
+Word文档集_左移, 21, MoveLeft, Word文档集.左移
+Word文档集_打印预览, 14, PrintPreview, Word文档集.打印预览
+Word文档集_打开, 12, Open, Word文档集.打开
+Word文档集_添加文档, 11, Add, Word文档集.添加文档
+Word文档集_激活文档, 17, ActivateDoc, Word文档集.激活文档
+Word文档集_置程序, 5, SetWordApp, Word文档集.置程序
+Word文档集_转到, 20, GoTo, Word文档集.转到
+Word文档集_输入文本, 18, KeyboardInput, Word文档集.输入文本
+Word文档集_释放, 6, Release, Word文档集.释放
+Word程序_创建, 0, Create, Word程序.创建
+Word程序_取错误信息, 33,, Word程序.取错误信息
+Word程序_激活窗口, 4, ActivateWindow, Word程序.激活窗口
+Word程序_退出, 3, Quit, Word程序.退出
+Word程序_释放, 1, Release, Word程序.释放
+
+.不可用命令 (编号, 名称, 英文名, 所属类型, 说明, 返回)
+2, 取程序对象, GetApp, 1, 需要 Windows Word COM 对象，原生文档组件不提供此接口, 对象
+7, 运行宏, RunMacro, 2, 原生办公库只处理静态文档，不执行宏, 逻辑型
+  .参数
+  宏名 文本型
+8, 取文档集对象, GetDocuments, 2, 需要 Windows Word COM 对象，原生文档组件不提供此接口, 对象
+9, 取文档对象, GetDocument, 2, 需要 Windows Word COM 对象，原生文档组件不提供此接口, 对象
+10, 取选择区对象, GetSelection, 2, 需要 Windows Word COM 对象，原生文档组件不提供此接口, 对象
+16, 打印, PrintOut, 2, 此打印方法包含 Word 宏和打印驱动参数，请使用原生打印预览
+  .参数
+  [运行宏 逻辑型]
+  [文件追加 逻辑型]
+  [页面范围 整数型]
+  [输出文件名 文本型]
+  [起始页 文本型]
+  [结束页 文本型]
+  [打印项目 整数型]
+  [打印份数 整数型]
+  打印页码 文本型
+  [页面类型 整数型]
+  [打印到文件 逻辑型]
+  [副本 逻辑型]
+  [水平页数 整数型]
+  [垂直页数 整数型]
+  缩放宽度 整数型
+  缩放高度 整数型
+27, 取图形对象, GetShapes, 3, 需要 Windows Word COM 对象，原生文档组件不提供此接口, 对象
+
+.对象类型 分组
+  .Word图形 映射
+  平台类型, 系统Word图形
+  编号, 3
+  .Word文档集 映射
+  平台类型, 系统Word文档集
+  组件, 真
+  编号, 2
+  .Word程序 分组
+    .事件 (名称)
+    文档即将关闭
+    .平台类型 系统Word程序
+    .组件 真
+    .编号 1
+
+.成员英文名 分组
+  .Word文档集 映射
+  上标, Superscript
+  下划线, UnderLine
+  下划线颜色, UnderLineColor
+  下标, Subscript
+  下页边距, BottomMargin
+  东亚字体名, NameFarEast
+  倾斜, Italic
+  其他页送纸盒, OtherPageTray
+  内容, Content
+  内容总长度, FullContentLength
+  分节符类型, SectionStart
+  删除线, StrikeThrough
+  双删除线, DoubleStrikeThrough
+  可视, visible
+  右边界距离, RightMargin
+  垂直对齐方式, VerticalAlignment
+  大写格式, AllCaps
+  字体, FONT
+  字体加粗, FontBold
+  字体动态效果, Animation
+  字体名, FontName
+  字体大小, FontSize
+  字体缩放比, Scaling
+  字体隐藏, Hidden
+  字体颜色, FontColor
+  字符间距, Spacing
+  宽度, width
+  对齐方式, Alignment
+  小写字母, SmallCaps
+  尾选定, SelectionEnd
+  左边, left
+  左边界距离, LeftMargin
+  打印两页, TwoPagesOnOne
+  文字位置, TextPosition
+  文档数量, DocumentsCount
+  文档索引, DocumentsIndex
+  最小字号, Kerning
+  标记, tag
+  版式模式, LayoutMode
+  着重号, EmphasisMark
+  禁止, disable
+  空心, Outline
+  纸张大小, PaperSize
+  行字符数, CharsLine
+  装订线位置, GutterPos
+  装订线风格, GutterStyle
+  边距相等, MirrorMargins
+  阅读顺序, SectionDirection
+  阳文, Emboss
+  阴影, Shadow
+  阴文, Engrave
+  页宽, PageWidth
+  页眉距离, HeaderDistance
+  页脚距离, FooterDistance
+  页行数, LinesPage
+  页面方向, Orientation
+  页面设置, PageSetup
+  页高, PageHeight
+  顶边, top
+  顶边界距离, TopMargin
+  额外页边距, Gutter
+  首选定, SelectionStart
+  首页送纸盒, FirstPageTray
+  高度, height
+  鼠标指针, MousePointer
+  .Word程序 映射
+  全屏显示, DisplayFullScreen
+  可视, visible
+  宽, WidthCount
+  宽度, width
+  左, LeftPos
+  左边, left
+  打印机, ActivaPrinter
+  是否已创建, IsCreate
+  显示, Display
+  显示比例, Zoom
+  标记, tag
+  版本, Version
+  禁止, disable
+  窗口标题, WindowTitle
+  窗口状态, WindowState
+  网格线, GridLines
+  顶, TopPos
+  顶边, top
+  高, HeightCouont
+  高度, height
+  鼠标指针, MousePointer
+
+.扩展命令
+Word程序_取错误信息
+Word文档集_取错误信息
+Word图形_取错误信息
+
+.枚举 (编号, 名称, 英文名)
+4, 度量单位, Units
+  .成员
+  {字符, 1}
+  {词, 2}
+  {句子, 3}
+  {段落, 4}
+  {线, 5}
+  {故事, 6}
+  {屏幕, 7}
+  {片段, 8}
+  {列, 9}
+  {行, 10}
+  {窗口, 11}
+  {单元, 12}
+  {格式化字符, 13}
+  {格式化段落, 14}
+  {表格, 15}
+  {项目, 16}
+
+.类型英文名 映射
+Word图形, WordShapes
+Word文档集, WordDocuments
+Word程序, WordApp
+
+.默认值 分组
+  .Word图形_添加图形 映射
+  “0”, 1
+  “1”, 0
+  “2”, 0
+  “3”, 100
+  “4”, 100
+  .Word图形_添加图片 映射
+  “1”, 假
+  “2”, 真
+  “3”, 0
+  “4”, 0
+  “5”, 100
+  “6”, 100
+  .Word图形_添加文本框 映射
+  “1”, 3
+  “2”, 0
+  “3”, 0
+  “4”, 100
+  “5”, 100
+  .Word图形_添加艺术字 映射
+  “1”, 0
+  “2”, 宋体
+  “3”, 36
+  “4”, 假
+  “5”, 假
+  “6”, 0
+  “7”, 0
+  .Word文档集_上移 映射
+  “0”, 5
+  “1”, 1
+  “2”, 0
+  .Word文档集_下移 映射
+  “0”, 5
+  “1”, 1
+  “2”, 0
+  .Word文档集_右移 映射
+  “0”, 1
+  “1”, 1
+  “2”, 0
+  .Word文档集_左移 映射
+  “0”, 1
+  “1”, 1
+  “2”, 0
+  .Word文档集_置程序 映射
+  “1”, 真
+  .Word文档集_转到 映射
+  “3”, “”
+  .Word文档集_输入文本 映射
+  “0”, 0
+  “1”, “”

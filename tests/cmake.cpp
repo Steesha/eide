@@ -152,12 +152,10 @@ void integration(const QStringList &args) {
     require(!QFileInfo::exists(root+"/错误.e"),"不支持的覆盖选项不能创建输出");
     run(ecc,{"ir",cli,"--debug","-o",root+"/参数.ll","-DPREFIX=8"});
     require(!readFile(root+"/参数.ll").isEmpty(),"带 -o 的 LLVM 输出与宏、调试选项应可组合使用");
-    auto invalid=p.index;
-    invalid["宏定义"]=List{"A=1"};
-    saveFile(project,dump(invalid));
+    saveFile(project,projectText(p.index)+".宏定义\nA=1\n");
     require(run(ecc,{"preprocess",project,"-DB"},false).contains("宏定义"),
             "命令行 -D 不能覆盖工程中格式错误的宏定义");
-    saveFile(project,dump(p.index));
+    saveFile(project,projectText(p.index));
     auto lists=root+"/CMakeLists.txt";
     run(ecc,{"cmake",project});
     auto initial=readFile(lists);
@@ -278,9 +276,15 @@ void integration(const QStringList &args) {
     const auto compact=readFile(imported);
     auto importedIndex=Project::read(imported).index;
     auto ref=importedIndex.value("模块").toArray().first().toObject();
-    saveFile(imported,dump(importedIndex));
+    const auto invalid=dump(importedIndex);
+    saveFile(imported,invalid);
+    require(run(ecc,{"compact",imported},false).contains(".易工程") && readFile(imported)==invalid,
+            "只读取分段工程，遇到不支持的格式不能改写文件");
+    auto crlf=compact;
+    saveFile(imported,"\xef\xbb\xbf"+crlf.replace("\n","\r\n"));
     run(ecc,{"compact",imported});
-    require(readFile(imported)==compact && json(compact)["版本"]==2,"旧工程精简结果与新导入一致");
+    require(readFile(imported)==compact && compact.startsWith(".易工程 3, ") &&
+            readProjectIndex(compact)==importedIndex,"整理换行后与新导入的分段工程一致");
     run(ecc,{"compact",imported});
     require(readFile(imported)==compact,"重复精简不能改变工程内容");
     run(ecc,{"compact",legacy},false);

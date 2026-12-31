@@ -1,307 +1,181 @@
-{
-  "格式": "易工程",
-  "版本": 1,
-  "类型": "支持库",
-  "名称": "eDB",
-  "说明": "数据库操作支持库",
-  "标识": "46E94341933A462383A4DE26B146322C",
-  "库版本": "2.7",
-  "源码": [
-    "数据库连接.ecc",
-    "记录集.ecc"
-  ],
-  "对象类型": {
-    "数据库连接": {
-      "编号": 1,
-      "平台类型": "平台数据库连接",
-      "组件": true
-    },
-    "记录集": {
-      "编号": 2,
-      "平台类型": "平台记录集",
-      "组件": true
-    }
-  },
-  "类型英文名": {
-    "数据库连接": "DBConnection",
-    "记录集": "RecordSet"
-  },
-  "成员命令": {
-    "数据库连接_连接": "数据库连接.连接",
-    "数据库连接_连接Access": "数据库连接.连接Access",
-    "数据库连接_连接SQLServer": "数据库连接.连接SQLServer",
-    "数据库连接_关闭": "数据库连接.关闭",
-    "数据库连接_执行SQL": "数据库连接.执行SQL",
-    "数据库连接_取得权限": "数据库连接.取得权限",
-    "数据库连接_设置权限": "数据库连接.设置权限",
-    "数据库连接_置连接超时": "数据库连接.置连接超时",
-    "数据库连接_取连接超时": "数据库连接.取连接超时",
-    "数据库连接_开始事务": "数据库连接.开始事务",
-    "数据库连接_保存事务": "数据库连接.保存事务",
-    "数据库连接_回滚事务": "数据库连接.回滚事务",
-    "记录集_置连接": "记录集.置连接",
-    "记录集_取连接": "记录集.取连接",
-    "记录集_打开": "记录集.打开",
-    "记录集_打开并排序": "记录集.打开并排序",
-    "记录集_关闭": "记录集.关闭",
-    "记录集_添加": "记录集.添加",
-    "记录集_更新": "记录集.更新",
-    "记录集_删除": "记录集.删除",
-    "记录集_写文本": "记录集.写文本",
-    "记录集_写双精度": "记录集.写双精度",
-    "记录集_写单精度": "记录集.写单精度",
-    "记录集_写整数": "记录集.写整数",
-    "记录集_写逻辑值": "记录集.写逻辑值",
-    "记录集_写日期时间": "记录集.写日期时间",
-    "记录集_读文本": "记录集.读文本",
-    "记录集_读双精度": "记录集.读双精度",
-    "记录集_读单精度": "记录集.读单精度",
-    "记录集_读整数": "记录集.读整数",
-    "记录集_读逻辑值": "记录集.读逻辑值",
-    "记录集_读日期时间": "记录集.读日期时间",
-    "记录集_保存到XML": "记录集.保存到XML",
-    "记录集_保存到ADTG": "记录集.保存到ADTG",
-    "记录集_到首记录": "记录集.到首记录",
-    "记录集_到尾记录": "记录集.到尾记录",
-    "记录集_到下一条": "记录集.到下一条",
-    "记录集_到前一条": "记录集.到前一条",
-    "记录集_移到": "记录集.移到",
-    "记录集_取字段名": "记录集.取字段名",
-    "记录集_取字段属性": "记录集.取字段属性",
-    "记录集_取字段定义长度": "记录集.取字段定义长度",
-    "记录集_取字段实际长度": "记录集.取字段实际长度",
-    "记录集_取字段类型": "记录集.取字段类型",
-    "记录集_字段是否为空": "记录集.字段是否为空",
-    "记录集_查找": "记录集.查找",
-    "记录集_查找下一个": "记录集.查找下一个",
-    "记录集_过滤记录": "记录集.过滤记录",
-    "记录集_打开并过滤": "记录集.打开并过滤",
-    "记录集_写字节集": "记录集.写字节集",
-    "记录集_读字节集": "记录集.读字节集",
-    "记录集_写长整数": "记录集.写长整数",
-    "记录集_读长整数": "记录集.读长整数",
-    "数据库连接_连接持久文件": "数据库连接.连接持久文件",
-    "数据库连接_置命令超时": "数据库连接.置命令超时",
-    "数据库连接_取命令超时": "数据库连接.取命令超时"
-  },
-  "命令编号": {
-    "数据库连接_连接": 0,
-    "数据库连接_连接Access": 1,
-    "数据库连接_连接SQLServer": 2,
-    "数据库连接_关闭": 3,
-    "数据库连接_执行SQL": 4,
-    "数据库连接_取得权限": 5,
-    "数据库连接_设置权限": 6,
-    "数据库连接_置连接超时": 7,
-    "数据库连接_取连接超时": 8,
-    "数据库连接_开始事务": 9,
-    "数据库连接_保存事务": 10,
-    "数据库连接_回滚事务": 11,
-    "记录集_置连接": 12,
-    "记录集_取连接": 13,
-    "记录集_打开": 14,
-    "记录集_打开并排序": 15,
-    "记录集_关闭": 16,
-    "记录集_添加": 17,
-    "记录集_更新": 18,
-    "记录集_删除": 19,
-    "记录集_写文本": 20,
-    "记录集_写双精度": 21,
-    "记录集_写单精度": 22,
-    "记录集_写整数": 23,
-    "记录集_写逻辑值": 24,
-    "记录集_写日期时间": 25,
-    "记录集_读文本": 26,
-    "记录集_读双精度": 27,
-    "记录集_读单精度": 28,
-    "记录集_读整数": 29,
-    "记录集_读逻辑值": 30,
-    "记录集_读日期时间": 31,
-    "记录集_保存到XML": 32,
-    "记录集_保存到ADTG": 33,
-    "记录集_到首记录": 34,
-    "记录集_到尾记录": 35,
-    "记录集_到下一条": 36,
-    "记录集_到前一条": 37,
-    "记录集_移到": 38,
-    "记录集_取字段名": 39,
-    "记录集_取字段属性": 40,
-    "记录集_取字段定义长度": 41,
-    "记录集_取字段实际长度": 42,
-    "记录集_取字段类型": 43,
-    "记录集_字段是否为空": 44,
-    "记录集_查找": 45,
-    "记录集_查找下一个": 46,
-    "记录集_过滤记录": 47,
-    "记录集_打开并过滤": 48,
-    "记录集_写字节集": 49,
-    "记录集_读字节集": 50,
-    "记录集_写长整数": 51,
-    "记录集_读长整数": 52,
-    "数据库连接_连接持久文件": 53,
-    "数据库连接_置命令超时": 54,
-    "数据库连接_取命令超时": 55
-  },
-  "英文名": {
-    "数据库连接_连接": "Connect",
-    "数据库连接_连接Access": "ConnectAccess",
-    "数据库连接_连接SQLServer": "ConnectSQLServer",
-    "数据库连接_关闭": "Close",
-    "数据库连接_执行SQL": "ExecuteSQL",
-    "数据库连接_取得权限": "GetMode",
-    "数据库连接_设置权限": "SetMode",
-    "数据库连接_置连接超时": "SetConnectTimeout",
-    "数据库连接_取连接超时": "GetConnectTimeout",
-    "数据库连接_开始事务": "BeginTrans",
-    "数据库连接_保存事务": "CommitTrans",
-    "数据库连接_回滚事务": "RollbackTrans",
-    "记录集_置连接": "SetConnection",
-    "记录集_取连接": "GetConnection",
-    "记录集_打开": "Open",
-    "记录集_打开并排序": "OpenAndSort",
-    "记录集_关闭": "Close",
-    "记录集_添加": "AddNew",
-    "记录集_更新": "Update",
-    "记录集_删除": "Delete",
-    "记录集_写文本": "WriteString",
-    "记录集_写双精度": "WriteDouble",
-    "记录集_写单精度": "WriteFloat",
-    "记录集_写整数": "WriteInt",
-    "记录集_写逻辑值": "WriteBool",
-    "记录集_写日期时间": "WriteDateTime",
-    "记录集_读文本": "ReadString",
-    "记录集_读双精度": "ReadDouble",
-    "记录集_读单精度": "ReadFloat",
-    "记录集_读整数": "ReadInt",
-    "记录集_读逻辑值": "ReadBool",
-    "记录集_读日期时间": "ReadDateTime",
-    "记录集_保存到XML": "SaveToXML",
-    "记录集_保存到ADTG": "SaveToADTG",
-    "记录集_到首记录": "MoveFirst",
-    "记录集_到尾记录": "MoveLast",
-    "记录集_到下一条": "MoveNext",
-    "记录集_到前一条": "MovePrevious",
-    "记录集_移到": "Move",
-    "记录集_取字段名": "GetFieldName",
-    "记录集_取字段属性": "GetFieldAttributes",
-    "记录集_取字段定义长度": "GetFieldDefineSize",
-    "记录集_取字段实际长度": "GetFieldActualSize",
-    "记录集_取字段类型": "GetFieldType",
-    "记录集_字段是否为空": "IsFieldNull",
-    "记录集_查找": "Find",
-    "记录集_查找下一个": "FindNext",
-    "记录集_过滤记录": "SetFilter",
-    "记录集_打开并过滤": "OpenFilter",
-    "记录集_写字节集": "WriteBin",
-    "记录集_读字节集": "ReadBin",
-    "记录集_写长整数": "WriteInt64",
-    "记录集_读长整数": "ReadInt64",
-    "数据库连接_连接持久文件": "ConnectPersist",
-    "数据库连接_置命令超时": "SetCommandTimeout",
-    "数据库连接_取命令超时": "GetCommandTimeout"
-  },
-  "默认值": {
-    "数据库连接_连接Access": {
-      "1": ""
-    }
-  },
-  "成员英文名": {
-    "数据库连接": {
-      "可视": "visible",
-      "宽度": "width",
-      "对象提供者": "ProviderName",
-      "左边": "left",
-      "引擎版本": "Version",
-      "是否已连接": "IsConnect",
-      "最后错误": "LastError",
-      "标记": "tag",
-      "禁止": "disable",
-      "顶边": "top",
-      "高度": "height",
-      "鼠标指针": "MousePointer"
-    },
-    "记录集": {
-      "可视": "visible",
-      "字段数量": "FieldsCount",
-      "宽度": "width",
-      "尾记录后": "EOF",
-      "左边": "left",
-      "当前位置": "Pos",
-      "操作状态": "Status",
-      "是否已打开": "IsConnect",
-      "标记": "tag",
-      "禁止": "disable",
-      "记录数量": "RecordsCount",
-      "顶边": "top",
-      "首记录前": "BOF",
-      "高度": "height",
-      "鼠标指针": "MousePointer"
-    }
-  },
-  "常量英文名": {
-    "未知权限": "ModeUnknown",
-    "只读权限": "ModeRead",
-    "只写权限": "ModeWrite",
-    "读写权限": "ModeReadWrite",
-    "独占读权限": "ModeShareDenyRead",
-    "独占写权限": "ModeShareDenyWrite",
-    "独占权限": "ModeShareExclusive",
-    "共享权限": "ModeShareDenyNone",
-    "SQL语句": "CmdSQL",
-    "数据表名": "CmdTableName",
-    "删除当前记录": "AffectCurrent",
-    "删除全部记录": "AffectAll",
-    "字段被延迟": "FldMayDefer",
-    "字段可写入": "FldUpdatable",
-    "写入无法确定": "FldUnknownUpdatable",
-    "定长数据": "FldFixed",
-    "允许空值": "FldIsNullable",
-    "可以读空值": "FldMayBeNull",
-    "二进制类型": "FldLong",
-    "持久标识符": "FldRowID",
-    "包含标记": "FldRowVersion",
-    "字段被缓存": "FldCacheDeferred",
-    "超长整数字段": "BigInt",
-    "二进制字段": "Binary",
-    "逻辑型字段": "Boolean",
-    "宽文本字段1": "BSTR",
-    "字符型字段": "Char",
-    "货币型字段": "Currency",
-    "日期型字段": "Date",
-    "数据库日期型字段": "DBDate",
-    "时间型字段": "DBTime",
-    "时间戳字段": "DBTimeStamp",
-    "数值型字段": "Decimal",
-    "双精度字段": "Double",
-    "空白型字段": "Empty",
-    "错误码字段": "Error",
-    "标识型字段": "GUID",
-    "IDispatch字段": "IDispatch",
-    "整数型字段": "Integer",
-    "IUnknown字段": "IUnknown",
-    "超变长二进制字段": "LongVarBinary",
-    "超变长文本字段": "LongVarChar",
-    "超变长宽文本字段": "LongVarWChar",
-    "数字型字段": "Numeric",
-    "单精度字段": "Single",
-    "短整数字段": "SmallInt",
-    "有符号字节字段": "TinyInt",
-    "无符号超长整数字段": "UnsignedBigInt",
-    "无符号整数字段": "UnsignedInt",
-    "无符号短整数字段": "UnsignedSmallInt",
-    "字节型字段": "UnsignedTinyInt",
-    "自定义型字段": "UserDefined",
-    "变长二进制字段": "VarBinary",
-    "变长文本字段": "VarChar",
-    "变体型字段": "Variant",
-    "变长宽文本字段": "VarWChar",
-    "宽文本字段2": "WChar",
-    "正向搜索": "SearchForward",
-    "反向搜索": "SearchBackward",
-    "无游标": "SearchForward",
-    "服务器端游标": "SearchBackward",
-    "客户端游标": "SearchBackward",
-    "存储过程": "CmdStoredProc",
-    "持久文件名": "CmdPersistFile"
-  }
-}
+.易工程 3, 支持库, eDB
+.说明 数据库操作支持库
+.标识 46E94341933A462383A4DE26B146322C
+.库版本 “2.7”
+
+.源码
+数据库连接.ecc
+记录集.ecc
+
+.映射 命令编号, 英文名, 成员命令
+数据库连接_保存事务, 10, CommitTrans, 数据库连接.保存事务
+数据库连接_关闭, 3, Close, 数据库连接.关闭
+数据库连接_取命令超时, 55, GetCommandTimeout, 数据库连接.取命令超时
+数据库连接_取得权限, 5, GetMode, 数据库连接.取得权限
+数据库连接_取连接超时, 8, GetConnectTimeout, 数据库连接.取连接超时
+数据库连接_回滚事务, 11, RollbackTrans, 数据库连接.回滚事务
+数据库连接_开始事务, 9, BeginTrans, 数据库连接.开始事务
+数据库连接_执行SQL, 4, ExecuteSQL, 数据库连接.执行SQL
+数据库连接_置命令超时, 54, SetCommandTimeout, 数据库连接.置命令超时
+数据库连接_置连接超时, 7, SetConnectTimeout, 数据库连接.置连接超时
+数据库连接_设置权限, 6, SetMode, 数据库连接.设置权限
+数据库连接_连接, 0, Connect, 数据库连接.连接
+数据库连接_连接Access, 1, ConnectAccess, 数据库连接.连接Access
+数据库连接_连接SQLServer, 2, ConnectSQLServer, 数据库连接.连接SQLServer
+数据库连接_连接持久文件, 53, ConnectPersist, 数据库连接.连接持久文件
+记录集_保存到ADTG, 33, SaveToADTG, 记录集.保存到ADTG
+记录集_保存到XML, 32, SaveToXML, 记录集.保存到XML
+记录集_关闭, 16, Close, 记录集.关闭
+记录集_写单精度, 22, WriteFloat, 记录集.写单精度
+记录集_写双精度, 21, WriteDouble, 记录集.写双精度
+记录集_写字节集, 49, WriteBin, 记录集.写字节集
+记录集_写整数, 23, WriteInt, 记录集.写整数
+记录集_写文本, 20, WriteString, 记录集.写文本
+记录集_写日期时间, 25, WriteDateTime, 记录集.写日期时间
+记录集_写逻辑值, 24, WriteBool, 记录集.写逻辑值
+记录集_写长整数, 51, WriteInt64, 记录集.写长整数
+记录集_删除, 19, Delete, 记录集.删除
+记录集_到下一条, 36, MoveNext, 记录集.到下一条
+记录集_到前一条, 37, MovePrevious, 记录集.到前一条
+记录集_到尾记录, 35, MoveLast, 记录集.到尾记录
+记录集_到首记录, 34, MoveFirst, 记录集.到首记录
+记录集_取字段名, 39, GetFieldName, 记录集.取字段名
+记录集_取字段定义长度, 41, GetFieldDefineSize, 记录集.取字段定义长度
+记录集_取字段实际长度, 42, GetFieldActualSize, 记录集.取字段实际长度
+记录集_取字段属性, 40, GetFieldAttributes, 记录集.取字段属性
+记录集_取字段类型, 43, GetFieldType, 记录集.取字段类型
+记录集_取连接, 13, GetConnection, 记录集.取连接
+记录集_字段是否为空, 44, IsFieldNull, 记录集.字段是否为空
+记录集_打开, 14, Open, 记录集.打开
+记录集_打开并排序, 15, OpenAndSort, 记录集.打开并排序
+记录集_打开并过滤, 48, OpenFilter, 记录集.打开并过滤
+记录集_更新, 18, Update, 记录集.更新
+记录集_查找, 45, Find, 记录集.查找
+记录集_查找下一个, 46, FindNext, 记录集.查找下一个
+记录集_添加, 17, AddNew, 记录集.添加
+记录集_移到, 38, Move, 记录集.移到
+记录集_置连接, 12, SetConnection, 记录集.置连接
+记录集_读单精度, 28, ReadFloat, 记录集.读单精度
+记录集_读双精度, 27, ReadDouble, 记录集.读双精度
+记录集_读字节集, 50, ReadBin, 记录集.读字节集
+记录集_读整数, 29, ReadInt, 记录集.读整数
+记录集_读文本, 26, ReadString, 记录集.读文本
+记录集_读日期时间, 31, ReadDateTime, 记录集.读日期时间
+记录集_读逻辑值, 30, ReadBool, 记录集.读逻辑值
+记录集_读长整数, 52, ReadInt64, 记录集.读长整数
+记录集_过滤记录, 47, SetFilter, 记录集.过滤记录
+
+.对象类型 分组
+  .数据库连接 映射
+  平台类型, 平台数据库连接
+  组件, 真
+  编号, 1
+  .记录集 映射
+  平台类型, 平台记录集
+  组件, 真
+  编号, 2
+
+.常量英文名 映射
+IDispatch字段, IDispatch
+IUnknown字段, IUnknown
+SQL语句, CmdSQL
+二进制字段, Binary
+二进制类型, FldLong
+允许空值, FldIsNullable
+共享权限, ModeShareDenyNone
+写入无法确定, FldUnknownUpdatable
+删除全部记录, AffectAll
+删除当前记录, AffectCurrent
+包含标记, FldRowVersion
+单精度字段, Single
+双精度字段, Double
+反向搜索, SearchBackward
+变体型字段, Variant
+变长二进制字段, VarBinary
+变长宽文本字段, VarWChar
+变长文本字段, VarChar
+只写权限, ModeWrite
+只读权限, ModeRead
+可以读空值, FldMayBeNull
+字段可写入, FldUpdatable
+字段被延迟, FldMayDefer
+字段被缓存, FldCacheDeferred
+字符型字段, Char
+字节型字段, UnsignedTinyInt
+存储过程, CmdStoredProc
+定长数据, FldFixed
+客户端游标, SearchBackward
+宽文本字段1, BSTR
+宽文本字段2, WChar
+持久文件名, CmdPersistFile
+持久标识符, FldRowID
+数值型字段, Decimal
+数字型字段, Numeric
+数据库日期型字段, DBDate
+数据表名, CmdTableName
+整数型字段, Integer
+无游标, SearchForward
+无符号整数字段, UnsignedInt
+无符号短整数字段, UnsignedSmallInt
+无符号超长整数字段, UnsignedBigInt
+日期型字段, Date
+时间型字段, DBTime
+时间戳字段, DBTimeStamp
+有符号字节字段, TinyInt
+服务器端游标, SearchBackward
+未知权限, ModeUnknown
+标识型字段, GUID
+正向搜索, SearchForward
+独占写权限, ModeShareDenyWrite
+独占权限, ModeShareExclusive
+独占读权限, ModeShareDenyRead
+短整数字段, SmallInt
+空白型字段, Empty
+自定义型字段, UserDefined
+读写权限, ModeReadWrite
+货币型字段, Currency
+超变长二进制字段, LongVarBinary
+超变长宽文本字段, LongVarWChar
+超变长文本字段, LongVarChar
+超长整数字段, BigInt
+逻辑型字段, Boolean
+错误码字段, Error
+
+.成员英文名 分组
+  .数据库连接 映射
+  可视, visible
+  宽度, width
+  对象提供者, ProviderName
+  左边, left
+  引擎版本, Version
+  是否已连接, IsConnect
+  最后错误, LastError
+  标记, tag
+  禁止, disable
+  顶边, top
+  高度, height
+  鼠标指针, MousePointer
+  .记录集 映射
+  可视, visible
+  字段数量, FieldsCount
+  宽度, width
+  尾记录后, EOF
+  左边, left
+  当前位置, Pos
+  操作状态, Status
+  是否已打开, IsConnect
+  标记, tag
+  禁止, disable
+  记录数量, RecordsCount
+  顶边, top
+  首记录前, BOF
+  高度, height
+  鼠标指针, MousePointer
+
+.类型英文名 映射
+数据库连接, DBConnection
+记录集, RecordSet
+
+.默认值 分组
+  .数据库连接_连接Access 映射
+  “1”, “”

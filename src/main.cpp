@@ -193,7 +193,7 @@ void usage() {
     out<<Str("易语言工具链 · ECC\n")
        <<Str("  ecc new     <工程.eproj> [--console|--module|--support]\n")
        <<Str("  ecc import  <程序.e|模块.ec> <工程.eproj> [--module]\n")
-       <<Str("  ecc compact <工程.eproj>  原位精简原版还原信息，保留源码和资源\n")
+       <<Str("  ecc compact <工程.eproj>  整理分段文本并省略默认列，保留源码和资源\n")
        <<Str("  ecc export  <工程.eproj|源码.ecc|程序.e|模块.ec> <程序.e|模块.ec> [--replace-output]（仅限 .ec）\n")
        <<Str("  ecc build   <工程或源码> <模块.ec> [--target win32] [--replace-output]\n")
        <<Str("  ecc inspect <工程或源码>\n")
@@ -323,12 +323,8 @@ int run(const QStringList &args) {
         require(path.endsWith(".eproj",Qt::CaseInsensitive),"需要 .eproj 工程路径");
         const auto original=readFile(path);
         const auto index=readProjectIndex(original);
-        if(index.value("原格式").toObject().isEmpty()) {
-            out<<Str("没有需要精简的原版还原信息，工程保持不变")<<Qt::endl;
-            return 0;
-        }
         const auto text=projectText(index);
-        require(readProjectIndex(text)==index,"精简后工程信息不一致，已保留原文件");
+        require(readProjectIndex(text)==index,"转换后工程信息不一致，已保留原文件");
         if(text!=original) saveFile(path,text);
         out<<path<<"  "<<original.size()<<Str(" → ")<<text.size()<<Str(" 字节")<<Qt::endl;
         return 0;
@@ -413,7 +409,7 @@ int run(const QStringList &args) {
     }
     if(!opt.definitions.isEmpty()) {
         const auto existing=p.index.value("宏定义");
-        require(existing.isUndefined() || existing.isObject(),"工程的宏定义必须是 JSON 对象");
+        require(existing.isUndefined() || existing.isObject(),"工程宏定义应按名称和值分列");
         auto definitions=existing.toObject();
         for(const auto &argument:opt.definitions) defineMacro(definitions,argument);
         p.index["宏定义"]=definitions;

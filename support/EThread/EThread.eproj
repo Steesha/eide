@@ -1,38 +1,23 @@
-{
-  "格式": "易工程",
-  "版本": 1,
-  "类型": "支持库",
-  "名称": "EThread",
-  "说明": "多线程支持库",
-  "标识": "5F99C1642A2F4e03850721B4F5D7C3F8",
-  "库版本": "2.0",
-  "命令分类": [{"名称":"多线程控制"}],
-  "源码": [
-    "线程与许可.ecc"
-  ],
-  "命令编号": {
-    "启动线程": 0,
-    "创建进入许可证": 1,
-    "删除进入许可证": 2,
-    "进入许可区": 3,
-    "退出许可区": 4,
-    "等待线程": 5,
-    "强制结束线程": 6,
-    "关闭线程句柄": 7
-  },
-  "英文名": {
-    "启动线程": "CreateThread",
-    "创建进入许可证": "CreateCriticalSection",
-    "删除进入许可证": "DeleteCriticalSection",
-    "进入许可区": "EnterCriticalSection",
-    "退出许可区": "LeaveCriticalSection",
-    "等待线程": "WaitThread",
-    "强制结束线程": "TerminateThread",
-    "关闭线程句柄": "CloseThreadHandle"
-  },
-  "线程入口": {
-    "启动线程": [
-      0
-    ]
-  }
-}
+.易工程 3, 支持库, EThread
+.说明 多线程支持库
+.标识 5F99C1642A2F4e03850721B4F5D7C3F8
+.库版本 “2.0”
+
+.源码
+线程与许可.ecc
+
+.映射 命令编号, 英文名
+关闭线程句柄, 7, CloseThreadHandle
+创建进入许可证, 1, CreateCriticalSection
+删除进入许可证, 2, DeleteCriticalSection
+启动线程, 0, CreateThread
+强制结束线程, 6, TerminateThread
+等待线程, 5, WaitThread
+进入许可区, 3, EnterCriticalSection
+退出许可区, 4, LeaveCriticalSection
+
+.命令分类 (名称)
+多线程控制
+
+.线程入口 映射
+启动线程, {0}

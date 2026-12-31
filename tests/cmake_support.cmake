@@ -45,7 +45,9 @@ function(expect target expected)
 endfunction()
 
 file(WRITE "${source}/基础 包/基础 库.eproj" [=[
-{"格式":"易工程","版本":1,"类型":"支持库","名称":"basic","源码":["整数 运算.ecc"]}
+.易工程 3, 支持库, basic
+.源码
+整数 运算.ecc
 ]=])
 set(base "${source}/基础 包/整数 运算.ecc")
 file(WRITE "${base}" [=[
@@ -58,7 +60,9 @@ file(WRITE "${base}" [=[
 返回 (BASE_VALUE ＋ 0)
 ]=])
 file(WRITE "${source}/上层.eproj" [=[
-{"格式":"易工程","版本":1,"类型":"支持库","名称":"math","源码":["上层.ecc"]}
+.易工程 3, 支持库, math
+.源码
+上层.ecc
 ]=])
 file(WRITE "${source}/上层.ecc" [=[
 .版本 2
@@ -68,8 +72,11 @@ file(WRITE "${source}/上层.ecc" [=[
 返回 (取基础值 () ＋ 追加)
 ]=])
 file(WRITE "${source}/自动 包/组合.eproj" [=[
-{"格式":"易工程","版本":1,"类型":"支持库","名称":"combo","源码":["计算.ecc"],
- "源码支持库":["../基础 包/基础 库.eproj"]}
+.易工程 3, 支持库, combo
+.源码
+计算.ecc
+.源码支持库
+../基础 包/基础 库.eproj
 ]=])
 file(WRITE "${source}/自动 包/计算.ecc" [=[
 .版本 2
@@ -78,7 +85,9 @@ file(WRITE "${source}/自动 包/计算.ecc" [=[
 返回 (取基础值 () ＋ 3)
 ]=])
 file(WRITE "${source}/程序/手工.eproj" [=[
-{"格式":"易工程","版本":1,"类型":"程序","名称":"手工","源码":["手工.ecc"]}
+.易工程 3, 程序, 手工
+.源码
+手工.ecc
 ]=])
 file(WRITE "${source}/程序/手工.ecc" [=[
 .版本 2
@@ -89,8 +98,12 @@ file(WRITE "${source}/程序/手工.ecc" [=[
 ]=])
 set(auto "${source}/程序/自动.eproj")
 file(WRITE "${auto}" [=[
-{"格式":"易工程","版本":1,"类型":"程序","名称":"自动","源码":["自动.ecc"],
- "源码支持库":["../自动 包/组合.eproj","../基础 包/基础 库.eproj"]}
+.易工程 3, 程序, 自动
+.源码
+自动.ecc
+.源码支持库
+../自动 包/组合.eproj
+../基础 包/基础 库.eproj
 ]=])
 file(WRITE "${source}/程序/自动.ecc" [=[
 .版本 2
@@ -165,8 +178,11 @@ if(NOT log MATCHES "not an EasyLanguage support library target")
   fail("Expected an invalid target diagnostic, got ${log}")
 endif()
 file(WRITE "${source}/基础 包/基础 库.eproj" [=[
-{"格式":"易工程","版本":1,"类型":"支持库","名称":"basic","源码":["整数 运算.ecc"],
- "源码支持库":["../自动 包/组合.eproj"]}
+.易工程 3, 支持库, basic
+.源码
+整数 运算.ecc
+.源码支持库
+../自动 包/组合.eproj
 ]=])
 run(log FALSE ${configure} -DTEST_BAD_TARGET=OFF)
 if(NOT log MATCHES "Circular EasyLanguage|循环引用")

@@ -5,7 +5,7 @@ namespace e {
 // subscript of this reserved reference. Old .ecc imports used its spelling.
 inline constexpr Id callResultId=0x0500fffe;
 inline bool callResultName(const Str &name) {
-    static const Str placeholder="_符号_"+hex(callResultId);
+    static const Str placeholder=symbolPlaceholder(callResultId);
     return !name.compare(placeholder,Qt::CaseInsensitive);
 }
 struct Expr {
