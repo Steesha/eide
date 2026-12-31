@@ -12,7 +12,7 @@ void requestTests() {
         Dependencies::addModule(p,module,true);
         target=MacroTarget::parse(qEnvironmentVariable("ECC_REQUEST_TEST_TARGET"));
     }
-    expectTarget(p,"HTTP 自检 31 失败 0\n",target,origin.address().toUtf8()+"\n");
+    expectTarget(p,"HTTP 自检 39 失败 0\n",target,origin.address().toUtf8()+"\n");
     if(module.isEmpty()) return;
     auto files=Project::create("网络文件",false);
     files.files[files.paths("源码").first()]=R"ecc(.版本 2
