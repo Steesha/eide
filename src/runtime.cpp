@@ -1,6 +1,7 @@
 // Runtime calls have a stable C ABI. No Qt types are exposed in generated IR.
 #include <QtWidgets>
 #include "hierarchy.hpp"
+#include "platform/arguments.hpp"
 #include "platform/display.hpp"
 #include <cmath>
 #include <cstdio>
@@ -395,6 +396,17 @@ void e_start(i32 argc,char **argv) {
     uptime.start();
     workingRoot=qEnvironmentVariable("ECC_RUN_DIRECTORY");
     qunsetenv("ECC_RUN_DIRECTORY");
+    arguments.clear();
+#ifdef Q_OS_WIN
+    auto wide=e::windowsArguments();
+    if(!wide.isEmpty()) {
+        std::vector<wchar_t> path(32768);
+        auto n=GetModuleFileNameW(nullptr,path.data(),DWORD(path.size()));
+        program=QFileInfo(n>0 && n<path.size()?QString::fromWCharArray(path.data(),int(n)):wide.first());
+        arguments=wide.mid(1);
+        return;
+    }
+#endif
     if(argc) program=QFileInfo(QString::fromLocal8Bit(argv[0]));
     for(int i=1;i<argc;++i) arguments.append(QString::fromLocal8Bit(argv[i]));
 }
@@ -421,6 +433,7 @@ Object *e_native_string(const char *value,i32 ansiText) {
     return ansiText?text(decode(value)):text(value);
 }
 Object *e_arguments() {return stringArray(arguments);}
+Object *e_program_path() {return text(QDir::toNativeSeparators(program.absoluteFilePath()));}
 Object *e_host_name() {return text(QSysInfo::machineHostName());}
 Object *e_directory(i32 kind) {
     if(kind==65) return text(QDir::toNativeSeparators(workingRoot.isEmpty()?program.absolutePath():workingRoot));
@@ -952,7 +965,7 @@ void e_ui_init(i32 argc,char **argv,const char *forms) {
     static int count=argc;
     ui.app=std::make_unique<QApplication>(count,argv);
     std::atexit([]{ui.finish();});
-    ui.options=ui.app->arguments().mid(1);
+    ui.options=e::applicationArguments().mid(1);
     for(auto item:QJsonDocument::fromJson(forms).array()) {
         auto f=item.toObject();
         auto window=f["名称"].toString();

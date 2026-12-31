@@ -101,6 +101,30 @@ void integration(const QStringList &args) {
             "3|--target|win64|-DPREFIX=5|--","显式分隔符之后的程序参数应原样传递");
     require(run(ecc,{"run",cli,"-DPREFIX=1","first","-DPREFIX=9","--target=win32"})==
             "1|first|-DPREFIX=9|--target=win32","遇到程序参数后不能继续解析编译选项");
+    require(run(ecc,{"run",cli,"--","传入 𠀀","",R"(a"b)","结束"})==u8R"(|传入 𠀀||a"b|结束)",
+            "命令行必须保留非本地代码页字符、空参数、空格和引号");
+    auto environment=root+"/环境项.ecc";
+    saveFile(environment,R"ecc(.版本 2
+.支持库 ePlatform
+.程序集 自检
+.子程序 _启动子程序, 整数型
+.局部变量 值表, 文本型, , "0"
+.局部变量 成功, 逻辑型
+.局部变量 键, 文本型
+取命令行 (值表)
+.如果真 (取数组成员数 (值表) ≠ 1 或 值表[1] ≠ “--ecc-test”)
+    返回 (1)
+.如果真结束
+键 ＝ “ECC_环境测试项”
+调试输出 (系统写环境项 (真, 键, “%测试%=𠀀”), 系统写环境项 (假, 键, “系统”))
+值表 ＝ 系统取环境项列表 (真, 成功)
+调试输出 (成功, 取数组成员数 (值表), 值表[1], 系统读环境项 (假, 键))
+调试输出 (系统删除环境项 (真, 键), 系统删除环境项 (真, 键), 系统读环境项 (假, 键))
+调试输出 (系统写环境项 (真, “”, “无效”), 系统写环境项 (真, “a=b”, “无效”))
+返回 (0)
+)ecc");
+    require(run(ecc,{"run",environment,"--","--ecc-test"})==
+            "真 真\n真 1 ECC_环境测试项=%测试%=𠀀 系统\n真 假 系统\n假 假\n","隔离环境项的范围、枚举和删除");
     run(ecc,{"run",cli,"--target",exe.isEmpty()?"win64":"macos-arm64"},false);
     run(ecc,{"preprocess",cli,"--targte","win32"},false);
     run(ecc,{"preprocess",cli,"--target=win32","--target","win64"},false);

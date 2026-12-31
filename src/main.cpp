@@ -1,4 +1,5 @@
 #include "project.hpp"
+#include "platform/arguments.hpp"
 #include "program_environment.hpp"
 #include "compiler.hpp"
 #include "support.hpp"
@@ -570,7 +571,7 @@ int run(const QStringList &args) {
 int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);
     out.setCodec("UTF-8");err.setCodec("UTF-8");
-    auto args=app.arguments();
+    auto args=e::applicationArguments();
     auto cmd=args.value(1);
     framedMessages=(cmd=="check" || cmd=="object" || cmd=="export") &&
                    qgetenv("ECC_IDE_BUILD_MESSAGES")=="utf8-hex";

@@ -1,4 +1,5 @@
 #include "workbench.hpp"
+#include "platform/arguments.hpp"
 #include "platform/display.hpp"
 #include <cstdio>
 int main(int argc,char **argv) {
@@ -8,7 +9,7 @@ int main(int argc,char **argv) {
     e::ide::classicStyle(app);
     try {
         e::ide::Workbench window;
-        auto args=app.arguments().mid(1);
+        auto args=e::applicationArguments().mid(1);
         bool preview=args.removeAll("--preview");
         bool form=args.removeAll("--form");
         bool plain=args.removeAll("--source");

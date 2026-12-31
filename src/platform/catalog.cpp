@@ -3,6 +3,7 @@
 namespace e::catalog {
 void addGeometry(Catalog &c);
 void addProcessorPlatform(Catalog &c);
+void addEnvironmentPlatform(Catalog &c);
 void addDesktopPlatform(Catalog &c);
 void addXmlrpcPlatform(Catalog &c);
 void addGraphicsPlatform(Catalog &c);
@@ -46,6 +47,7 @@ Library platformLibrary() {
     c.command(2809,"系统取UTC时间","e_utc_now",date,{{"毫秒",integer,ref|optional}},
               "读取当前 UTC 日期和时间，精确到秒。毫秒参数返回同一次读取的小数部分。");
     addProcessorPlatform(c);
+    addEnvironmentPlatform(c);
     addDesktopPlatform(c);
     addGeometry(c);
     addXmlrpcPlatform(c);

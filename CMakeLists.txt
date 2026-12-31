@@ -101,7 +101,7 @@ add_library(ert STATIC
 # implementation. Extra translation units share the same catalog.
 set(ecc_platform_ports
     geometry desktop xmlrpc graphics surfaces drop capture playback office scene speech mail download
-    transport wizard webform internet torrent phone wnet ui midi mixer recording processor request
+    transport wizard webform internet torrent phone wnet ui midi mixer recording processor request environment
 )
 foreach(port IN LISTS ecc_platform_ports)
     target_sources(eproject PRIVATE src/platform/${port}_catalog.cpp)
@@ -407,6 +407,8 @@ add_executable(eide src/ide.cpp)
 target_link_libraries(eide PRIVATE eclassic)
 add_dependencies(eide ecc)
 if(WIN32)
+  target_link_libraries(ecc PRIVATE shell32)
+  target_link_libraries(eide PRIVATE shell32)
   include(cmake/WindowsIDE.cmake)
 endif()
 if(APPLE)
