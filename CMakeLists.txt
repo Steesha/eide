@@ -507,8 +507,14 @@ if(BUILD_TESTING)
     endif()
   endforeach()
   set_tests_properties(ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
-  add_test(NAME json_module COMMAND ecc run "${CMAKE_CURRENT_SOURCE_DIR}/examples/JSON/自检.eproj")
-  set_tests_properties(json_module PROPERTIES TIMEOUT 90 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  set(json_example "${CMAKE_CURRENT_SOURCE_DIR}/examples/JSON")
+  add_test(NAME json_module COMMAND ecc run "${json_example}/自检.eproj")
+  set_tests_properties(json_module PROPERTIES TIMEOUT 90 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+      PASS_REGULAR_EXPRESSION "JSON 自检 [1-9][0-9]* 失败 0")
+  add_test(NAME json_native COMMAND "${CMAKE_COMMAND}" "-DECC=$<TARGET_FILE:ecc>"
+      "-DINPUT=${json_example}/模块/JSON.eproj" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/json_native.cmake")
+  add_test(NAME json_legacy_module COMMAND ecc check "${json_example}/模块/JSON.eproj" --target legacy)
+  add_test(NAME json_legacy_app COMMAND ecc check "${json_example}/自检.eproj" --target legacy)
   set(startup_app "${CMAKE_CURRENT_SOURCE_DIR}/examples/精易初始化/自检.eproj")
   add_test(NAME startup_check COMMAND ecc check "${startup_app}" --target win32 --keep-going)
   if(WIN32)
@@ -529,10 +535,17 @@ if(BUILD_TESTING)
     set(jingyi_args "${CMAKE_CURRENT_SOURCE_DIR}/tests/jingyi_native.ecc"
         --target win32 --module "${ECC_JINGYI_MODULE}")
     add_test(NAME jingyi_check COMMAND ecc check ${jingyi_args})
+    add_test(NAME jingyi_json_native COMMAND "${CMAKE_COMMAND}" "-DECC=$<TARGET_FILE:ecc>"
+        "-DINPUT=${json_example}/自检.ecc" "-DMODULE=${ECC_JINGYI_MODULE}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/json_native.cmake")
     if(WIN32)
       add_test(NAME jingyi_win32 COMMAND ecc run ${jingyi_args})
       set_tests_properties(jingyi_win32 PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
           PASS_REGULAR_EXPRESSION "精易源码自检 [1-9][0-9]* 失败 0")
+      add_test(NAME jingyi_json_win32 COMMAND ecc run "${json_example}/自检.ecc"
+          --target win32 --module "${ECC_JINGYI_MODULE}")
+      set_tests_properties(jingyi_json_win32 PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+          PASS_REGULAR_EXPRESSION "JSON 自检 [1-9][0-9]* 失败 0")
     endif()
   endif()
   if(WIN32 AND MSVC AND TARGET Qt5::QOffscreenIntegrationPlugin)
