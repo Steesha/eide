@@ -535,7 +535,7 @@ i32 e_desktop(i32 op,Object *value) {
     }
     return 0;
 }
-void e_pump() {if(ui.app) QApplication::processEvents();}
+void e_pump() {if(QCoreApplication::instance()) QCoreApplication::processEvents();}
 void e_delay(i32 n) {if(n>0) QThread::msleep(n);}
 i32 e_run_command(Object *command,i32 wait,i32 display) {
     auto args=QProcess::splitCommand(str(command));
@@ -872,8 +872,15 @@ Object *e_split_bytes(Object *s,Object *sep,i32 limit) {
     return splitFields(bytes(s),bytes(sep),limit,true);
 }
 void e_clear_array(Object *o) {
-    if(auto a=dynamic_cast<Array*>(o);a && !a->managed)
-        for(auto &item:a->data) item.value=0;
+    auto a=dynamic_cast<Array*>(o);
+    if(!a) return;
+    for(auto &item:a->data) {
+        if(a->managed) {
+            auto old=item.object;
+            item.object=a->make?a->make():nullptr;
+            release(old);
+        } else item.value=0;
+    }
 }
 void e_resize(Object *o,i32 preserve,i32 count,i32 *dims) {
     if(!o) error("没有数组");
@@ -1514,6 +1521,15 @@ Array *e_box_array(const Array *source,i32 type) {
         result->data[i].object=e_box(&source->data[i],type);
     return result;
 }
+Array *e_box_object_array(const Array *source,i32 type,i32 id) {
+    auto result=new Array(true);
+    if(!source) {result->dims={0};return result;}
+    result->dims=source->dims;
+    result->data.resize(source->data.size());
+    for(size_t i=0;i<source->data.size();++i)
+        result->data[i].object=new BoxedObject(source->data[i].object,type,id);
+    return result;
+}
 void e_append_values(Array *dest,const void *slot,i32 tag) {
     // Materialize each argument before evaluating the next. The caller may
     // reuse or resize the same input array in a subsequent expression.
@@ -1587,6 +1603,25 @@ void e_unbox_array(const Array *source,Array *dest,i32 type) {
     converted.data.resize(source->data.size());
     for(size_t i=0;i<source->data.size();++i)
         e_unbox(static_cast<const ComponentValue*>(source->data[i].object),&converted.data[i],type);
+    dest->data.swap(converted.data);
+    dest->dims.swap(converted.dims);
+}
+void e_unbox_object_array(const Array *source,Array *dest,i32 type,i32 id) {
+    if(!source || !dest || !source->managed || !dest->managed) error("通用型对象数组无法写回");
+    // Resizing a generic array creates empty slots. Materialize these with
+    // the original array's constructor, and preserve unchanged identities.
+    Array converted(true);
+    converted.dims=source->dims;
+    converted.data.resize(source->data.size());
+    for(size_t i=0;i<source->data.size();++i) {
+        auto boxed=static_cast<const ComponentValue*>(source->data[i].object);
+        auto &item=converted.data[i].object;
+        if(!boxed) item=dest->make?dest->make():nullptr;
+        else {
+            auto next=boxedObject(boxed,type,id);
+            item=i<dest->data.size() && dest->data[i].object==next?retain(next):copyObject(next);
+        }
+    }
     dest->data.swap(converted.data);
     dest->dims.swap(converted.dims);
 }

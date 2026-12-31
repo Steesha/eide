@@ -64,7 +64,7 @@ args = ["mcp", "--root", "/path/to/eyuyan/examples", "--ide", "default"]
 | `eyuyan_projects`、`eyuyan_project` | 列出工程并查看源码、窗口、支持库、目标平台和编辑状态。`format` 默认 `eproj`，也可选 `e`、`ec`、`ecc` 或 `all`。查看 CMake 构建子目录的副本时传 `includeBuilds: true`。 |
 | `eyuyan_read`、`eyuyan_search` | 读取源码或窗口定义，按字面搜索源码。位置从 1 开始，列和长度按 UTF-16 计算，换行统一为 LF。用 `nextLine` 和 `nextColumn` 续读，列表用 `nextOffset` 翻页。 |
 | `eyuyan_symbols`、`eyuyan_definition`、`eyuyan_complete` | 查声明、跳转目标、拼音和成员补全。可直接用共享窗口的光标，或传入 `file`、`line`、`column`。用 `prefix` 试补全一行输入，不改变源码。 |
-| `eyuyan_dependencies`、`eyuyan_check` | 查依赖和平台限制，检查所选版本的源码。可选 `target` 如 `win32`、`win64`、`host`。检查原版兼容性用 `legacy`。 |
+| `eyuyan_dependencies`、`eyuyan_check` | 查依赖和平台限制，检查所选版本的源码。可选 `target` 如 `win32`、`win64`、`host`。检查原版兼容性用 `legacy`。LLVM 检查按子程序报告首处错误，`locatedErrors` 为定位总数。`diagnostics` 默认返回 100 条，传入 `offset` 和 `limit` 可翻页。 |
 | `eyuyan_edit` | 提供 `read` 返回的 `version` 和精确的 `oldText`、`newText`。若原文有多处，指定起始行列。指定位置且原文为空时执行插入。若返回版本冲突，先重新读取。 |
 | `eyuyan_build` | `kind` 用 `object`、`program` 或 `module`，`output` 用新文件名。例子为 `{"project":"@ide","kind":"object","target":"win32","output":"求和.obj"}`。链接程序需要对应目标工具链。 |
 | `eyuyan_navigate`、`eyuyan_output`、`eyuyan_save` | 仅限 `@ide`。定位并选中 `length` 个 UTF-16 单元，读取输出面板，或用最新的工程 `revision` 保存所有修改。共享期间若磁盘内容有变化，保存会被拒绝。 |
@@ -450,6 +450,8 @@ ecc run examples/源码模块/示例.eproj
 
 迁移时可用 `ecc check 模块.eproj --target win32 --keep-going` 汇总各子程序的第一处原生编译错误。检查会显示子程序原名和模块调用路径。有错误时返回非零退出码，不生成目标文件。工程解析、依赖和声明阶段的错误需要先处理。检查引用方仍只涉及它用到的模块代码。改完首处错误后再检查一次，同一子程序后面可能还有其他问题。
 
+通过 MCP 检查整个模块时，把 `project` 设为模块自身的 `.eproj`，`target` 选 `win32`。用 `eyuyan_check` 查看全部子程序的诊断，按 `nextOffset` 续查。再用 `eyuyan_build` 的 `object` 生成 x86 目标文件，或选 `program` 编译包含启动子程序的独立程序。配置了 `ECC_JINGYI_MODULE` 的测试构建可运行 `ctest --test-dir build -R '^jingyi_module_x86$' --output-on-failure`，它会通过 MCP 直接检查模块，并验证生成的目标文件为 x86 COFF。
+
 [精易初始化示例](examples/精易初始化/自检.eproj) 可以独立使用。[初始化源码](examples/精易初始化/模块/初始化.ecc) 以易语言位运算实现 `MAKEWORD`、`HIBYTE`、`LOBYTE`，通过 Windows 的 [RtlGetVersion](https://learn.microsoft.com/zh-cn/windows-hardware/drivers/ddi/wdm/nf-wdm-rtlgetversion) 读取系统版本。`进程_取系统版本` 保留可空的进程编号参数，返回当前 Windows 的版本。源码与导出的原版文件共用一份实现。自检会在调用模块命令之前检查代码页、分段长度和版本号，并验证高低字节的全部 65,536 种组合。
 
 在 Windows 上可以直接运行源码自检，再让同一段程序引用导出的 `.ec`。
@@ -462,8 +464,13 @@ ecc run examples/精易初始化/自检.ecc --module 精易初始化.ec --target
 
 [精易源码自检](tests/jingyi_native.ecc) 引用另行提供的精易 11.1.5 原生适配工程。
 它检查初始化、日期和时间戳、字节集、文本与数组、JSON 表单、配置项、日志、正则表达式、目录、
-树型框、信号量、同步计数、位图、图片组、显卡列表、压缩、命令行、格式化和时钟回调。表单测试只比较本地数据。
+树型框、信号量、同步计数、位图、图片组、显卡列表、压缩、命令行、格式化、时钟回调、线程参数、
+URL 编码和八进制解码。表单测试只比较本地数据。
 编译器会读取被引用的工程，生成自检调用到的实现。未用到的接口仍需单独核对。
+
+[Win32 接口自检](tests/jingyi_windows.ecc) 使用本进程创建的窗口，对照窗口矩形、还原位置和辅助元素坐标。
+它还检查任务栏对象的释放、本机管理接口和临时快捷方式。硬盘特征字只检查整条调用链能否编译，自检不访问物理磁盘。
+[Windows 参数自检](tests/foreign_windows.ecc) 可以脱离精易工程运行，覆盖 x86 和 x64 的 DLL 传址、变体数组和本程序回调。
 
 `系统_取显卡信息列表` 用易语言调用 Windows SetupAPI 枚举本机显示适配器，省略数组时只返回数量。
 显存大小优先读原版使用的 32 位无符号值，缺失时再读 64 位值。如果驱动未提供该信息，显存返回 0，

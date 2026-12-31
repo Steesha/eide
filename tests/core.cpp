@@ -759,6 +759,15 @@ void testCorePrimitives() {
     auto legacy=encodeLegacy(generic,{});
     auto recovered=decodeLegacy(legacy,{});
     test(encodeLegacy(recovered,{})==legacy && run(recovered)==result,"通用型作为原版参数和数组往返");
+    auto choices=console(R"ecc(.局部变量 数据, 字节集
+数据 ＝ 选择 (真, {0, 0}, 到字节集 (“abc”))
+调试输出 (数据 ＝ {0, 0}, 选择 (假, 数据, {1, 2}) ＝ {1, 2})
+数据 ＝ 多项选择 (2, {0}, 选择 (假, {2}, {3, 0, 4}))
+调试输出 (数据 ＝ {3, 0, 4}, 取数组成员数 (选择 (真, {9, 8}, {7})))
+返回 (0))ecc");
+    test(run(choices)=="真 真\n真 2\n","嵌套选择继承字节集上下文，普通数组保持数组类型");
+    reject([&]{compile(console(".局部变量 值, 字节集\n值 ＝ 选择 (真, {0}, {256})\n返回 (0)"),Output::Check);},
+           "0 至 255");
     for(auto bad:QStringList{"","111111111111111111111111111111111","1 01","2"})
         reject([&]{compile(console("返回 (二进制 ("+quote(bad)+"))"),Output::Check);},"二进制文本常量");
     reject([&]{compile(console(".局部变量 文, 文本型\n返回 (二进制 (文))"),Output::Check);},"需要文本常量");
@@ -3174,6 +3183,45 @@ void testReferenceValues() {
     test(run(objects)=="真\n真\n甲乙\n甲乙 17\n","通用型结构和变体参数应保留真实类型、别名及所有权");
     objects.files[objects.paths("源码").first()].replace("更新变体 (变体)","更新变体 (行)");
     test(run(objects,{},1).contains("对象类型不匹配"),"不能将通用型中的结构误作变体使用");
+    auto rows=console(R"ecc(.局部变量 明细, 清单项, , "2,2"
+.局部变量 包装, 变体型, , "1"
+.局部变量 名称, 文本型, , "2"
+明细 [2].名称 ＝ “原值”
+传递 (明细, 明细)
+调试输出 (取数组下标 (明细, 2), 明细 [1].名称, 明细 [2].名称, 明细 [6].名称 ＝ “”)
+数组清零 (明细)
+明细 [5].名称 ＝ “新值”
+调试输出 (取数组成员数 (明细), 明细 [2].名称 ＝ “”, 明细 [5].名称)
+包装 [1].赋值 (42)
+读变体 (包装)
+数组清零 (包装)
+名称 [2] ＝ “文本”
+数组清零 (名称)
+调试输出 (包装 [1].取数值 (), 取数组成员数 (名称), 名称 [2] ＝ “”)
+返回 (0)
+.子程序 传递
+.参数 甲, 通用型, 参考 数组
+.参数 乙, 通用型, 参考 数组
+.局部变量 项, 清单项
+调试输出 (取数组下标 (甲, 1), 取运行时数据类型 (乙 [2]) ＝ 取运行时数据类型 (项))
+重定义数组 (甲, 真, 2, 3)
+项 ＝ 乙 [2]
+项.名称 ＝ 项.名称 ＋ “甲”
+甲 [1] ＝ 项
+项 ＝ 乙 [1]
+项.名称 ＝ 项.名称 ＋ “乙”
+乙 [2] ＝ 项
+.子程序 读变体
+.参数 值, 通用型, 数组
+.局部变量 项, 变体型
+项 ＝ 值 [1]
+调试输出 (项.取数值 ()))ecc");
+    rows.add("源码","表.ecc",".数据类型 清单项\n.成员 名称, 文本型\n");
+    auto rowsResult=run(rows);
+    test(rowsResult=="2 真\n3 原值甲 原值甲乙 真\n6 真 新值\n42\n0 2 真\n",
+         "通用型记录数组别名、扩容初始化、写回和数组清零 "+rowsResult);
+    rows.files[rows.paths("源码").first()].replace("乙 [2] ＝ 项","乙 [2] ＝ 1");
+    test(run(rows,{},1).contains("对象类型不匹配"),"通用型数组不得写回错误的成员类型");
     auto chain=console(R"ecc(.局部变量 工厂, 工厂类
 调试输出 (工厂.产生 ().读值 (), 新对象 ().读值 ())
 返回 (0)
@@ -3273,6 +3321,24 @@ void testReferenceValues() {
     reject([&]{compile(obsolete,Output::Check,false,MacroTarget::parse("win32"));},"原版核心库不支持取子程序地址");
 }
 void testPointerValues() {
+    auto callbacks=console(R"ecc(.局部变量 数据, 字节集
+.局部变量 方法, 子程序指针
+.局部变量 位置, 整数型
+数据 ＝ 到字节集 (&测试)
+调试输出 (取字节集长度 (数据) ＝ 取数据类型尺寸 (#子程序指针型))
+位置 ＝ 2
+方法 ＝ 取字节集数据 ({0} ＋ 数据, #子程序指针型, 位置)
+调试输出 (方法 ＝ &测试, 位置)
+调试输出 (指针是否有效 (取字节集数据 ({1, 2, 3, 4, 5, 6, 7, 8}, #子程序指针型, )))
+调试输出 (指针是否有效 (取字节集数据 (取字节集左边 (数据, 3), #子程序指针型, )))
+返回 (0)
+.子程序 测试
+返回 ())ecc");
+    test(run(callbacks)=="真\n真 -1\n假\n假\n","只恢复本程序的完整子程序引用，拒绝未知和截断值");
+    for(auto target:{"win32","win64"}) {
+        auto ir=compile(callbacks,Output::IR,false,MacroTarget::parse(target));
+        test(ir.contains("procedure.lookup") && !ir.contains("inttoptr"),"不能把字节集直接解释成执行地址");
+    }
     auto p=console(R"ecc(.局部变量 地址, 长整数型
 .局部变量 数据, 字节集
 地址 ＝ 取测试数据 ()
@@ -3490,6 +3556,36 @@ void testForeignLayout() {
     refs.add("源码","传址.ecc",spec.arg(quote(ECC_FOREIGN_FIXTURE),hostPlatform()).toUtf8());
     auto updated=run(refs);
     test(updated=="1\n42 -1.75 真 0 -7 300\n","参考成员的目标布局、读写、置空和指针替换 "+updated);
+    auto nested=console(R"ecc(.局部变量 值, 明细项
+.局部变量 记录, 外层
+值.数量 ＝ 2
+值.文本 ＝ “abc”
+值.索引 ＝ 4
+值.末项 ＝ 7
+记录.内容 ＝ 值
+记录.后续 ＝ 5
+调试输出 (更新嵌套 (记录))
+调试输出 (值.数量, 值.文本, 值.索引, 记录.内容.末项, 记录.后续)
+返回 (0))ecc");
+    const Str nestedSpec=R"ecc(.数据类型 明细项
+.成员 数量, 整数型
+.成员 文本, 文本型
+.成员 索引, 整数型, 参考
+.成员 末项, 整数型
+.数据类型 外层
+.成员 内容, 明细项, 参考
+.成员 未设置, 明细项, 参考
+.成员 后续, 整数型, 参考
+.外部命令 更新嵌套, 整数型, %1, “update_nested”, %2
+.参数 记录, 外层, 参考
+)ecc";
+    nested.add("源码","嵌套.ecc",nestedSpec.arg(quote(ECC_FOREIGN_FIXTURE),hostPlatform()).toUtf8());
+    auto value=run(nested);
+    test(value=="1\n3 Abc 8 9 6\n","嵌套参考记录、空指针、文本和下一参考成员写回 "+value);
+    nested.files["嵌套.ecc"]=nestedSpec.arg("“fixture.dll”","Windows").toUtf8()
+        .replace(".成员 文本, 文本型",".成员 文本, 文本型, 参考").replace(".外部命令",".DLL命令");
+    test(compile(nested,Output::Object,false,MacroTarget::parse("win32")).left(2).toHex()=="4c01",
+         "DLL 的文本型参考成员及嵌套记录生成 Win32 对象");
 }
 void testModuleDiagnostics() {
     const auto win32=MacroTarget::parse("win32");

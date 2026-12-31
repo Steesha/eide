@@ -7,6 +7,13 @@
 
 namespace {
 struct Point {std::int16_t x,y;};
+struct Detail {
+    std::int32_t count;
+    char *label;
+    std::int32_t *index;
+    std::int32_t last;
+};
+struct Nested {Detail *data,*optional;std::int32_t *after;};
 struct References {
     std::int16_t tag;
     std::int32_t *integer;
@@ -31,6 +38,18 @@ struct Entry {
 #else
 #define EXPORTED __attribute__((visibility("default")))
 #endif
+extern "C" EXPORTED int update_nested(Nested *n) {
+    if(!n || !n->data || n->optional || !n->after || *n->after!=5) return -1;
+    auto d=n->data;
+    if(d->count!=2 || !d->label || std::strcmp(d->label,"abc") ||
+       !d->index || *d->index!=4 || d->last!=7) return -2;
+    d->count=3;
+    d->label[0]='A';
+    *d->index=8;
+    d->last=9;
+    *n->after=6;
+    return 1;
+}
 // The caller reads only this fixture's own bytes. The first GB character
 // straddles a 4 KiB boundary. Numeric payloads deliberately start unaligned.
 extern "C" EXPORTED std::int64_t pointer_sample() {

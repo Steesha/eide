@@ -38,12 +38,18 @@ void integration(const QStringList &args) {
     auto run=[&](const Str &tool,const QStringList &argv,bool success=true) {
         QProcess process;
         process.setWorkingDirectory(root);
-        process.setProcessChannelMode(QProcess::MergedChannels);
+        // Program output is a byte-for-byte contract. In particular a
+        // delayed Windows temp-directory cleanup can emit a Qt warning on
+        // stderr after a successful run. Preserve it for failure diagnostics.
+        const bool runProgram=tool==ecc && argv.value(0)=="run" && success;
+        if(!runProgram) process.setProcessChannelMode(QProcess::MergedChannels);
         process.start(tool,argv);
         require(process.waitForStarted() && process.waitForFinished(90000),"无法执行 "+tool+"  "+process.errorString());
-        auto output=Str::fromUtf8(process.readAll()).replace("\r\n","\n");
+        auto output=Str::fromUtf8(process.readAllStandardOutput()).replace("\r\n","\n");
+        const auto warnings=runProgram?Str::fromUtf8(process.readAllStandardError()):Str{};
         require(process.exitStatus()==QProcess::NormalExit && (process.exitCode()==0)==success,
-                tool+" "+argv.join(" ")+"  退出码 "+Str::number(process.exitCode())+"\n"+output);
+                tool+" "+argv.join(" ")+"  退出码 "+Str::number(process.exitCode())+"\n"+output+warnings);
+        if(!warnings.isEmpty()) QTextStream(stderr)<<warnings;
         return output;
     };
     auto p=Project::read("examples/循环求和/循环求和.eproj");

@@ -41,7 +41,9 @@ void Generator::line(const Line &l) {
                 }
                 a=field(owner,target.text);
             } else a=address(target);
-            if(a.t==Binary) return assign(a,binaryLiteral(value));
+            // A scalar 通用型 can own a byte string, but not an array
+            // descriptor. This also applies to an element of 通用型[].
+            if(a.t==Binary || a.t==Dynamic) return assign(a,binaryLiteral(value));
             require(a.t==Array,"数组初值必须赋给数组或字节集变量");
             auto array=load(a);
             if(a.dims.size()==1 && a.dims[0]==0)

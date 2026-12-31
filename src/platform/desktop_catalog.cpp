@@ -22,7 +22,11 @@ void addDesktopPlatform(Catalog &c) {
     c.command(2038,"平台创建快捷方式","e_shortcut_create",boolean,{link,{"指向文件路径",string},
               {"备注信息",string},{"命令行文本",string},{"工作目录",string}});
     c.command(2039,"平台查询快捷方式","e_shortcut_target",string,{link});
-    for(int i:{2038,2039}) c.commandPlatforms[i]=QStringList{"Windows"};
+    c.command(2854,"平台读取快捷方式","e_shortcut_details",string,
+              {link,{"命令行",string,ref},{"图标路径",string,ref},{"启动目录",string,ref},
+               {"快捷键",integer,ref},{"显示方式",integer,ref},{"备注",string,ref},{"文件信息",binary,ref}},
+              "只读取快捷方式，返回目标路径。文件信息为 WIN32_FIND_DATAW 字节集。");
+    for(int i:{2038,2039,2854}) c.commandPlatforms[i]=QStringList{"Windows"};
     c.command(2040,"平台浏览文件夹","e_browse_folder",string,{{"标题",string},{"是否包含文件",boolean}});
     c.command(2041,"平台移到回收站","e_recycle",boolean,{{"删除选项",integer},{"欲删除文件",string,32}});
     c.command(2042,"平台传送文件","e_desktop_transfer",boolean,

@@ -109,6 +109,7 @@ void describePlatforms(Json &info,const Library &library) {
     };
     store("命令平台",library.commandPlatforms);
     store("常量平台",library.constantPlatforms);
+    store("类型平台",library.typePlatforms);
 }
 // Report entry points the compiler actually knows. A registered widget is
 // deliberately counted separately from callable symbols. Its dispatch table

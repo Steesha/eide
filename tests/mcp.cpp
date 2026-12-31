@@ -145,6 +145,21 @@ void module(const Str &root) {
     e::open("examples/源码模块/"+project).write(root+"/"+project);
     Client c({"--root",root,"--write","--build"});
     c.initialize();
+    c.tool("check",{{"project",project},{"target","win32"}});
+    c.tool("build",{{"project",project},{"target","win32"},{"kind","object"},{"output","时长.obj"}});
+    require(readFile(root+"/时长.obj").left(2).toHex()=="4c01","完整易模块应生成 x86 COFF 目标文件");
+    Bytes broken=".版本 2\n.程序集 模块\n.子程序 _启动子程序, 整数型\n返回 (0)\n";
+    for(int i=0;i<103;++i)
+        broken+=".子程序 未被调用"+Bytes::number(i)+"\n无此命令 ()\n";
+    saveFile(root+"/未引用.ecc",broken);
+    auto report=c.tool("check",{{"project","未引用.ecc"},{"target","win32"}},true);
+    auto rows=report["diagnostics"].toArray();
+    require(report["locatedErrors"]==103 && report["diagnosticsTruncated"]==true && report["nextOffset"]==100 &&
+            rows.size()==100 && rows.first().toObject()["procedure"].toString().contains("未被调用"),
+            "全量检查应包含未调用子程序，并明确标注诊断是否截断");
+    auto tail=c.tool("check",{{"project","未引用.ecc"},{"target","win32"},{"offset",report["nextOffset"]}},true);
+    require(tail["diagnostics"].toArray().size()==3 && tail["locatedErrors"]==103 && !tail.contains("nextOffset"),
+            "超过 100 条的诊断可以续查到最后一条");
     c.tool("check",{{"project",project},{"target","legacy"}});
     c.tool("build",{{"project",project},{"kind","module"},{"output","时长.ec"}});
     auto info=c.tool("project",{{"project","时长.ec"}});
@@ -266,6 +281,33 @@ class McpTest {
         c.finish();
     }
 public:
+    static void moduleX86(const Str &path) {
+        QFileInfo file(path);
+        require(file.isFile() && file.suffix()=="eproj","需要完整的易模块 .eproj 源码工程");
+        QTemporaryDir temp(file.absolutePath()+"/.ecc-XXXXXX");
+        require(temp.isValid(),"创建临时目标文件目录失败");
+        Client client({"--root",file.absolutePath(),"--build"});
+        client.initialize();
+        Json args{{"project",file.fileName()}};
+        auto info=client.tool("project",args);
+        require(info["kind"]=="易模块","需要易模块工程");
+        args["target"]="win32";
+        auto call=[&](const Str &name) {
+            auto response=client.request("tools/call",{{"name","eyuyan_"+name},{"arguments",args}});
+            return response["structuredContent"].toObject();
+        };
+        auto check=call("check");
+        args["output"]=QFileInfo(temp.path()).fileName()+"/module.obj";
+        args["kind"]="object";
+        auto build=call("build");
+        client.finish();
+        QTextStream(stdout)<<file.fileName()<<Str(" Windows-x86  源码 ")<<info["sources"].toArray().size()
+                           <<Str("  检查错误 ")<<check["locatedErrors"].toInt()
+                           <<Str("  目标文件字节数 ")<<build["bytes"].toInt()<<Qt::endl;
+        require(check["ok"]==true && build["ok"]==true,
+                check["error"].toString()+"\n"+build["error"].toString());
+        require(readFile(temp.filePath("module.obj")).left(2).toHex()=="4c01","完整易模块未生成 Windows x86 目标文件");
+    }
     // Exercise the installed binaries together, with no IDE in this process
     // and no assumption that its working directory contains the compiler.
     static void installed(const Str &kit,const Str &sample) {
@@ -320,6 +362,10 @@ int main(int argc,char **argv) {
     e::ide::classicStyle(app);
     try {
         const auto args=app.arguments();
+        if(args.size()==3 && args[1]=="--module-x86") {
+            e::ide::McpTest::moduleX86(args[2]);
+            return 0;
+        }
         if(args.size()==4 && args[1]=="--installed-kit") e::ide::McpTest::installed(args[2],args[3]);
         else e::ide::McpTest::run();
         std::puts("MCP 工程与 IDE 连接、版本校验、编辑和构建通过");

@@ -77,8 +77,8 @@ Tools::Tools(Config c):config(std::move(c)) {
     add("complete","按所在作用域补全命令、成员、拼音和参数提示。位置使用从 1 开始的 UTF-16 行列。",completion,{},Read,true);
     add("dependencies","检查选定目标的模块、支持库、平台限制及缺失依赖。",
         {{"target",target}}, {},Read,true);
-    add("check","用 LLVM 检查选定版本的工程，返回源码诊断。target=legacy 时检查原版格式，不运行。",
-        {{"target",target}});
+    add("check","用 LLVM 检查工程，各子程序返回第一处诊断。默认每页 100 条，用 nextOffset 续查。target=legacy 检查原版格式。",
+        {{"target",target}}, {},Read,true);
     if(config.write) add("edit","仅修改 .ecc 源码。需先 read 获取 version，原文必须唯一或指定起点。磁盘直接写入，@ide 可撤销且不保存。",
         {{"file",file},{"version",string("read 返回的完整源码版本")},{"oldText",string("待替换的精确原文，指定行列后可用空串插入")},
          {"newText",string("新的源码文本")},{"line",number()},{"column",number()}},
@@ -154,7 +154,7 @@ Str relativePath(const Str &root,Str name,bool output=false) {
 struct Page {
     int offset,limit,total=0;
     List items;
-    explicit Page(const Json &args):offset(args["offset"].toInt()),limit(args["limit"].toInt(50)) {}
+    explicit Page(const Json &args,int size=50):offset(args["offset"].toInt()),limit(args["limit"].toInt(size)) {}
     bool take() {return total++>=offset && items.size()<limit;}
     Json finish(Json result={}) const {
         result["items"]=items;
@@ -274,19 +274,24 @@ Json dependencies(const Project &p,const Json &args,const MacroTarget &target) {
     return page.finish({{"problems",List::fromStringList(deps.problems(target.name()))},
                         {"nativeTargets",List::fromStringList(deps.nativeTargets())},{"x86Blocks",deps.x86Blocks}});
 }
-Json diagnostics(const Str &reason) {
+Json diagnostics(const Str &reason,const Json &args) {
     static const QRegularExpression location("^(.+?):(\\d+)(?::(\\d+))?\\s+(.+)$");
-    List rows;
-    int count=0;
-    for(const auto &line:reason.split('\n',Qt::SkipEmptyParts)) {
-        auto hit=location.match(line);
-        if(!hit.hasMatch()) continue;
-        if(++count>100) continue;
+    const Str owner="所在子程序  ";
+    const auto lines=reason.split('\n',Qt::SkipEmptyParts);
+    Page page(args,100);
+    for(int i=0;i<lines.size();++i) {
+        auto hit=location.match(lines.at(i));
+        if(!hit.hasMatch() || !page.take()) continue;
         Json item{{"file",hit.captured(1)},{"line",hit.captured(2).toInt()},{"message",hit.captured(4).left(1000)}};
         if(!hit.captured(3).isEmpty()) item["column"]=hit.captured(3).toInt();
-        rows<<item;
+        if(i+1<lines.size() && lines.at(i+1).startsWith(owner))
+            item["procedure"]=lines.at(i+1).mid(owner.size(),512);
+        page.items<<item;
     }
-    return {{"ok",false},{"error",reason.left(16384)},{"diagnostics",rows},{"locatedErrors",count}};
+    auto result=page.finish({{"ok",false},{"error",reason.left(16384)},{"locatedErrors",page.total},
+                             {"diagnosticsTruncated",page.total>page.items.size()},{"errorTruncated",reason.size()>16384}});
+    result["diagnostics"]=result.take("items");
+    return result;
 }
 // Compile to a private location, then publish one complete, new artifact.
 void publish(const Str &dest,const Bytes &data,bool executable=false) {
@@ -333,7 +338,7 @@ Json compileTool(const Project &p,const Str &tool,const Json &args,const MacroTa
             result["bytes"]=QFileInfo(output).size();
         }
     } catch(const Error &error) {
-        result=diagnostics(error.message);
+        result=diagnostics(error.message,args);
     }
     result["notices"]=notices;
     return result;

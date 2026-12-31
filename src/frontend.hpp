@@ -201,6 +201,14 @@ struct Generator {
     void declarations();
     void declareImports();
     Function *win32Callbacks=nullptr;
+    QHash<Function*,Function*> win32Aliases;
+    Function *workerLookup=nullptr;
+    Value *localWorker(Value *pointer);
+    void defineWorkerLookup();
+    Function *procedureLookups[3]={};
+    Value *localProcedure(Value *bits,unsigned eventArguments=0);
+    bool acceptsEvent(const Proc &method,unsigned arguments) const;
+    void defineProcedureLookup();
     Value *dllAddress(Value *pointer);
     void defineWin32Callbacks();
     V invokeExternal(const Foreign &target,const QVector<Expr> &args);
@@ -222,10 +230,10 @@ struct Generator {
     V literal(const Bytes &data,T t=Text);
     V integer(int n) {return {Int,b.getInt32(n)};}
     V boolean(bool n) {return {Bool,b.getInt1(n)};}
-    V expr(const Expr &x);
+    V expr(const Expr &x,bool expectBinary=false);
     V binary(const Str &op,V a,V c);
     V operation(const Str &op,const QVector<Expr> &args);
-    V builtin(const Expr &call);
+    V builtin(const Expr &call,bool expectBinary);
     V toBinary(V value);
     V binaryLiteral(const Expr &value);
     V arrayLiteral(const Expr &value,T elem=Void);

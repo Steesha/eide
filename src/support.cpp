@@ -256,6 +256,8 @@ static Library buildSourceInterface(const Project &p,const Str &entry,Library li
             require(!receivers.values().contains(actual),"平台对象类型重复 "+actual);
             receivers[id]=actual;
             int platformId=platform.types.indexOf(actual)+1;
+            if(platform.typePlatforms.contains(platformId))
+                lib.typePlatforms[id]=platform.typePlatforms.value(platformId);
             if(type["组件"].toBool()) lib.nativeComponents.insert(id);
             for(const auto &event:type["事件"].toArray()) {
                 auto declaration=event.toObject();

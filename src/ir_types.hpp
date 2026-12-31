@@ -1,6 +1,7 @@
 #pragma once
 
 namespace e::ir {
+inline constexpr unsigned maxWorkerArgs=10;
 enum T : unsigned { Void, Byte, Short, Int, Long, Float, Real, Bool, Date, Text, Binary,
                     Array, Pointer, Widget, Dynamic, Native=32, Named=65536 };
 inline bool nativeObject(T t) {return t>=Native && t<Named;}

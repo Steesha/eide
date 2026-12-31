@@ -133,7 +133,7 @@ void Generator::addLibrary(const Library &lib) {
             require(sig.abi.has_value(),"支持库缺少命令原型 "+name);
             const auto target=port.compilerCommands.contains(i)?NativeCommand::Intrinsic:binding;
             nativeCommands.insert(key(name),{symbol,lib.name,name,*sig.abi,types,target,i});
-            if(!isSupport(project) && symbol=="e_thread_start") threads=true;
+            if(!isSupport(project) && (symbol=="e_thread_start" || symbol=="e_thread_start_values")) threads=true;
         } else if(lib.name.compare("krnln",Qt::CaseInsensitive)) unported.insert(key(name),lib.name);
     }
     for(auto it=port.constantValues.cbegin();it!=port.constantValues.cend();++it) {
@@ -232,6 +232,59 @@ Value *Generator::checkedThreadEntry(const Expr &arg,bool hasValue) {
     b.CreateRetVoid();
     b.restoreIP(outer);
     return entry;
+}
+
+Value *Generator::localWorker(Value *pointer) {
+    if(!workerLookup) {
+        auto sig=FunctionType::get(type(Pointer),{type(Pointer)},false);
+        workerLookup=Function::Create(sig,Function::InternalLinkage,"worker.lookup",module);
+    }
+    return b.CreateCall(workerLookup,{pointer});
+}
+
+void Generator::defineWorkerLookup() {
+    if(!workerLookup) return;
+    if(workerLookup->use_empty()) {workerLookup->eraseFromParent();return;}
+    IRBuilder<> lookup(BasicBlock::Create(ctx,"entry",workerLookup));
+    Value *result=zero(Pointer);
+    auto signature=FunctionType::get(type(Void),{type(Pointer)},false);
+    // Only named local procedures whose address was taken can get an
+    // adapter. Unbox into the exact LLVM signature, never reinterpret a
+    // runtime value as code. Optional or borrowed slots cannot outlive a call.
+    auto outer=b.saveIP();
+    for(const auto &f:methods) {
+        if(f.owner || f.fn->empty() || !f.fn->hasAddressTaken() || f.ret>Date ||
+           f.params.size()>int(maxWorkerArgs)) continue;
+        if(std::any_of(f.params.cbegin(),f.params.cend(),[](const Parameter &p) {
+            return p.indirect || p.optional || p.t<Byte || p.t>Binary;
+        })) continue;
+        auto entry=Function::Create(signature,Function::InternalLinkage,"worker.entry",module);
+        b.SetInsertPoint(BasicBlock::Create(ctx,"entry",entry));
+        SmallVector<Value*,maxWorkerArgs> pass,cleanup;
+        uint32_t kinds[maxWorkerArgs]={};
+        for(int i=0;i<f.params.size();++i) {
+            const auto t=f.params[i].t;
+            kinds[i]=t;
+            auto box=b.CreateLoad(type(Pointer),b.CreateGEP(type(Pointer),entry->getArg(0),b.getInt32(i)));
+            auto slot=b.CreateAlloca(type(t));
+            b.CreateStore(zero(t),slot);
+            runtime("e_unbox",type(Void),{box,slot,b.getInt32(t)});
+            auto value=b.CreateLoad(type(t),slot);
+            pass.push_back(value);
+            if(managed(t)) cleanup.push_back(value);
+        }
+        b.CreateCall(f.fn,pass);
+        for(auto value:cleanup) runtime("e_release",type(Void),{value});
+        b.CreateRetVoid();
+        // Same layout as WorkerSignature in the thread runtime.
+        auto layout=ConstantStruct::getAnon({entry,b.getInt32(f.params.size()),
+                                             ConstantDataArray::get(ctx,ArrayRef<uint32_t>(kinds))});
+        auto descriptor=new GlobalVariable(module,layout->getType(),true,GlobalValue::PrivateLinkage,
+                                           layout,"worker.signature");
+        result=lookup.CreateSelect(lookup.CreateICmpEQ(workerLookup->getArg(0),f.fn),descriptor,result);
+    }
+    b.restoreIP(outer);
+    lookup.CreateRet(result);
 }
 
 Value *Generator::checkedCallback(const Expr &arg,bool withInteger) {
@@ -413,6 +466,8 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
         if(!id) return Void;
         if(id==0x80000000) return Dynamic;
         if(id==0x10004) return resolve("字体");
+        if(id==catalog::coreObject) return resolve("krnln.对象");
+        if(id==catalog::coreVariant) return resolve("krnln.变体型");
         if(cmd.types.contains(id)) return cmd.types.value(id);
         require(!basicType(id).isEmpty(),"支持库原型中存在未知类型 "+location);
         return resolve(basicType(id));
@@ -494,6 +549,19 @@ V Generator::invokeNative(const NativeCommand &cmd,const QVector<Expr> &args,Val
             // As for other arrays, the storage can be resized by the platform
             // layer. The runtime keeps the record constructor in Array::make.
             values.push_back(value.v);
+        } else if(t==Pointer && (p.flags&catalog::workerEntry)) {
+            values.push_back(localWorker(convert(expr(args.at(i)),Pointer).v));
+        } else if(t==Pointer && (p.flags&catalog::windowEvent)) {
+            const auto &x=args.at(i);
+            const unsigned arity=p.flags&catalog::integerCallback?2:1;
+            if(x.kind==Expr::Pointer) {
+                auto f=function(x.text);
+                require(f && acceptsEvent(*f,arity),message+" 需要接收 "+Str::number(arity)+" 个整数的无返回值子程序");
+                values.push_back(expr(x).v);
+            } else {
+                auto callback=convert(expr(x),Pointer);
+                values.push_back(localProcedure(b.CreatePtrToInt(callback.v,type(Long)),arity));
+            }
         } else if(t==Pointer) {
             values.push_back(checkedCallback(args.at(i),p.flags&catalog::integerCallback));
         } else if(p.flags&catalog::tagged) {

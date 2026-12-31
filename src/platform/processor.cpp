@@ -1,4 +1,11 @@
 #include "../rt.hpp"
+#if defined(Q_PROCESSOR_X86)
+#ifdef _MSC_VER
+#include <intrin.h>
+#else
+#include <cpuid.h>
+#endif
+#endif
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #elif defined(Q_OS_MACOS)
@@ -257,6 +264,26 @@ const Package *packageAt(int index) {
 } // namespace
 
 extern "C" {
+i32 e_cpu_signature(i32 *version,i32 *features) {
+    *version=*features=0;
+#if defined(Q_PROCESSOR_X86) && defined(_MSC_VER)
+    int info[4];
+    __cpuid(info,0);
+    if(info[0]<1) return 0;
+    __cpuidex(info,1,0);
+    *version=info[0];
+    *features=info[3];
+    return 1;
+#elif defined(Q_PROCESSOR_X86)
+    unsigned a,b,c,d;
+    if(!__get_cpuid(1,&a,&b,&c,&d)) return 0;
+    *version=i32(a);
+    *features=i32(d);
+    return 1;
+#else
+    return 0;
+#endif
+}
 i32 e_cpu_info(i32 index,Object **name,Object **description,Object **vendor) {
     const auto p=packageAt(index);
     const auto arch=QSysInfo::currentCpuArchitecture();

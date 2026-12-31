@@ -188,4 +188,7 @@ struct Variant final:NativeObject {
 };
 
 bool read(const void *slot,i32 tag,Value &out);
+#ifdef Q_OS_WIN
+i32 initializeThread();
+#endif
 } // namespace e::rt::automation

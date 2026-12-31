@@ -5,6 +5,9 @@
 namespace e::catalog {
 constexpr Id integer=0x80000301,boolean=0x80000002,date=0x80000003,string=0x80000004,binary=0x80000005;
 constexpr Id optional=2,ref=4;
+// Qualified type IDs from the core library, independent of a port's own
+// one-based list of component types.
+constexpr Id coreObject=0x10030,coreVariant=0x10031;
 // Native-only calling conventions. These flags never come from a project.
 constexpr Id tagged=0x10000, textOrBinary=0x20000, presence=0x40000;
 constexpr Id integerCallback=0x80000, objectArgument=0x100000;
@@ -19,6 +22,11 @@ constexpr Id sourceSelector=0x4000000;
 constexpr Id boxed=0x8000000;
 // The caller adapts a checked zero/one-argument procedure to void(i32).
 constexpr Id threadEntry=0x10000000;
+// A window event can forward a procedure variable. The compiler resolves
+// it against the exact one- or two-integer signature in the current image.
+constexpr Id windowEvent=0x20000000;
+// A typed local worker descriptor, never a numeric entry point.
+constexpr Id workerEntry=0x40000000;
 struct Parameter {const char *name; Id type; Id flags=0; int initial=0;};
 struct Catalog : Library {
     Catalog(Str name,Str guid,Str caption,int major,int minor,int count) {
@@ -51,6 +59,8 @@ struct Catalog : Library {
             if(id==0x80000000) return Str("通用型");
             if(id==0x80000008) return Str("语句");
             if(id==0x10004) return Str("字体");
+            if(id==coreObject) return Str("对象");
+            if(id==coreVariant) return Str("变体型");
             return basicType(id);
         };
         sig.result=typeName(result);

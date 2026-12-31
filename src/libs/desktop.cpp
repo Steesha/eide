@@ -5,6 +5,7 @@
 #include <QMessageBox>
 #include <QProgressDialog>
 #include <memory>
+#include <vector>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #include <shlobj.h>
@@ -149,6 +150,37 @@ Object *e_shortcut_target(Object *name) {
     wchar_t value[32768]{};
     if(FAILED(obj.link->GetPath(value,32768,nullptr,SLGP_RAWPATH))) return text("");
     return text(QString::fromWCharArray(value));
+}
+Object *e_shortcut_details(Object *name,Object **arguments,Object **icon,Object **folder,
+                           i32 *hotkey,i32 *show,Object **description,Object **details) {
+    const auto file=shortcutPath(name);
+    ShortcutFile obj;
+    if(file.isEmpty() || !obj.file || FAILED(obj.file->Load(wide(file),STGM_READ))) return text("");
+    constexpr int capacity=32768;
+    std::vector<wchar_t> buffer(capacity);
+    WIN32_FIND_DATAW data{};
+    if(FAILED(obj.link->GetPath(buffer.data(),capacity,&data,0))) return text("");
+    const auto target=QString::fromWCharArray(buffer.data());
+    auto get=[&](Object **out,auto method) {
+        buffer[0]=0;
+        replace(out,SUCCEEDED((obj.link->*method)(buffer.data(),capacity))
+                    ?QString::fromWCharArray(buffer.data()):QString());
+    };
+    get(arguments,&IShellLinkW::GetArguments);
+    get(folder,&IShellLinkW::GetWorkingDirectory);
+    get(description,&IShellLinkW::GetDescription);
+    int index=0,mode=0;
+    buffer[0]=0;
+    replace(icon,SUCCEEDED(obj.link->GetIconLocation(buffer.data(),capacity,&index))
+                 ?QString::fromWCharArray(buffer.data()):QString());
+    WORD key=0;
+    *hotkey=SUCCEEDED(obj.link->GetHotkey(&key))?key:0;
+    *show=SUCCEEDED(obj.link->GetShowCmd(&mode))?mode:0;
+    static_assert(sizeof(data)==592,"WIN32_FIND_DATAW size");
+    auto result=new Text(QByteArray(reinterpret_cast<const char *>(&data),sizeof(data)));
+    release(*details);
+    *details=result;
+    return text(target);
 }
 #endif
 Object *e_browse_folder(Object *title,i32 includeFiles) {

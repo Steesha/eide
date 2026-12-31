@@ -127,7 +127,7 @@ bool builtin(const Json &ref) {
 // .elib contains an interface snapshot, often of the *entire* library.
 // Only declared types, controls and actual calls constrain a partial port.
 struct LibraryUse {
-    QSet<Str> types,calls,constants,members;
+    QSet<Str> types,calls,constants,members,declaredTypes;
     Str comIssue;
     explicit LibraryUse(const Project &p) {
         QMap<Str,QSet<Str>> methods,requests;
@@ -183,14 +183,18 @@ struct LibraryUse {
                 if(declaration && field==1 && token.kind==TokenKind::Identifier) {
                     types.insert(token.spelling.toCaseFolded());
                     variables[declarationName].insert(token.spelling.toCaseFolded());
-                    if(token.spelling=="对象" &&
-                       (tagName==".参数" || tagName==".局部变量" || tagName==".程序集变量" ||
-                        tagName==".全局变量" || tagName==".类变量" || tagName==".成员" || tagName==".子程序" ||
-                        tagName==".DLL命令" || tagName==".外部命令")) {
-                        auto place=file+":"+Str::number(token.line);
-                        if(previous.kind==TokenKind::Comma && shortCom.isEmpty()) shortCom=place;
-                        if(previous.kind==TokenKind::Dot && before.spelling.toCaseFolded()=="krnln" &&
-                           qualifiedCom.isEmpty()) qualifiedCom=place;
+                    if(tagName==".参数" || tagName==".局部变量" || tagName==".程序集变量" ||
+                       tagName==".全局变量" || tagName==".类变量" || tagName==".成员" || tagName==".子程序" ||
+                       tagName==".DLL命令" || tagName==".外部命令") {
+                        if(previous.kind==TokenKind::Comma) declaredTypes.insert(token.spelling.toCaseFolded());
+                        if(previous.kind==TokenKind::Dot && before.kind==TokenKind::Identifier)
+                            declaredTypes.insert((before.spelling+"."+token.spelling).toCaseFolded());
+                        if(token.spelling=="对象") {
+                            const auto place=file+":"+Str::number(token.line);
+                            if(previous.kind==TokenKind::Comma && shortCom.isEmpty()) shortCom=place;
+                            if(previous.kind==TokenKind::Dot && before.spelling.toCaseFolded()=="krnln" &&
+                               qualifiedCom.isEmpty()) qualifiedCom=place;
+                        }
                     }
                 }
                 if(token.kind==TokenKind::LeftParen && previous.kind==TokenKind::Identifier &&
@@ -218,6 +222,7 @@ struct LibraryUse {
         // then top-level procedures, before considering support libraries.
         // A same-named method in an unrelated class must not hide a real call.
         constants.subtract(ownConstants);
+        declaredTypes.subtract(ownTypes);
         for(auto it=requests.begin();it!=requests.end();++it) {
             auto owner=it.key();
             auto &names=it.value();
@@ -255,6 +260,11 @@ struct LibraryUse {
         for(auto rule=port.constantPlatforms.cbegin();rule!=port.constantPlatforms.cend();++rule) {
             const auto name=port.constants.value(rule.key());
             if(constants.contains(name.toCaseFolded())) limit("#"+name,*rule);
+        }
+        for(auto rule=port.typePlatforms.cbegin();rule!=port.typePlatforms.cend();++rule) {
+            const auto name=port.types.value(rule.key()-1);
+            if(declaredTypes.contains(name.toCaseFolded()) ||
+               declaredTypes.contains((port.name+"."+name).toCaseFolded())) limit(name,*rule);
         }
     }
     Str unsupported(const Library &lib,const Library &port) const {
@@ -793,6 +803,7 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                     d.library.memberDefinitions=port.memberDefinitions;
                     d.library.commandPlatforms=port.commandPlatforms;
                     d.library.constantPlatforms=port.constantPlatforms;
+                    d.library.typePlatforms=port.typePlatforms;
                     d.library.unavailableCommands=port.unavailableCommands;
                     d.library.unavailableTypes=port.unavailableTypes;
                     d.library.sourceProject=port.sourceProject;
@@ -913,7 +924,8 @@ static Dependencies inspectGraph(const Project &p,const MacroTarget &target,Sour
                     if(!issue.isEmpty()) d.nativeIssue+=issue;
                 }
                 d.restrictions=details.restrictions;
-                if(!d.library.commandPlatforms.isEmpty() || !d.library.constantPlatforms.isEmpty()) {
+                if(!d.library.commandPlatforms.isEmpty() || !d.library.constantPlatforms.isEmpty() ||
+                   !d.library.typePlatforms.isEmpty()) {
                     if(!use) use.emplace(project);
                     use->restrictTargets(d,d.library);
                 }

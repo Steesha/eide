@@ -1,8 +1,11 @@
 #include "automation.hpp"
 #include "fonts.hpp"
 #include <qt_windows.h>
+#include <oleacc.h>
 #include <oleauto.h>
 #include <olectl.h>
+#include <wbemidl.h>
+#include <cstring>
 #include <memory>
 #include <wrl/client.h>
 
@@ -21,9 +24,13 @@ struct Apartment {
         ComPtr<IDispatch> object;
     };
     QHash<const DispatchRef*,LocalPicture> pictures;
+    // The language also exposes numeric COM references for legacy callers.
+    // Each entry owns exactly the references handed out on this thread.
+    QHash<quintptr,std::vector<ComPtr<IUnknown>>> interfaces;
     Apartment() {currentApartment=this;}
     ~Apartment() {
         currentApartment=nullptr;
+        interfaces.clear();
         pictures.clear();
         if(SUCCEEDED(status)) CoUninitialize();
     }
@@ -103,7 +110,7 @@ bool failed(Automation *self,HRESULT status,const QString &operation={},const QS
 struct DispatchRef {
     ComPtr<IGlobalInterfaceTable> table;
     DWORD cookie=0;
-    bool stream=false;
+    IID native=IID_IDispatch;
     QByteArray pictureData;
     ~DispatchRef() {
         if(!pictureData.isEmpty() && currentApartment) currentApartment->pictures.remove(this);
@@ -118,12 +125,16 @@ struct DispatchRef {
         if(hr==E_NOINTERFACE && allowStream) hr=object->QueryInterface(IID_PPV_ARGS(&stream));
         if(FAILED(hr)) return hr;
         auto ref=DispatchPtr::create();
-        ref->stream=stream.Get()!=nullptr;
+        if(stream) ref->native=IID_IStream;
+        ComPtr<IAccessible> accessible;
+        if(allowStream && disp && SUCCEEDED(disp.As(&accessible))) ref->native=__uuidof(IAccessible);
         hr=CoCreateInstance(CLSID_StdGlobalInterfaceTable,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&ref->table));
         if(SUCCEEDED(hr)) {
             DWORD cookie=0;
-            if(ref->stream) hr=ref->table->RegisterInterfaceInGlobal(stream.Get(),IID_IStream,&cookie);
-            else hr=ref->table->RegisterInterfaceInGlobal(disp.Get(),IID_IDispatch,&cookie);
+            IUnknown *source=disp.Get();
+            if(stream) source=stream.Get();
+            if(accessible) source=accessible.Get();
+            hr=ref->table->RegisterInterfaceInGlobal(source,ref->native,&cookie);
             if(SUCCEEDED(hr)) ref->cookie=cookie;
         }
         if(FAILED(hr) && disp && currentApartment) {
@@ -144,7 +155,7 @@ struct DispatchRef {
 namespace {
 HRESULT resolve(const DispatchPtr &ref,ComPtr<IDispatch> &result) {
     if(!ref) return E_POINTER;
-    if(ref->stream) return E_NOINTERFACE;
+    if(ref->native==IID_IStream) return E_NOINTERFACE;
     auto hr=initialize();
     if(FAILED(hr)) return hr;
     if(!ref->pictureData.isEmpty()) {
@@ -173,7 +184,7 @@ HRESULT resolveNative(const DispatchPtr &ref,ComPtr<IUnknown> &result) {
         if(SUCCEEDED(hr)) result=disp;
         return hr;
     }
-    return ref->table->GetInterfaceFromGlobal(ref->cookie,ref->stream?IID_IStream:IID_IDispatch,
+    return ref->table->GetInterfaceFromGlobal(ref->cookie,ref->native,
                                              reinterpret_cast<void**>(result.GetAddressOf()));
 }
 struct ForeignInterface final:Object {
@@ -390,6 +401,22 @@ struct Arguments {
     ~Arguments() {for(auto &v:values) VariantClear(&v);}
     Q_DISABLE_COPY(Arguments)
 };
+// VARIANT* parameters use a contiguous span, not a SAFEARRAY and not
+// an array of managed object pointers. Keep the language object alive
+// until the caller has imported each result and cleared the native span.
+struct ForeignVariants final:Object {
+    Object *source;
+    Array *array;
+    Arguments args;
+    ForeignVariants(Object *value,Array *items)
+        :source(retain(value)),array(items),args(items?int(items->data.size()):1) {}
+    ~ForeignVariants() override {release(source);}
+    Variant *item(size_t i) const {
+        auto result=dynamic_cast<Variant*>(array?array->data[i].object:source);
+        if(!result) error("外部命令需要有效的变体型变量");
+        return result;
+    }
+};
 Value invoke(Automation *self,Object *member,WORD mode,int count,const void *const *args,const i32 *tags,bool discard=false) {
     const auto name=str(member);
     ComPtr<IDispatch> disp;
@@ -435,6 +462,37 @@ double number(const Value &v) {double n=0;return v.numeric(n)?n:0;}
 double dateValue(const Value &v) {double n=0;return v.date(n)?n:earliest;}
 i32 truth(const Value &v) {bool b=false;return v.logical(b) && b;}
 
+bool guidFromBytes(Object *data,GUID &id) {
+    const auto value=bytes(data);
+    if(value.size()!=sizeof(GUID)) return false;
+    std::memcpy(&id,value.constData(),sizeof(GUID));
+    return true;
+}
+// Integer inputs are lookup keys, never arbitrary vtables. A pointer from
+// another apartment or one whose last reference was released is invalid.
+IUnknown *heldInterface(i64 handle) {
+    if(!handle || !currentApartment) return nullptr;
+    if(sizeof(void*)==4 && (handle<INT32_MIN || handle>UINT32_MAX)) return nullptr;
+    auto it=currentApartment->interfaces.constFind(quintptr(handle));
+    return it==currentApartment->interfaces.cend() || it->empty()?nullptr:it->back().Get();
+}
+i64 holdInterface(ComPtr<IUnknown> value) {
+    if(!value || !currentApartment) return 0;
+    auto key=quintptr(value.Get());
+    currentApartment->interfaces[key].push_back(std::move(value));
+    return i64(key);
+}
+template<typename T>
+HRESULT heldAs(i64 handle,ComPtr<T> &out) {
+    auto source=heldInterface(handle);
+    return source?source->QueryInterface(IID_PPV_ARGS(&out)):E_POINTER;
+}
+struct SystemString {
+    BSTR value;
+    explicit SystemString(const QString &s):value(asBstr(s)) {}
+    ~SystemString() {SysFreeString(value);}
+    Q_DISABLE_COPY(SystemString)
+};
 HRESULT dispatchInterface(Automation *self,REFIID iid,void **out) {
     if(!self->ref) return E_POINTER;
     ComPtr<IUnknown> disp;
@@ -442,6 +500,7 @@ HRESULT dispatchInterface(Automation *self,REFIID iid,void **out) {
     return FAILED(hr)?hr:disp->QueryInterface(iid,out);
 }
 }
+i32 initializeThread() {return initialize();}
 } // namespace e::rt::automation
 
 using namespace e::rt;
@@ -449,6 +508,174 @@ using namespace e::rt::automation;
 using Microsoft::WRL::ComPtr;
 
 extern "C" {
+i32 e_interface_create(Object *clsid,Object *iid,i64 *out) {
+    *out=0;
+    CLSID cls;
+    IID id;
+    if(!guidFromBytes(clsid,cls) || !guidFromBytes(iid,id)) return E_INVALIDARG;
+    auto hr=initialize();
+    ComPtr<IUnknown> created;
+    if(SUCCEEDED(hr))
+        hr=CoCreateInstance(cls,nullptr,CLSCTX_INPROC_SERVER,id,reinterpret_cast<void**>(created.GetAddressOf()));
+    if(SUCCEEDED(hr)) *out=holdInterface(std::move(created));
+    return hr;
+}
+i32 e_interface_query(i64 handle,Object *iid,i64 *out) {
+    *out=0;
+    auto source=heldInterface(handle);
+    if(!source) return E_POINTER;
+    IID id;
+    if(!guidFromBytes(iid,id)) return E_INVALIDARG;
+    ComPtr<IUnknown> result;
+    auto hr=source->QueryInterface(id,reinterpret_cast<void**>(result.GetAddressOf()));
+    if(SUCCEEDED(hr)) *out=holdInterface(std::move(result));
+    return hr;
+}
+i32 e_interface_add_ref(i64 handle) {
+    auto source=heldInterface(handle);
+    if(!source) return 0;
+    auto count=source->AddRef();
+    ComPtr<IUnknown> ref;
+    ref.Attach(source);
+    holdInterface(std::move(ref));
+    return i32(count);
+}
+i32 e_interface_release(i64 handle) {
+    if(!heldInterface(handle)) return 0;
+    auto &entries=currentApartment->interfaces;
+    auto it=entries.find(quintptr(handle));
+    auto source=it->back().Detach();
+    it->pop_back();
+    if(it->empty()) entries.erase(it);
+    return i32(source->Release());
+}
+i64 e_interface_hold(Automation *object) {
+    ComPtr<IUnknown> value;
+    if(!object || FAILED(resolveNative(object->ref,value))) return 0;
+    return holdInterface(std::move(value));
+}
+i32 e_accessible_location(Automation *object,i32 child,i32 *left,i32 *top,i32 *width,i32 *height) {
+    // accLocation has four LONG outputs. Passing ordinary IDispatch
+    // argument values loses all four writes, even on a successful call.
+    *left=*top=*width=*height=0;
+    if(!object || child<0) return false;
+    ComPtr<IAccessible> accessible;
+    auto hr=dispatchInterface(object,IID_PPV_ARGS(&accessible));
+    if(FAILED(hr)) return false;
+    VARIANT id{};
+    id.vt=VT_I4;
+    id.lVal=child;
+    LONG x=0,y=0,w=0,h=0;
+    if(accessible->accLocation(&x,&y,&w,&h,id)!=S_OK || w<0 || h<0) return false;
+    *left=x;*top=y;*width=w;*height=h;
+    return true;
+}
+i32 e_interface_next(i64 handle,i32 count,Array *items,i32 *fetched) {
+    *fetched=0;
+    if(!items || count<1 || size_t(count)>items->data.size()) return E_INVALIDARG;
+    ComPtr<IEnumVARIANT> enumerator;
+    auto hr=heldAs(handle,enumerator);
+    if(FAILED(hr)) return hr;
+    Arguments values(count);
+    ULONG n=0;
+    hr=enumerator->Next(ULONG(count),values.values.data(),&n);
+    if(FAILED(hr)) return hr;
+    if(n>ULONG(count)) return E_UNEXPECTED;
+    for(ULONG i=0;i<n;++i) {
+        auto target=dynamic_cast<Variant*>(items->data[i].object);
+        if(!target) return E_INVALIDARG;
+        Value value;
+        auto status=fromVariant(values.values[i],value);
+        if(FAILED(status)) return status;
+        target->value=std::move(value);
+    }
+    *fetched=i32(n);
+    return hr;
+}
+i32 e_local_wmi_connect(i64 handle,Object *name,i64 *out) {
+    *out=0;
+    const auto scope=str(name).trimmed();
+    // No server names, credentials or remote namespaces.
+    static const QRegularExpression local(R"(^root(?:\\[a-zA-Z_0-9]+)+$)",QRegularExpression::CaseInsensitiveOption);
+    if(!local.match(scope).hasMatch()) return E_INVALIDARG;
+    ComPtr<IWbemLocator> locator;
+    auto hr=heldAs(handle,locator);
+    if(FAILED(hr)) return hr;
+    SystemString path(scope);
+    if(!path.value) return E_OUTOFMEMORY;
+    ComPtr<IWbemServices> service;
+    hr=locator->ConnectServer(path.value,nullptr,nullptr,nullptr,0,nullptr,nullptr,&service);
+    if(SUCCEEDED(hr))
+        hr=CoSetProxyBlanket(service.Get(),RPC_C_AUTHN_WINNT,RPC_C_AUTHZ_NONE,nullptr,
+                             RPC_C_AUTHN_LEVEL_CALL,RPC_C_IMP_LEVEL_IMPERSONATE,nullptr,EOAC_NONE);
+    if(SUCCEEDED(hr)) *out=holdInterface(std::move(service));
+    return hr;
+}
+i32 e_local_wmi_select(i64 handle,Object *statement,i32 flags,i64 *out) {
+    *out=0;
+    const auto query=str(statement).trimmed();
+    if(query.contains(QChar::Null) || !query.startsWith("SELECT ",Qt::CaseInsensitive)) return E_INVALIDARG;
+    ComPtr<IWbemServices> service;
+    auto hr=heldAs(handle,service);
+    if(FAILED(hr)) return hr;
+    SystemString wql(QStringLiteral("WQL")),sql(query);
+    if(!wql.value || !sql.value) return E_OUTOFMEMORY;
+    ComPtr<IEnumWbemClassObject> rows;
+    hr=service->ExecQuery(wql.value,sql.value,flags,nullptr,&rows);
+    if(SUCCEEDED(hr)) *out=holdInterface(std::move(rows));
+    return hr;
+}
+i32 e_local_wmi_next(i64 handle,i32 timeout,i64 *out,i32 *fetched) {
+    *out=0;
+    *fetched=0;
+    ComPtr<IEnumWbemClassObject> rows;
+    auto hr=heldAs(handle,rows);
+    if(FAILED(hr)) return hr;
+    ComPtr<IWbemClassObject> row;
+    ULONG count=0;
+    hr=rows->Next(timeout,1,row.GetAddressOf(),&count);
+    if(SUCCEEDED(hr) && count && row) {
+        *out=holdInterface(std::move(row));
+        *fetched=1;
+    }
+    return hr;
+}
+i32 e_local_wmi_get(i64 handle,Object *name,Variant **out) {
+    if(!out || !*out) return E_POINTER;
+    const auto property=str(name).toStdWString();
+    ComPtr<IWbemClassObject> row;
+    auto hr=heldAs(handle,row);
+    if(FAILED(hr)) return hr;
+    ScopedVariant result;
+    hr=row->Get(property.c_str(),0,&result,nullptr,nullptr);
+    Value value;
+    if(SUCCEEDED(hr)) hr=fromVariant(result,value);
+    if(SUCCEEDED(hr)) (*out)->value=std::move(value);
+    return hr;
+}
+Object *e_variant_argument(Object *source,i32 array) {
+    auto items=array?dynamic_cast<Array*>(source):nullptr;
+    if(!source || (array && (!items || !items->managed))) error("外部命令需要变体型变量或数组");
+    if(FAILED(initialize())) error("无法初始化变体型的 COM 环境");
+    auto arg=std::make_unique<ForeignVariants>(source,items);
+    auto &values=arg->args.values;
+    for(size_t i=0;i<values.size();++i)
+        if(FAILED(toVariant(arg->item(i)->value,values[i]))) error("变体型参数无法转换为 VARIANT");
+    return arg.release();
+}
+void *e_variant_pointer(ForeignVariants *arg) {
+    auto &values=arg->args.values;
+    return values.empty()?nullptr:values.data();
+}
+void e_variant_result(ForeignVariants *arg) {
+    auto &values=arg->args.values;
+    if(arg->array && arg->array->data.size()!=values.size()) error("外部命令调用期间变体型数组大小发生变化");
+    for(size_t i=0;i<values.size();++i) {
+        Value value;
+        if(FAILED(fromVariant(values[i],value))) error("不能读取外部命令返回的 VARIANT");
+        arg->item(i)->value=std::move(value);
+    }
+}
 Object *e_com_new() {return new Automation;}
 // The bridge owns exactly one COM reference for the call. An [out]
 // parameter starts null even when the Easy Language variable is nonempty.

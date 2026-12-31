@@ -154,7 +154,7 @@ void writeBuffer(Object *&dest,const QByteArray &data,std::uint32_t kind) {
 // the duration of the call. Never follow a pointer supplied by the callee.
 struct Buffers {
     std::vector<QByteArray> fields;
-    std::vector<std::unique_ptr<i64>> cells;
+    std::vector<std::unique_ptr<i64[]>> cells;
     size_t cellIndex=0;
     size_t next=0,total=0;
     void transferField(Slot &slot,std::uint32_t kind,char *dest,bool output) {
@@ -207,25 +207,35 @@ void transfer(Slot &slot,Layout layout,char *bytes,bool output,Buffers &buffers)
         buffers.transferField(slot,layout[abi::Kind],bytes,output);
         break;
     case abi::Reference: {
-        const auto scalar=layout+abi::Header;
+        const auto target=layout+abi::Header;
+        const bool record=target[abi::Kind]==abi::Record;
         if(!output) {
-            if(buffers.cells.size()>=abi::maxBytes/sizeof(i64)) error("外部命令的参考成员过多");
-            auto cell=std::make_unique<i64>(0);
-            auto pointer=reinterpret_cast<char*>(cell.get());
-            transfer(slot,scalar,pointer,false,buffers);
+            const size_t count=(target[abi::Size]+sizeof(i64)-1)/sizeof(i64);
+            buffers.total+=sizeof(i64)*count;
+            if(buffers.total>abi::maxBytes) error("外部命令的参考成员过大");
+            // Store parents before their children. Nested reference fields
+            // must be visited in the same order on the return path.
+            buffers.cells.emplace_back(record && !slot.object?nullptr:std::make_unique<i64[]>(count));
+            auto pointer=reinterpret_cast<char*>(buffers.cells.back().get());
+            if(pointer) transfer(slot,target,pointer,false,buffers);
             std::memcpy(bytes,&pointer,sizeof(pointer));
-            buffers.cells.push_back(std::move(cell));
         } else {
             if(buffers.cellIndex>=buffers.cells.size()) error("外部命令的参考成员数量不符");
             auto dest=buffers.cells[buffers.cellIndex++].get();
             const void *pointer=nullptr;
             std::memcpy(&pointer,bytes,sizeof(pointer));
-            // Some Win32 output structures replace the pointer (e.g.
-            // BITMAP::bmBits). Keep just the value, never the foreign address.
-            if(!pointer) *dest=0;
-            else if(pointer!=dest && !readLocal(quintptr(pointer),dest,scalar[abi::Size]))
+            // Never follow a replacement pointer to a record containing
+            // further pointers. Scalar Win32 outputs may replace the cell.
+            if(record && pointer && pointer!=dest)
+                error("外部命令替换了参考记录的地址");
+            if(!record && !pointer) *dest=0;
+            else if(pointer && pointer!=dest && !readLocal(quintptr(pointer),dest,target[abi::Size]))
                 error("外部命令返回的参考成员不可读");
-            transfer(slot,scalar,reinterpret_cast<char*>(dest),true,buffers);
+            if(dest) transfer(slot,target,reinterpret_cast<char*>(dest),true,buffers);
+            if(record && !pointer) {
+                release(slot.object);
+                slot.object=nullptr;
+            }
         }
         break;
     }

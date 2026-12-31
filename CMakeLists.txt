@@ -101,7 +101,7 @@ add_library(ert STATIC
 # implementation. Extra translation units share the same catalog.
 set(ecc_platform_ports
     geometry desktop xmlrpc graphics surfaces drop capture playback office scene speech mail download
-    transport wizard webform internet torrent phone wnet ui midi mixer recording processor request environment
+    transport wizard webform internet torrent phone wnet ui midi mixer recording processor request environment taskbar
 )
 foreach(port IN LISTS ecc_platform_ports)
     target_sources(eproject PRIVATE src/platform/${port}_catalog.cpp)
@@ -120,6 +120,7 @@ target_sources(ert PRIVATE
 )
 target_sources(ert PRIVATE src/libs/calc.cpp src/libs/matrix.cpp src/libs/fourier.cpp src/libs/fitting.cpp
                            src/libs/calculus.cpp src/libs/special_math.cpp src/libs/desktop.cpp)
+target_sources(eproject PRIVATE src/platform/interfaces_catalog.cpp)
 if(WIN32)
     target_sources(ert PRIVATE src/libs/automation_win.cpp)
     target_link_libraries(ert PRIVATE shell32 ole32 oleaut32 uuid advapi32 sapi mpr winmm setupapi xinput9_1_0 gdi32 comctl32)
@@ -386,6 +387,11 @@ target_compile_definitions(eclassic PRIVATE ECC_CMAKE="${CMAKE_COMMAND}")
 # Ship the matching runtime source for read-only navigation. No external
 # SDK, project files or generated lookup tables are needed by the viewer.
 get_target_property(runtime_sources ert SOURCES)
+# Cross-target navigation also needs the implementation of Windows-only
+# interfaces when the IDE itself is running on macOS or Linux.
+if(NOT WIN32)
+    list(APPEND runtime_sources src/libs/automation_win.cpp)
+endif()
 # Include the inline definitions used by runtime translation units. Only
 # these files may be followed by the IDE's native source browser.
 file(GLOB runtime_headers CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -542,10 +548,17 @@ if(BUILD_TESTING)
   add_test(NAME dom_legacy_app COMMAND ecc check "${dom_example}/自检.eproj" --target legacy)
   set(startup_app "${CMAKE_CURRENT_SOURCE_DIR}/examples/精易初始化/自检.eproj")
   add_test(NAME startup_check COMMAND ecc check "${startup_app}" --target win32 --keep-going)
+  set(foreign_windows "${CMAKE_CURRENT_SOURCE_DIR}/tests/foreign_windows.ecc")
+  foreach(bits IN LISTS ecc_windows_bits)
+    add_test(NAME foreign_check_win${bits} COMMAND ecc check "${foreign_windows}" --target win${bits} --keep-going)
+  endforeach()
   if(WIN32)
     foreach(bits cpu IN ZIP_LISTS ecc_windows_bits ecc_windows_cpus)
       math(EXPR pointer_bytes "${bits} / 8")
       if(CMAKE_SIZEOF_VOID_P EQUAL pointer_bytes OR EXISTS "${CMAKE_CURRENT_BINARY_DIR}/targets/Windows-${cpu}/ert.lib")
+        add_test(NAME foreign_win${bits} COMMAND ecc run "${foreign_windows}" --target win${bits})
+        set_tests_properties(foreign_win${bits} PROPERTIES TIMEOUT 90 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+            PASS_REGULAR_EXPRESSION "Windows 参数自检通过 ${pointer_bytes}")
         add_test(NAME startup_win${bits} COMMAND ecc run "${startup_app}" --target win${bits})
         set_tests_properties(startup_win${bits} PROPERTIES TIMEOUT 90 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
             PASS_REGULAR_EXPRESSION "初始化通过 [1-9][0-9]* [0-9]+ [1-9][0-9]* [0-9]+ 936 1048576")
@@ -558,7 +571,17 @@ if(BUILD_TESTING)
       message(FATAL_ERROR "Missing ECC_JINGYI_MODULE: ${ECC_JINGYI_MODULE}")
     endif()
     set(jingyi_source "${CMAKE_CURRENT_SOURCE_DIR}/tests/jingyi_native.ecc")
+    # Include unreferenced procedures, independently of the consumer tests.
+    add_test(NAME jingyi_module_x86 COMMAND e_mcp_tests --module-x86 "${ECC_JINGYI_MODULE}")
+    set_tests_properties(jingyi_module_x86 PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 150)
     add_test(NAME jingyi_check COMMAND ecc check "${jingyi_source}" --target win32 --module "${ECC_JINGYI_MODULE}")
+    set(jingyi_windows "${CMAKE_CURRENT_SOURCE_DIR}/tests/jingyi_windows.ecc")
+    add_test(NAME jingyi_windows_check COMMAND ecc check "${jingyi_windows}" --target win32 --module "${ECC_JINGYI_MODULE}")
+    if(WIN32 AND (CMAKE_SIZEOF_VOID_P EQUAL 4 OR EXISTS "${CMAKE_CURRENT_BINARY_DIR}/targets/Windows-x86/ert.lib"))
+      add_test(NAME jingyi_windows_win32 COMMAND ecc run "${jingyi_windows}" --target win32 --module "${ECC_JINGYI_MODULE}")
+      set_tests_properties(jingyi_windows_win32 PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+          PASS_REGULAR_EXPRESSION "精易系统接口 [1-9][0-9]* 失败 0")
+    endif()
     add_test(NAME jingyi_native COMMAND "${CMAKE_COMMAND}" "-DECC=$<TARGET_FILE:ecc>"
         "-DINPUT=${jingyi_source}" "-DMODULE=${ECC_JINGYI_MODULE}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/native_ir.cmake")

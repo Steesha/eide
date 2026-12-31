@@ -368,15 +368,20 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
     SmallVector<Value*,8> values;
     SmallVector<Value*,4> omitted;
     QVector<QPair<Slot,Value*>> writeback,boxedRefs;
+    auto boxArray=[&](V value) {
+        if(value.elem>=Native)
+            return runtime("e_box_object_array",type(Array),
+                           {value.v,b.getInt32(value.elem),dataType({value.elem,nullptr}).v});
+        require(value.elem>=Byte && value.elem<=Binary,"通用型数组参数不支持此成员类型");
+        return runtime("e_box_array",type(Array),{value.v,b.getInt32(value.elem)});
+    };
     auto boxedReference=[&](const Slot &dst) {
         for(const auto &entry:boxedRefs) if(entry.first.addr==dst.addr) return entry.second;
         const bool array=dst.t==Array;
         auto local=alloc(type(array?Array:Dynamic),"boxed.reference");
         auto value=load(dst);
         if(array) {
-            require(dst.elem>=Byte && dst.elem<=Binary,"通用型数组参数需要基本类型数组");
-            auto data=runtime("e_box_array",type(Array),{value.v,b.getInt32(dst.elem)});
-            b.CreateStore(data,local);
+            b.CreateStore(boxArray(value),local);
         } else if(dst.t>=Native) {
             auto data=runtime("e_box_object",type(Dynamic),{value.v,b.getInt32(dst.t),dataType(value).v});
             b.CreateStore(data,local);
@@ -496,8 +501,8 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
                     p.t==Dynamic && x.kind==Expr::Array?convert(binaryLiteral(x),Dynamic):
                     convert(actual.addr?load(actual):expr(x),p.t);
                 if(p.elem==Dynamic && value.t==Array && value.elem!=Dynamic) {
-                    require(value.elem>=Byte && value.elem<=Binary,"通用型数组参数需要基本类型数组 "+p.name);
-                    value=managedCall("e_box_array",{value.v,b.getInt32(value.elem)},Array,Dynamic);
+                    value={Array,boxArray(value),Dynamic};
+                    temps.append(value.v);
                 }
                 require(value.elem==p.elem,"数组参数类型不符合 "+p.name+" 需要 "+typeName(p.elem)+" 数组");
                 values.push_back(temporaryArgument(value,omitted).addr);
@@ -520,7 +525,11 @@ V Generator::invoke(Proc &target,const QVector<Expr> &args,Value *object) {
         callee=runtime("e_virtual",b.getPtrTy(),{object,b.getInt32(target.dispatch)});
     auto v=b.CreateCall(target.fn->getFunctionType(),callee,values);
     for(auto &out:boxedRefs) {
-        if(out.first.t==Array)
+        if(out.first.t==Array && out.first.elem>=Native)
+            runtime("e_unbox_object_array",type(Void),{b.CreateLoad(type(Array),out.second),
+                    b.CreateLoad(type(Array),out.first.addr),b.getInt32(out.first.elem),
+                    dataType({out.first.elem,nullptr}).v});
+        else if(out.first.t==Array)
             runtime("e_unbox_array",type(Void),{b.CreateLoad(type(Array),out.second),
                     b.CreateLoad(type(Array),out.first.addr),b.getInt32(out.first.elem)});
         else if(out.first.t>=Native)
@@ -882,6 +891,8 @@ void Generator::generate(Output kind) {
         fail(errors.join("\n")+"\n"+Str::number(errors.size())+" 个子程序检查失败，每个仅显示首处错误。");
     if(!isModule || kind==Output::ProgramObject) mainFunction();
     defineWin32Callbacks();
+    defineProcedureLookup();
+    defineWorkerLookup();
     if(!project.linkedSources.isEmpty()) {
         auto discard=[](Function *function) {
             if(!function || !function->empty()) return;

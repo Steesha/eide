@@ -99,6 +99,14 @@ void conditionalLibraries() {
     require(!Dependencies::inspect(p).problems().isEmpty(),"用户明确加入工程的库仍是全局依赖");
 }
 void shadowedNames() {
+    const auto bar=Str(".支持库 ePlatform\n.程序集 程序\n.子程序 测试\n.局部变量 任务栏, ");
+    for(auto type:{"平台任务栏","ePlatform.平台任务栏"})
+        require(Dependencies::inspect(program(bar+type)).nativeTargets()==QStringList{"Windows"},
+                "任务栏构造函数需要 Windows，即使没有显式方法调用");
+    require(Dependencies::inspect(program(bar+"平台任务栏\n.类 平台任务栏")).nativeTargets()==allPlatforms(),
+            "同名用户类型不引入 Windows 任务栏依赖");
+    require(Dependencies::inspect(program(bar+"平台缩略图按钮")).nativeTargets()==allPlatforms(),
+            "纯记录不需要任务栏接口");
     auto own=program(R"ecc(.支持库 shell
 .常量 Windows系统目录, 3
 .程序集 本地

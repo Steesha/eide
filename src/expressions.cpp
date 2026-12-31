@@ -128,7 +128,7 @@ V Generator::operation(const Str &op,const QVector<Expr> &args) {
         x=binary(op,x,x.t==Binary?binaryLiteral(args[i]):expr(args[i]));
     return x;
 }
-V Generator::expr(const Expr &x) {
+V Generator::expr(const Expr &x,bool expectBinary) {
     require(++exprDepth<=256,"表达式嵌套过深");
     struct Scope {int &depth;~Scope(){--depth;}} done{exprDepth};
     switch(x.kind) {
@@ -162,7 +162,7 @@ V Generator::expr(const Expr &x) {
     case Expr::Member:
         if(isControl(x)) return controlValue(x);
         return get(x);
-    case Expr::Call:return builtin(x);
+    case Expr::Call:return builtin(x,expectBinary);
     case Expr::Operator:return operation(x.text,x.args);
     case Expr::Constant:{
         auto k=key(x.text);
@@ -275,7 +275,7 @@ V Generator::binaryLiteral(const Expr &x) {
         if(core || (receiver.empty() && !function(x.text) && !imports.contains(key(x.text))))
             return managedCall("e_copy",{binaryLiteral(x.args[1]).v},Binary);
     }
-    if(x.kind!=Expr::Array) return convert(expr(x),Binary);
+    if(x.kind!=Expr::Array) return convert(expr(x,true),Binary);
     Bytes content;
     for(const auto &v:x.args) {
         bool ok=false;
@@ -288,6 +288,10 @@ V Generator::binaryLiteral(const Expr &x) {
 V Generator::toBinary(V x) {
     if(x.t==Dynamic) return managedCall("e_value_bytes",{x.v},Binary);
     if(x.t==Binary) return x;
+    if(x.t==Pointer) {
+        auto width=module.getDataLayout().getPointerSize();
+        return managedCall("e_pack",{b.CreatePtrToInt(x.v,type(Long)),b.getInt32(width)},Binary);
+    }
     if(x.t==Text) return managedCall("e_string",{b.getInt32(102),x.v,b.getInt32(0)},Binary);
     if(x.t==Array) {
         auto size=storedWidth(x.elem);
@@ -298,6 +302,44 @@ V Generator::toBinary(V x) {
     require(size,"不支持转换为字节集的类型 "+typeName(x.t));
     auto bits=fp(x.t)?b.CreateBitCast(x.v,size==8?type(Long):type(Int)):x.v;
     return managedCall("e_pack",{b.CreateZExtOrTrunc(bits,type(Long)),b.getInt32(size)},Binary);
+}
+bool Generator::acceptsEvent(const Proc &method,unsigned arguments) const {
+    if(method.owner || method.ret!=Void || method.params.size()!=int(arguments)) return false;
+    for(const auto &p:method.params)
+        if(p.t!=Int || p.indirect || p.optional) return false;
+    return true;
+}
+Value *Generator::localProcedure(Value *bits,unsigned eventArguments) {
+    auto &fn=procedureLookups[eventArguments];
+    if(!fn) {
+        auto signature=FunctionType::get(type(Pointer),{type(Long)},false);
+        fn=Function::Create(signature,Function::InternalLinkage,"procedure.lookup",module);
+    }
+    return b.CreateCall(fn,{bits});
+}
+void Generator::defineProcedureLookup() {
+    // Only deserialize references to procedures already taken in this
+    // program. A byte string is never cast to a callable address.
+    for(unsigned arity=0;arity<std::size(procedureLookups);++arity) {
+        auto fn=procedureLookups[arity];
+        if(!fn) continue;
+        if(fn->use_empty()) {fn->eraseFromParent();continue;}
+        IRBuilder<> lookup(BasicBlock::Create(ctx,"entry",fn));
+        auto raw=fn->getArg(0);
+        Value *result=zero(Pointer);
+        for(const auto &f:methods) {
+            if(f.owner || f.fn->empty() || !f.fn->hasAddressTaken()) continue;
+            if(arity && !acceptsEvent(f,arity)) continue;
+            auto known=lookup.CreatePtrToInt(f.fn,type(Long));
+            auto match=lookup.CreateICmpEQ(raw,known);
+            // 到整数(&子程序) uses the Win32 stdcall adapter. Recover the
+            // original source procedure, never the foreign calling convention.
+            if(!arity) if(auto alias=win32Aliases.value(f.fn))
+                match=lookup.CreateOr(match,lookup.CreateICmpEQ(raw,lookup.CreatePtrToInt(alias,type(Long))));
+            result=lookup.CreateSelect(match,f.fn,result);
+        }
+        lookup.CreateRet(result);
+    }
 }
 V Generator::readBinary(const QVector<Expr> &args) {
     auto data=binaryLiteral(args[0]);
@@ -312,7 +354,14 @@ V Generator::readBinary(const QVector<Expr> &args) {
     auto known=dyn_cast<ConstantInt>(code);
     if(!known) return managedCall("e_unpack_value",{data.v,code,pos,index},Dynamic);
     auto id=known->getSExtValue();
-    require((id>=1 && id<=8) || id==10,"不支持读取的字节集数据类型 "+args[1].format());
+    require(id>=1 && id<=10,"不支持读取的字节集数据类型 "+args[1].format());
+    if(id==9) {
+        auto width=module.getDataLayout().getPointerSize();
+        auto raw=runtime("e_unpack",type(Long),{data.v,b.getInt32(width),pos,index});
+        auto length=runtime("e_len",type(Int),{data.v,b.getInt32(1)});
+        auto complete=b.CreateICmpSLE(pos,b.CreateSub(length,b.getInt32(width-1)));
+        return {Pointer,localProcedure(b.CreateSelect(complete,raw,b.getInt64(0)))};
+    }
     if(id==10) return managedCall("e_unpack_string",{data.v,pos,index});
     return unpackScalar(data.v,T(id),pos,index);
 }
@@ -382,7 +431,7 @@ Str Generator::programName(int kind) const {
     default:return {};
     }
 }
-V Generator::builtin(const Expr &call) {
+V Generator::builtin(const Expr &call,bool expectBinary) {
     Str name=call.text;
     static const auto known=[] {Library lib;coreSymbols(lib);return lib.commands;}();
     auto args=call.args.mid(1);
@@ -546,10 +595,12 @@ V Generator::builtin(const Expr &call) {
         bool condition=name=="选择";
         arity(condition?3:2,condition?3:65535);
         auto index=condition?b.CreateSelect(convert(arg(0),Bool).v,b.getInt32(1),b.getInt32(2)):n(0);
-        auto result=arg(1);
+        // Braces denote either an array or a byte string. Propagate the
+        // expected type through nested choices, never into the condition.
+        auto result=expectBinary?binaryLiteral(args[1]):arg(1);
         require(result.t!=Void,"选择项不能是无返回值命令");
         for(int i=2;i<args.size();++i) {
-            auto current=convert(arg(i),result.t);
+            auto current=result.t==Binary?binaryLiteral(args[i]):convert(arg(i),result.t);
             result.v=b.CreateSelect(b.CreateICmpEQ(index,b.getInt32(i)),current.v,result.v);
         }
         return result;
@@ -1190,7 +1241,7 @@ V Generator::builtin(const Expr &call) {
     if(name=="数组清零") {
         arity(1,1);
         auto a=arg(0);
-        require(a.t==Array && numeric(a.elem),"数组清零需要数值数组");
+        require(a.t==Array,"数组清零需要数组");
         runtime("e_clear_array",type(Void),{a.v});
         return {};
     }

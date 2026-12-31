@@ -19,8 +19,10 @@ class ForeignLayout {
         size_t start=words.size();
         words.resize(start+abi::Header,0);
         Type *result=nullptr;
-        if(array && array->refField) {
-            if(!numeric(t) && t!=Date && t!=Bool)
+        // A legacy DLL text field already holds an LPSTR, even when the
+        // source member is marked 参考. Do not introduce a second pointer.
+        if(array && array->refField && !(ansi && t==Text)) {
+            if(!numeric(t) && t!=Date && t!=Bool && t<Named)
                 parameter.error("外部参数 "+parameter.name()+" 不支持该类型的参考成员 "+g.typeName(t));
             words[start+abi::Kind]=abi::Reference;
             append(t,nullptr,depth+1);
@@ -150,6 +152,7 @@ void Generator::defineWin32Callbacks() {
         if(int(types.size())!=f.params.size()) continue;
         auto sig=FunctionType::get(abiType(f.ret),types,false);
         auto entry=Function::Create(sig,Function::InternalLinkage,"win32.callback",module);
+        win32Aliases.insert(f.fn,entry);
         entry->setCallingConv(CallingConv::X86_StdCall);
         IRBuilder<> call(BasicBlock::Create(ctx,"entry",entry));
         SmallVector<Value*,8> args;
@@ -191,6 +194,7 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
     };
     QMap<Value*,Value*> booleans;
     QMap<Value*,QPair<Value*,Value*>> interfaces;
+    QMap<Value*,Value*> variants;
     QVector<QPair<Slot,Slot>> widened;
     for(int i=0;i<target.parameters.size();++i) {
         auto &l=target.parameters[i];
@@ -200,12 +204,19 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
         const bool array=flags.contains("数组");
         const bool aggregate=array || t>=Named;
         const bool automation=ansi && !array && nativeObject(t) && nativeTypes[t].create->getName()=="e_com_new";
-        if(t==Widget || t==Dynamic || (nativeObject(t) && !automation))
+        const bool variant=ansi && (ref || array) && nativeObject(t) && nativeTypes[t].create->getName()=="e_variant_new";
+        if(t==Widget || t==Dynamic || (nativeObject(t) && !automation && !variant))
             l.error("外部参数 "+l.name()+" 暂不支持该类型的原生内存布局");
         types.push_back(ref || aggregate?type(Pointer):abiType(t));
         if(i>=args.size() || args[i].empty()) {
             require(flags.contains("可空"),head.name()+" 缺少参数 "+l.name());
             values.push_back(Constant::getNullValue(types.back()));
+        } else if(variant) {
+            auto slot=address(args.at(i));
+            require(array?(slot.t==Array && slot.elem==t):slot.t==t,"变体型参数类型不匹配 "+l.name());
+            auto &arg=variants[slot.addr];
+            if(!arg) arg=managedCall("e_variant_argument",{load(slot).v,b.getInt32(array)},Binary).v;
+            values.push_back(runtime("e_variant_pointer",type(Pointer),{arg}));
         } else if(automation) {
             Value *arg=nullptr;
             if(ref) {
@@ -251,7 +262,10 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
                     widened.append({dest,slot});
                 }
             }
-            require(slot.t==t,"传址参数类型不匹配 "+l.name());
+            // A narrower integer reference aliases the low bytes, just as
+            // in an ordinary 易语言 call. Preserve the untouched high bytes.
+            bool lowPart=ansi && t>=Byte && t<slot.t && slot.t<=Long && module.getDataLayout().isLittleEndian();
+            require(slot.t==t || lowPart,"传址参数类型不匹配 "+l.name());
             if(t==Text || t==Binary) {
                 // The legacy declaration passes a caller-sized char buffer,
                 // not the address of the managed string object.
@@ -285,6 +299,7 @@ V Generator::invokeExternal(const Foreign &target,const QVector<Expr> &args) {
     if(ansi && buildTarget.cpu=="x86") result->setCallingConv(CallingConv::X86_StdCall);
     runtime("e_native_save_error",type(Void),{});
     if(buffers) runtime("e_native_end",type(Void),{buffers});
+    for(auto arg:variants) runtime("e_variant_result",type(Void),{arg});
     for(const auto &entry:interfaces) runtime("e_com_result",type(Void),{entry.first,entry.second});
     for(auto it=booleans.cbegin();it!=booleans.cend();++it)
         b.CreateStore(b.CreateIsNotNull(b.CreateLoad(type(Int),it.value())),it.key());

@@ -147,6 +147,8 @@ Symbol Symbol::record(const Library &lib,int id) {
     auto item=make(lib.types.value(id-1),"数据类型");
     item.english=lib.typeEnglish.value(id-1);
     item.help=lib.unavailableTypes.value(id);
+    if(item.help.isEmpty() && lib.typePlatforms.contains(id))
+        item.help="本机实现仅支持 "+lib.typePlatforms.value(id).join("、");
     locateSource(item,lib,lib.recordDefinitions.value(id));
     return item;
 }

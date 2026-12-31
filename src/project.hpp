@@ -126,9 +126,9 @@ struct Library {
     QMap<int,Str> typeEnglish,constantEnglish;
     QMap<int,QMap<Str,Str>> memberEnglish;
     QMap<int,Str> nativeSymbols,unavailableCommands,unavailableTypes;
-    // Native restrictions apply only when the corresponding SDK command
-    // or constant is actually referenced by an active statement.
-    QMap<int,QStringList> commandPlatforms,constantPlatforms;
+    // Native restrictions apply only to active declarations and calls.
+    // A type with a native constructor can require a platform on its own.
+    QMap<int,QStringList> commandPlatforms,constantPlatforms,typePlatforms;
     // One-based SDK type ordinal -> trusted, zero-argument native constructor.
     QMap<int,Str> nativeTypes;
     // Only the platform backend can declare object types with a shared ABI.
