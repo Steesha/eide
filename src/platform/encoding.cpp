@@ -57,7 +57,9 @@ struct Conversion {
         if(from.bom) from.matchBom(input);
         if(from.ascii) for(auto c:input) if(uchar(c)>=128) return nullptr;
         QTextCodec::ConverterState read(QTextCodec::IgnoreHeader);
-        auto unicode=from.codec->toUnicode(input.constData(),input.size(),&read);
+        static auto gb=QTextCodec::codecForName("GB18030");
+        auto unicode=from.codec==gb?
+            e::gb18030::decode(input,&read):from.codec->toUnicode(input.constData(),input.size(),&read);
         if(read.invalidChars || read.remainingChars) return nullptr;
         if(from.ucs2) for(auto c:unicode) if(c.isSurrogate()) return nullptr;
         if(to.ascii || to.ucs2 || to.ignore) {
@@ -75,7 +77,10 @@ struct Conversion {
         }
         QTextCodec::ConverterState write(QTextCodec::IgnoreHeader);
         auto result=to.codec->fromUnicode(unicode.constData(),unicode.size(),&write);
-        if(write.invalidChars || write.remainingChars) return nullptr;
+        // Qt's GB18030 encoder can report one remaining character even
+        // after writing plain ASCII. Accept only a lossless result.
+        if(write.invalidChars || (write.remainingChars &&
+                (to.codec!=gb || e::gb18030::decode(result)!=unicode))) return nullptr;
         if(!result.isEmpty() && to.bom) {
             result.prepend(to.prefix());
             to.bom=0;

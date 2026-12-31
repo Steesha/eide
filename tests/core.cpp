@@ -2302,6 +2302,11 @@ void testDesktopLibrary() {
     reject([&]{compile(desktop("进度复制文件 (“目录”, 123)"),Output::Check);},"需要文本或文本数组");
 }
 void testTextSearch() {
+    const auto extremes=QByteArray::fromHex("90308130e3329a35");
+    const uint scalars[]={0x10000,0x10ffff};
+    const Str supplementary=Str::fromUcs4(scalars,2);
+    test(gb(extremes)==supplementary && toGb(supplementary)==extremes,
+         "GB18030 补充平面的首尾字符必须完整往返");
     // In CP936 the second byte of this character is also the path separator.
     auto p=console(R"ecc(.局部变量 名, 文本型
 .局部变量 词, 文本型, , "0"
@@ -2316,9 +2321,17 @@ void testTextSearch() {
 调试输出 (寻找文本 (“”, “”, , ), 倒找文本 (“”, “”, , ), 寻找文本 (“abc”, “”, 2), 倒找文本 (“abc”, “”, 2), 寻找文本 (“abc”, “”, 4))
 调试输出 (寻找文本 (“AbaBa”, “ba”, 3, 真), 倒找文本 (“AbaBa”, “ba”, , 假), 子文本替换 (“AaAA”, “a”, “xy”, 2, 2, 假))
 调试输出 (倒找字节集 ({1,2,1,2,1}, {2,1}, 3), 倒找字节集 ({1,2,1,2,1}, {2,1}, 5))
+名 ＝ 到文本 ({149,50,130,54,149,48,133,50})
+词 ＝ 分割文本 (名 ＋ “|𐀀😀”, “|”, )
+调试输出 (名, 取文本长度 (名), 词[1], 词[2], 子文本替换 (名, “🙂”, “字”, , , ))
+名 ＝ “𐀀𐀀”
+调试输出 (寻找文本 (名, 到文本 ({129,48}), , ), 倒找文本 (名, 到文本 ({129,48}), ), 寻找文本 (名, 到文本 ({129,48}), 3))
+名 ＝ 到文本 ({129,144}) ＋ “0𐀀🙂”
+调试输出 (寻找文本 (名, “𐀀”, , ), 寻找文本 (名, “🙂”, , ), 倒找文本 (名, “🙂”, ))
 返回 (0))ecc");
     const Str expected="-1 -1 2\n3 3\n2 真 真 真\n4 -1 2 2 4\n2 -1 -1 1\n"
-                       "1 4 -1 3\n-1 -1 1 1 -1\n4 2 AxyxyA\n2 4\n";
+                       "1 4 -1 3\n-1 -1 1 1 -1\n4 2 AxyxyA\n2 4\n"
+                       "𠀀🙂 8 𠀀🙂 𐀀😀 𠀀字\n-1 -1 3\n4 8 8\n";
     auto raw=encodeLegacy(p,{});
     auto restored=decodeLegacy(raw,{});
     test(run(p)==expected && run(restored)==expected && encodeLegacy(restored,{})==raw,

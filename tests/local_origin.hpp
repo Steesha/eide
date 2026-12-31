@@ -33,6 +33,10 @@ class LocalOrigin final:public QThread {
             data=Bytes::fromHex("d6d0cec4");
             headers+="Content-Type: text/plain; charset=\"GBK\"\r\n";
         }
+        if(path=="/gb18030") {
+            data=Bytes::fromHex("d6d0cec49532823695308532");
+            headers+="Content-Type: text/plain; charset=\"GB18030\"; format=flowed\r\n";
+        }
         if(path=="/echo" || path=="/echo.json") {
             const auto end=request.indexOf("\r\n\r\n");
             const auto fields=request.left(end).toLower();

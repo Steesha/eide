@@ -304,14 +304,14 @@ void Interface::write(const QString &name,const QString &key,const QString &s) {
 }
 
 // A legacy text search starts on a byte offset, then steps over the second
-// byte of each double-byte character. A trail byte can itself be ASCII,
+// and subsequent bytes of each character. A trail byte can itself be ASCII,
 // for example a backslash. The match may end on a partial character.
 int textIndex(const QByteArray &data,const QByteArray &pattern,int start,int end,bool reverse=false) {
     if(start>=end) return -1;
     if(pattern.isEmpty()) return 0;
     auto lead=[](char c){return quint8(c)>=0x81 && quint8(c)<=0xfe;};
     int last=end-pattern.size();
-    int run=end;
+    int run=end,pairs=end;
     while(start<=last) {
         int at=reverse?data.lastIndexOf(pattern,last):data.indexOf(pattern,start);
         if(at<start || at>last) break;
@@ -321,7 +321,19 @@ int textIndex(const QByteArray &data,const QByteArray &pattern,int start,int end
             run=at;
             while(run>start && lead(data[run-1])) --run;
         }
-        if((at-run)%2==0) return at;
+        if((at-run)%2==0) {
+            // For adjacent four-byte characters, count lead/digit pairs
+            // from the start of the run. Its first lead can be a GBK trail.
+            if(at-start<2 || at>data.size()-2 || !e::gb18030::fourBytes(data.constData()+at-2)) return at;
+            if(at<pairs || !reverse) {
+                pairs=at-2;
+                while(pairs-start>=2 && e::gb18030::fourBytes(data.constData()+pairs-2)) pairs-=2;
+                int first=pairs;
+                while(first>start && lead(data[first-1])) --first;
+                if((pairs-first)%2) pairs+=2;
+            }
+            if((at-pairs)%4==0) return at;
+        }
         if(reverse) last=at-1;
         else start=at+1;
     }
