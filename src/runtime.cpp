@@ -640,6 +640,10 @@ i32 e_rand(i32 low,i32 high) {
     if(low>high) std::swap(low,high);
     return std::uniform_int_distribution<i32>(low,high)(rng);
 }
+i32 e_os_rand(i32 low,i32 high) {
+    if(low>high) std::swap(low,high);
+    return std::uniform_int_distribution<i32>(low,high)(*QRandomGenerator::system());
+}
 void e_print(Object *value,i32 end) {
     auto b=bytes(value);
     std::fwrite(b.data(),1,size_t(b.size()),stdout);
