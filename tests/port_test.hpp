@@ -30,6 +30,7 @@ void regexTests();
 void retiredTests();
 void richEditTests();
 void imageGroupsTests();
+void processorTests();
 void ogrelibTests();
 void officeTests();
 void iextTests();

@@ -101,7 +101,7 @@ add_library(ert STATIC
 # implementation. Extra translation units share the same catalog.
 set(ecc_platform_ports
     geometry desktop xmlrpc graphics surfaces drop capture playback office scene speech mail download
-    transport wizard webform internet torrent phone wnet ui midi mixer recording
+    transport wizard webform internet torrent phone wnet ui midi mixer recording processor
 )
 foreach(port IN LISTS ecc_platform_ports)
     target_sources(eproject PRIVATE src/platform/${port}_catalog.cpp)
@@ -447,7 +447,7 @@ if(BUILD_TESTING)
   set(ecc_integration_ports
       accordion advancedtabs btdownload cncnv directx downlib drop eapi editcontrol ewizard film iconv
       iext iext2extras imagegroups internet isapi java mmedia mixer office ogrelib opengl phone pop3 range recording regex retired richedit
-      shellex sock speech support twain wnet xmlrpc xp
+      processor shellex sock speech support twain wnet xmlrpc xp
   )
   foreach(port IN LISTS ecc_integration_ports ecc_native_ports)
     target_sources(e_port_tests PRIVATE tests/port_${port}.cpp)

@@ -190,6 +190,7 @@ int main(int argc,char **argv) {
             {"retired",retiredTests},
             {"richedit",richEditTests},
             {"imagegroups",imageGroupsTests},
+            {"processor",processorTests},
             {"ogrelib",ogrelibTests},
             {"office",officeTests},
             {"iext",iextTests},
