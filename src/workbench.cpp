@@ -237,6 +237,7 @@ Workbench::Workbench() {
     qApp->installEventFilter(this);
 }
 Workbench::~Workbench() {
+    stopMcp();
     qApp->removeEventFilter(this);
     stop();
     if(process.state()!=QProcess::NotRunning) process.waitForFinished(2000);
@@ -554,6 +555,8 @@ void Workbench::createActions() {
     add(options,"支持库浏览...",-1,{},[this]{leftPane->show();showLeft->setChecked(true);left->setCurrentIndex(0);});
     auto prefs=add(options,"系统配置...",-1,{},[this]{editorSettings();});
     add(options,"刷新支持库和程序树",-1,{},[this]{refreshSupport();})->setObjectName("refreshSupport");
+    options->addSeparator();
+    add(options,"MCP 连接...",-1,{},[this]{mcpSettings();})->setObjectName("mcpConnection");
     add(windows,"下一个窗口",-1,QKeySequence::NextChild,[this]{
         if(docs->count()) docs->setCurrentIndex((docs->currentIndex()+1)%docs->count());
     });
@@ -1112,8 +1115,9 @@ void Workbench::updateTitle() {
                    (currentFile().isEmpty()?"程序":display(currentFile()))+"]");
 }
 void Workbench::dirty() {if(!projectOpen) return;++revision;modified=true;updateTitle();reindex.start();}
-void Workbench::sync(bool commit) {
+void Workbench::sync(bool commit,const Str &only) {
     for(auto it=editors.cbegin();it!=editors.cend();++it) {
+        if(!only.isEmpty() && only!=it.key()) continue;
         auto e=it.value();if(commit) e->commit();
         // The document's clean mark belongs to Qt's undo stack. A previous
         // sync may already have staged an edit which the user has since undone.
@@ -1128,6 +1132,7 @@ void Workbench::sync(bool commit) {
     }
 }
 void Workbench::clearProject() {
+    stopMcp();
     ++revision;
     scanPending=false;
     projectOpen=false;
@@ -1316,6 +1321,7 @@ bool Workbench::save(bool choose) {
             project=std::move(copy);
         } else project.write(target,true);
         if(path!=target) {
+            stopMcp();
             path=target;
             project.entryPath=QFileInfo(path).absoluteFilePath();
             resetCMake();
@@ -1324,6 +1330,7 @@ bool Workbench::save(bool choose) {
     }
     modified=false;
     updateTitle();
+    mcpSaved();
     showInfo("已保存 "+target);
     return true;
 }

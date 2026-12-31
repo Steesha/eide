@@ -7,6 +7,9 @@
 #include "dependencies.hpp"
 #include "lexer.hpp"
 #include "preprocessor.hpp"
+#ifdef ECC_ENABLE_MCP
+#include "mcp_server.hpp"
+#endif
 #include <QProcess>
 #include <QCoreApplication>
 #include <QDirIterator>
@@ -220,6 +223,9 @@ void usage() {
        <<Str("  易模块可用 run 或 build 独立试跑。object 加 --module-test 时保留入口和临时子程序。\n")
        <<Str("  ecc build   <工程或源码> <可执行文件> [--debug]\n")
        <<Str("  ecc run     <工程或源码> [-D名称[=值]] [-- 运行参数...]\n");
+#ifdef ECC_ENABLE_MCP
+    out<<Str("  ecc mcp     [--root 工作目录] [--ide 连接名] [--write] [--build]  启动标准输入输出 MCP 服务\n");
+#endif
 }
 struct Options {
     Str path,dest;
@@ -577,6 +583,11 @@ int main(int argc,char **argv) {
     auto cmd=args.value(1);
     framedMessages=(cmd=="check" || cmd=="object" || cmd=="export") &&
                    qgetenv("ECC_IDE_BUILD_MESSAGES")=="utf8-hex";
-    try {return run(args);}
+    try {
+#ifdef ECC_ENABLE_MCP
+        if(cmd=="mcp") return e::mcp::serve(args.mid(2));
+#endif
+        return run(args);
+    }
     catch(const std::exception &x) {buildMessage(err,QString::fromUtf8(x.what()));return 1;}
 }

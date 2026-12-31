@@ -8,6 +8,7 @@
 #include <future>
 
 namespace e::ide {
+class McpBridge;
 class Workbench:public QMainWindow {
     Project project;
     CompletionIndex symbols;
@@ -59,6 +60,10 @@ class Workbench:public QMainWindow {
     struct Visit {Str file;Editor::Location location;};
     QVector<Visit> history;
     QLocalServer debugServer;
+    McpBridge *mcpBridge=nullptr;
+    void mcpSettings();
+    void stopMcp();
+    void mcpSaved();
     QPointer<QLocalSocket> debugSocket;
     QMap<Str,QSet<int>> breakpoints;
     QMap<Str,QMap<int,Str>> conditions;
@@ -167,7 +172,7 @@ class Workbench:public QMainWindow {
     void goToEvent(const Str &event);
     void updateTitle();
     void dirty();
-    void sync(bool commit=true);
+    void sync(bool commit=true,const Str &only={});
     void removePage(int i);
     void newProject();
     void addSource(bool form);
@@ -208,10 +213,13 @@ public:
     Workbench();
     ~Workbench() override;
     bool open(const Str &file,bool prompt=true);
+    void shareMcp(const Str &name,bool writable);
     void activate(const Str &file,int line=0);
     void codeView(bool plain=false);
     void formView();
     friend class UiTest;
+    friend class McpBridge;
+    friend class McpTest;
     friend class Application;
 };
 

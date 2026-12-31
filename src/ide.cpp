@@ -14,11 +14,21 @@ int main(int argc,char **argv) {
         bool form=args.removeAll("--form");
         bool plain=args.removeAll("--source");
         bool project=args.removeAll("--project");
+        const bool mcpWrite=args.removeAll("--mcp-write");
+        const int mcp=args.indexOf("--mcp");
+        QString connection;
+        if(mcp>=0) {
+            args.removeAt(mcp);
+            e::require(mcp<args.size(),"--mcp 需要连接名");
+            connection=args.takeAt(mcp);
+            e::require(!connection.isEmpty() && args.size()==1 && !preview,"--mcp 需要指定一个共享工程");
+        } else e::require(!mcpWrite,"--mcp-write 需要 --mcp 连接名");
         if(!args.isEmpty()) {
             if(preview) window.open(args.first(),false);
             else app.requestFile(args.first());
         }
         if(!preview) app.acceptFiles(&window);
+        if(mcp>=0) window.shareMcp(connection,mcpWrite);
         if(form) window.formView();
         if(plain) window.codeView(true);
         if(project) window.findChild<QTabWidget*>("workspace")->setCurrentIndex(1);

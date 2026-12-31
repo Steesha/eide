@@ -349,8 +349,14 @@ if(ECC_HOST_ECC)
     include(cmake/WindowsRuntime.cmake)
     return()
 endif()
-add_executable(ecc src/main.cpp)
-target_link_libraries(ecc PRIVATE efront)
+# The same index and local editor protocol serve the headless compiler and
+# the GUI. Keep the compiler usable without a display server.
+add_library(elanguage STATIC src/completion.cpp src/native_source.cpp src/mcp_common.cpp)
+target_compile_definitions(elanguage PRIVATE ECC_RUNTIME_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(elanguage PUBLIC eproject)
+add_executable(ecc src/main.cpp src/mcp_server.cpp src/mcp_tools.cpp)
+target_compile_definitions(ecc PRIVATE ECC_ENABLE_MCP)
+target_link_libraries(ecc PRIVATE efront elanguage Qt5::Network)
 add_dependencies(ecc ert)
 # Consumers can point EasyLanguage_DIR at the same folder as ecc.
 set(easy_config "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EasyLanguageConfig.cmake")
@@ -367,7 +373,7 @@ foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
 endforeach()
 add_library(eclassic STATIC
     src/workbench.cpp src/dependency_dialog.cpp src/panes.cpp src/classic.cpp src/editor.cpp
-    src/completion.cpp src/edit_language.cpp src/argument_rows.cpp src/edit_actions.cpp
+    src/mcp_ide.cpp src/edit_language.cpp src/argument_rows.cpp src/edit_actions.cpp
     src/editor_settings.cpp src/search.cpp src/designer.cpp src/appearance_editor.cpp
     src/collection_editor.cpp
 )
@@ -376,9 +382,7 @@ target_sources(eclassic PRIVATE
     src/classic_fonts.qrc
 )
 set_property(TARGET eclassic PROPERTY AUTORCC ON)
-target_compile_definitions(eclassic PRIVATE ECC_CMAKE="${CMAKE_COMMAND}"
-    ECC_RUNTIME_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_sources(eclassic PRIVATE src/native_source.cpp)
+target_compile_definitions(eclassic PRIVATE ECC_CMAKE="${CMAKE_COMMAND}")
 # Ship the matching runtime source for read-only navigation. No external
 # SDK, project files or generated lookup tables are needed by the viewer.
 get_target_property(runtime_sources ert SOURCES)
@@ -402,7 +406,7 @@ list(REMOVE_DUPLICATES runtime_files)
 list(JOIN runtime_files "," runtime_files)
 set_property(SOURCE src/native_source.cpp APPEND PROPERTY COMPILE_DEFINITIONS
     "ECC_RUNTIME_FILES=\"${runtime_files}\"")
-target_link_libraries(eclassic PUBLIC eproject Qt5::Widgets Qt5::Network PRIVATE ert Qt5::PrintSupport)
+target_link_libraries(eclassic PUBLIC elanguage Qt5::Widgets Qt5::Network PRIVATE ert Qt5::PrintSupport)
 add_executable(eide src/ide.cpp)
 target_link_libraries(eide PRIVATE eclassic)
 add_dependencies(eide ecc)
@@ -512,6 +516,11 @@ if(BUILD_TESTING)
     endif()
   endforeach()
   set_tests_properties(ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 60)
+  add_executable(e_mcp_tests tests/mcp.cpp)
+  target_link_libraries(e_mcp_tests PRIVATE eclassic Qt5::Test)
+  add_dependencies(e_mcp_tests ecc)
+  add_test(NAME mcp COMMAND e_mcp_tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
+  set_tests_properties(mcp PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
   set(json_example "${CMAKE_CURRENT_SOURCE_DIR}/examples/JSON")
   add_test(NAME json_module COMMAND ecc run "${json_example}/自检.eproj")
   set_tests_properties(json_module PROPERTIES TIMEOUT 90 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
@@ -582,6 +591,7 @@ if(BUILD_TESTING)
   if(WIN32 AND MSVC AND TARGET Qt5::QOffscreenIntegrationPlugin)
     add_test(NAME windows_install COMMAND "${CMAKE_COMMAND}"
         "-DBUILD=${CMAKE_BINARY_DIR}" "-DCONFIG=$<CONFIG>" "-DPOINTER_SIZE=${CMAKE_SIZEOF_VOID_P}"
+        "-DMCP_TEST=$<TARGET_FILE:e_mcp_tests>"
         "-DUI_TEST=$<TARGET_FILE:e_ui_tests>" "-DQT_TEST=$<TARGET_FILE:Qt5::Test>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_install.cmake")
     set_tests_properties(windows_install PROPERTIES TIMEOUT 150)

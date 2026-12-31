@@ -103,8 +103,9 @@ if(EXISTS "${kit}/targets/Windows-x86/ert.lib")
   endif()
 endif()
 # Test-only files belong to the disposable copy, never the user installation.
-file(COPY "${UI_TEST}" "${QT_TEST}" DESTINATION "${kit}")
+file(COPY "${UI_TEST}" "${MCP_TEST}" "${QT_TEST}" DESTINATION "${kit}")
 set(ENV{QT_SCALE_FACTOR} "1.5")
+run("${kit}/e_mcp_tests.exe" --installed-kit "${kit}" "循环求和/循环求和.eproj")
 run("${kit}/e_ui_tests.exe" --installed-kit "窗口问候/窗口问候.eproj")
 if(EXISTS "${kit}/targets/Windows-x86/ert.lib")
   # Exercise the editor's temporary project and child compiler, not only

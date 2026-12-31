@@ -34,6 +34,43 @@ Start-Process (Join-Path $kit 'eide.exe')
 
 macOS 也可打开 `build/易语言.app`。在 Finder 的“打开方式”中选取该应用即可直接打开 `.e`、`.ec`、`.ecc` 或 `.eproj`。再次打开当前文件会保留未保存的内容。开发构建使用本机的 Qt、LLVM 和 C++ 链接器。拷贝工具链时请一起保留与 `ecc` 配套的运行库、工程静态库、`EasyLanguageConfig.cmake` 和 `support/`。支持库源码和原生实现都从这里读取。IDE 可切换表格式编辑和源码编辑，双击设计器中的控件进入事件子程序，F5 构建并运行当前编辑内容。
 
+## 用 MCP 访问工程和 IDE
+
+用同一组工具操作磁盘文件和正在编辑的工程。打开工程后，在“工具 → MCP 连接”中填入连接名（默认 `default`）。选择 Codex 或通用 JSON，复制配置给客户端，再点“开启共享”。状态栏会显示当前权限，单击可停止共享。关闭、切换或另存为其他工程时自动停止。也可以从命令行开启共享。
+
+```sh
+build/eide --mcp default examples/循环求和/循环求和.eproj
+```
+
+客户端通过标准输入输出启动 `ecc mcp`。下面的配置同时访问本地目录和已共享的窗口。把示例中的两个绝对路径换成自己的路径。Windows 用安装目录中的 `ecc.exe`，macOS 应用包内用 `易语言.app/Contents/MacOS/ecc`。
+
+```toml
+[mcp_servers.eyuyan]
+command = "/path/to/eyuyan/build/ecc"
+args = ["mcp", "--root", "/path/to/eyuyan/examples", "--ide", "default"]
+```
+
+- `--root` 指定可信的磁盘工作目录。入口和输出都用目录内的相对路径，工程引用的模块、支持库仍按编译器的依赖规则解析。只设 `--ide` 时不提供磁盘入口。两者都不设时读取客户端的当前目录。
+- `--ide` 通过本机同一用户的命名管道或本地套接字连接。窗口共享包含未保存的编辑、选区和输出。停止共享不影响 `--root` 给出的磁盘权限。
+- 默认只读。`--write` 允许直接修改磁盘工程的 `.ecc`。要改 IDE 缓冲区，还须在窗口勾选允许修改，或启动 `eide` 时加 `--mcp-write`。通过 `@ide` 编辑会进入撤销历史，保存需要另调 `eyuyan_save`。磁盘上的 `.e` 和 `.ec` 只读，在 IDE 导入后请先另存为 `.eproj` 再保存。
+- `--build` 单独允许在工作目录写入新产物，父目录须存在。生成目标文件、程序或原版易模块时不会覆盖已有文件，也不会运行生成的程序。使用 `--ide` 时需要同时指定 `--root` 才能构建。
+
+### 常用操作
+
+先调用 `eyuyan_projects`，再将返回的 `project` 传给其他工具。用 `循环求和/循环求和.eproj` 读取磁盘版本，用 `@ide` 读取共享窗口中的版本。工程里的 `file` 路径相对于工程文件所在目录。切换窗口或关闭工程后，对 `@ide` 的请求不会自动改读磁盘。
+
+| 工具 | 用法 |
+| --- | --- |
+| `eyuyan_projects`、`eyuyan_project` | 列出工程并查看源码、窗口、支持库、目标平台和编辑状态。`format` 默认 `eproj`，也可选 `e`、`ec`、`ecc` 或 `all`。查看 CMake 构建子目录的副本时传 `includeBuilds: true`。 |
+| `eyuyan_read`、`eyuyan_search` | 读取源码或窗口定义，按字面搜索源码。位置从 1 开始，列和长度按 UTF-16 计算，换行统一为 LF。用 `nextLine` 和 `nextColumn` 续读，列表用 `nextOffset` 翻页。 |
+| `eyuyan_symbols`、`eyuyan_definition`、`eyuyan_complete` | 查声明、跳转目标、拼音和成员补全。可直接用共享窗口的光标，或传入 `file`、`line`、`column`。用 `prefix` 试补全一行输入，不改变源码。 |
+| `eyuyan_dependencies`、`eyuyan_check` | 查依赖和平台限制，检查所选版本的源码。可选 `target` 如 `win32`、`win64`、`host`。检查原版兼容性用 `legacy`。 |
+| `eyuyan_edit` | 提供 `read` 返回的 `version` 和精确的 `oldText`、`newText`。若原文有多处，指定起始行列。指定位置且原文为空时执行插入。若返回版本冲突，先重新读取。 |
+| `eyuyan_build` | `kind` 用 `object`、`program` 或 `module`，`output` 用新文件名。例子为 `{"project":"@ide","kind":"object","target":"win32","output":"求和.obj"}`。链接程序需要对应目标工具链。 |
+| `eyuyan_navigate`、`eyuyan_output`、`eyuyan_save` | 仅限 `@ide`。定位并选中 `length` 个 UTF-16 单元，读取输出面板，或用最新的工程 `revision` 保存所有修改。共享期间若磁盘内容有变化，保存会被拒绝。 |
+
+每条请求最多 4 MiB。读取单页和查询窗口状态直接访问编辑器。搜索、符号查询、检查和构建通过工程快照访问未保存的内容，快照在编辑后刷新。含资源的快照编码后上限为 128 MiB，大工程可以先保存，再通过磁盘路径执行这些操作。
+
 ## 从 CMake 构建易工程
 
 已有的 `.eproj` 继续管理源码、窗口、资源、支持库和模块。下面从仓库根目录新建项目，生成可独立提交的 `CMakeLists.txt`。若目录已有该文件，`ecc cmake` 会保留原件并退出。
