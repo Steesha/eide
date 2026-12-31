@@ -126,15 +126,17 @@ QString decodeXml(const QByteArray &data) {
         if(match.hasMatch()) codec=QTextCodec::codecForName(match.captured(1).toLatin1());
     }
     auto utf8=QTextCodec::codecForName("UTF-8");
+    auto gb=QTextCodec::codecForName("GB18030");
     if(!codec) codec=utf8;
     QTextCodec::ConverterState state;
-    auto source=codec->toUnicode(data.constData(),data.size(),&state);
+    auto source=codec==gb?e::gb18030::decode(gb,data,&state):
+        codec->toUnicode(data.constData(),data.size(),&state);
     if(!state.invalidChars && !state.remainingChars) return source;
     // EXMLParser's encoding argument changes only the declaration. Old files
     // may still carry GB18030 bytes despite a UTF-8 declaration.
     if(codec!=utf8) return {};
     QTextCodec::ConverterState fallback;
-    source=QTextCodec::codecForName("GB18030")->toUnicode(data.constData(),data.size(),&fallback);
+    source=e::gb18030::decode(gb,data,&fallback);
     return fallback.invalidChars || fallback.remainingChars?QString{}:source;
 }
 

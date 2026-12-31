@@ -22,7 +22,8 @@ function(run)
 endfunction()
 
 run("${CMAKE_COMMAND}" --install "${BUILD}" --config "${CONFIG}" --prefix "${kit}")
-foreach(item IN ITEMS EasyLanguageConfig.cmake support/sqlite3/sqlite3.eproj support/runtime/rt.hpp)
+foreach(item IN ITEMS EasyLanguageConfig.cmake support/sqlite3/sqlite3.eproj support/runtime/rt.hpp
+                      support/runtime/gb18030.hpp)
   if(NOT EXISTS "${kit}/${item}")
     fail("Missing installed file ${item}")
   endif()

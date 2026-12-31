@@ -67,5 +67,5 @@ extern "C" Object *e_os_encode(Object *data,Object *name) {
 extern "C" Object *e_os_decode(Object *data,Object *name) {
     auto codec=encoding(name);
     return text(codec==QTextCodec::codecForName("GB18030")?
-        e::gb18030::decode(bytes(data)):codec->toUnicode(bytes(data)));
+        e::gb18030::decode(codec,bytes(data)):codec->toUnicode(bytes(data)));
 }

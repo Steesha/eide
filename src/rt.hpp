@@ -63,7 +63,7 @@ inline QString str(const Object *o) {return QString::fromUtf8(bytes(o));}
 inline Object *text(const QString &s) {return new Text(s.toUtf8());}
 inline Object *text(const char *s) {return new Text(s);}
 inline QByteArray ansi(const QString &s) {return QTextCodec::codecForName("GB18030")->fromUnicode(s);}
-inline QString decode(const QByteArray &s) {return gb18030::decode(s);}
+inline QString decode(const QByteArray &s) {return gb18030::decode(QTextCodec::codecForName("GB18030"),s);}
 inline QByteArray ansiBytes(const Object *value) {
     if(!value) return {};
     auto &raw=static_cast<const Text*>(value)->original;

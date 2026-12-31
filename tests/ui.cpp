@@ -1563,6 +1563,11 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
             }
         }
         auto os=nativeLibrary("ePlatform");
+        auto decode=verify(os,2);
+        auto gb=nativeReference(decode.file,"        e::gb18030::decode(codec,bytes(data))",21);
+        check(gb.file.endsWith("/gb18030.hpp") && gb.symbol.endsWith("::decode") &&
+              nativeDefinitionMatches(gb.file,utf8(readFile(gb.file)),gb.symbol,gb.line),
+              "系统解码文本可继续跳转到四字节字符处理的实现");
         auto java=verify(os,800);
         check(java.file.endsWith("/java.cpp") || java.file.endsWith("/java_unavailable.cpp"),
               "Java 只索引所编译的后端");

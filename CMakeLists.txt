@@ -386,7 +386,7 @@ get_target_property(runtime_sources ert SOURCES)
 # these files may be followed by the IDE's native source browser.
 file(GLOB runtime_headers CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
     "src/platform/*.hpp" "src/libs/*.hpp" "src/rt*.hpp")
-list(APPEND runtime_sources ${runtime_headers} src/expressions.cpp src/flow.cpp)
+list(APPEND runtime_sources ${runtime_headers} src/gb18030.hpp src/expressions.cpp src/flow.cpp)
 set(runtime_files)
 foreach(source IN LISTS runtime_sources)
     if(source MATCHES "^src/((platform/|libs/)?[^/]+[.](cpp|hpp|mm))$")

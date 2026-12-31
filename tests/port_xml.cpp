@@ -78,11 +78,13 @@ void xmlTests() {
 调试输出 (到文本 (副本.取XML数据 ()))
 树.释放 ()
 调试输出 (取文本长度 (树.取根节点名文本 (成功)), 成功, 树.导入 (“找不到.xml”))
+调试输出 (树.导入 (到字节集 (“<?xml version="1.0" encoding="GB18030"?><r>𠀀🙂</r>”)), 树.取节点值文本 (“r”))
+调试输出 (副本.导入 (到字节集 (“<r>𐀀𠀀</r>”)), 副本.取节点值文本 (“r”))
 返回 (0))ecc",
         "真 pre v\n真 3 甲 乙 丙\n真 真\n"
         "<?xml version=\"1.0\" encoding=\"gb18030\"?><r k=\"v\">pre<a><i1><![CDATA[<值>]]></i1></a><b><i1><![CDATA[<值>]]></i1></b></r>\n"
         "真 真\n真 <值> 真 真\n真 <值>\n假 0 假\n假 假\n真 r\n"
-        "<?xml version=\"1.0\" encoding=\"gb18030\"?>\n<r/>\n0 假 假\n");
+        "<?xml version=\"1.0\" encoding=\"gb18030\"?>\n<r/>\n0 假 假\n真 𠀀🙂\n真 𐀀𠀀\n");
     expectRun("EXMLParser",R"ecc(.局部变量 树, XML树
 .局部变量 副本, XML树
 .局部变量 成功, 逻辑型
