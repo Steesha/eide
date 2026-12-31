@@ -655,6 +655,49 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         page.toggleFold();flush();
         check(joined(6)==initial && page.source()==source,"展开后表格位置恢复");
 
+        const Str types=R"ecc(.版本 2
+.数据类型 类型表, 公开, 示例
+.成员 值, 整数型
+.成员 VeryLongNumberMemberName, 长整数型, , , 说明
+.成员 坐标, 短整数型, , "2,3", 末项
+.数据类型 第二个类型名, , 这是一条比所有成员都要长的类型说明
+.成员 one, 整数型
+.成员 二, 字节型, 参考
+.数据类型 第三个类型
+.成员 长度, 整数型)ecc";
+        page.resize(790,462);edit->setPlainText(types);flush();page.go(2);flush();
+        snapshot("record",&page);
+        auto recordTable=[&](int n) {
+            auto head=grid(n),members=grid(n+1);
+            check(head.size()==4 && members.size()==6 && head.mid(0,3)==members.mid(0,3) &&
+                  head.last()==members.last() && height(n)==2*row+8 && height(n+1)==2*row,
+                  "类型和成员共用前两列与外框，成员表头紧贴类型名");
+            return members;
+        };
+        auto firstType=recordTable(2),secondType=recordTable(6),thirdType=recordTable(9);
+        check(grid(4)==firstType && grid(5)==firstType && height(5)==row &&
+              firstType[1]>secondType[1] && secondType.last()>thirdType.last(),
+              "长成员名撑开本组首列，长类型说明撑开本组备注");
+        shot=edit->viewport()->grab().toImage();
+        check(background(2)==QColor("#e6eee4") && background(3)==background(2),
+              "数据类型和成员共用浅绿表头");
+        click((secondType[2]+secondType[3])/2,8);
+        check(line(8).text()==".成员 二, 字节型","成员传址列取消参考");
+        key(Qt::Key_Space);
+        check(page.source()==types,"成员传址列恢复标准参考标志");
+        click(firstType[3]+6,5);key(Qt::Key_End);key(Qt::Key_4);
+        check(line(5).text()==R"(.成员 坐标, 短整数型, , "2,34", 末项)","成员数组列可编辑维度并保留引号和备注");
+        page.undo();flush();
+        click(7,4);key(Qt::Key_End);key(Qt::Key_X);
+        check(recordTable(2)[1]>firstType[1] && grid(5)==grid(3) && recordTable(6)==secondType,
+              "编辑成员名时只更新所属类型的列宽");
+        page.undo();flush();page.go(2);page.toggleFold();flush();
+        check(!line(3).isVisible() && !line(5).isVisible() && line(6).isVisible(),"折叠类型只隐藏自己的成员");
+        page.toggleFold();flush();
+        check(recordTable(2)==firstType && page.source()==types,"展开类型还原列宽和源码");
+        edit->setPlainText(".版本 2\n.数据类型 新类型");flush();page.go(2);key(Qt::Key_Return);
+        check(line(3).text().trimmed()==".成员" && recordTable(2).size()==6,"新增的首个成员接在类型名下方");
+
         const Str imports=R"ecc(.版本 2
 .DLL命令 BringWindowToTop, 逻辑型, “user32.dll”, “BringWindowToTop”, 公开, 窗口置顶
 .参数 hwnd, 整数型, , "hwnd,欲带至顶部的那个窗口的句柄"
@@ -1365,6 +1408,9 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
     static void mouseNavigation(const Str &path) {
         Workbench w;
         w.symbols.settings=EditorSettings{};
+        // Qt's offscreen screen has only 400 logical pixels at 2x. Keep
+        // the fixture's source and expanded argument targets in view.
+        w.resize(980,640);
         w.open(path);w.show();flush();QApplication::setActiveWindow(&w);
         auto code=w.editor();
         auto edit=code->textEdit();
@@ -1381,6 +1427,9 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
             return QPoint((left.x()+edit->cursorRect(c).x())/2,left.center().y());
         };
         auto jump=[&](QPlainTextEdit *target,QPoint pt) {
+            auto bounds=target->viewport()->rect();
+            check(bounds.contains(pt),Str("跳转目标 (%1,%2) 超出编辑区 %3×%4")
+                  .arg(pt.x()).arg(pt.y()).arg(bounds.width()).arg(bounds.height()));
             QTest::mouseClick(target->viewport(),Qt::LeftButton,Qt::ShiftModifier,pt);
             check(!target->textCursor().hasSelection(),"Shift 单击不从前一个插入点延伸选区");
             QTest::mouseDClick(target->viewport(),Qt::LeftButton,Qt::ShiftModifier,pt);flush();
@@ -3033,6 +3082,10 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         w.stopAction->trigger();finish();
     }
 public:
+    static void scaledTables() {
+        check(qApp->devicePixelRatio()>1,"声明表缩放回归需要高分屏");
+        signatureTable();
+    }
     static void cmakeProject(const Str &generator) {
         auto base=(generator.isEmpty() || generator.startsWith("Visual Studio"))?QCoreApplication::applicationDirPath():QDir::tempPath();
         BuildDirectory folder(QDir(base).filePath("e_ui_tests-XXXXXX"));
@@ -3693,6 +3746,7 @@ easy_add_executable(example PROJECT "使用/示例.eproj" MODULES duration)
         supportProject();
         searches(path);
         Workbench w;
+        w.resize(980,640); // The drag selection below needs both ends of the statement visible.
         w.symbols.settings=EditorSettings{};
         auto app=static_cast<Application*>(qApp);
         QFileOpenEvent first(QUrl::fromLocalFile(path));
@@ -4208,7 +4262,8 @@ int main(int argc,char **argv) {
     e::ide::classicStyle(app);
     try {
         auto args=app.arguments();
-        if(args.size()==4 && args[1]=="--f5") e::ide::UiTest::runProject(args[2],args[3]);
+        if(args.size()==2 && args[1]=="--scaled-tables") e::ide::UiTest::scaledTables();
+        else if(args.size()==4 && args[1]=="--f5") e::ide::UiTest::runProject(args[2],args[3]);
         else if(args.size()==3 && args[1]=="--f7-module") e::ide::UiTest::buildModule(args[2]);
         else if(args.size()==3 && (args[1]=="--cmake-win32" || args[1]=="--cmake-win64"))
             e::ide::UiTest::cmakeWindows(args[2],args[1].mid(8));

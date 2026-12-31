@@ -18,13 +18,14 @@ const QMap<Str,QStringList> columnNames{
     {"DLL命令",{"Dll命令名","返回值类型","公开","备 注","库文件名：","在库中对应命令名："}},
     {"外部命令",{"外部命令名","返回值类型","动态库文件名","入口名","平台","公开","备 注"}},
     {"数据类型",{"数据类型名","公开","备 注"}},
-    {"成员",{"成员名","类 型","参考","数 组","备 注"}},
+    {"成员",{"成员名","类 型","传址","数组","备 注"}},
     {"常量",{"常量名","常量值","公开","备 注"}},
     {"图片",{"图片名","资源文件","公开","备 注"}},
     {"声音",{"声音名","资源文件","公开","备 注"}}
 };
 QColor header(const Str &tag) {
-    if(tag=="子程序" || tag=="参数" || tag=="DLL命令") return QColor("#e6eee4");
+    if(tag=="子程序" || tag=="参数" || tag=="DLL命令" || tag=="数据类型" || tag=="成员")
+        return QColor("#e6eee4");
     if(tag=="局部变量" || tag=="程序集变量") return QColor("#dbe5ef");
     return QColor("#eaeaea");
 }
@@ -125,7 +126,7 @@ struct Row {
     Str tag;
     QVector<Column> columns;
     int number=0,depth=0,finish=-1,leading=0;
-    int headerGap=-1; // -1 for data only, 0 for the attached parameter header.
+    int headerGap=-1; // -1 for data only, 0 for an attached parameter or member header.
     bool hidden=false,branch=false,ending=false,folded=false,plainEnd=false,marker=false,disabled=false;
     // Branches share their opener's rail. A conditional with alternatives
     // has a second rail joining the arms, while a loop closes on its own row.
@@ -146,8 +147,13 @@ bool declarationRow(const Str &text,Line &l) {
 bool hasParameters(const Str &tag) {
     return tag=="子程序" || tag=="DLL命令" || tag=="外部命令";
 }
+Str childTable(const Str &tag) {
+    if(hasParameters(tag)) return "参数";
+    if(tag=="数据类型") return "成员";
+    return {};
+}
 bool sameTable(const Str &a,const Str &b) {
-    return a==b && !hasParameters(a) && a!="数据类型" && a!="程序集" && a!="类";
+    return a==b && childTable(a).isEmpty() && a!="程序集" && a!="类";
 }
 // The shorter header's notes cell spans the remaining columns of the
 // longer one. A long library or entry name widens only the notes area.
@@ -162,15 +168,15 @@ int fitDeclaration(Row &r) {
     }
     return width;
 }
-void joinSignature(Row &declaration,Row &parameters) {
+void joinSignature(Row &declaration,Row &details) {
     auto &a=declaration.columns;
-    auto &b=parameters.columns;
-    const int notes=declaration.firstRowSize()-1,other=parameters.firstRowSize()-1;
+    auto &b=details.columns;
+    const int notes=declaration.firstRowSize()-1,other=details.firstRowSize()-1;
     for(int i=0;i<qMin(notes,other);++i)
         a[i].width=b[i].width=qMax(a[i].width,b[i].width);
     // Refit a spanning library name after the shared columns have grown.
     if(declaration.dll()) a[notes].width=a[notes].naturalWidth;
-    int delta=fitDeclaration(declaration)-fitDeclaration(parameters);
+    int delta=fitDeclaration(declaration)-fitDeclaration(details);
     if(delta>0) b[other].width+=delta;
     if(delta<0) {
         a[notes].width-=delta;
@@ -220,11 +226,13 @@ Row tableRow(const Line &l,const Str &text,const QFontMetrics &metrics,bool clas
             }
             if(col.longText) col.value="〈双击编辑长文本〉";
         }
-        col.check=QStringList{"公开","易包","参考","可空","静态","数组","重写","终结"}.contains(col.title);
+        // Parameters use an array flag, members store editable dimensions.
+        const bool dimensions=row.tag=="成员" && i==3;
+        col.check=!dimensions && QStringList{"公开","易包","参考","可空","静态","数组","重写","终结"}.contains(flagName(col.title));
         col.missing=slot>=fields.size();
         auto span=fields.value(slot,{end,end});
         col.begin=span.first;col.end=span.second;
-        if((row.tag=="DLL命令" && i>=4) || col.title=="备 注") {
+        if((row.tag=="DLL命令" && i>=4) || dimensions || col.title=="备 注") {
             const auto &v=col.value;
             if(v.size()>=2 && ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("“") && v.endsWith("”")))) {
                 // Leave delimiters in the source buffer, outside the cell.
@@ -1017,7 +1025,7 @@ class Editor::Sheet final:public QPlainTextEdit {
             QColor ink=Qt::black;
             if(col.title=="备 注") ink=QColor("#008000");
             else if(r.subrow(i)) ink=QColor("#a00000");
-            else if(i==1 || (i==0 && r.dll())) ink=QColor("#0000ff");
+            else if(i==1 || (i==0 && (r.dll() || r.tag=="数据类型"))) ink=QColor("#0000ff");
             else if(i==0 && (r.tag=="子程序" || r.tag=="类" || r.tag=="程序集")) ink=QColor("#000080");
             if(col.check) {
                 if(!col.value.isEmpty()) {
@@ -1621,12 +1629,11 @@ class Editor::Sheet final:public QPlainTextEdit {
             return true;
         }
         if(key==Qt::Key_Return || key==Qt::Key_Enter) {
-            Str next=r->tag;
+            Str next=childTable(r->tag);
             const bool appendParameter=r->dll() && r->subrow(col)!=2;
-            if(hasParameters(next)) next="参数";
-            else if(next=="程序集") next="程序集变量";
+            if(next.isEmpty()) next=r->tag;
+            if(next=="程序集") next="程序集变量";
             else if(next=="类") next="类变量";
-            else if(next=="数据类型") next="成员";
             c.beginEditBlock();
             finishCell();
             if(!shift) {
@@ -2310,8 +2317,8 @@ class Editor::Sheet final:public QPlainTextEdit {
                 if(onlyTables && doc->findBlockByNumber(i).length()>1) onlyTables=false;
                 ++i;continue;
             }
-            bool attached=r.tag=="参数" && i>0 && hasParameters(rows[i-1].tag) && !rows[i-1].columns.isEmpty();
-            r.headerGap=attached?0:(r.tag=="子程序" || r.dll())?8:r.tag=="局部变量"?4:6;
+            const bool attached=i>0 && !rows[i-1].columns.isEmpty() && childTable(rows[i-1].tag)==r.tag;
+            r.headerGap=attached?0:(r.tag=="子程序" || r.dll() || r.tag=="数据类型")?8:r.tag=="局部变量"?4:6;
             int j=i+1;
             while(j<rows.size() && !rows[j].columns.isEmpty() && sameTable(r.tag,rows[j].tag)) ++j;
             if(r.tag=="参数") {
