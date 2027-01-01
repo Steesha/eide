@@ -2,31 +2,36 @@
 
 namespace e::test {
 void imageconvertTests() {
-    const auto api=nativeLibrary("eImgConverter");
-    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==10 && api.commands.size()==10,
+    const auto api = nativeLibrary("eImgConverter");
+    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size() == 10 && api.commands.size() == 10,
             "图像格式转换支持库的十个源码命令");
-    const Str sdkFile="installed/e/lib/eImgConverter.fne";
-    if(QFileInfo::exists(sdkFile)) {
-        const auto sdk=Library::fromFile(sdkFile);
-        require(api.guid==sdk.guid && api.major==sdk.major && api.minor==sdk.minor &&
-                api.commands==sdk.commands && api.group==sdk.group,"图像格式转换原版命令顺序与库版本");
-        for(int i=0;i<sdk.commands.size();++i) {
-            const auto a=api.signatures.value(i),b=sdk.signatures.value(i);
-            const auto name=sdk.commands[i];
-            require(a.result==b.result && a.args==b.args && a.english==b.english &&
-                    a.defaults==b.defaults && a.variadic==b.variadic && api.nativeSymbols.contains(i) &&
-                    api.implementations.value(i).line>0 && a.abi && b.abi && a.abi->result==b.abi->result &&
-                    a.abi->parameters.size()==b.abi->parameters.size(),"图像转换 SDK 原型 "+name);
-            for(int j=0;j<a.abi->parameters.size();++j) {
-                const auto x=a.abi->parameters[j],y=b.abi->parameters[j];
+    const Str sdkFile = "installed/e/lib/eImgConverter.fne";
+    if (QFileInfo::exists(sdkFile)) {
+        const auto sdk = Library::fromFile(sdkFile);
+        require(api.guid == sdk.guid && api.major == sdk.major && api.minor == sdk.minor &&
+                    api.commands == sdk.commands && api.group == sdk.group,
+                "图像格式转换原版命令顺序与库版本");
+        for (int i = 0; i < sdk.commands.size(); ++i) {
+            const auto a = api.signatures.value(i), b = sdk.signatures.value(i);
+            const auto name = sdk.commands[i];
+            require(a.result == b.result && a.args == b.args && a.english == b.english &&
+                        a.defaults == b.defaults && a.variadic == b.variadic &&
+                        api.nativeSymbols.contains(i) && api.implementations.value(i).line > 0 && a.abi &&
+                        b.abi && a.abi->result == b.abi->result &&
+                        a.abi->parameters.size() == b.abi->parameters.size(),
+                    "图像转换 SDK 原型 " + name);
+            for (int j = 0; j < a.abi->parameters.size(); ++j) {
+                const auto x = a.abi->parameters[j], y = b.abi->parameters[j];
                 // The SDK stores defaults as flag 1. Source libraries use
                 // optional arguments (flag 2) and the separate defaults map.
-                require(x.type==y.type && (x.flags&~Id(3))==(y.flags&~Id(3)) &&
-                        bool(x.flags&3)==bool(y.flags&3),"图像转换 SDK 参数 "+name+" "+a.args.value(j));
+                require(x.type == y.type && (x.flags & ~Id(3)) == (y.flags & ~Id(3)) &&
+                            bool(x.flags & 3) == bool(y.flags & 3),
+                        "图像转换 SDK 参数 " + name + " " + a.args.value(j));
             }
         }
     }
-    expectRun("eImgConverter BmpOperate",R"ecc(.局部变量 图, 位图
+    expectRun(
+        "eImgConverter BmpOperate", R"ecc(.局部变量 图, 位图
 .局部变量 数据, 字节集
 .局部变量 点阵, 字节集
 .局部变量 状态, 整数型
@@ -96,8 +101,8 @@ void imageconvertTests() {
         "1 真 3 65280\n1 真 255 65280\n1 真 255 16711680\n1 真 768 512 8947848\n");
     // Exercise the shared primitive directly. The legacy library exposes only
     // the ten converters and must never need an ePlatform reference to run.
-    auto p=Project::create("图像转码参数",false);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    auto p = Project::create("图像转码参数", false);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 BmpOperate
 .支持库 ePlatform
 .程序集 主程序
@@ -114,10 +119,10 @@ void imageconvertTests() {
 调试输出 (平台图像文件转码 (“测试.bmp”, “测试.bmp”, “P6”, 假, 0, 假, 0), 取字节集左边 (读入文件 (“测试.bmp”), 14) ＝ {80,54,10,51,32,50,10,50,53,53,10,255,0,0})
 返回 (0)
 )ecc";
-    expectNative(p,"-7 -7\n-7 -7\n-7 -7 真\n1 真\n");
+    expectNative(p, "-7 -7\n-7 -7\n-7 -7 真\n1 真\n");
 
-    auto memory=Project::create("内存图片",false);
-    memory.files[memory.paths("源码").first()]=R"ecc(.版本 2
+    auto memory = Project::create("内存图片", false);
+    memory.files[memory.paths("源码").first()] = R"ecc(.版本 2
 .支持库 BmpOperate
 .支持库 ePlatform
 .程序集 图片回归
@@ -161,7 +166,7 @@ void imageconvertTests() {
 调试输出 (图.载入数据 (平台编码图像 (原图, “BMP”, 0)), 图.取某点颜色 (0, 0))
 返回 (0)
 )ecc";
-    expectNative(memory,"真 3 2\n真 真 4 4\n真 255 65280\n0 0\n真 真\n假 0 3 真\n"
-                        "真 真 真\n真 真\n真 真 255\n真 16777215\n");
+    expectNative(memory, "真 3 2\n真 真 4 4\n真 255 65280\n0 0\n真 真\n假 0 3 真\n"
+                         "真 真 真\n真 真\n真 真 255\n真 16777215\n");
 }
 } // namespace e::test

@@ -3,50 +3,51 @@
 
 namespace e::test {
 void endpointsTests() {
-    auto core=catalog::wedbLibrary();
+    auto core = catalog::wedbLibrary();
     require(core.widgetTypes.contains(35) && core.widgetTypes.contains(37) && core.widgetTypes.contains(38),
             "网络组件注册");
-    const Str sdkPath="installed/e/lib/krnln.fne";
-    if(QFileInfo::exists(sdkPath)) {
-        auto original=Library::fromFile(sdkPath);
-        for(int i:{35,36,37,38}) {
-            require(core.types.value(i-1)==original.types.value(i-1) &&
-                    core.typeEnglish.value(i-1)==original.typeEnglish.value(i-1) &&
-                    core.members.value(i)==original.members.value(i) &&
-                    core.events.value(i)==original.events.value(i) &&
-                    core.props.value(i)==original.props.value(i) &&
-                    core.propTypes.value(i)==original.propTypes.value(i) &&
-                    core.memberEnglish.value(i)==original.memberEnglish.value(i),
-                    "网络组件 SDK 类型和事件 "+Str::number(i));
-            for(int op:original.members.value(i)) {
-                const auto a=core.signatures.value(op),b=original.signatures.value(op);
-                require(core.commands.value(op)==original.commands.value(op) && a.args==b.args &&
-                        a.result==b.result && a.english==b.english && a.defaults==b.defaults,
-                        "网络组件 SDK 命令 "+Str::number(op));
+    const Str sdkPath = "installed/e/lib/krnln.fne";
+    if (QFileInfo::exists(sdkPath)) {
+        auto original = Library::fromFile(sdkPath);
+        for (int i : {35, 36, 37, 38}) {
+            require(core.types.value(i - 1) == original.types.value(i - 1) &&
+                        core.typeEnglish.value(i - 1) == original.typeEnglish.value(i - 1) &&
+                        core.members.value(i) == original.members.value(i) &&
+                        core.events.value(i) == original.events.value(i) &&
+                        core.props.value(i) == original.props.value(i) &&
+                        core.propTypes.value(i) == original.propTypes.value(i) &&
+                        core.memberEnglish.value(i) == original.memberEnglish.value(i),
+                    "网络组件 SDK 类型和事件 " + Str::number(i));
+            for (int op : original.members.value(i)) {
+                const auto a = core.signatures.value(op), b = original.signatures.value(op);
+                require(core.commands.value(op) == original.commands.value(op) && a.args == b.args &&
+                            a.result == b.result && a.english == b.english && a.defaults == b.defaults,
+                        "网络组件 SDK 命令 " + Str::number(op));
             }
         }
     }
 
-    auto project=Project::create("应用通讯");
-    auto path=project.paths("窗口").first();
-    auto form=json(project.files[path]);
-    form["组件"]=List{
-        Json{{"名称","服务器1"},{"类型","服务器"},{"可视",false}},
-        Json{{"名称","客户1"},{"类型","客户"},{"可视",false}},
-        Json{{"名称","数据报1"},{"类型","数据报"},{"可视",false}},
-        Json{{"名称","数据报2"},{"类型","数据报"},{"可视",false},
-             {"原格式",Json{{"类型号",0x10024},{"通用属性",true},{"属性",List{}}}}}};
-    project.files[path]=dump(form);
+    auto project = Project::create("应用通讯");
+    auto path = project.paths("窗口").first();
+    auto form = json(project.files[path]);
+    form["组件"] = List{Json{{"名称", "服务器1"}, {"类型", "服务器"}, {"可视", false}},
+                        Json{{"名称", "客户1"}, {"类型", "客户"}, {"可视", false}},
+                        Json{{"名称", "数据报1"}, {"类型", "数据报"}, {"可视", false}},
+                        Json{{"名称", "数据报2"},
+                             {"类型", "数据报"},
+                             {"可视", false},
+                             {"原格式", Json{{"类型号", 0x10024}, {"通用属性", true}, {"属性", List{}}}}}};
+    project.files[path] = dump(form);
     // The 0x10024 generation used the same public name. Its type number must
     // survive export, while the editor and event binder see 数据报.
-    auto roundtrip=decodeLegacy(encodeLegacy(project,{}),{});
-    auto restored=json(roundtrip.files[roundtrip.paths("窗口").first()])["组件"].toArray();
-    auto legacy=restored.last().toObject();
-    require(legacy["类型"]=="数据报" && legacy["原格式"].toObject()["类型号"].toInt()==0x10024,
+    auto roundtrip = decodeLegacy(encodeLegacy(project, {}), {});
+    auto restored = json(roundtrip.files[roundtrip.paths("窗口").first()])["组件"].toArray();
+    auto legacy = restored.last().toObject();
+    require(legacy["类型"] == "数据报" && legacy["原格式"].toObject()["类型号"].toInt() == 0x10024,
             "旧版数据报保留类型号");
     // Port zero is assigned before any listener starts. All messages stay
     // between widgets owned by this test, with no reliance on system services.
-    project.files[project.paths("源码").first()]=R"ecc(.版本 2
+    project.files[project.paths("源码").first()] = R"ecc(.版本 2
 .程序集 窗口程序集1
 .程序集变量 进入, 整数型
 .程序集变量 离开, 整数型
@@ -155,6 +156,8 @@ void endpointsTests() {
     数据报2.端口 ＝ 0
 .如果真结束
 )ecc";
-    expectProject(project,"真 真 真 真 真\n假 假 真 0\n真 真\n1 真 真 真 真 0\n1 1 假 假\n真 12 0\n真\n真\n真\n真\n");
+    expectProject(
+        project,
+        "真 真 真 真 真\n假 假 真 0\n真 真\n1 真 真 真 真 0\n1 1 假 假\n真 12 0\n真\n真\n真\n真\n");
 }
 } // namespace e::test

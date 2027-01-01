@@ -2,27 +2,33 @@
 
 namespace e::test {
 void edbTests() {
-    const auto lib=nativeLibrary("eDB");
-    require(!lib.sourceProject.isEmpty() && lib.nativeSymbols.size()==56 && lib.implementations.size()==56 &&
-            lib.nativeComponents==QSet<int>{1,2} && lib.writableProperties.value(2)==QSet<Str>{"当前位置"},
+    const auto lib = nativeLibrary("eDB");
+    require(!lib.sourceProject.isEmpty() && lib.nativeSymbols.size() == 56 &&
+                lib.implementations.size() == 56 && lib.nativeComponents == QSet<int>{1, 2} &&
+                lib.writableProperties.value(2) == QSet<Str>{"当前位置"},
             "eDB 组件、可写属性和源码实现");
-    const Str file="installed/e/lib/eDB.fne";
-    if(QFileInfo::exists(file)) {
-        auto sdk=Library::fromFile(file);
-        require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor &&
-                lib.types==sdk.types && lib.typeEnglish==sdk.typeEnglish && lib.props==sdk.props &&
-                lib.propTypes==sdk.propTypes && lib.memberEnglish==sdk.memberEnglish,"eDB 类型和组件属性");
-        require(lib.commands==sdk.commands && lib.members==sdk.members && lib.group==sdk.group,"eDB 方法编号和顺序");
-        require(lib.constants==sdk.constants && lib.constantEnglish==sdk.constantEnglish,"eDB 常量顺序和别名");
-        for(int i=0;i<lib.commands.size();++i) {
-            auto a=lib.signatures.value(i),b=sdk.signatures.value(i);
-            require(a.result==b.result && a.args==b.args && a.defaults==b.defaults && a.english==b.english &&
-                    a.variadic==b.variadic,"eDB 原版签名 "+Str::number(i)+" "+lib.commands.value(i));
+    const Str file = "installed/e/lib/eDB.fne";
+    if (QFileInfo::exists(file)) {
+        auto sdk = Library::fromFile(file);
+        require(lib.guid == sdk.guid && lib.major == sdk.major && lib.minor == sdk.minor &&
+                    lib.types == sdk.types && lib.typeEnglish == sdk.typeEnglish &&
+                    lib.props == sdk.props && lib.propTypes == sdk.propTypes &&
+                    lib.memberEnglish == sdk.memberEnglish,
+                "eDB 类型和组件属性");
+        require(lib.commands == sdk.commands && lib.members == sdk.members && lib.group == sdk.group,
+                "eDB 方法编号和顺序");
+        require(lib.constants == sdk.constants && lib.constantEnglish == sdk.constantEnglish,
+                "eDB 常量顺序和别名");
+        for (int i = 0; i < lib.commands.size(); ++i) {
+            auto a = lib.signatures.value(i), b = sdk.signatures.value(i);
+            require(a.result == b.result && a.args == b.args && a.defaults == b.defaults &&
+                        a.english == b.english && a.variadic == b.variadic,
+                    "eDB 原版签名 " + Str::number(i) + " " + lib.commands.value(i));
         }
     }
     // Numeric field names are not numeric ordinals. An unsuccessful typed
     // read must leave the caller's value intact across the source boundary.
-    expectRun("eDB",R"ecc(.局部变量 库, 数据库连接
+    expectRun("eDB", R"ecc(.局部变量 库, 数据库连接
 .局部变量 表, 记录集
 .局部变量 值, 整数型
 .局部变量 文字, 文本型
@@ -34,11 +40,12 @@ void edbTests() {
 调试输出 (表.读文本 (“missing”, 文字), 表.读文本 (“未知”, 文字), 文字)
 调试输出 (表.到前一条 (), 表.当前位置, 表.到下一条 (), 表.当前位置, 表.到下一条 (), 表.当前位置, 表.到前一条 (), 表.当前位置)
 返回 (0)
-)ecc","真 真 真\n真 17 真 29\n假 假 假 29 真 4294967296\n假 假 未改动\n假 -3 真 0 假 -4 真 0\n");
+)ecc",
+              "真 真 真\n真 17 真 29\n假 假 假 29 真 4294967296\n假 假 未改动\n假 -3 真 0 假 -4 真 0\n");
 
     // Connection wrappers can be copied. Their identity is the shared
     // session, even before opening it or after closing it through an alias.
-    expectRun("eDB",R"ecc(.局部变量 甲, 数据库连接
+    expectRun("eDB", R"ecc(.局部变量 甲, 数据库连接
 .局部变量 乙, 数据库连接
 .局部变量 副本, 数据库连接
 .局部变量 表, 记录集
@@ -49,9 +56,11 @@ void edbTests() {
 调试输出 (副本.关闭 (), 甲.是否已连接, 表.取连接 () ＝ 副本, 表.取连接 () ≠ 甲)
 调试输出 (表.置连接 (乙), 表.取连接 () ＝ 乙, 表.取连接 () ≠ 甲)
 返回 (0)
-)ecc","真 假 真 真 假 假\n真 真 真 真\n真 真 假 真 真\n真 假 真 假\n真 真 真\n");
+)ecc",
+              "真 假 真 真 假 假\n真 真 真 真\n真 真 假 真 真\n真 假 真 假\n真 真 真\n");
 
-    expectRun("eDB",R"ecc(.局部变量 库, 数据库连接
+    expectRun(
+        "eDB", R"ecc(.局部变量 库, 数据库连接
 .局部变量 别名, 数据库连接
 .局部变量 表, 记录集
 .局部变量 文, 文本型
@@ -99,7 +108,8 @@ void edbTests() {
         "真 1234567891011 真 真 真 真\n真 1 真 1234567891011 真 第二\n真 2 真 真\n真 真 真 真\n真 假 假\n");
 
     // An inserted row from ADODB.Recordset.Save(Stream, adPersistXML).
-    expectRun("eDB",R"ecc(.局部变量 库, 数据库连接
+    expectRun(
+        "eDB", R"ecc(.局部变量 库, 数据库连接
 .局部变量 表, 记录集
 .局部变量 数, 整数型
 .局部变量 文, 文本型
@@ -119,66 +129,75 @@ void edbTests() {
     // Disconnected ADODB.Recordset.Save(..., adPersistADTG) samples. The
     // first seven contain newly inserted rows. XML snapshots reopened by
     // ADO use the original-row token and a different null bitmap.
-    const auto header=Bytes::fromHex(
+    const auto header = Bytes::fromHex(
         "010754472100000000021900b692f23f04b2cf118d2300aa005ffe58010000000000000000036700d2ad63f602ebcf11b0e3"
         "00aa003f000f00000002000200000000000000000000000100c13c8eb6eb6dd0118df600aa005ffe5807000b000000040001"
         "000000130000000400010000000d00000000000e00000000000f0000000000100000000000120000000000107c000200be22"
         "b5c8f35cce11ade500aa0044773d04007f0000000200ffff860000000200ffff220000000400000000004900000004000000"
         "0000c13c8eb6eb6dd0118df600aa005ffe5805000400000004000f000000050000000400020000000300000004000f000000"
         "0700000004003200000008000000040003000000");
-    auto persisted=[&](int columns,int rows,const Bytes &payload) {
-        auto wire=header;
-        wire[59]=wire[61]=char(columns);
-        wire[69]=char(rows);
+    auto persisted = [&](int columns, int rows, const Bytes &payload) {
+        auto wire = header;
+        wire[59] = wire[61] = char(columns);
+        wire[69] = char(rows);
         wire.append(payload);
         QByteArrayList items;
-        for(uchar v:wire) items<<Bytes::number(v);
-        return "{"+items.join(',')+"}";
+        for (uchar v : wire)
+            items << Bytes::number(v);
+        return "{" + items.join(',') + "}";
     };
-    const auto names=Bytes::fromHex(
+    const auto names = Bytes::fromHex(
         "06210080010001000200490044000300040000000000000000000000140000000000ffff062700800100020005006c006100"
         "620065006c008200280000000000000000000000240000000000ffff");
-    const auto originals=Bytes::fromHex(
+    const auto originals = Bytes::fromHex(
         "062100800100010002004900440003000400000000000000ff000000140000000000ffff062700800100020005006c006100"
         "620065006c0082002800000000000000ff000000440000000000ffff");
     const QByteArrayList samples{
-        persisted(2,0,names+Bytes::fromHex("0f")),
-        persisted(2,2,names+Bytes::fromHex("0dc00001000000044b6dd58b0d8000020000000f")),
-        persisted(8,2,Bytes::fromHex(
-            "061f008001000100010062000b00020000000000000000000000340000000000ffff061f0080010002000100750011000100"
-            "00000000000000000000340000000000ffff061f008001000300010073000200020000000000000000000000340000000000"
-            "ffff061f008001000400010069000300040000000000000000000000340000000000ffff061f00800100050001006c001400"
-            "080000000000000000000000340000000000ffff061f00800100060001006600040004000000000000000000000034000000"
-            "0000ffff061f008001000700010064000500080000000000000000000000340000000000ffff061f00800100080001007400"
-            "0700080000000000000000000000340000000000ffff0dff00ffffe72efb06120f00cb04fb711f0100000000a03f00000000"
-            "00000440666666a6f124e6400d100085ffffff0f")),
-        persisted(4,1,Bytes::fromHex(
-            "061f0080010001000100ed7781001e0000000000000000000000240000000000ffff061f00800100020001007f958200a00f"
-            "00000000000000000000a40000000000ffff061f00800100030001007a008000140000000000000000000000240000000000"
-            "ffff0625008001000400040062006c006f0062008000001000000000000000000000a40000000000ffff0df00005d6d0cec4"
-            "412c010000")+
-            Bytes::fromHex("4b6d").repeated(150)+Bytes::fromHex(
-            "030100ff04000000050006000f")),
-        persisted(3,1,Bytes::fromHex(
-            "062300800100010003006400610079008500060000000000000000000000340000000000ffff062100800100020002007400"
-            "6d008600060000000000000000000000340000000000ffff0621008001000300020064007400870010000000000000000000"
-            "0000340000000000ffff0de000e80702001d000d000e000f00e80702001d000d000e000f00000000000f")),
-        persisted(6,1,Bytes::fromHex(
-            "061f008001000100010077008200800000000000000000000000240000000000ffff061f0080010002000100760082007f00"
-            "00000000000000000000240000000000ffff0621008001000300020061006200810005000000000000000000000034000000"
-            "0000ffff06210080010004000200630064008200050000000000000000000000340000000000ffff06230080010005000300"
-            "620069006e008000050000000000000000000000340000000000ffff0627008001000600050065006d007000740079008200"
-            "140000000000000000000000240000000000ffff0dfc0002000000ed7702ed774120202020496c20002000200020000100ff"
-            "0000000f")),
-        persisted(4,1,Bytes::fromHex(
-            "0625008001000100040063006100730068000600080000000000000000000000340000000000ffff06230080010002000300"
-            "6400650063000e00100000000000000000000000340000000000ffff062300800100030003006e0075006d00830013000000"
-            "0c00000002000000340000000000ffff06250080010004000400670075006900640048001000000000000000000000003400"
-            "00000000ffff0df00084de01000000000000000000000000000c000000000000000c0201c904000000000000000000000000"
-            "000033221100554477668899aabbccddeeff0f")),
-        persisted(2,2,originals+Bytes::fromHex("07ff01000000087400650073007400077f020000000f"))
-    };
-    Bytes check=R"ecc(.局部变量 库, 数据库连接
+        persisted(2, 0, names + Bytes::fromHex("0f")),
+        persisted(2, 2, names + Bytes::fromHex("0dc00001000000044b6dd58b0d8000020000000f")),
+        persisted(
+            8, 2,
+            Bytes::fromHex(
+                "061f008001000100010062000b00020000000000000000000000340000000000ffff061f0080010002000100750011000100"
+                "00000000000000000000340000000000ffff061f008001000300010073000200020000000000000000000000340000000000"
+                "ffff061f008001000400010069000300040000000000000000000000340000000000ffff061f00800100050001006c001400"
+                "080000000000000000000000340000000000ffff061f00800100060001006600040004000000000000000000000034000000"
+                "0000ffff061f008001000700010064000500080000000000000000000000340000000000ffff061f00800100080001007400"
+                "0700080000000000000000000000340000000000ffff0dff00ffffe72efb06120f00cb04fb711f0100000000a03f00000000"
+                "00000440666666a6f124e6400d100085ffffff0f")),
+        persisted(
+            4, 1,
+            Bytes::fromHex(
+                "061f0080010001000100ed7781001e0000000000000000000000240000000000ffff061f00800100020001007f958200a00f"
+                "00000000000000000000a40000000000ffff061f00800100030001007a008000140000000000000000000000240000000000"
+                "ffff0625008001000400040062006c006f0062008000001000000000000000000000a40000000000ffff0df00005d6d0cec4"
+                "412c010000") +
+                Bytes::fromHex("4b6d").repeated(150) + Bytes::fromHex("030100ff04000000050006000f")),
+        persisted(
+            3, 1,
+            Bytes::fromHex(
+                "062300800100010003006400610079008500060000000000000000000000340000000000ffff062100800100020002007400"
+                "6d008600060000000000000000000000340000000000ffff0621008001000300020064007400870010000000000000000000"
+                "0000340000000000ffff0de000e80702001d000d000e000f00e80702001d000d000e000f00000000000f")),
+        persisted(
+            6, 1,
+            Bytes::fromHex(
+                "061f008001000100010077008200800000000000000000000000240000000000ffff061f0080010002000100760082007f00"
+                "00000000000000000000240000000000ffff0621008001000300020061006200810005000000000000000000000034000000"
+                "0000ffff06210080010004000200630064008200050000000000000000000000340000000000ffff06230080010005000300"
+                "620069006e008000050000000000000000000000340000000000ffff0627008001000600050065006d007000740079008200"
+                "140000000000000000000000240000000000ffff0dfc0002000000ed7702ed774120202020496c20002000200020000100ff"
+                "0000000f")),
+        persisted(
+            4, 1,
+            Bytes::fromHex(
+                "0625008001000100040063006100730068000600080000000000000000000000340000000000ffff06230080010002000300"
+                "6400650063000e00100000000000000000000000340000000000ffff062300800100030003006e0075006d00830013000000"
+                "0c00000002000000340000000000ffff06250080010004000400670075006900640048001000000000000000000000003400"
+                "00000000ffff0df00084de01000000000000000000000000000c000000000000000c0201c904000000000000000000000000"
+                "000033221100554477668899aabbccddeeff0f")),
+        persisted(2, 2, originals + Bytes::fromHex("07ff01000000087400650073007400077f020000000f"))};
+    Bytes check = R"ecc(.局部变量 库, 数据库连接
 .局部变量 表, 记录集
 .局部变量 原始, 字节集
 .局部变量 数据, 字节集
@@ -189,27 +208,38 @@ void edbTests() {
 .局部变量 金额, 双精度小数型
 调试输出 (库.连接持久文件 (), 表.置连接 (库))
 )ecc";
-    for(int i=0;i<samples.size();++i) {
-        check+="原始 ＝ "+samples.at(i)+"\n";
-        check+=R"ecc(写到文件 (“数据.bin”, 原始)
+    for (int i = 0; i < samples.size(); ++i) {
+        check += "原始 ＝ " + samples.at(i) + "\n";
+        check += R"ecc(写到文件 (“数据.bin”, 原始)
 调试输出 (表.打开 (“数据.bin”, #持久文件名), 表.字段数量, 表.记录数量)
 )ecc";
-        if(i+1<samples.size()) check+=R"ecc(调试输出 (表.保存到ADTG (“输出.adtg”), 读入文件 (“输出.adtg”) ＝ 原始)
+        if (i + 1 < samples.size())
+            check += R"ecc(调试输出 (表.保存到ADTG (“输出.adtg”), 读入文件 (“输出.adtg”) ＝ 原始)
 )ecc";
-        if(i==1) check+=R"ecc(调试输出 (表.读文本 (“label”, 文), 文, 表.到下一条 (), 表.字段是否为空 (“label”))
+        if (i == 1)
+            check += R"ecc(调试输出 (表.读文本 (“label”, 文), 文, 表.到下一条 (), 表.字段是否为空 (“label”))
 )ecc";
-        if(i==3) check+=R"ecc(调试输出 (表.读文本 (“短”, 文), 文, 表.读文本 (“长”, 文), 文 ＝ 取重复文本 (150, “测”), 表.读字节集 (“blob”, 数据), 数据 ＝ {5,0,6,0})
+        if (i == 3)
+            check +=
+                R"ecc(调试输出 (表.读文本 (“短”, 文), 文, 表.读文本 (“长”, 文), 文 ＝ 取重复文本 (150, “测”), 表.读字节集 (“blob”, 数据), 数据 ＝ {5,0,6,0})
 )ecc";
-        if(i==4) check+=R"ecc(调试输出 (表.取字段定义长度 (0), 表.取字段实际长度 (0), 表.取字段定义长度 (1), 表.取字段实际长度 (1), 表.取字段定义长度 (2), 表.取字段实际长度 (2))
+        if (i == 4)
+            check +=
+                R"ecc(调试输出 (表.取字段定义长度 (0), 表.取字段实际长度 (0), 表.取字段定义长度 (1), 表.取字段实际长度 (1), 表.取字段定义长度 (2), 表.取字段实际长度 (2))
 )ecc";
-        if(i==5) check+=R"ecc(调试输出 (表.取字段定义长度 (0), 表.取字段定义长度 (1), 表.字段是否为空 (“empty”), 表.读文本 (“empty”, 文), 文 ＝ “”)
+        if (i == 5)
+            check +=
+                R"ecc(调试输出 (表.取字段定义长度 (0), 表.取字段定义长度 (1), 表.字段是否为空 (“empty”), 表.读文本 (“empty”, 文), 文 ＝ “”)
 调试输出 (表.取字段实际长度 (0), 表.取字段实际长度 (1), 表.取字段实际长度 (2), 表.取字段实际长度 (3), 表.取字段实际长度 (4), 表.取字段实际长度 (5))
 )ecc";
-        if(i==6) check+=R"ecc(调试输出 (表.读双精度 (“cash”, 金额), 金额, 表.读双精度 (“num”, 金额), 金额, 表.读文本 (“guid”, 文), 文)
+        if (i == 6)
+            check +=
+                R"ecc(调试输出 (表.读双精度 (“cash”, 金额), 金额, 表.读双精度 (“num”, 金额), 金额, 表.读文本 (“guid”, 文), 文)
 调试输出 (表.取字段实际长度 (0), 表.取字段实际长度 (1), 表.取字段实际长度 (2), 表.取字段实际长度 (3))
 )ecc";
     }
-    check+=R"ecc(调试输出 (表.读文本 (“label”, 文), 文, 表.到下一条 (), 表.读整数 (0, 数), 数, 表.字段是否为空 (“label”))
+    check +=
+        R"ecc(调试输出 (表.读文本 (“label”, 文), 文, 表.到下一条 (), 表.读整数 (0, 数), 数, 表.字段是否为空 (“label”))
 .计次循环首 (取字节集长度 (原始), 次数)
     写到文件 (“残缺.adtg”, 取字节集左边 (原始, 次数 － 1))
     .如果真 (表.打开 (“残缺.adtg”, #持久文件名))
@@ -234,14 +264,22 @@ void edbTests() {
 调试输出 (表.打开 (“超限.adtg”, #持久文件名), 表.是否已打开, 取文本长度 (库.最后错误) ＞ 0)
 返回 (0)
 )ecc";
-    check.replace("@修改删除@",persisted(2,1,originals+Bytes::fromHex("077f020000000c07ff010000000874006500730074000a400004ee4f39650f")));
-    check.replace("@设空@",persisted(2,2,originals+Bytes::fromHex("07ff010000000874006500730074000a0040077f020000000f")));
-    auto oversized=header;
-    oversized[72]=1;
+    check.replace(
+        "@修改删除@",
+        persisted(2, 1,
+                  originals +
+                      Bytes::fromHex("077f020000000c07ff010000000874006500730074000a400004ee4f39650f")));
+    check.replace(
+        "@设空@",
+        persisted(2, 2, originals + Bytes::fromHex("07ff010000000874006500730074000a0040077f020000000f")));
+    auto oversized = header;
+    oversized[72] = 1;
     QByteArrayList content;
-    for(uchar v:oversized+names+Bytes::fromHex("0f")) content<<Bytes::number(v);
-    check.replace("@超限@","{"+content.join(',')+"}");
-    expectRun("eDB",Str::fromUtf8(check),
+    for (uchar v : oversized + names + Bytes::fromHex("0f"))
+        content << Bytes::number(v);
+    check.replace("@超限@", "{" + content.join(',') + "}");
+    expectRun(
+        "eDB", Str::fromUtf8(check),
         "真 真\n真 2 0\n真 真\n真 2 2\n真 真\n真 测试 真 真\n"
         "真 8 2\n真 真\n真 4 1\n真 真\n真 中文A 真 真 真 真\n真 3 1\n真 真\n6 6 6 6 16 16\n"
         "真 6 1\n真 真\n128 127 假 真 真\n2 2 5 10 5 0\n真 4 1\n真 真\n真 12.25 真 12.25 真 {00112233-4455-6677-8899-AABBCCDDEEFF}\n8 16 19 16\n"
@@ -249,14 +287,23 @@ void edbTests() {
         "真 1 真 修改 真 1\n真 真 真 真\n真 真 另存 真\n真 真 真\n真 假 假 假\n假 假 真 真\n"
         "真 2 真 真 真\n真 1 真 2 假 1\n假 假 真\n");
 
-    auto p=Project::create("eDB非可视组件");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{
-        Json{{"名称","数据库连接1"},{"类型","数据库连接"},{"左边",4},{"顶边",6},{"宽度",32},{"高度",32}},
-        Json{{"名称","记录集1"},{"类型","记录集"},{"左边",40},{"顶边",6},{"宽度",32},{"高度",32}}};
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    auto p = Project::create("eDB非可视组件");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{Json{{"名称", "数据库连接1"},
+                             {"类型", "数据库连接"},
+                             {"左边", 4},
+                             {"顶边", 6},
+                             {"宽度", 32},
+                             {"高度", 32}},
+                        Json{{"名称", "记录集1"},
+                             {"类型", "记录集"},
+                             {"左边", 40},
+                             {"顶边", 6},
+                             {"宽度", 32},
+                             {"高度", 32}}};
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 eDB
 .程序集 窗口程序集1
 .子程序 __启动窗口_创建完毕
@@ -267,6 +314,6 @@ void edbTests() {
 调试输出 (记录集1.读整数 (0, 数), 数, 记录集1.当前位置)
 结束 ()
 )ecc";
-    expectProject(p,"真 真 真\n真 2 0\n真 7 1\n");
+    expectProject(p, "真 真 真\n真 2 0\n真 7 1\n");
 }
 } // namespace e::test

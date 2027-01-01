@@ -3,35 +3,42 @@
 namespace e::test {
 namespace {
 void checkCommobjSdk() {
-    auto lib=nativeLibrary("commobj");
-    require(!lib.sourceProject.isEmpty() && lib.nativeTypes.size()==2 && lib.nativeSymbols.size()==41 &&
-            lib.implementations.size()==41 && lib.signatures.size()==51,
+    auto lib = nativeLibrary("commobj");
+    require(!lib.sourceProject.isEmpty() && lib.nativeTypes.size() == 2 && lib.nativeSymbols.size() == 41 &&
+                lib.implementations.size() == 41 && lib.signatures.size() == 51,
             "通用对象支持库原生方法数量");
-    for(int index:{70,71,130,131})
+    for (int index : {70, 71, 130, 131})
         require(!lib.nativeSymbols.contains(index) && lib.help.value(index).contains("32 位"),
                 "原版整数地址接口必须明确提示不支持");
-    const auto file=Str("installed/e/lib/commobj.fne");
-    if(!QFileInfo::exists(file)) return;
-    const auto sdk=Library::fromFile(file);
-    require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor && lib.types==sdk.types &&
-            lib.typeEnglish==sdk.typeEnglish && lib.commands==sdk.commands && lib.group==sdk.group &&
-            lib.members==sdk.members,"通用对象支持库原版类型编号");
-    for(int i=0;i<sdk.commands.size();++i) {
-        const auto original=sdk.signatures.value(i);
-        if(!original.abi || (original.abi->flags&12)) continue;
-        const auto port=lib.signatures.value(i);
-        auto label=Str("通用对象支持库原版方法 %1 %2").arg(i).arg(sdk.commands[i]);
-        require(lib.commands[i]==sdk.commands[i] && lib.group[i]==sdk.group[i] && port.abi.has_value()==lib.nativeSymbols.contains(i) &&
-                port.result==original.result && port.args==original.args && port.english==original.english &&
-                port.variadic==original.variadic && port.defaults==original.defaults,label);
-        for(auto it=sdk.members.cbegin();it!=sdk.members.cend();++it)
-            require(it->contains(i)==lib.members.value(it.key()).contains(i),label+" 所属类型");
+    const auto file = Str("installed/e/lib/commobj.fne");
+    if (!QFileInfo::exists(file))
+        return;
+    const auto sdk = Library::fromFile(file);
+    require(lib.guid == sdk.guid && lib.major == sdk.major && lib.minor == sdk.minor &&
+                lib.types == sdk.types && lib.typeEnglish == sdk.typeEnglish &&
+                lib.commands == sdk.commands && lib.group == sdk.group && lib.members == sdk.members,
+            "通用对象支持库原版类型编号");
+    for (int i = 0; i < sdk.commands.size(); ++i) {
+        const auto original = sdk.signatures.value(i);
+        if (!original.abi || (original.abi->flags & 12))
+            continue;
+        const auto port = lib.signatures.value(i);
+        auto label = Str("通用对象支持库原版方法 %1 %2").arg(i).arg(sdk.commands[i]);
+        require(lib.commands[i] == sdk.commands[i] && lib.group[i] == sdk.group[i] &&
+                    port.abi.has_value() == lib.nativeSymbols.contains(i) &&
+                    port.result == original.result && port.args == original.args &&
+                    port.english == original.english && port.variadic == original.variadic &&
+                    port.defaults == original.defaults,
+                label);
+        for (auto it = sdk.members.cbegin(); it != sdk.members.cend(); ++it)
+            require(it->contains(i) == lib.members.value(it.key()).contains(i), label + " 所属类型");
     }
 }
-}
+} // namespace
 void commobjTests() {
     checkCommobjSdk();
-    expectRun("commobj",R"ecc(
+    expectRun(
+        "commobj", R"ecc(
 .局部变量 字串, 快速文本对象
 .局部变量 串, 快速字节集对象
 .局部变量 数, 短整数型, , "2,2"
@@ -51,7 +58,8 @@ void commobjTests() {
 调试输出 (串.置字节集 (到长整数 (-1), 到短整数 (-4)), 串.取字节 (1), 串.取字节 (9))
 返回 (0))ecc",
         "真 a-23450.5ABz\n真 真 真 10\n254 255 3 66\n假 10 254 66\n1 8 4\n真 6 1\n真 假 真\n真 255 252\n");
-    expectRun("commobj",R"ecc(
+    expectRun(
+        "commobj", R"ecc(
 .局部变量 字串, 快速文本对象
 .局部变量 备份, 快速文本对象
 .局部变量 词组, 文本型, , "2"
@@ -91,7 +99,7 @@ void commobjTests() {
         "真 假 易语文\n11 ab 0\n5 -1 8 5\n真 中国AB,ab,Z 真 z\n1 中国X,ab,z 中国aB,ab,Z\n"
         "2 中国X ab 1\n4 0\n真 5 真 3 真 AB\n真 ＡＢ 4 真 AB\n真 真 真 真 易语言\n假 真 真\n1 2 易\n");
 
-    expectRun("commobj",R"ecc(
+    expectRun("commobj", R"ecc(
 .局部变量 数据, 快速字节集对象
 .局部变量 副本, 快速字节集对象
 .局部变量 文组, 文本型, , "2"
@@ -118,7 +126,7 @@ void commobjTests() {
 调试输出 (数据.写到文件 (“快速字节集.bin”), 副本.从文件读 (“快速字节集.bin”), 副本.取长度 (), 取字节集数据 (副本.取字节集 (13, 4), #小数型))
 调试输出 (数据.置可用内存 (2, 6), 数据.置内存增量 (0), 数据.置字节集 (1, 2, 3), 数据.取长度 (), 数据.置内存增量 (-1))
 返回 (0))ecc",
-        "真 12\n8 3 65 0 66 0\n真 255 254 8\n真 12 假\n5 1 5\n1 5 9\n真 4 0\n"
-        "2 A A\n真 -1 2 4\n真 5 0\n真 真 24 1\n真 真 24 1.5\n真 真 真 12 假\n");
+              "真 12\n8 3 65 0 66 0\n真 255 254 8\n真 12 假\n5 1 5\n1 5 9\n真 4 0\n"
+              "2 A A\n真 -1 2 4\n真 5 0\n真 真 24 1\n真 真 24 1.5\n真 真 真 12 假\n");
 }
 } // namespace e::test

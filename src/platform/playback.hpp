@@ -10,13 +10,14 @@ QString localPath(QString name);
 class Player final {
     struct State;
     std::unique_ptr<State> state;
-    bool loadFile(const QString &file,bool videoOnly,bool framesOnly);
+    bool loadFile(const QString &file, bool videoOnly, bool framesOnly);
+
 public:
     Player();
     ~Player();
-    Player(const Player &)=delete;
-    Player &operator=(const Player &)=delete;
-    bool open(const QString &file,bool videoOnly=false);
+    Player(const Player &) = delete;
+    Player &operator=(const Player &) = delete;
+    bool open(const QString &file, bool videoOnly = false);
     // Bounded in-memory raster/AVI decoder only. No system media backend.
     bool openFrames(const QString &file);
     bool close();
@@ -28,12 +29,12 @@ public:
     int frames() const;
     int currentFrame() const;
     bool seekFrame(int index);
-    bool play(int position=-1);
+    bool play(int position = -1);
     bool pause();
     bool stop();
     void repeat(bool loop);
     bool speed(double factor);
-    bool setVolume(int left,int right);
+    bool setVolume(int left, int right);
     int volume(bool right) const;
     void setFrameHandler(std::function<void(const QImage &)> receiver);
 };

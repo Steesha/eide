@@ -2,39 +2,49 @@
 
 namespace e::test {
 void directxTests() {
-    const auto api=nativeLibrary("EdirectX");
-    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==184 && api.nativeTypes.size()==7 &&
-            api.nativeRecords.size()==2 && api.enums.size()==3,"EdirectX 原生对象与成员");
-    require(api.signatures.value(39).english=="StartFeedback" && api.signatures.value(40).english=="EndFeedback",
+    const auto api = nativeLibrary("EdirectX");
+    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size() == 184 &&
+                api.nativeTypes.size() == 7 && api.nativeRecords.size() == 2 && api.enums.size() == 3,
+            "EdirectX 原生对象与成员");
+    require(api.signatures.value(39).english == "StartFeedback" &&
+                api.signatures.value(40).english == "EndFeedback",
             "保留手柄振动命令的英文补全词");
-    const Str file="installed/e/lib/EdirectX.fne";
-    if(QFileInfo::exists(file)) {
-        const auto sdk=Library::fromFile(file);
-        require(api.guid==sdk.guid && api.major==sdk.major && api.minor==sdk.minor &&
-                api.enumOrder==sdk.enumOrder && api.enums==sdk.enums,"EdirectX 枚举及原始编号");
-        for(int n:{1,2,7,8,9,10,11,12,13,14,15,16}) {
-            require(api.types.value(n-1)==sdk.types.value(n-1) && api.typeEnglish.value(n-1)==sdk.typeEnglish.value(n-1) &&
-                    api.memberEnglish.value(n)==sdk.memberEnglish.value(n),"EdirectX 原版类型 "+sdk.types.value(n-1));
+    const Str file = "installed/e/lib/EdirectX.fne";
+    if (QFileInfo::exists(file)) {
+        const auto sdk = Library::fromFile(file);
+        require(api.guid == sdk.guid && api.major == sdk.major && api.minor == sdk.minor &&
+                    api.enumOrder == sdk.enumOrder && api.enums == sdk.enums,
+                "EdirectX 枚举及原始编号");
+        for (int n : {1, 2, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}) {
+            require(api.types.value(n - 1) == sdk.types.value(n - 1) &&
+                        api.typeEnglish.value(n - 1) == sdk.typeEnglish.value(n - 1) &&
+                        api.memberEnglish.value(n) == sdk.memberEnglish.value(n),
+                    "EdirectX 原版类型 " + sdk.types.value(n - 1));
         }
-        for(int n:{12,13}) require(api.props.value(n)==sdk.props.value(n) && api.propTypes.value(n)==sdk.propTypes.value(n),
-                                    "EdirectX 记录 "+sdk.types.value(n-1));
-        for(auto i:api.nativeSymbols.keys()) {
-            auto a=api.signatures.value(i),b=sdk.signatures.value(i);
+        for (int n : {12, 13})
+            require(api.props.value(n) == sdk.props.value(n) &&
+                        api.propTypes.value(n) == sdk.propTypes.value(n),
+                    "EdirectX 记录 " + sdk.types.value(n - 1));
+        for (auto i : api.nativeSymbols.keys()) {
+            auto a = api.signatures.value(i), b = sdk.signatures.value(i);
             require(sdk.members.value(api.sourceOwners.value(i)).contains(i) &&
-                    api.commands.value(i)==sdk.commands.value(i) && a.result==b.result &&
-                    a.args==b.args && a.english==b.english && a.defaults==b.defaults,"EdirectX 原版命令 "+sdk.commands.value(i));
+                        api.commands.value(i) == sdk.commands.value(i) && a.result == b.result &&
+                        a.args == b.args && a.english == b.english && a.defaults == b.defaults,
+                    "EdirectX 原版命令 " + sdk.commands.value(i));
         }
     }
     struct NoGamepad {
-        QByteArray previous=qgetenv("ECC_DISABLE_GAMEPAD");
-        NoGamepad() {require(qputenv("ECC_DISABLE_GAMEPAD","1"),"无法禁用系统手柄");}
+        QByteArray previous = qgetenv("ECC_DISABLE_GAMEPAD");
+        NoGamepad() { require(qputenv("ECC_DISABLE_GAMEPAD", "1"), "无法禁用系统手柄"); }
         ~NoGamepad() {
-            if(previous.isNull()) qunsetenv("ECC_DISABLE_GAMEPAD");
-            else qputenv("ECC_DISABLE_GAMEPAD",previous);
+            if (previous.isNull())
+                qunsetenv("ECC_DISABLE_GAMEPAD");
+            else
+                qputenv("ECC_DISABLE_GAMEPAD", previous);
         }
     } disabled;
-    auto p=Project::create("EdirectX");
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    auto p = Project::create("EdirectX");
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 EdirectX
 .程序集 窗口程序集1
 .子程序 __启动窗口_创建完毕
@@ -117,8 +127,10 @@ void directxTests() {
 调试输出 (波形.取音量 (), 波形.取声道平衡 (), 波形.停止 ())
 结束 ()
 )ecc";
-    expectProject(p,"假 真\n16 16 32 假\n真 真\n255 255 -1\n真 真\n255 65280 4 2\n真 真\n42 1 3 1\n真 真\n1 2 3\n"
-                    "真\n8 255\n真 真 真\n1 2 3\n真 真\n1 5 6 7\n真\n真 真\n1 2 真 真\n真\n2\n"
-                    "真 真 真\n假 假\n真 真 假\n真 真 假\n假 假 假 假\n假 0 假 假\n真 真 真\n14 0 真\nA 65 97 256\n真 真\n50 40\n真 8000 假\n-300 80 真\n");
+    expectProject(
+        p,
+        "假 真\n16 16 32 假\n真 真\n255 255 -1\n真 真\n255 65280 4 2\n真 真\n42 1 3 1\n真 真\n1 2 3\n"
+        "真\n8 255\n真 真 真\n1 2 3\n真 真\n1 5 6 7\n真\n真 真\n1 2 真 真\n真\n2\n"
+        "真 真 真\n假 假\n真 真 假\n真 真 假\n假 假 假 假\n假 0 假 假\n真 真 真\n14 0 真\nA 65 97 256\n真 真\n50 40\n真 8000 假\n-300 80 真\n");
 }
 } // namespace e::test

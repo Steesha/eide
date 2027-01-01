@@ -3,26 +3,30 @@
 namespace e::test {
 namespace {
 void deelxTests() {
-    const auto api=nativeLibrary("DeelxRegEx");
-    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==38 &&
-            api.group.value(14)==0 && api.group.value(16)==0,"DEELX 公开与隐藏成员");
-    const Str file="installed/e/lib/DeelxRegEx.fne";
-    if(QFileInfo::exists(file)) {
-        const auto sdk=Library::fromFile(file);
-        require(api.types==sdk.types && api.guid==sdk.guid && api.major==sdk.major &&
-                api.minor==sdk.minor && api.typeEnglish==sdk.typeEnglish &&
-                api.memberEnglish==sdk.memberEnglish && api.enumOrder==sdk.enumOrder &&
-                api.enums==sdk.enums,"DEELX 原版枚举顺序及中英文名称");
-        for(int i:api.nativeSymbols.keys()) {
-            const auto a=api.signatures.value(i),b=sdk.signatures.value(i);
-            require(api.group.value(i)==sdk.group.value(i) && api.commands.value(i)==sdk.commands.value(i) &&
-                    sdk.members.value(api.sourceOwners.value(i)).contains(i) && api.implementations.value(i).line>0 &&
-                    a.result==b.result && a.english==b.english && a.args==b.args && a.defaults==b.defaults &&
-                    a.abi && b.abi && a.abi->result==b.abi->result && !((a.abi->flags^b.abi->flags)&68),
-                    "DEELX 原版方法 "+Str::number(i)+" "+sdk.commands[i]);
+    const auto api = nativeLibrary("DeelxRegEx");
+    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size() == 38 && api.group.value(14) == 0 &&
+                api.group.value(16) == 0,
+            "DEELX 公开与隐藏成员");
+    const Str file = "installed/e/lib/DeelxRegEx.fne";
+    if (QFileInfo::exists(file)) {
+        const auto sdk = Library::fromFile(file);
+        require(api.types == sdk.types && api.guid == sdk.guid && api.major == sdk.major &&
+                    api.minor == sdk.minor && api.typeEnglish == sdk.typeEnglish &&
+                    api.memberEnglish == sdk.memberEnglish && api.enumOrder == sdk.enumOrder &&
+                    api.enums == sdk.enums,
+                "DEELX 原版枚举顺序及中英文名称");
+        for (int i : api.nativeSymbols.keys()) {
+            const auto a = api.signatures.value(i), b = sdk.signatures.value(i);
+            require(api.group.value(i) == sdk.group.value(i) &&
+                        api.commands.value(i) == sdk.commands.value(i) &&
+                        sdk.members.value(api.sourceOwners.value(i)).contains(i) &&
+                        api.implementations.value(i).line > 0 && a.result == b.result &&
+                        a.english == b.english && a.args == b.args && a.defaults == b.defaults && a.abi &&
+                        b.abi && a.abi->result == b.abi->result && !((a.abi->flags ^ b.abi->flags) & 68),
+                    "DEELX 原版方法 " + Str::number(i) + " " + sdk.commands[i]);
         }
     }
-    expectRun("DeelxRegEx",R"ecc(.局部变量 正则, 正则表达式DEELX
+    expectRun("DeelxRegEx", R"ecc(.局部变量 正则, 正则表达式DEELX
 .局部变量 当前, 搜索结果DEELX
 .局部变量 全部, 搜索结果DEELX, , "0"
 .局部变量 文, 文本型
@@ -56,34 +60,37 @@ void deelxTests() {
 宽片段 ＝ 正则.取所有匹配文本W (宽文)
 调试输出 (取数组成员数 (宽片段), UTF16到文本 (宽片段 [2]), 正则.取结果文本W (0, 2) ＝ {61,216,0,222,0,0})
 调试输出 (正则.替换W (宽文, 文本到UTF16 (“$2”)) ＝ {61,216,0,222,51,0,52,0,0,0})
-返回 (0))ecc","真 2\n1 4 12 a\n1 2 2\n真 a12,b3 a1\n2,b3 真 中a\nb3 6 6\n真 0 0 0\n2 b3\n"
-            "1 a12\n真 真\n真 ab,c ab1,c2 abX,cX\nab1,cX abX,cX ab\n真\n2 4 真\n2 B4 真\n真\n");
+返回 (0))ecc",
+              "真 2\n1 4 12 a\n1 2 2\n真 a12,b3 a1\n2,b3 真 中a\nb3 6 6\n真 0 0 0\n2 b3\n"
+              "1 a12\n真 真\n真 ab,c ab1,c2 abX,cX\nab1,cX abX,cX ab\n真\n2 4 真\n2 B4 真\n真\n");
 }
-}
+} // namespace
 void regexTests() {
     deelxTests();
-    const auto api=nativeLibrary("RegEx");
-    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==11 &&
-            api.writableProperties.value(1).contains("多行模式"),"正则表达式源码和多行属性");
-    const Str sdkFile="installed/e/lib/RegEx.fne";
-    if(QFileInfo::exists(sdkFile)) {
-        const auto sdk=Library::fromFile(sdkFile);
-        require(api.guid==sdk.guid && api.major==sdk.major && api.minor==sdk.minor &&
-                api.types==sdk.types && api.props==sdk.props && api.propTypes==sdk.propTypes &&
-                api.typeEnglish==sdk.typeEnglish && api.memberEnglish==sdk.memberEnglish,
+    const auto api = nativeLibrary("RegEx");
+    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size() == 11 &&
+                api.writableProperties.value(1).contains("多行模式"),
+            "正则表达式源码和多行属性");
+    const Str sdkFile = "installed/e/lib/RegEx.fne";
+    if (QFileInfo::exists(sdkFile)) {
+        const auto sdk = Library::fromFile(sdkFile);
+        require(api.guid == sdk.guid && api.major == sdk.major && api.minor == sdk.minor &&
+                    api.types == sdk.types && api.props == sdk.props && api.propTypes == sdk.propTypes &&
+                    api.typeEnglish == sdk.typeEnglish && api.memberEnglish == sdk.memberEnglish,
                 "正则表达式 SDK 类型、属性和别名");
-        for(int i=0;i<sdk.commands.size();++i) {
-            if(sdk.group[i]==0) continue;
-            const auto a=api.signatures.value(i),b=sdk.signatures.value(i);
-            require(api.commands.value(i)==sdk.commands[i] && api.group.value(i)==sdk.group[i] &&
-                    api.nativeSymbols.contains(i) && api.implementations.value(i).line>0 &&
-                    a.result==b.result && a.english==b.english && a.args==b.args &&
-                    a.defaults==b.defaults && a.abi && b.abi &&
-                    a.abi->result==b.abi->result && (a.abi->flags&64)==(b.abi->flags&64),
-                    "正则表达式 SDK 命令 "+Str::number(i)+" "+sdk.commands[i]);
+        for (int i = 0; i < sdk.commands.size(); ++i) {
+            if (sdk.group[i] == 0)
+                continue;
+            const auto a = api.signatures.value(i), b = sdk.signatures.value(i);
+            require(api.commands.value(i) == sdk.commands[i] && api.group.value(i) == sdk.group[i] &&
+                        api.nativeSymbols.contains(i) && api.implementations.value(i).line > 0 &&
+                        a.result == b.result && a.english == b.english && a.args == b.args &&
+                        a.defaults == b.defaults && a.abi && b.abi && a.abi->result == b.abi->result &&
+                        (a.abi->flags & 64) == (b.abi->flags & 64),
+                    "正则表达式 SDK 命令 " + Str::number(i) + " " + sdk.commands[i]);
         }
     }
-    expectRun("RegEx",R"ecc(.局部变量 甲, 正则表达式
+    expectRun("RegEx", R"ecc(.局部变量 甲, 正则表达式
 .局部变量 乙, 搜索结果
 .局部变量 副本, 正则表达式
 .局部变量 全部, 搜索结果, , "0"
@@ -118,7 +125,8 @@ void regexTests() {
 甲.创建 (“.”)
 乙 ＝ 甲.搜索 (原文, 2, 1)
 调试输出 (到字节集 (乙.取匹配文本 (原文, 位)) ＝ {208}, 位, 到字节集 (甲.替换 (原文, “$&”, 1, 1)) ＝ {214})
-返回 (0))ecc","真 真 真\n假 ABC 3\n假 真 真\n真 假 真\n假 假 ^X.*ABC 假\n真 1\n2 真 25\n"
-            "xb 2 A 5\n中[][A] M Nx\n真 真 真\nxAb 4\n假 真 0\n真\n真 1 真\n");
+返回 (0))ecc",
+              "真 真 真\n假 ABC 3\n假 真 真\n真 假 真\n假 假 ^X.*ABC 假\n真 1\n2 真 25\n"
+              "xb 2 A 5\n中[][A] M Nx\n真 真 真\nxAb 4\n假 真 0\n真\n真 1 真\n");
 }
 } // namespace e::test

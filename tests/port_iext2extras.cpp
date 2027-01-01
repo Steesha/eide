@@ -2,24 +2,47 @@
 
 namespace e::test {
 void iext2ExtrasTests() {
-    auto lib=nativeLibrary("iext2");
-    for(int index:{1,3,7})
-        require(lib.widgetTypes.contains(index) && lib.events.value(index).size()==1 &&
-                lib.props.value(index).size()==(index==1?35:10),"iext2 控件接口 "+lib.types.value(index-1));
-    auto p=Project::create("超级按钮与地址编辑");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    auto bmp=Bytes::fromHex("424d460000000000000036000000280000000200000002000000010018000000"
-                            "00001000000000000000000000000000000000000000ff0000ff00000000ffffff00ff000000");
-    p.add("资源","资源/三色.bmp",bmp);
-    form["组件"]=List{
-        Json{{"名称","按钮1"},{"类型","超级按钮"},{"左边",8},{"顶边",8},{"宽度",110},{"高度",34},
-             {"标题","应用"},{"提示文本","保存地址"},{"通常图片","资源/三色.bmp"},{"点燃图片","资源/三色.bmp"},
-             {"禁止图片","资源/三色.bmp"},{"禁止图片透明色",255}},
-        Json{{"名称","地址1"},{"类型","IP编辑框"},{"地址","192.168.001.23"},{"左边",8},{"顶边",50},{"宽度",180},{"高度",28}},
-        Json{{"名称","隔条1"},{"类型","分隔条"},{"方向",1},{"背景颜色",65535},{"左边",198},{"顶边",0},{"宽度",6},{"高度",140}}};
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    auto lib = nativeLibrary("iext2");
+    for (int index : {1, 3, 7})
+        require(lib.widgetTypes.contains(index) && lib.events.value(index).size() == 1 &&
+                    lib.props.value(index).size() == (index == 1 ? 35 : 10),
+                "iext2 控件接口 " + lib.types.value(index - 1));
+    auto p = Project::create("超级按钮与地址编辑");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    auto bmp =
+        Bytes::fromHex("424d460000000000000036000000280000000200000002000000010018000000"
+                       "00001000000000000000000000000000000000000000ff0000ff00000000ffffff00ff000000");
+    p.add("资源", "资源/三色.bmp", bmp);
+    form["组件"] = List{Json{{"名称", "按钮1"},
+                             {"类型", "超级按钮"},
+                             {"左边", 8},
+                             {"顶边", 8},
+                             {"宽度", 110},
+                             {"高度", 34},
+                             {"标题", "应用"},
+                             {"提示文本", "保存地址"},
+                             {"通常图片", "资源/三色.bmp"},
+                             {"点燃图片", "资源/三色.bmp"},
+                             {"禁止图片", "资源/三色.bmp"},
+                             {"禁止图片透明色", 255}},
+                        Json{{"名称", "地址1"},
+                             {"类型", "IP编辑框"},
+                             {"地址", "192.168.001.23"},
+                             {"左边", 8},
+                             {"顶边", 50},
+                             {"宽度", 180},
+                             {"高度", 28}},
+                        Json{{"名称", "隔条1"},
+                             {"类型", "分隔条"},
+                             {"方向", 1},
+                             {"背景颜色", 65535},
+                             {"左边", 198},
+                             {"顶边", 0},
+                             {"宽度", 6},
+                             {"高度", 140}}};
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 iext2
 .程序集 窗口程序集1
 .程序集变量 次数, 整数型
@@ -62,8 +85,8 @@ void iext2ExtrasTests() {
 .子程序 _按钮1_被单击
 按钮1.标题 ＝ “已应用”
 )ecc";
-    expectProject(p,"应用 保存地址 0 假 假 0 0 真 假 真 0\n0 15790320 0 16777215 0 15790320 假\n"
-                    "70 真 真 255\n提交 2 真 真 3 1 假 真 假\n65280 16711680 3 70\n"
-                    "192.168.1.23 1 65535\n真 2\n127.0.0.1 3 0 255\n");
+    expectProject(p, "应用 保存地址 0 假 假 0 0 真 假 真 0\n0 15790320 0 16777215 0 15790320 假\n"
+                     "70 真 真 255\n提交 2 真 真 3 1 假 真 假\n65280 16711680 3 70\n"
+                     "192.168.1.23 1 65535\n真 2\n127.0.0.1 3 0 255\n");
 }
 } // namespace e::test

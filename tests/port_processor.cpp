@@ -2,8 +2,8 @@
 
 namespace e::test {
 void processorTests() {
-    auto project=Project::create("处理器资料",false);
-    project.files[project.paths("源码").first()]=R"ecc(.版本 2
+    auto project = Project::create("处理器资料", false);
+    project.files[project.paths("源码").first()] = R"ecc(.版本 2
 .支持库 ePlatform
 .程序集 主程序
 .子程序 _启动子程序, 整数型
@@ -56,6 +56,8 @@ void processorTests() {
 调试输出 (系统取处理器频率 (-1, 真), 寻找文本 (系统取界面语言 (), #换行符 ＋ #换行符, , ) ＝ -1)
 返回 (0)
 )ecc";
-    expectNative(project,"真 真\n真 -2147483648\n真 真 真\n真 真 真 真\n真 真 真 真\n假 真 真 真\n假 -1 -1 -1 -1 -1 -1 -1\n-1 真\n");
+    expectNative(
+        project,
+        "真 真\n真 -2147483648\n真 真 真\n真 真 真 真\n真 真 真 真\n假 真 真 真\n假 -1 -1 -1 -1 -1 -1 -1\n-1 真\n");
 }
 } // namespace e::test

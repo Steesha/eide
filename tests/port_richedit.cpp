@@ -2,17 +2,28 @@
 
 namespace e::test {
 void richEditTests() {
-    auto api=nativeLibrary("iext2");
-    require(api.widgetTypes.contains(6) && api.props.value(4).size()==5 && api.props.value(5).size()==5 &&
-            api.members.value(6).size()==23 && api.events.value(6).size()==2,"超级编辑框属性、命令和格式记录");
-    auto p=Project::create("超级编辑框");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{Json{{"名称","编辑1"},{"类型","超级编辑框"},{"左边",10},{"顶边",10},
-                          {"宽度",320},{"高度",200},{"内容","初始文本"},{"背景颜色",65280},
-                          {"自动换行",false},{"是否允许多行",true},{"隐藏选择",false},{"边框",5}}};
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    auto api = nativeLibrary("iext2");
+    require(api.widgetTypes.contains(6) && api.props.value(4).size() == 5 &&
+                api.props.value(5).size() == 5 && api.members.value(6).size() == 23 &&
+                api.events.value(6).size() == 2,
+            "超级编辑框属性、命令和格式记录");
+    auto p = Project::create("超级编辑框");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{Json{{"名称", "编辑1"},
+                             {"类型", "超级编辑框"},
+                             {"左边", 10},
+                             {"顶边", 10},
+                             {"宽度", 320},
+                             {"高度", 200},
+                             {"内容", "初始文本"},
+                             {"背景颜色", 65280},
+                             {"自动换行", false},
+                             {"是否允许多行", true},
+                             {"隐藏选择", false},
+                             {"边框", 5}}};
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 iext2
 .程序集 窗口程序集1
 .程序集变量 变化, 整数型
@@ -84,7 +95,9 @@ void richEditTests() {
 .子程序 _编辑1_选择区被改变
 选中 ＝ 选中 ＋ 1
 )ecc";
-    expectProject(p,"初始文本 65280 假 假 5\n8 2 甲A 乙B 3 -1\n4 -1 4 3\n乙 3 3 1 1\n0 6 真 真 真\n0\n"
-                    "宋体 12 255\nabc\n宋体 12 2 7 255\n真 4 -2 9 3\n-1 5\nblue 真\nblue bluebird 假\n123 真 假\n中文XY你好\n");
+    expectProject(
+        p,
+        "初始文本 65280 假 假 5\n8 2 甲A 乙B 3 -1\n4 -1 4 3\n乙 3 3 1 1\n0 6 真 真 真\n0\n"
+        "宋体 12 255\nabc\n宋体 12 2 7 255\n真 4 -2 9 3\n-1 5\nblue 真\nblue bluebird 假\n123 真 假\n中文XY你好\n");
 }
 } // namespace e::test

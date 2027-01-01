@@ -2,29 +2,38 @@
 
 namespace e::test {
 void btdownloadTests() {
-    auto lib=nativeLibrary("btdownload");
-    require(!lib.sourceProject.isEmpty() && lib.nativeTypes.isEmpty() && lib.nativeRecords==QSet<int>{2,5,7} &&
-            lib.nativeSymbols.size()==3 && lib.unavailableCommands.size()==26 && lib.unavailableTypes.contains(1) &&
-            lib.extensionCommands.size()==1,"离线发布文件源码接口");
-    auto file=Str("installed/e/lib/btdownload.fne");
-    if(QFileInfo::exists(file)) {
-        auto sdk=Library::fromFile(file);
-        require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor &&
-                lib.types==sdk.types && lib.typeEnglish==sdk.typeEnglish && lib.memberEnglish==sdk.memberEnglish &&
-                lib.enums==sdk.enums && lib.enumOrder==sdk.enumOrder,"发布文件原版类型、枚举及英文别名");
-        for(int k:{1,2,5,7}) require(lib.props.value(k)==sdk.props.value(k) &&
-            lib.propTypes.value(k)==sdk.propTypes.value(k),"发布文件原版字段 "+Str::number(k));
-        for(int i=0;i<sdk.commands.size();++i) {
-            auto a=lib.signatures.value(i),b=sdk.signatures.value(i);
-            bool same=lib.commands.value(i)==sdk.commands.value(i) && a.args==b.args && a.result==b.result &&
-                      a.english==b.english && a.defaults==b.defaults && a.variadic==b.variadic;
-            for(int k:{1,2,5}) same=same && lib.members.value(k).contains(i)==sdk.members.value(k).contains(i);
-            require(same,"发布文件原版命令槽 "+Str::number(i)+" "+sdk.commands.value(i));
+    auto lib = nativeLibrary("btdownload");
+    require(!lib.sourceProject.isEmpty() && lib.nativeTypes.isEmpty() &&
+                lib.nativeRecords == QSet<int>{2, 5, 7} && lib.nativeSymbols.size() == 3 &&
+                lib.unavailableCommands.size() == 26 && lib.unavailableTypes.contains(1) &&
+                lib.extensionCommands.size() == 1,
+            "离线发布文件源码接口");
+    auto file = Str("installed/e/lib/btdownload.fne");
+    if (QFileInfo::exists(file)) {
+        auto sdk = Library::fromFile(file);
+        require(lib.guid == sdk.guid && lib.major == sdk.major && lib.minor == sdk.minor &&
+                    lib.types == sdk.types && lib.typeEnglish == sdk.typeEnglish &&
+                    lib.memberEnglish == sdk.memberEnglish && lib.enums == sdk.enums &&
+                    lib.enumOrder == sdk.enumOrder,
+                "发布文件原版类型、枚举及英文别名");
+        for (int k : {1, 2, 5, 7})
+            require(lib.props.value(k) == sdk.props.value(k) &&
+                        lib.propTypes.value(k) == sdk.propTypes.value(k),
+                    "发布文件原版字段 " + Str::number(k));
+        for (int i = 0; i < sdk.commands.size(); ++i) {
+            auto a = lib.signatures.value(i), b = sdk.signatures.value(i);
+            bool same = lib.commands.value(i) == sdk.commands.value(i) && a.args == b.args &&
+                        a.result == b.result && a.english == b.english && a.defaults == b.defaults &&
+                        a.variadic == b.variadic;
+            for (int k : {1, 2, 5})
+                same = same && lib.members.value(k).contains(i) == sdk.members.value(k).contains(i);
+            require(same, "发布文件原版命令槽 " + Str::number(i) + " " + sdk.commands.value(i));
         }
     }
     // Both bencoded examples contain inert labels, no remote endpoints. The
     // SDK's file paths, array order and two info hashes are checked verbatim.
-    expectRun("btdownload",R"ecc(
+    expectRun(
+        "btdownload", R"ecc(
 .局部变量 项, 发布文件信息
 .局部变量 副本, 发布文件信息
 .局部变量 内容, 字节集
@@ -56,13 +65,14 @@ void btdownloadTests() {
 设置.每地址连接数 ＝ 任务.最大连接数
 调试输出 (设置.每地址连接数, #服务器日志.服务器地址, #上传下载日志.写入磁盘, #其它日志.下载已全部停止)
 返回 (0)
-)ecc","offline:80;offline2:80; ok u a.bin 3 32768 1\n0 0 224becc914f3144396b5b0c64334cadb273f15b7 2000\n"
-       "set 3 2 2 ed9a8f02e565d4847d9eec4ae9d36826fe068974\n\\a\\x.bin \\y.bin 1 2\n0\n"
-       "offline:80;offline2:90; 合成 ebit 测试90.bin 6860b3948c76805bacd78782f5b979b8b88165bf\n0\n"
-       "真 真 作者 65536 2 7e9382879965c5b674c635d825c7a9fd8eb707f7\n7 1 13 5\n");
-    auto p=Project::create("本地发布",false);
-    auto &source=p.files[p.paths("源码").first()];
-    source=R"ecc(.版本 2
+)ecc",
+        "offline:80;offline2:80; ok u a.bin 3 32768 1\n0 0 224becc914f3144396b5b0c64334cadb273f15b7 2000\n"
+        "set 3 2 2 ed9a8f02e565d4847d9eec4ae9d36826fe068974\n\\a\\x.bin \\y.bin 1 2\n0\n"
+        "offline:80;offline2:90; 合成 ebit 测试90.bin 6860b3948c76805bacd78782f5b979b8b88165bf\n0\n"
+        "真 真 作者 65536 2 7e9382879965c5b674c635d825c7a9fd8eb707f7\n7 1 13 5\n");
+    auto p = Project::create("本地发布", false);
+    auto &source = p.files[p.paths("源码").first()];
+    source = R"ecc(.版本 2
 .支持库 btdownload
 .程序集 本地
 .子程序 _启动子程序, 整数型
@@ -93,22 +103,26 @@ void btdownloadTests() {
 调试输出 (结果.文件总长度, 结果.文件长度 [1], 结果.块数)
 返回 (0)
 )ecc";
-    expectNative(p,"-1 真\n-1 假\n-3 假\n-3 真\n0 0 真\n真 真\n真 真\n真 真\n0 真\n3 2097152 1 真\n"
-                   "4294967299 4294967299 3\n");
-    bool rejected=false;
-    try {encodeLegacy(p,{});}
-    catch(const Error &err) {rejected=err.message.contains("扩展命令");}
-    require(rejected,"本地发布文件诊断不可写回原版");
-    source=R"ecc(.版本 2
+    expectNative(p, "-1 真\n-1 假\n-3 假\n-3 真\n0 0 真\n真 真\n真 真\n真 真\n0 真\n3 2097152 1 真\n"
+                    "4294967299 4294967299 3\n");
+    bool rejected = false;
+    try {
+        encodeLegacy(p, {});
+    } catch (const Error &err) {
+        rejected = err.message.contains("扩展命令");
+    }
+    require(rejected, "本地发布文件诊断不可写回原版");
+    source = R"ecc(.版本 2
 .支持库 btdownload
 .程序集 本地
 .子程序 _启动子程序, 整数型
 .局部变量 任务, BT下载
 返回 (0)
 )ecc";
-    try {compile(p,Output::Check);}
-    catch(const Error &err) {
-        require(err.message.contains("仅支持本地发布文件"),"BT 对象不可用诊断 "+err.message);
+    try {
+        compile(p, Output::Check);
+    } catch (const Error &err) {
+        require(err.message.contains("仅支持本地发布文件"), "BT 对象不可用诊断 " + err.message);
         return;
     }
     fail("离线元数据不应可创建下载任务对象");

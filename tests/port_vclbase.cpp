@@ -2,51 +2,57 @@
 
 namespace e::test {
 void vclbaseTests() {
-    auto api=nativeLibrary("vclbase");
-    require(api.widgetTypes.size()==18 && api.signatures.size()==35 && api.types.size()==20 &&
-            !api.widgetTypes.contains(1) && !api.widgetTypes.contains(13),"VCLBase 类型编号");
-    const Str path="installed/e/lib/vclbase.fne";
-    if(QFileInfo::exists(path)) {
-        auto sdk=Library::fromFile(path);
-        require(api.guid==sdk.guid && api.types==sdk.types && api.props==sdk.props && api.events==sdk.events &&
-                api.members==sdk.members && api.commands==sdk.commands,"VCLBase 原版控件、属性和事件顺序");
-        for(int op=0;op<35;++op) {
-            auto a=api.signatures.value(op),b=sdk.signatures.value(op);
-            require(a.result==b.result && a.args==b.args && a.defaults==b.defaults && a.english==b.english,
-                    "VCLBase 方法签名 "+sdk.commands.value(op));
+    auto api = nativeLibrary("vclbase");
+    require(api.widgetTypes.size() == 18 && api.signatures.size() == 35 && api.types.size() == 20 &&
+                !api.widgetTypes.contains(1) && !api.widgetTypes.contains(13),
+            "VCLBase 类型编号");
+    const Str path = "installed/e/lib/vclbase.fne";
+    if (QFileInfo::exists(path)) {
+        auto sdk = Library::fromFile(path);
+        require(api.guid == sdk.guid && api.types == sdk.types && api.props == sdk.props &&
+                    api.events == sdk.events && api.members == sdk.members && api.commands == sdk.commands,
+                "VCLBase 原版控件、属性和事件顺序");
+        for (int op = 0; op < 35; ++op) {
+            auto a = api.signatures.value(op), b = sdk.signatures.value(op);
+            require(a.result == b.result && a.args == b.args && a.defaults == b.defaults &&
+                        a.english == b.english,
+                    "VCLBase 方法签名 " + sdk.commands.value(op));
         }
-        for(auto id:api.widgetTypes) {
-            for(auto key:sdk.eventSignatures.value(id).keys()) {
-                auto a=api.eventSignature(id,key),b=sdk.eventSignature(id,key);
-                require(a.result==b.result && a.args==b.args,"VCLBase 事件签名 "+key);
+        for (auto id : api.widgetTypes) {
+            for (auto key : sdk.eventSignatures.value(id).keys()) {
+                auto a = api.eventSignature(id, key), b = sdk.eventSignature(id, key);
+                require(a.result == b.result && a.args == b.args, "VCLBase 事件签名 " + key);
             }
         }
     }
-    auto p=Project::create("VCLBase");
-    const auto formPath=p.paths("窗口").first();
-    auto form=json(p.files[formPath]);
+    auto p = Project::create("VCLBase");
+    const auto formPath = p.paths("窗口").first();
+    auto form = json(p.files[formPath]);
     List controls;
-    const QStringList names={"","","容器","面板","网格","选项","选色","查找","带标","掩码框","位图钮","单选组",
-                             "键值表","","快捷键","图片框选择","滚动区","分隔线","分割线","单例","动画钮"};
-    for(int id=2;id<names.size();++id) {
-        if(names.at(id).isEmpty()) continue;
-        Json item{{"名称",names.at(id)},{"类型",api.types.at(id-1)},{"左边",id%4*104},{"顶边",id/4*65},
-                  {"宽度",100},{"高度",60}};
-        if(id==9) {
+    const QStringList names = {"",       "",           "容器",   "面板",   "网格",   "选项",   "选色",
+                               "查找",   "带标",       "掩码框", "位图钮", "单选组", "键值表", "",
+                               "快捷键", "图片框选择", "滚动区", "分隔线", "分割线", "单例",   "动画钮"};
+    for (int id = 2; id < names.size(); ++id) {
+        if (names.at(id).isEmpty())
+            continue;
+        Json item{{"名称", names.at(id)}, {"类型", api.types.at(id - 1)},
+                  {"左边", id % 4 * 104}, {"顶边", id / 4 * 65},
+                  {"宽度", 100},          {"高度", 60}};
+        if (id == 9) {
             // V1 mask, edge bits, border, case, read-only, content, LOGFONT
             // and text colour. Keep the mask independent of property writes.
-            Bytes raw=Bytes::fromHex("010000000c000000")+Bytes("####/##;1;_");
-            raw[4]=char(raw.size()-8);
-            raw+=Bytes::fromHex("050000ff0f05000000000000000000000000000000");
-            raw+=Bytes(60,0)+Bytes::fromHex("080000ff");
-            item["原格式"]=Json{{"通用属性",true},{"属性",List{Str::fromLatin1(raw.toHex())}}};
+            Bytes raw = Bytes::fromHex("010000000c000000") + Bytes("####/##;1;_");
+            raw[4] = char(raw.size() - 8);
+            raw += Bytes::fromHex("050000ff0f05000000000000000000000000000000");
+            raw += Bytes(60, 0) + Bytes::fromHex("080000ff");
+            item["原格式"] = Json{{"通用属性", true}, {"属性", List{Str::fromLatin1(raw.toHex())}}};
         }
         controls.append(item);
     }
-    form["组件"]=controls;
-    p.files[formPath]=dump(form);
-    auto &source=p.files[p.paths("源码").first()];
-    source=R"ecc(.版本 2
+    form["组件"] = controls;
+    p.files[formPath] = dump(form);
+    auto &source = p.files[p.paths("源码").first()];
+    source = R"ecc(.版本 2
 .支持库 vclbase
 .程序集 窗口程序集1
 .程序集变量 显示数, 整数型
@@ -127,10 +133,10 @@ void vclbaseTests() {
 .参数 列, 整数型
 返回 (“显示” ＋ 到文本 (行) ＋ 到文本 (列))
 )ecc";
-    expectProject(p,"5 5 1 1 1 1\n真 甲 真 999\n假 假\n8 9 4 5 真 999\n"
-                    "真 真 甲 -1 -1 0 0\n真 真 2\n真 丙 3 4 2 900\n真 900 假 保持\n丙 1\n"
-                    "2 2 1 1 1\n1 -1 v 真 新值\n真 显示11 数据\n真 2 真 一 真\n真 真 真 LL99\n"
-                    "真 新键 真 14\n2 真 真 0 1 1 2\n真 1 值二 -1\n真 模式 真\n1 1\n"
-                    "标题 内容 ####/##;1;_ 2026-01\n1 1\n确定 播放 34\n65 2 255 图片|*.png 12\n");
+    expectProject(p, "5 5 1 1 1 1\n真 甲 真 999\n假 假\n8 9 4 5 真 999\n"
+                     "真 真 甲 -1 -1 0 0\n真 真 2\n真 丙 3 4 2 900\n真 900 假 保持\n丙 1\n"
+                     "2 2 1 1 1\n1 -1 v 真 新值\n真 显示11 数据\n真 2 真 一 真\n真 真 真 LL99\n"
+                     "真 新键 真 14\n2 真 真 0 1 1 2\n真 1 值二 -1\n真 模式 真\n1 1\n"
+                     "标题 内容 ####/##;1;_ 2026-01\n1 1\n确定 播放 34\n65 2 255 图片|*.png 12\n");
 }
 } // namespace e::test

@@ -2,32 +2,36 @@
 
 namespace e::test {
 void xmlrpcTests() {
-    auto api=nativeLibrary("Exmlrpc");
-    require(api.nativeTypes.size()==2 && api.nativeSymbols.size()==25 && api.implementations.size()==25,
+    auto api = nativeLibrary("Exmlrpc");
+    require(api.nativeTypes.size() == 2 && api.nativeSymbols.size() == 25 &&
+                api.implementations.size() == 25,
             "远程服务支持库的实例类型和源码实现数");
-    auto sdkFile=Str("installed/e/lib/Exmlrpc.fne");
-    if(QFileInfo::exists(sdkFile)) {
-        auto sdk=Library::fromFile(sdkFile);
-        require(api.guid==sdk.guid && api.major==sdk.major && api.minor==sdk.minor &&
-                api.types==sdk.types && api.typeEnglish==sdk.typeEnglish,"远程服务支持库的 SDK 类型和版本");
-        int count=0;
-        for(int i=0;i<sdk.commands.size();++i) {
-            auto original=sdk.signatures.value(i);
-            if(!original.abi || original.abi->flags&12) continue;
+    auto sdkFile = Str("installed/e/lib/Exmlrpc.fne");
+    if (QFileInfo::exists(sdkFile)) {
+        auto sdk = Library::fromFile(sdkFile);
+        require(api.guid == sdk.guid && api.major == sdk.major && api.minor == sdk.minor &&
+                    api.types == sdk.types && api.typeEnglish == sdk.typeEnglish,
+                "远程服务支持库的 SDK 类型和版本");
+        int count = 0;
+        for (int i = 0; i < sdk.commands.size(); ++i) {
+            auto original = sdk.signatures.value(i);
+            if (!original.abi || original.abi->flags & 12)
+                continue;
             ++count;
-            auto sig=api.signatures.value(i);
-            auto owner=i<13 || i==27?1:2;
-            require(api.commands.value(i)==sdk.commands[i] && api.members.value(owner).contains(i) &&
-                    api.group.value(i)==sdk.group.value(i) && api.nativeSymbols.contains(i) &&
-                    sig.english==original.english && sig.args==original.args && sig.result==original.result &&
-                    sig.defaults==original.defaults,"远程服务支持库的 SDK 命令 "+Str::number(i)+" "+sdk.commands[i]);
+            auto sig = api.signatures.value(i);
+            auto owner = i < 13 || i == 27 ? 1 : 2;
+            require(api.commands.value(i) == sdk.commands[i] && api.members.value(owner).contains(i) &&
+                        api.group.value(i) == sdk.group.value(i) && api.nativeSymbols.contains(i) &&
+                        sig.english == original.english && sig.args == original.args &&
+                        sig.result == original.result && sig.defaults == original.defaults,
+                    "远程服务支持库的 SDK 命令 " + Str::number(i) + " " + sdk.commands[i]);
         }
-        require(count==22,"远程服务支持库公开方法数");
+        require(count == 22, "远程服务支持库公开方法数");
     }
 
-    auto p=Project::create("Exmlrpc",false);
-    auto &source=p.files[p.paths("源码").first()];
-    source=R"ecc(.版本 2
+    auto p = Project::create("Exmlrpc", false);
+    auto &source = p.files[p.paths("源码").first()];
+    source = R"ecc(.版本 2
 .支持库 Exmlrpc
 .程序集 主程序
 .程序集变量 服务端, 远程服务
@@ -47,11 +51,11 @@ void xmlrpcTests() {
 .参数 编号, 整数型
 返回 ()
 )ecc";
-    expectProject(p,"0 -1 -1 -1\n假 假 真\n假 真 假\n真 0 假 假\n假 假 假\n");
+    expectProject(p, "0 -1 -1 -1\n假 假 真\n假 真 假\n真 0 假 假\n假 假 假\n");
 
     // Port zero makes the OS allocate a private loopback endpoint for this
     // test. The query for the allocated port is a native source extension.
-    source=R"ecc(.版本 2
+    source = R"ecc(.版本 2
 .支持库 Exmlrpc
 .支持库 EThread
 .程序集 主程序
@@ -137,11 +141,15 @@ void xmlrpcTests() {
 .计次循环尾 ()
 返回 (假)
 )ecc";
-    expectNative(p,"真 真\n真 假 真\n1 echo.local/127.0.0.1/本机<&>\n1 真\n假 1 真 1\n真 0\n真 -1\n真 真 真\n异步 真\n真 0 0\n");
-    source.replace(".子程序 处理\n.参数 编号, 整数型",".子程序 处理\n.参数 编号, 文本型");
-    try {compile(p,Output::Check);}
-    catch(const Error &e) {
-        require(e.message.contains("回调") && e.message.contains("整数"),"错误的远程处理函数签名诊断 "+e.message);
+    expectNative(
+        p,
+        "真 真\n真 假 真\n1 echo.local/127.0.0.1/本机<&>\n1 真\n假 1 真 1\n真 0\n真 -1\n真 真 真\n异步 真\n真 0 0\n");
+    source.replace(".子程序 处理\n.参数 编号, 整数型", ".子程序 处理\n.参数 编号, 文本型");
+    try {
+        compile(p, Output::Check);
+    } catch (const Error &e) {
+        require(e.message.contains("回调") && e.message.contains("整数"),
+                "错误的远程处理函数签名诊断 " + e.message);
         return;
     }
     fail("远程服务不应接受文本型参数的回调");

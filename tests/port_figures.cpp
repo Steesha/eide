@@ -2,18 +2,22 @@
 
 namespace e::test {
 void figuresTests() {
-    const auto lib=nativeLibrary("Figures");
-    checkWidgetLibrary(lib,43,11);
-    require(lib.enumOrder.value(7).size()==111 && lib.constants.size()==16,"图形类型与对齐常量");
-    auto p=Project::create("图形窗口");
-    const auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{
-        Json{{"名称","图形窗口1"},{"类型","图形窗口"},{"左边",4},{"顶边",6},{"宽度",400},{"高度",240}},
-        Json{{"名称","图形1"},{"类型","图形"},{"左边",16},{"顶边",260},{"宽度",90},{"高度",40}}
-    };
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    const auto lib = nativeLibrary("Figures");
+    checkWidgetLibrary(lib, 43, 11);
+    require(lib.enumOrder.value(7).size() == 111 && lib.constants.size() == 16, "图形类型与对齐常量");
+    auto p = Project::create("图形窗口");
+    const auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{
+        Json{{"名称", "图形窗口1"},
+             {"类型", "图形窗口"},
+             {"左边", 4},
+             {"顶边", 6},
+             {"宽度", 400},
+             {"高度", 240}},
+        Json{{"名称", "图形1"}, {"类型", "图形"}, {"左边", 16}, {"顶边", 260}, {"宽度", 90}, {"高度", 40}}};
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 Figures
 .支持库 BmpOperate
 .程序集 窗口程序集1
@@ -124,17 +128,18 @@ void figuresTests() {
 .参数 图形索引, 整数型
 图形窗口1.标记 ＝ 到文本 (图形索引)
 )ecc";
-    expectProject(p,
-        "1 0 假 真 100 3\n-16777216 3 真 真\n1 0 0 1\n真 10 10 100 100 3 假\n"
-        "真 1 16777215 0 真 1 16777215 0 16777215\n真 假 真 真\n真 真 20 30 100 60\n"
-        "真 真 15 20 50 65\n2 0 1 3 62\n真 中文 中文\n真 4 888 2 真 255\n真 4 0 2\n真 1 2\n"
-        "真 宋体 18 99 假 真 真 假\n真 宋体 18 0 真\n真 450 真 3 1024 2\n真 真 2 55 53 33 12\n真 真 0\n"
-        "假 假 假 3\n真 2\n15 65\n21 23 23 24\n-1 1\n3 2\n1 假\n2 假\n"
-        "0 真 1 0\n真 110\n20\n110 255\n真 0 真\n");
-    p.files[p.paths("源码").first()].replace("多个.置填充图片 (8, {1,2})","多个.置填充图片 (8, 42)");
-    try {compile(p,Output::Check);}
-    catch(const Error &err) {
-        require(err.message.contains("需要文本或字节集"),"图形填充参数诊断 "+err.message);
+    expectProject(
+        p, "1 0 假 真 100 3\n-16777216 3 真 真\n1 0 0 1\n真 10 10 100 100 3 假\n"
+           "真 1 16777215 0 真 1 16777215 0 16777215\n真 假 真 真\n真 真 20 30 100 60\n"
+           "真 真 15 20 50 65\n2 0 1 3 62\n真 中文 中文\n真 4 888 2 真 255\n真 4 0 2\n真 1 2\n"
+           "真 宋体 18 99 假 真 真 假\n真 宋体 18 0 真\n真 450 真 3 1024 2\n真 真 2 55 53 33 12\n真 真 0\n"
+           "假 假 假 3\n真 2\n15 65\n21 23 23 24\n-1 1\n3 2\n1 假\n2 假\n"
+           "0 真 1 0\n真 110\n20\n110 255\n真 0 真\n");
+    p.files[p.paths("源码").first()].replace("多个.置填充图片 (8, {1,2})", "多个.置填充图片 (8, 42)");
+    try {
+        compile(p, Output::Check);
+    } catch (const Error &err) {
+        require(err.message.contains("需要文本或字节集"), "图形填充参数诊断 " + err.message);
         return;
     }
     fail("置填充图片的图片来源不能是整数");

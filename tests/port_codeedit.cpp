@@ -2,14 +2,19 @@
 
 namespace e::test {
 void codeeditTests() {
-    auto api=nativeLibrary("CodeStyleEdit");
-    require(api.unavailableCommands.keys()==QList<int>{179},"仅原版 SC 子窗口句柄仍不可用");
-    auto p=Project::create("代码编辑框");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{Json{{"名称","编辑器"},{"类型","代码编辑框"},{"左边",4},{"顶边",5},{"宽度",480},{"高度",240}}};
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    auto api = nativeLibrary("CodeStyleEdit");
+    require(api.unavailableCommands.keys() == QList<int>{179}, "仅原版 SC 子窗口句柄仍不可用");
+    auto p = Project::create("代码编辑框");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{Json{{"名称", "编辑器"},
+                             {"类型", "代码编辑框"},
+                             {"左边", 4},
+                             {"顶边", 5},
+                             {"宽度", 480},
+                             {"高度", 240}}};
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 CodeStyleEdit
 .程序集 窗口程序集1
 .程序集变量 被拦截, 整数型
@@ -128,17 +133,23 @@ void codeeditTests() {
 .参数 文本, 文本型
 用户选择 ＝ 到文本 (列表类型) ＋ 文本
 )ecc";
-    expectProject(p,
+    expectProject(
+        p,
         "0 0 假 0 5 8 0\n8 7 5 ? A中? 3 2 0 真\nB 5 7 8 0 1024 真 5 真\n真 中? 9\n"
         "3 5 5\n真 1 5\n1 5 A测试\n真 真 B!\n假 真 B\n8 2 1 B!\n假 假\n真 4 7\n真 1 4\n0 4\n"
         "3 4 6 5 真\nxy 8 3\n5 10 11 5 1\n0 1 4 14\n1 35 255 真\n假 1 2\n真 真\n"
         "6 49 2\n8 1 1\n2\n-1\n1 255\nap apple 假\n真 2 1 32\napply apply 假\n3甲 apply\n真 1\n假 1 apply\n");
 
-    auto controls=form["组件"].toArray();
-    controls.append(Json{{"名称","副编辑器"},{"类型","代码编辑框"},{"左边",4},{"顶边",250},{"宽度",480},{"高度",80}});
-    form["组件"]=controls;
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    auto controls = form["组件"].toArray();
+    controls.append(Json{{"名称", "副编辑器"},
+                         {"类型", "代码编辑框"},
+                         {"左边", 4},
+                         {"顶边", 250},
+                         {"宽度", 480},
+                         {"高度", 80}});
+    form["组件"] = controls;
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 CodeStyleEdit
 .程序集 窗口程序集1
 .子程序 __启动窗口_创建完毕
@@ -188,7 +199,7 @@ void codeeditTests() {
 调试输出 (编辑器.释放文档引用 (新文档), 副编辑器.增加文档引用 (新文档))
 结束 ()
 )ecc";
-    expectProject(p,"真 真 真 真\n2 2\n1\n3 0 真 13\n7 55 1\n2 0\n真 真\n假 真\n"
-                    "1 原页 0\n真 1\n真 真\n0 0 0\n0\n0 0\n");
+    expectProject(p, "真 真 真 真\n2 2\n1\n3 0 真 13\n7 55 1\n2 0\n真 真\n假 真\n"
+                     "1 原页 0\n真 1\n真 真\n0 0 0\n0\n0 0\n");
 }
 } // namespace e::test

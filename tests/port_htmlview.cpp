@@ -2,35 +2,41 @@
 
 namespace e::test {
 void htmlviewTests() {
-    auto api=nativeLibrary("HtmlView");
-    require(api.widgetTypes.contains(1) && api.signatures.size()==8 && api.events.value(1).size()==10 &&
-            api.unavailableCommands.keys()==QList<int>{11,12},"超文本浏览框公开接口");
-    const Str sdkPath="installed/e/lib/HtmlView.fne";
-    if(QFileInfo::exists(sdkPath)) {
-        auto sdk=Library::fromFile(sdkPath);
-        require(api.guid==sdk.guid && api.types==sdk.types && api.typeEnglish==sdk.typeEnglish &&
-                api.props==sdk.props && api.propTypes==sdk.propTypes && api.memberEnglish==sdk.memberEnglish &&
-                api.events==sdk.events && api.constants==sdk.constants && api.constantValues==sdk.constantValues,
+    auto api = nativeLibrary("HtmlView");
+    require(api.widgetTypes.contains(1) && api.signatures.size() == 8 && api.events.value(1).size() == 10 &&
+                api.unavailableCommands.keys() == QList<int>{11, 12},
+            "超文本浏览框公开接口");
+    const Str sdkPath = "installed/e/lib/HtmlView.fne";
+    if (QFileInfo::exists(sdkPath)) {
+        auto sdk = Library::fromFile(sdkPath);
+        require(api.guid == sdk.guid && api.types == sdk.types && api.typeEnglish == sdk.typeEnglish &&
+                    api.props == sdk.props && api.propTypes == sdk.propTypes &&
+                    api.memberEnglish == sdk.memberEnglish && api.events == sdk.events &&
+                    api.constants == sdk.constants && api.constantValues == sdk.constantValues,
                 "超文本浏览框属性、事件、常量编号或别名");
-        for(auto name:sdk.events[1]) {
-            auto a=api.eventSignatures[1].value(name),b=sdk.eventSignatures[1].value(name);
-            require(a.result==b.result && a.args==b.args,"超文本浏览框事件参数 "+name);
+        for (auto name : sdk.events[1]) {
+            auto a = api.eventSignatures[1].value(name), b = sdk.eventSignatures[1].value(name);
+            require(a.result == b.result && a.args == b.args, "超文本浏览框事件参数 " + name);
         }
-        for(int op:{0,1,2,3,4,8,11,12}) {
-            auto a=api.signatures.value(op),b=sdk.signatures.value(op);
-            require(api.commands.value(op)==sdk.commands.value(op) && a.result==b.result &&
-                    a.english==b.english && a.args==b.args && a.defaults==b.defaults,
-                    "超文本浏览框命令原型 "+sdk.commands.value(op));
+        for (int op : {0, 1, 2, 3, 4, 8, 11, 12}) {
+            auto a = api.signatures.value(op), b = sdk.signatures.value(op);
+            require(api.commands.value(op) == sdk.commands.value(op) && a.result == b.result &&
+                        a.english == b.english && a.args == b.args && a.defaults == b.defaults,
+                    "超文本浏览框命令原型 " + sdk.commands.value(op));
         }
     }
-    auto p=Project::create("HtmlView");
-    const auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{
-        Json{{"名称","网页1"},{"类型","超文本浏览框"},{"左边",8},{"顶边",8},{"宽度",320},{"高度",200}}};
-    p.files[path]=dump(form);
-    auto &source=p.files[p.paths("源码").first()];
-    source=R"ecc(.版本 2
+    auto p = Project::create("HtmlView");
+    const auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{Json{{"名称", "网页1"},
+                             {"类型", "超文本浏览框"},
+                             {"左边", 8},
+                             {"顶边", 8},
+                             {"宽度", 320},
+                             {"高度", 200}}};
+    p.files[path] = dump(form);
+    auto &source = p.files[p.paths("源码").first()];
+    source = R"ecc(.版本 2
 .支持库 HtmlView
 .程序集 窗口程序集1
 .程序集变量 载入次数, 整数型
@@ -100,16 +106,17 @@ void htmlviewTests() {
 .子程序 _网页1_状态文本被改变
 状态次数 ＝ 状态次数 ＋ 1
 )ecc";
-    expectProject(p,"2 假 假 真 假\n4 真 真 真\n第一页 第一页.html text/html 假 真\n"
-                    "第二页 第二页.html 真 1\n第一页 假\n第二页 真\n"
-                    "第一页 就绪 100 6 6 6 6 5 12\n假 假\n第一页 假 真\n搜索浏览记录\n");
-    const auto original=source;
-    for(auto name:{"取浏览器对象","取文档对象"}) {
-        source=original;
-        source.replace("结束 ()",Bytes("网页1.")+name+" ()\n结束 ()");
-        try {compile(p,Output::Check);}
-        catch(const Error &e) {
-            require(e.message.contains("COM"),"浏览框 COM 接口诊断 "+e.message);
+    expectProject(p, "2 假 假 真 假\n4 真 真 真\n第一页 第一页.html text/html 假 真\n"
+                     "第二页 第二页.html 真 1\n第一页 假\n第二页 真\n"
+                     "第一页 就绪 100 6 6 6 6 5 12\n假 假\n第一页 假 真\n搜索浏览记录\n");
+    const auto original = source;
+    for (auto name : {"取浏览器对象", "取文档对象"}) {
+        source = original;
+        source.replace("结束 ()", Bytes("网页1.") + name + " ()\n结束 ()");
+        try {
+            compile(p, Output::Check);
+        } catch (const Error &e) {
+            require(e.message.contains("COM"), "浏览框 COM 接口诊断 " + e.message);
             continue;
         }
         fail("不应将浏览框 COM 对象当作可移植接口");

@@ -3,27 +3,29 @@
 
 namespace e::test {
 void editcontrolTests() {
-    if(QFileInfo::exists("installed/e/lib/krnln.fne")) {
-        auto sdk=Library::fromFile("installed/e/lib/krnln.fne");
-        auto core=Library::load({},"krnln");
-        for(int i:{5,10})
-            require(core.props.value(i)==sdk.props.value(i) && core.propTypes.value(i)==sdk.propTypes.value(i)
-                    && core.events.value(i)==sdk.events.value(i)
-                    && core.members.value(i)==sdk.members.value(i),"普通编辑框、标签的属性或事件顺序不符");
-        require(core.eventSignature(5,"调节钮被按下").args==sdk.eventSignature(5,"调节钮被按下").args,
+    if (QFileInfo::exists("installed/e/lib/krnln.fne")) {
+        auto sdk = Library::fromFile("installed/e/lib/krnln.fne");
+        auto core = Library::load({}, "krnln");
+        for (int i : {5, 10})
+            require(core.props.value(i) == sdk.props.value(i) &&
+                        core.propTypes.value(i) == sdk.propTypes.value(i) &&
+                        core.events.value(i) == sdk.events.value(i) &&
+                        core.members.value(i) == sdk.members.value(i),
+                    "普通编辑框、标签的属性或事件顺序不符");
+        require(core.eventSignature(5, "调节钮被按下").args == sdk.eventSignature(5, "调节钮被按下").args,
                 "编辑框的调节按钮事件参数必须与原版一致");
     }
-    auto app=Project::create("编辑框行为");
-    auto path=app.paths("窗口").first();
-    auto form=json(app.files[path]);
-    form["组件"]=List{
-        Json{{"类型","编辑框"},{"名称","单"},{"左边",8},{"顶边",8},{"宽度",300},{"高度",24}},
-        Json{{"类型","编辑框"},{"名称","多"},{"左边",8},{"顶边",40},{"宽度",300},{"高度",104}}};
-    app.files[path]=dump(form);
-    auto code=app.paths("源码").first();
+    auto app = Project::create("编辑框行为");
+    auto path = app.paths("窗口").first();
+    auto form = json(app.files[path]);
+    form["组件"] = List{
+        Json{{"类型", "编辑框"}, {"名称", "单"}, {"左边", 8}, {"顶边", 8}, {"宽度", 300}, {"高度", 24}},
+        Json{{"类型", "编辑框"}, {"名称", "多"}, {"左边", 8}, {"顶边", 40}, {"宽度", 300}, {"高度", 104}}};
+    app.files[path] = dump(form);
+    auto code = app.paths("源码").first();
     // With a direct assignment the input limit is bypassed. Replacement
     // and append honour the limit and do not leave an undo record.
-    app.files[code]=R"ecc(.版本 2
+    app.files[code] = R"ecc(.版本 2
 .程序集 窗口程序集1
 .程序集变量 次数, 整数型
 .子程序 __启动窗口_创建完毕
@@ -64,12 +66,12 @@ void editcontrolTests() {
 .子程序 _单_内容被改变
 次数 ＝ 次数 ＋ 1
 )ecc";
-    expectProject(app,"2147483646 1 0 0\nABCD 1 1 1\nABCDEFGH 8 0 3 0\nAWXGH 3 0 4\nA2345 5 5 0\n"
-                      "A1B 1 1 6 -1\n1 -50000 60000 A1B 6\n5 4 1 -1 2 2\n8 0 1 0 1\n");
+    expectProject(app, "2147483646 1 0 0\nABCD 1 1 1\nABCDEFGH 8 0 3 0\nAWXGH 3 0 4\nA2345 5 5 0\n"
+                       "A1B 1 1 6 -1\n1 -50000 60000 A1B 6\n5 4 1 -1 2 2\n8 0 1 0 1\n");
 
     // The single-line notification carries the final selection. A multiline
     // replacement has two notifications, including the deletion in between.
-    app.files[code]=R"ecc(.版本 2
+    app.files[code] = R"ecc(.版本 2
 .程序集 窗口程序集1
 .程序集变量 记录, 文本型
 .子程序 __启动窗口_创建完毕
@@ -113,19 +115,31 @@ void editcontrolTests() {
 .子程序 _单_内容被改变
 记录 ＝ 记录 ＋ “[” ＋ 单.内容 ＋ “,” ＋ 到文本 (单.起始选择位置) ＋ “,” ＋ 到文本 (单.被选择字符数) ＋ “]”
 )ecc";
-    expectProject(app,"[abcde,0,0][aXde,2,0] 1 0\n[aXde,4,0][aXde,4,0][aXdeZ,5,0] aXdeZ\n"
-                      "[abcde,0,0][ade,1,0][aXde,2,0] 1 0\n[,0,0][aXde,4,0][aXdeZ,5,0] aXdeZ\n"
-                      "xy 393220 3 4 9\n4 3 1 2 1\n0 2 0 0\n0 真\n1 1 0\n");
+    expectProject(app, "[abcde,0,0][aXde,2,0] 1 0\n[aXde,4,0][aXde,4,0][aXdeZ,5,0] aXdeZ\n"
+                       "[abcde,0,0][ade,1,0][aXde,2,0] 1 0\n[,0,0][aXde,4,0][aXdeZ,5,0] aXdeZ\n"
+                       "xy 393220 3 4 9\n4 3 1 2 1\n0 2 0 0\n0 真\n1 1 0\n");
 
-    auto controls=form["组件"].toArray();
-    controls.append(Json{{"类型","标签"},{"名称","标"},{"标题","测试"},{"左边",8},{"顶边",150},
-                         {"宽度",310},{"高度",86},{"效果",2},{"边框",6},{"渐变边框宽度",7},
-                         {"渐变边框颜色1",255},{"渐变边框颜色2",65280},{"渐变边框颜色3",16711680},
-                         {"横向对齐方式",2},{"是否自动折行",false},{"纵向对齐方式",2}});
-    controls.append(Json{{"类型","标签"},{"名称","标乙"},{"宽度",80},{"高度",24}});
-    form["组件"]=controls;
-    app.files[path]=dump(form);
-    app.files[code]=R"ecc(.版本 2
+    auto controls = form["组件"].toArray();
+    controls.append(Json{{"类型", "标签"},
+                         {"名称", "标"},
+                         {"标题", "测试"},
+                         {"左边", 8},
+                         {"顶边", 150},
+                         {"宽度", 310},
+                         {"高度", 86},
+                         {"效果", 2},
+                         {"边框", 6},
+                         {"渐变边框宽度", 7},
+                         {"渐变边框颜色1", 255},
+                         {"渐变边框颜色2", 65280},
+                         {"渐变边框颜色3", 16711680},
+                         {"横向对齐方式", 2},
+                         {"是否自动折行", false},
+                         {"纵向对齐方式", 2}});
+    controls.append(Json{{"类型", "标签"}, {"名称", "标乙"}, {"宽度", 80}, {"高度", 24}});
+    form["组件"] = controls;
+    app.files[path] = dump(form);
+    app.files[code] = R"ecc(.版本 2
 .程序集 窗口程序集1
 .子程序 __启动窗口_创建完毕
 调试输出 (标.边框, 标.渐变边框宽度, 标.渐变边框颜色1, 标.渐变边框颜色2, 标.渐变边框颜色3, 标.效果, 标.横向对齐方式, 标.是否自动折行, 标.纵向对齐方式)
@@ -154,8 +168,8 @@ void editcontrolTests() {
 调试输出 (多.起始选择位置, 多.被选择字符数, 多.发送信息 (176, , ))
 结束 ()
 )ecc";
-    expectProject(app,"6 7 255 65280 16711680 2 2 假 2\n0 8 8421504 16777215 8421504 0 0 -16777216\n"
-                      "1 0 8421504 16777215 8421504 1 假 1\n测试(&X) 5 1234 真\n"
-                      "ABCd 0 4 1\nAd 1 1\nABCd 1 1 2\nAd 1 1 0\n2 2 262146\n");
+    expectProject(app, "6 7 255 65280 16711680 2 2 假 2\n0 8 8421504 16777215 8421504 0 0 -16777216\n"
+                       "1 0 8421504 16777215 8421504 1 假 1\n测试(&X) 5 1234 真\n"
+                       "ABCd 0 4 1\nAd 1 1\nABCd 1 1 2\nAd 1 1 0\n2 2 262146\n");
 }
 } // namespace e::test

@@ -2,34 +2,41 @@
 
 namespace e::test {
 void extmenuTests() {
-    const auto api=nativeLibrary("ExtMenu");
-    require(api.widgetTypes.contains(1) && api.events.value(1).size()==2,"超级菜单组件");
-    const Str original="installed/e/lib/ExtMenu.fne";
-    if(QFileInfo::exists(original)) {
-        auto sdk=Library::fromFile(original);
-        require(api.types==sdk.types && api.props==sdk.props && api.propTypes==sdk.propTypes &&
-                api.memberEnglish==sdk.memberEnglish && api.commands==sdk.commands && api.members==sdk.members,
+    const auto api = nativeLibrary("ExtMenu");
+    require(api.widgetTypes.contains(1) && api.events.value(1).size() == 2, "超级菜单组件");
+    const Str original = "installed/e/lib/ExtMenu.fne";
+    if (QFileInfo::exists(original)) {
+        auto sdk = Library::fromFile(original);
+        require(api.types == sdk.types && api.props == sdk.props && api.propTypes == sdk.propTypes &&
+                    api.memberEnglish == sdk.memberEnglish && api.commands == sdk.commands &&
+                    api.members == sdk.members,
                 "超级菜单原版属性和命令");
-        for(const auto &op:api.members.value(1))
-            require(api.signatures[op].args==sdk.signatures[op].args && api.signatures[op].result==sdk.signatures[op].result,
-                    "超级菜单参数 "+api.commands[op]);
+        for (const auto &op : api.members.value(1))
+            require(api.signatures[op].args == sdk.signatures[op].args &&
+                        api.signatures[op].result == sdk.signatures[op].result,
+                    "超级菜单参数 " + api.commands[op]);
     }
-    auto p=Project::create("菜单样式");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    List items{Json{{"名称","样式"},{"类型","超级菜单"},{"宽度",32},{"高度",32},{"可视",false},
-                    {"配色方案",4},{"菜单项图片索引",List{Json{{"菜单名","打开菜单"},{"图片索引",3}}}}}};
-    auto item=[&](Str name,Str text,int depth) {
-        items<<Json{{"名称",name},{"类型","菜单"},{"标题",text},{"层次",depth}};
+    auto p = Project::create("菜单样式");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    List items{Json{{"名称", "样式"},
+                    {"类型", "超级菜单"},
+                    {"宽度", 32},
+                    {"高度", 32},
+                    {"可视", false},
+                    {"配色方案", 4},
+                    {"菜单项图片索引", List{Json{{"菜单名", "打开菜单"}, {"图片索引", 3}}}}}};
+    auto item = [&](Str name, Str text, int depth) {
+        items << Json{{"名称", name}, {"类型", "菜单"}, {"标题", text}, {"层次", depth}};
     };
-    item("文件菜单","文件",0);
-    item("打开菜单","打开",1);
-    item("导出菜单","导出",1);
-    item("文本菜单","文本",2);
-    item("帮助菜单","帮助",0);
-    form["组件"]=items;
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    item("文件菜单", "文件", 0);
+    item("打开菜单", "打开", 1);
+    item("导出菜单", "导出", 1);
+    item("文本菜单", "文本", 2);
+    item("帮助菜单", "帮助", 0);
+    form["组件"] = items;
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 ExtMenu
 .程序集 窗口程序集1
 .子程序 __启动窗口_创建完毕
@@ -70,7 +77,7 @@ void extmenuTests() {
 .子程序 _样式_被关闭
 调试输出 (“关闭”)
 )ecc";
-    expectProject(p,"4 16777215 16116991 10\n2 文件 帮助\n2 打开 导出\n打开文件 10\n文本\n0\n"
-                    "11659735 10006936\n0 123\n14\n");
+    expectProject(p, "4 16777215 16116991 10\n2 文件 帮助\n2 打开 导出\n打开文件 10\n文本\n0\n"
+                     "11659735 10006936\n0 123\n14\n");
 }
 } // namespace e::test

@@ -3,38 +3,47 @@
 
 namespace e::test {
 void twainTests() {
-    auto lib=nativeLibrary("twain");
-    require(lib.widgetTypes==QSet<int>{1,3} && lib.enumOrder.value(2).size()==9 &&
-            lib.props.value(1).size()==19 && lib.props.value(3).size()==12,"数码、视频设备接口");
-    auto file=Str("installed/e/lib/twain.fne");
-    if(QFileInfo::exists(file)) {
-        auto sdk=Library::fromFile(file);
-        require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor &&
-                lib.types==sdk.types && lib.typeEnglish==sdk.typeEnglish && lib.enums==sdk.enums &&
-                lib.enumOrder==sdk.enumOrder && lib.memberEnglish==sdk.memberEnglish,"数码设备 SDK 类型");
-        for(int owner:{1,3}) {
-            auto event=sdk.events.value(owner).first();
-            require(lib.props[owner]==sdk.props[owner] && lib.propTypes[owner]==sdk.propTypes[owner] &&
-                    lib.events[owner]==sdk.events[owner] &&
-                    lib.eventSignature(owner,event).args==sdk.eventSignature(owner,event).args,
-                    "设备属性与事件 "+sdk.types.at(owner-1));
-            for(auto op:sdk.members[owner]) {
-                auto a=lib.signatures.value(op),b=sdk.signatures.value(op);
-                require(lib.members[owner].contains(op) && lib.commands.value(op)==sdk.commands.value(op) &&
-                        a.result==b.result && a.args==b.args && a.english==b.english && a.defaults==b.defaults,
-                        "设备命令编号与签名 "+sdk.commands.value(op));
+    auto lib = nativeLibrary("twain");
+    require(lib.widgetTypes == QSet<int>{1, 3} && lib.enumOrder.value(2).size() == 9 &&
+                lib.props.value(1).size() == 19 && lib.props.value(3).size() == 12,
+            "数码、视频设备接口");
+    auto file = Str("installed/e/lib/twain.fne");
+    if (QFileInfo::exists(file)) {
+        auto sdk = Library::fromFile(file);
+        require(lib.guid == sdk.guid && lib.major == sdk.major && lib.minor == sdk.minor &&
+                    lib.types == sdk.types && lib.typeEnglish == sdk.typeEnglish &&
+                    lib.enums == sdk.enums && lib.enumOrder == sdk.enumOrder &&
+                    lib.memberEnglish == sdk.memberEnglish,
+                "数码设备 SDK 类型");
+        for (int owner : {1, 3}) {
+            auto event = sdk.events.value(owner).first();
+            require(lib.props[owner] == sdk.props[owner] && lib.propTypes[owner] == sdk.propTypes[owner] &&
+                        lib.events[owner] == sdk.events[owner] &&
+                        lib.eventSignature(owner, event).args == sdk.eventSignature(owner, event).args,
+                    "设备属性与事件 " + sdk.types.at(owner - 1));
+            for (auto op : sdk.members[owner]) {
+                auto a = lib.signatures.value(op), b = sdk.signatures.value(op);
+                require(lib.members[owner].contains(op) &&
+                            lib.commands.value(op) == sdk.commands.value(op) && a.result == b.result &&
+                            a.args == b.args && a.english == b.english && a.defaults == b.defaults,
+                        "设备命令编号与签名 " + sdk.commands.value(op));
             }
         }
     }
-    auto p=Project::create("本地数码设备");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{
-        Json{{"名称","扫描1"},{"类型","数码设备"},{"左边",8},{"顶边",8},{"宽度",84},{"高度",66}},
-        Json{{"名称","视频1"},{"类型","视频设备"},{"左边",100},{"顶边",8},{"宽度",84},{"高度",66}}};
-    p.files[path]=dump(form);
-    auto &source=p.files[p.paths("源码").first()];
-    source=R"ecc(.版本 2
+    auto p = Project::create("本地数码设备");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{
+        Json{{"名称", "扫描1"}, {"类型", "数码设备"}, {"左边", 8}, {"顶边", 8}, {"宽度", 84}, {"高度", 66}},
+        Json{{"名称", "视频1"},
+             {"类型", "视频设备"},
+             {"左边", 100},
+             {"顶边", 8},
+             {"宽度", 84},
+             {"高度", 66}}};
+    p.files[path] = dump(form);
+    auto &source = p.files[p.paths("源码").first()];
+    source = R"ecc(.版本 2
 .支持库 twain
 .程序集 窗口程序集1
 .子程序 __启动窗口_创建完毕
@@ -54,12 +63,12 @@ void twainTests() {
 调试输出 (取字节集长度 (视频1.解压缩一帧图像 ({1, 2, 3})), 视频1.填充一帧图像 ({1, 2, 3}))
 结束 ()
 )ecc";
-    expectProject(p,"真 1 1 -1\n1 本地图像文件 1 1 本地视频文件 1\n1 300 150 1.5 0.5 4 3\n"
-                    "假 假 假 假\n假 假 真 假\n0 真\n0 假\n");
+    expectProject(p, "真 1 1 -1\n1 本地图像文件 1 1 本地视频文件 1\n1 300 150 1.5 0.5 4 3\n"
+                     "假 假 假 假\n假 假 真 假\n0 真\n0 假\n");
     // The old SDK has no way to pass a local source path or pick a portable
     // frame codec without a modal dialog. Exercise both native additions with
     // a generated bitmap and a silent two-frame AVI.
-    source=Str(R"ecc(.版本 2
+    source = Str(R"ecc(.版本 2
 .支持库 twain
 .程序集 窗口程序集1
 .程序集变量 帧数, 整数型
@@ -103,11 +112,16 @@ void twainTests() {
 .参数 图片, 字节集
 帧数 ＝ 帧数 ＋ 1
 当前帧 ＝ 图片
-)ecc").arg(solidFrames()).toUtf8();
-    expectNative(p,"真 真\n真 真\n2 2 真 真 真\n真 1 4\n假 真\n真 真 真\n真 真\n1 真 假\n真 真 真 真\n真 真\n假 假\n");
-    try {encodeLegacy(p,{});}
-    catch(const Error &e) {
-        require(e.message.contains("扩展命令"),"数码设备原生扩展导出诊断 "+e.message);
+)ecc")
+                 .arg(solidFrames())
+                 .toUtf8();
+    expectNative(
+        p,
+        "真 真\n真 真\n2 2 真 真 真\n真 1 4\n假 真\n真 真 真\n真 真\n1 真 假\n真 真 真 真\n真 真\n假 假\n");
+    try {
+        encodeLegacy(p, {});
+    } catch (const Error &e) {
+        require(e.message.contains("扩展命令"), "数码设备原生扩展导出诊断 " + e.message);
         return;
     }
     fail("原版数码设备没有无对话框打开本地文件的命令");

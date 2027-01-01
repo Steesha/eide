@@ -2,31 +2,37 @@
 
 namespace e::test {
 void openglTests() {
-    const auto api=nativeLibrary("OPenGL");
-    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==126 &&
-            api.constants.size()==166 && api.props.value(1).size()==26,"OPenGL 原生接口数量");
-    const Str file="installed/e/lib/OPenGL.fne";
-    if(QFileInfo::exists(file)) {
-        const auto sdk=Library::fromFile(file);
-        require(api.guid==sdk.guid && api.major==sdk.major && api.minor==sdk.minor &&
-                api.types==sdk.types && api.typeEnglish==sdk.typeEnglish &&
-                api.props.value(1)==sdk.props.value(1) && api.propTypes.value(1)==sdk.propTypes.value(1) &&
-                api.memberEnglish.value(1)==sdk.memberEnglish.value(1),"OPenGL 原版像素格式成员及顺序");
-        require(api.constants==sdk.constants && api.constantValues==sdk.constantValues &&
-                api.constantEnglish==sdk.constantEnglish,"OPenGL 原版常量及英文别名");
-        for(int i=0;i<126;++i) {
-            auto a=api.signatures.value(i),b=sdk.signatures.value(i);
-            require(api.nativeSymbols.contains(i) && api.commands.value(i)==sdk.commands.value(i) &&
-                    a.result==b.result && a.args==b.args && a.english==b.english && a.defaults==b.defaults,
-                    "OPenGL 原版命令 "+sdk.commands.value(i));
+    const auto api = nativeLibrary("OPenGL");
+    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size() == 126 &&
+                api.constants.size() == 166 && api.props.value(1).size() == 26,
+            "OPenGL 原生接口数量");
+    const Str file = "installed/e/lib/OPenGL.fne";
+    if (QFileInfo::exists(file)) {
+        const auto sdk = Library::fromFile(file);
+        require(api.guid == sdk.guid && api.major == sdk.major && api.minor == sdk.minor &&
+                    api.types == sdk.types && api.typeEnglish == sdk.typeEnglish &&
+                    api.props.value(1) == sdk.props.value(1) &&
+                    api.propTypes.value(1) == sdk.propTypes.value(1) &&
+                    api.memberEnglish.value(1) == sdk.memberEnglish.value(1),
+                "OPenGL 原版像素格式成员及顺序");
+        require(api.constants == sdk.constants && api.constantValues == sdk.constantValues &&
+                    api.constantEnglish == sdk.constantEnglish,
+                "OPenGL 原版常量及英文别名");
+        for (int i = 0; i < 126; ++i) {
+            auto a = api.signatures.value(i), b = sdk.signatures.value(i);
+            require(api.nativeSymbols.contains(i) && api.commands.value(i) == sdk.commands.value(i) &&
+                        a.result == b.result && a.args == b.args && a.english == b.english &&
+                        a.defaults == b.defaults,
+                    "OPenGL 原版命令 " + sdk.commands.value(i));
         }
     }
-    auto p=Project::create("OPenGL");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{Json{{"名称","画板1"},{"类型","画板"},{"左边",10},{"顶边",10},{"宽度",128},{"高度",128}}};
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    auto p = Project::create("OPenGL");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{Json{
+        {"名称", "画板1"}, {"类型", "画板"}, {"左边", 10}, {"顶边", 10}, {"宽度", 128}, {"高度", 128}}};
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 OPenGL
 .程序集 窗口程序集1
 .子程序 __启动窗口_创建完毕
@@ -103,10 +109,10 @@ void openglTests() {
 画矩形 (-0.5, -0.5, 0.5, 0.5)
 名字出栈 ()
 )ecc";
-    expectProject(p,"0 真 1 真\n真 真\n真\n96 0.5 真\n0 0 0\n堆栈下溢 真\n真 真 真\n真 2 1\n"
-                    "真 真 真\n真 假 真\n1 4\n1 17\n真 真 1\n0 0\n");
-    auto offscreen=Project::create("离屏绘图",false);
-    offscreen.files[offscreen.paths("源码").first()]=R"ecc(.版本 2
+    expectProject(p, "0 真 1 真\n真 真\n真\n96 0.5 真\n0 0 0\n堆栈下溢 真\n真 真 真\n真 2 1\n"
+                     "真 真 真\n真 假 真\n1 4\n1 17\n真 真 1\n0 0\n");
+    auto offscreen = Project::create("离屏绘图", false);
+    offscreen.files[offscreen.paths("源码").first()] = R"ecc(.版本 2
 .支持库 OPenGL
 .支持库 ePlatform
 .程序集 主程序
@@ -160,6 +166,8 @@ void openglTests() {
 设置点 (0, 1, 深度)
 停止画 ()
 )ecc";
-    expectNative(offscreen,"0 真\n255 16711680 -1\n65280\n65280 16711680\n32896\n16711935\n4\n16777215 真\n假 真 假\n真 真 1\n");
+    expectNative(
+        offscreen,
+        "0 真\n255 16711680 -1\n65280\n65280 16711680\n32896\n16711935\n4\n16777215 真\n假 真 假\n真 真 1\n");
 }
 } // namespace e::test

@@ -2,20 +2,22 @@
 
 namespace e::test {
 void officeTests() {
-    for(auto name:{"eExcel2000","eWord2000","ePPT2000"}) {
-        auto api=nativeLibrary(name);
-        auto path=Str("installed/e/lib/")+name+".fne";
-        if(!QFileInfo::exists(path)) continue;
-        auto sdk=Library::fromFile(path);
-        require(api.guid==sdk.guid && api.major==sdk.major && api.minor==sdk.minor &&
-                api.types==sdk.types,"办公库 SDK 类型 "+Str(name));
-        for(int i=0;i<sdk.commands.size();++i) {
-            require(sdk.commands[i]==api.commands.value(i) &&
-                    (api.implementations.contains(i)!=api.unavailableCommands.contains(i)),
-                    Str(name)+" 命令编号、源码和不可用诊断 "+Str::number(i)+" "+sdk.commands[i]);
+    for (auto name : {"eExcel2000", "eWord2000", "ePPT2000"}) {
+        auto api = nativeLibrary(name);
+        auto path = Str("installed/e/lib/") + name + ".fne";
+        if (!QFileInfo::exists(path))
+            continue;
+        auto sdk = Library::fromFile(path);
+        require(api.guid == sdk.guid && api.major == sdk.major && api.minor == sdk.minor &&
+                    api.types == sdk.types,
+                "办公库 SDK 类型 " + Str(name));
+        for (int i = 0; i < sdk.commands.size(); ++i) {
+            require(sdk.commands[i] == api.commands.value(i) &&
+                        (api.implementations.contains(i) != api.unavailableCommands.contains(i)),
+                    Str(name) + " 命令编号、源码和不可用诊断 " + Str::number(i) + " " + sdk.commands[i]);
         }
     }
-    expectRun("eExcel2000",R"ecc(.局部变量 应用, Excel程序
+    expectRun("eExcel2000", R"ecc(.局部变量 应用, Excel程序
 .局部变量 表册, Excel工作簿
 .局部变量 统计图, Excel图表
 调试输出 (应用.创建 (), 应用.是否已创建, 表册.置程序 (应用))
@@ -53,9 +55,10 @@ void officeTests() {
 表册.首单元格 ＝ “A2”
 调试输出 (表册.内容, 表册.打开 (“月报.xls”), 表册.表格数量)
 应用.退出 ()
-返回 (0))ecc","真 真 真\n真 真\n真 2 月报 编号,甲&乙 真 16\n123 18\n真 编号,甲&乙\n00123 假 1\n");
+返回 (0))ecc",
+              "真 真 真\n真 真\n真 2 月报 编号,甲&乙 真 16\n123 18\n真 编号,甲&乙\n00123 假 1\n");
 
-    expectRun("eWord2000",R"ecc(.局部变量 应用, Word程序
+    expectRun("eWord2000", R"ecc(.局部变量 应用, Word程序
 .局部变量 文档, Word文档集
 .局部变量 配图, Word图形
 调试输出 (应用.创建 (), 文档.置程序 (应用, 真), 文档.文档数量)
@@ -81,9 +84,10 @@ void officeTests() {
 文档.尾选定 ＝ 3
 调试输出 (文档.内容)
 应用.退出 ()
-返回 (0))ecc","真 真 1\n2 3 丙 1\n丁 20\n甲乙丁末 4\n真 真\n真 真 1\n甲乙丁末 4\n真 2\n乙丁\n");
+返回 (0))ecc",
+              "真 真 1\n2 3 丙 1\n丁 20\n甲乙丁末 4\n真 真\n真 真 1\n甲乙丁末 4\n真 2\n乙丁\n");
 
-    expectRun("ePPT2000",R"ecc(.局部变量 应用, PPT程序
+    expectRun("ePPT2000", R"ecc(.局部变量 应用, PPT程序
 .局部变量 文稿, PPT文稿
 .局部变量 放映器, PPT播放
 调试输出 (应用.创建 (), 文稿.置程序 (应用, 真), 文稿.插入幻灯片 ())
@@ -101,13 +105,14 @@ void officeTests() {
 放映器.结束 ()
 调试输出 (文稿.删除幻灯片 (2), 文稿.幻灯片数量, 文稿.删除全部幻灯片 (), 文稿.幻灯片数量)
 应用.退出 ()
-返回 (0))ecc","真 真 真\n真\n真 真\n真 真 3\n真 真 真\n3 28 真 假\n真 真 真 3\n真 真 真 1\n真 2 真 0\n");
+返回 (0))ecc",
+              "真 真 真\n真\n真 真\n真 真 3\n真 真 真\n3 28 真 假\n真 真 真 3\n真 真 真 1\n真 2 真 0\n");
 
     // Replace individual parts of a valid local package. A rejected load must
     // leave the active document and its selection intact.
-    auto p=Project::create("办公文档边界",false);
-    auto &source=p.files[p.paths("源码").first()];
-    source=R"ecc(.版本 2
+    auto p = Project::create("办公文档边界", false);
+    auto &source = p.files[p.paths("源码").first()];
+    source = R"ecc(.版本 2
 .支持库 eWord2000
 .支持库 eCompress
 .程序集 主程序
@@ -140,11 +145,12 @@ void officeTests() {
 应用.退出 ()
 返回 (0)
 )ecc";
-    expectNative(p,"真 真 保留内容\n假 真\n假 真\n假 1 保留内容\n");
-    source.replace("应用.退出 ()","应用.取程序对象 ()");
-    try {compile(p,Output::Check);}
-    catch(const Error &e) {
-        require(e.message.contains("COM"),"Word 程序对象应有明确的 COM 诊断 "+e.message);
+    expectNative(p, "真 真 保留内容\n假 真\n假 真\n假 1 保留内容\n");
+    source.replace("应用.退出 ()", "应用.取程序对象 ()");
+    try {
+        compile(p, Output::Check);
+    } catch (const Error &e) {
+        require(e.message.contains("COM"), "Word 程序对象应有明确的 COM 诊断 " + e.message);
         return;
     }
     fail("不应将 Word COM 对象当成本地文档接口");

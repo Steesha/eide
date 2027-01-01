@@ -6,8 +6,8 @@ namespace {
 // Use two actual generated programs. Synchronize with stdin/stdout so the
 // observing process runs while the requested lock is definitely held.
 void tableLockTests() {
-    auto project=Project::create("共享本地表",false);
-    project.files[project.paths("源码").first()]=R"ecc(.版本 2
+    auto project = Project::create("共享本地表", false);
+    project.files[project.paths("源码").first()] = R"ecc(.版本 2
 .程序集 主程序
 .子程序 _启动子程序, 整数型
 .局部变量 列, 字段信息, , "1"
@@ -44,53 +44,56 @@ void tableLockTests() {
 返回 (0)
 )ecc";
     BuildDirectory temp;
-    require(temp.isValid(),"创建数据库锁测试目录失败");
-    auto file=temp.filePath("table-lock");
+    require(temp.isValid(), "创建数据库锁测试目录失败");
+    auto file = temp.filePath("table-lock");
 #ifdef Q_OS_WIN
-    file+=".exe";
+    file += ".exe";
 #endif
-    auto raw=encodeLegacy(project,{});
-    auto restored=decodeLegacy(raw,{});
-    require(encodeLegacy(restored,{})==raw,"数据库加锁命令原格式往返");
-    build(restored,file);
-    auto start=[&](QProcess &process) {
+    auto raw = encodeLegacy(project, {});
+    auto restored = decodeLegacy(raw, {});
+    require(encodeLegacy(restored, {}) == raw, "数据库加锁命令原格式往返");
+    build(restored, file);
+    auto start = [&](QProcess &process) {
         process.setWorkingDirectory(temp.path());
-        process.start(file,QStringList{});
-        require(process.waitForStarted(),"无法启动数据库锁测试进程");
+        process.start(file, QStringList{});
+        require(process.waitForStarted(), "无法启动数据库锁测试进程");
     };
-    auto exchange=[&](QProcess &process,const Bytes &line,const Str &expected) {
-        require(process.write(line+"\n")==line.size()+1 && process.waitForBytesWritten(),"数据库锁测试输入失败");
-        while(!process.canReadLine()) require(process.waitForReadyRead(10000),"数据库锁测试等待超时");
-        const auto output=Str::fromUtf8(process.readLine()).trimmed();
-        require(output==expected,"数据库锁测试输出 "+output+"，预期 "+expected);
+    auto exchange = [&](QProcess &process, const Bytes &line, const Str &expected) {
+        require(process.write(line + "\n") == line.size() + 1 && process.waitForBytesWritten(),
+                "数据库锁测试输入失败");
+        while (!process.canReadLine())
+            require(process.waitForReadyRead(10000), "数据库锁测试等待超时");
+        const auto output = Str::fromUtf8(process.readLine()).trimmed();
+        require(output == expected, "数据库锁测试输出 " + output + "，预期 " + expected);
     };
-    auto finish=[](QProcess &process) {
+    auto finish = [](QProcess &process) {
         process.closeWriteChannel();
-        require((process.state()==QProcess::NotRunning || process.waitForFinished(10000)) &&
-                process.exitStatus()==QProcess::NormalExit && process.exitCode()==0,"数据库锁测试进程异常");
+        require((process.state() == QProcess::NotRunning || process.waitForFinished(10000)) &&
+                    process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0,
+                "数据库锁测试进程异常");
     };
-    auto peer=[&](const Bytes &mode,const Str &expected) {
+    auto peer = [&](const Bytes &mode, const Str &expected) {
         QProcess other;
         start(other);
-        exchange(other,mode,expected);
+        exchange(other, mode, expected);
         finish(other);
     };
     QProcess owner;
     start(owner);
-    exchange(owner,"owner","真 真 真 真 真 真");
-    peer("rows","真 假 真 真 真 假 真 真 真 假");
-    exchange(owner,"next","3 31 真 真");
-    peer("count","真 假 真 真 假");
-    exchange(owner,"next","42 真 真 真");
-    peer("all","假 真");
-    exchange(owner,"next","真 真 真 真");
+    exchange(owner, "owner", "真 真 真 真 真 真");
+    peer("rows", "真 假 真 真 真 假 真 真 真 假");
+    exchange(owner, "next", "3 31 真 真");
+    peer("count", "真 假 真 真 假");
+    exchange(owner, "next", "42 真 真 真");
+    peer("all", "假 真");
+    exchange(owner, "next", "真 真 真 真");
     finish(owner);
 }
 } // namespace
 
 void wedbTests() {
-    auto p=Project::create("本地表",false);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    auto p = Project::create("本地表", false);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .程序集 主程序
 .子程序 _启动子程序, 整数型
 .局部变量 列, 字段信息, , "5"
@@ -143,21 +146,21 @@ void wedbTests() {
 调试输出 (打开 (“损坏.edb”), 取错误码 () ≠ 0, 读入文件 (“损坏.edb”) ＝ {1,2,3})
 返回 (0)
 )ecc";
-    expectProject(p,
-        "真 真 原生表 0 1 真 真\n5 3 10 1 4 真 0\n真 真 真 真\n真 2 2 2 真 3 真 真 2\n"
-        "1 真 0 真 真 2 假\n真 2 5 启用 1 17 自制测试\n真 512 真 甲 真\n真 2 真 18 简短 4\n"
-        "真 假 真 真\n真 简短追加 真 abcdefghij\n真 1 2 真 13\n真 真 0 真 2\n"
-        "真 说明 真 20 13\n真 20 真 自制测试\n真 真 真 真 真 1 1 假\n2048 512 真\n真 1 真 3 真 -7\n512\n"
-        "真 真 乙 真\n真 2 说明 3 18 假 真 真\n假 真 真\n");
+    expectProject(
+        p, "真 真 原生表 0 1 真 真\n5 3 10 1 4 真 0\n真 真 真 真\n真 2 2 2 真 3 真 真 2\n"
+           "1 真 0 真 真 2 假\n真 2 5 启用 1 17 自制测试\n真 512 真 甲 真\n真 2 真 18 简短 4\n"
+           "真 假 真 真\n真 简短追加 真 abcdefghij\n真 1 2 真 13\n真 真 0 真 2\n"
+           "真 说明 真 20 13\n真 20 真 自制测试\n真 真 真 真 真 1 1 假\n2048 512 真\n真 1 真 3 真 -7\n512\n"
+           "真 真 乙 真\n真 2 说明 3 18 假 真 真\n假 真 真\n");
 
     // The eGrid example reads fields by their one-based ordinal and places
     // each value into a cell. Exercise the Dynamic result with a real widget.
-    p=Project::create("本地表窗口");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{Json{{"名称","表格1"},{"类型","高级表格"},{"宽度",480},{"高度",160}}};
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    p = Project::create("本地表窗口");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{Json{{"名称", "表格1"}, {"类型", "高级表格"}, {"宽度", 480}, {"高度", 160}}};
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 eGrid
 .程序集 窗口程序集1
 .子程序 __启动窗口_创建完毕
@@ -197,13 +200,13 @@ void wedbTests() {
 全部关闭 ()
 结束 ()
 )ecc";
-    expectProject(p,"真 真 真\n真 6 1 8\n长整 255 -32000 12345678901234567\n真 真 真 真\n假 真 255\n"
-                    "真 2 真 1 12345678901234571\n");
+    expectProject(p, "真 真 真\n真 6 1 8\n长整 255 -32000 12345678901234567\n真 真 真 真\n假 真 255\n"
+                     "真 2 真 1 12345678901234571\n");
 
     // Conditions capture locals, can contain a second scan and may even
     // close the source. A failed scan must not apply an incomplete update.
-    p=Project::create("记录条件",false);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    p = Project::create("记录条件", false);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .程序集 主程序
 .子程序 _启动子程序, 整数型
 .局部变量 列, 字段信息, , "4"
@@ -253,7 +256,8 @@ void wedbTests() {
 写 (2, “并发修改”)
 返回 (真)
 )ecc";
-    expectProject(p,
+    expectProject(
+        p,
         "真 真\n3 3 34 4 3\n12 2 1.25 1\n真 1 真 2\n43 2\n真 2 假 2\n真 真 真\n真 真 2 11 6.25 真 1.25 真\n"
         "真 3 真 2 2\n真 2\n真 2 2 测试 真 3 乙\n真 2 22 同组 7.5\n真 2 同组 6.25\n"
         "0 真 真 3\n假 真 2 2\n");
@@ -261,8 +265,8 @@ void wedbTests() {
     // WEDB compares the next row with the projected numeric totals. The
     // original SDK yields B/4 for keys B/1, B/1, B/2 in this order, but
     // keeps the last row separate if the output omits that numeric key.
-    p=Project::create("分类字段",false);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    p = Project::create("分类字段", false);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .程序集 主程序
 .子程序 _启动子程序, 整数型
 .局部变量 列, 字段信息, , "3"
@@ -323,22 +327,21 @@ void wedbTests() {
 关闭 ()
 置当前库 (“源”)
 )ecc";
-    expectProject(p,
-        "真 真\n真 4 真 2 组 项 数\n2 A 7\n4 B 42\n"
-        "真 4 真 3 组 项 数\n2 A 7\n1 B 16\n2 B 12\n"
-        "真 4 真 2 组 项 数\n2 A 7\n1 B 14\n"
-        "真 真 3 1 数\n7 真 30 真 12\n"
-        "真 4 真 3 组 项 数\n2 B 30\n2 A 7\n2 B 12\n"
-        "真 4 真 2 组 项 数\n4 B 37\n2 B 12\n"
-        "真 4 真 2\n2 数 项 15 B 真 12\n真 真 2 7 真 12\n"
-        "假 假 假 假\n假 -71 假 4\n假 真\n"
-        "真 1 真 3 组 项 数\n2 A 7\n2 B 30\n5 B 12\n"
-        "真 1 真 3 组 项 数\n2 A 7\n2 B 30\n1 B 12\n");
+    expectProject(p, "真 真\n真 4 真 2 组 项 数\n2 A 7\n4 B 42\n"
+                     "真 4 真 3 组 项 数\n2 A 7\n1 B 16\n2 B 12\n"
+                     "真 4 真 2 组 项 数\n2 A 7\n1 B 14\n"
+                     "真 真 3 1 数\n7 真 30 真 12\n"
+                     "真 4 真 3 组 项 数\n2 B 30\n2 A 7\n2 B 12\n"
+                     "真 4 真 2 组 项 数\n4 B 37\n2 B 12\n"
+                     "真 4 真 2\n2 数 项 15 B 真 12\n真 真 2 7 真 12\n"
+                     "假 假 假 假\n假 -71 假 4\n假 真\n"
+                     "真 1 真 3 组 项 数\n2 A 7\n2 B 30\n5 B 12\n"
+                     "真 1 真 3 组 项 数\n2 A 7\n2 B 30\n1 B 12\n");
 
     // The current record belongs to the search range. The same key may be
     // looked up again after moving forward, even after a file round trip.
-    p=Project::create("本地索引",false);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    p = Project::create("本地索引", false);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .程序集 主程序
 .子程序 _启动子程序, 整数型
 .局部变量 列, 字段信息, , "2"
@@ -377,10 +380,9 @@ void wedbTests() {
 调试输出 (打开 (“查找.edb”, , , , , , “无效.edx”), 取错误码 () ≠ 0, 读入文件 (“无效.edx”) ＝ {1,2,3})
 返回 (0)
 )ecc";
-    expectProject(p,
-        "真 真\n真 序号 1 序号\n真 组合 2 组合\n2 内容 编号 真 2 真\n"
-        "真 真 1 真 2 真 3\n真 116 假 116 真\n真 真 1 假\n真 真 1 真\n"
-        "真 2 真 真 3\n真 1 真 真 1 假 真\n假 真 真\n");
+    expectProject(p, "真 真\n真 序号 1 序号\n真 组合 2 组合\n2 内容 编号 真 2 真\n"
+                     "真 真 1 真 2 真 3\n真 116 假 116 真\n真 真 1 假\n真 真 1 真\n"
+                     "真 2 真 真 3\n真 1 真 真 1 假 真\n假 真 真\n");
     tableLockTests();
 }
 } // namespace e::test

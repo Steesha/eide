@@ -2,30 +2,34 @@
 
 namespace e::test {
 void sockTests() {
-    auto api=nativeLibrary("sock");
-    require(!api.sourceProject.isEmpty() && api.nativeTypes.size()==3 && api.nativeSymbols.size()==18 &&
-            api.extensionCommands.size()==1 && api.unavailableCommands.keys()==QList<int>{16,17,19,20,21,22},
+    auto api = nativeLibrary("sock");
+    require(!api.sourceProject.isEmpty() && api.nativeTypes.size() == 3 && api.nativeSymbols.size() == 18 &&
+                api.extensionCommands.size() == 1 &&
+                api.unavailableCommands.keys() == QList<int>{16, 17, 19, 20, 21, 22},
             "网络通讯公开方法及保留槽位");
-    const Str file="installed/e/lib/sock.fne";
-    if(QFileInfo::exists(file)) {
-        auto sdk=Library::fromFile(file);
-        require(api.guid==sdk.guid && api.major==sdk.major && api.minor==sdk.minor &&
-                api.types==sdk.types && api.typeEnglish==sdk.typeEnglish &&
-                api.memberEnglish==sdk.memberEnglish && api.propTypes==sdk.propTypes &&
-                api.props.value(4)==sdk.props.value(4),"网络通讯原版数据类型");
-        for(int i=0;i<sdk.commands.size();++i) {
-            const auto a=api.signatures.value(i),b=sdk.signatures.value(i);
-            require(api.commands.value(i)==sdk.commands.value(i) && a.result==b.result &&
-                    a.args==b.args && a.english==b.english && a.defaults==b.defaults &&
-                    a.variadic==b.variadic,"网络通讯 SDK 命令 "+Str::number(i)+" "+sdk.commands.value(i));
-            for(int t=1;t<=3;++t)
-                require(api.members.value(t).contains(i)==sdk.members.value(t).contains(i),
-                        "网络通讯 SDK 成员归属 "+Str::number(i));
+    const Str file = "installed/e/lib/sock.fne";
+    if (QFileInfo::exists(file)) {
+        auto sdk = Library::fromFile(file);
+        require(api.guid == sdk.guid && api.major == sdk.major && api.minor == sdk.minor &&
+                    api.types == sdk.types && api.typeEnglish == sdk.typeEnglish &&
+                    api.memberEnglish == sdk.memberEnglish && api.propTypes == sdk.propTypes &&
+                    api.props.value(4) == sdk.props.value(4),
+                "网络通讯原版数据类型");
+        for (int i = 0; i < sdk.commands.size(); ++i) {
+            const auto a = api.signatures.value(i), b = sdk.signatures.value(i);
+            require(api.commands.value(i) == sdk.commands.value(i) && a.result == b.result &&
+                        a.args == b.args && a.english == b.english && a.defaults == b.defaults &&
+                        a.variadic == b.variadic,
+                    "网络通讯 SDK 命令 " + Str::number(i) + " " + sdk.commands.value(i));
+            for (int t = 1; t <= 3; ++t)
+                require(api.members.value(t).contains(i) == sdk.members.value(t).contains(i),
+                        "网络通讯 SDK 成员归属 " + Str::number(i));
         }
     }
     // Every peer in this test is created here. No service addresses, host
     // names or fixed ports are looked up in the test environment.
-    expectRun("sock",R"ecc(
+    expectRun(
+        "sock", R"ecc(
 .局部变量 甲, 网络数据报
 .局部变量 乙, 网络数据报
 .局部变量 单字节, 字节型
@@ -72,13 +76,14 @@ void sockTests() {
 内容 ＝ 客户.接收 (-1, 成功)
 调试输出 (成功, 取字节集长度 (内容))
 返回 (0)
-)ecc","-1 假 真 真 假\n真 真 真\n真 真 127.0.0.1 真\n真 真\n真 真\n真 真\n真 真\n真 真\n真\n真 0\n假 0 真\n假 0 真 真\n真 真 -1 假\n"
-      "-1 假 真 0 0\n假 真 -1 假 假 真\n假 假 -1 假\n假 0\n");
+)ecc",
+        "-1 假 真 真 假\n真 真 真\n真 真 127.0.0.1 真\n真 真\n真 真\n真 真\n真 真\n真 真\n真\n真 0\n假 0 真\n假 0 真 真\n真 真 -1 假\n"
+        "-1 假 真 0 0\n假 真 -1 假 假 真\n假 假 -1 假\n假 0\n");
     // The original SDK exposes no query for the TCP listening port. The
     // native extension keeps this test independent of any fixed port.
-    auto project=Project::create("回环通讯",false);
-    auto &source=project.files[project.paths("源码").first()];
-    source=R"ecc(.版本 2
+    auto project = Project::create("回环通讯", false);
+    auto &source = project.files[project.paths("源码").first()];
+    source = R"ecc(.版本 2
 .支持库 sock
 .支持库 EThread
 .程序集 回环测试
@@ -128,19 +133,27 @@ void sockTests() {
 .参数 编号, 整数型
 接收内容 ＝ 服务.接收 (编号, 0, 接收成功)
 )ecc";
-    expectNative(project,"-1 真 真\n真 真\n真 真 真 127.0.0.1 真 真\n真 真 真 真\n真 真\n真 真 真\n假 0 真 -1\n真\n40000 真 -1\n真 假 真 真 真 -1 -1\n");
-    bool rejected=false;
-    try {encodeLegacy(project,{});}
-    catch(const Error &error) {rejected=error.message.contains("扩展命令");}
-    require(rejected,"TCP 监听端口扩展需要原版导出诊断");
-    for(const auto &method:QStringList{"取本机名","取本机IP","取本机端口"}) {
-        source=(".版本 2\n.支持库 sock\n.程序集 测试\n.子程序 _启动子程序, 整数型\n"+method+" ()\n返回 (0)\n").toUtf8();
-        try {compile(project,Output::Check);}
-        catch(const Error &error) {
-            require(error.message.contains(method),"网络通讯保留命令漏报 "+error.message);
+    expectNative(
+        project,
+        "-1 真 真\n真 真\n真 真 真 127.0.0.1 真 真\n真 真 真 真\n真 真\n真 真 真\n假 0 真 -1\n真\n40000 真 -1\n真 假 真 真 真 -1 -1\n");
+    bool rejected = false;
+    try {
+        encodeLegacy(project, {});
+    } catch (const Error &error) {
+        rejected = error.message.contains("扩展命令");
+    }
+    require(rejected, "TCP 监听端口扩展需要原版导出诊断");
+    for (const auto &method : QStringList{"取本机名", "取本机IP", "取本机端口"}) {
+        source = (".版本 2\n.支持库 sock\n.程序集 测试\n.子程序 _启动子程序, 整数型\n" + method +
+                  " ()\n返回 (0)\n")
+                     .toUtf8();
+        try {
+            compile(project, Output::Check);
+        } catch (const Error &error) {
+            require(error.message.contains(method), "网络通讯保留命令漏报 " + error.message);
             continue;
         }
-        fail("网络通讯保留命令不应生成调用 "+method);
+        fail("网络通讯保留命令不应生成调用 " + method);
     }
 }
 } // namespace e::test

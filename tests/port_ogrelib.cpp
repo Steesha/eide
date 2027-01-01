@@ -2,29 +2,33 @@
 
 namespace e::test {
 void ogrelibTests() {
-    auto api=nativeLibrary("ogrelib");
-    require(!api.sourceProject.isEmpty() && api.types.size()==69 &&
-            api.nativeSymbols.size()+api.unavailableCommands.size()==311,
+    auto api = nativeLibrary("ogrelib");
+    require(!api.sourceProject.isEmpty() && api.types.size() == 69 &&
+                api.nativeSymbols.size() + api.unavailableCommands.size() == 311,
             "三维绘图公开接口数量");
-    const Str file="installed/e/lib/ogrelib.fne";
-    if(QFileInfo::exists(file)) {
-        auto sdk=Library::fromFile(file);
-        require(api.guid==sdk.guid && api.types==sdk.types && api.typeEnglish==sdk.typeEnglish &&
-                api.enums==sdk.enums && api.enumOrder==sdk.enumOrder,"三维绘图类型及枚举编号");
-        for(int i=1;i<=api.types.size();++i) if(!sdk.props.value(i).join("").isEmpty())
-            require(api.props.value(i)==sdk.props.value(i) && api.propTypes.value(i)==sdk.propTypes.value(i),
-                    "三维绘图字段 "+api.types.at(i-1));
-        for(auto i:api.nativeSymbols.keys()) {
-            auto a=api.signatures.value(i),b=sdk.signatures.value(i);
-            auto owner=api.sourceOwners.value(i);
-            require((!owner || sdk.members.value(owner).contains(i)) && api.commands.value(i)==sdk.commands.value(i) &&
-                    a.result==b.result && a.args==b.args && a.english==b.english && a.defaults==b.defaults,
+    const Str file = "installed/e/lib/ogrelib.fne";
+    if (QFileInfo::exists(file)) {
+        auto sdk = Library::fromFile(file);
+        require(api.guid == sdk.guid && api.types == sdk.types && api.typeEnglish == sdk.typeEnglish &&
+                    api.enums == sdk.enums && api.enumOrder == sdk.enumOrder,
+                "三维绘图类型及枚举编号");
+        for (int i = 1; i <= api.types.size(); ++i)
+            if (!sdk.props.value(i).join("").isEmpty())
+                require(api.props.value(i) == sdk.props.value(i) &&
+                            api.propTypes.value(i) == sdk.propTypes.value(i),
+                        "三维绘图字段 " + api.types.at(i - 1));
+        for (auto i : api.nativeSymbols.keys()) {
+            auto a = api.signatures.value(i), b = sdk.signatures.value(i);
+            auto owner = api.sourceOwners.value(i);
+            require((!owner || sdk.members.value(owner).contains(i)) &&
+                        api.commands.value(i) == sdk.commands.value(i) && a.result == b.result &&
+                        a.args == b.args && a.english == b.english && a.defaults == b.defaults,
                     Str("三维绘图原型 %1 %2").arg(i).arg(sdk.commands.value(i)));
         }
     }
     // The scene is entirely synthetic and uses a left-handed coordinate
     // system with row vectors, a D3D viewport and homogeneous coordinates.
-    expectRun("ogrelib",R"ecc(
+    expectRun("ogrelib", R"ecc(
 .局部变量 甲, 三维向量
 .局部变量 乙, 三维向量
 .局部变量 丙, 三维向量
@@ -80,9 +84,10 @@ void ogrelibTests() {
 光.方向.Z ＝ 2
 调试输出 (光.漫射光颜色.红色, 光.方向.Z)
 返回 (0)
-)ecc","5 8 0 0 6\n1.5 3 0\n3 50 -65536 1065353216\n真 24 7 14 3\n"
-      "3 4 0 4 6 3 1\n3 4 0 1\n560 0 0\n3 4 0\n0 4 3 0 0\n6 10 0 4 256\n1 2\n");
-    expectRun("ogrelib",R"ecc(
+)ecc",
+              "5 8 0 0 6\n1.5 3 0\n3 50 -65536 1065353216\n真 24 7 14 3\n"
+              "3 4 0 4 6 3 1\n3 4 0 1\n560 0 0\n3 4 0\n0 4 3 0 0\n6 10 0 4 256\n1 2\n");
+    expectRun("ogrelib", R"ecc(
 .局部变量 图形, 设备
 .局部变量 参数, 设备参数
 .局部变量 后台, 三维页面
@@ -117,9 +122,10 @@ void ogrelibTests() {
 调试输出 (图形.创建纹理 (1, 1, 1, 0, 21, 1, 平面图), 平面图.写入数据 (0, 范围, {202,13,70,255}), 平面图.读出数据 (0, 范围, 数据), 数据 ＝ {202,13,70,255})
 调试输出 (图形.创建立方体纹理 (1, 1, 0, 21, 1, 方图), 图形.设置纹理 (0, 平面图), 图形.设置纹理 (0, 方图))
 返回 (0)
-)ecc","真 真 32 32\n真 真 0.5 1\n真\n真 假 真 真\n真 真 假\n真 假 真\n真\n"
-      "128 真 真\n真 假 真\n真 真 真 真\n真 真 真\n");
-    expectRun("ogrelib",R"ecc(
+)ecc",
+              "真 真 32 32\n真 真 0.5 1\n真\n真 假 真 真\n真 真 假\n真 假 真\n真\n"
+              "128 真 真\n真 假 真\n真 真 真 真\n真 真 真\n");
+    expectRun("ogrelib", R"ecc(
 .局部变量 图形, 设备
 .局部变量 参数, 设备参数
 .局部变量 图, 纹理
@@ -155,9 +161,10 @@ void ogrelibTests() {
 调试输出 (取字节集长度 (文件), 从内存文件创建立方体纹理 (图形, 文件, 恢复), 恢复.读出数据 (5, 0, 范围, 数据), 数据 ＝ {20,40,60,80})
 调试输出 (从资源中取图像 (取字节集左边 (文件, 151), 信息))
 返回 (0)
-)ecc","真\n真 3 21\n假 真 2 2 2\n真 真 真\n真 真 真\n真 3 真 真\n真 真\n"
-      "真 真\n真 真 真\n152 真 真 真\n假\n");
-    expectRun("ogrelib",R"ecc(
+)ecc",
+              "真\n真 3 21\n假 真 2 2 2\n真 真 真\n真 真 真\n真 3 真 真\n真 真\n"
+              "真 真\n真 真 真\n152 真 真 真\n假\n");
+    expectRun("ogrelib", R"ecc(
 .局部变量 图形, 设备
 .局部变量 参数, 设备参数
 .局部变量 面片, 模型
@@ -201,9 +208,10 @@ void ogrelibTests() {
 调试输出 (模型子集到连续带 (面片, 2, 0, 索引, 数量, 各带, 带数), 数量, 带数, 取数组成员数 (各带))
 调试输出 (面片.写入索引数据 ({0,0,1,0,4,0}), 面片.灵活顶点克隆模型 (0, 66, 图形, 复制))
 返回 (0)
-)ecc","真 真\n1 3 16 66\n真 真 真\n真 假 真 真\n真 真\n真 0 0.5 0.25 0.5 1\n"
-      "0 0.5 0.5\n假 0\n真 28 真\n真 84 真\n真 4\n12 3 真 82\n真 3 1 1\n真 假\n");
-    expectRun("ogrelib",R"ecc(
+)ecc",
+              "真 真\n1 3 16 66\n真 真 真\n真 假 真 真\n真 真\n真 0 0.5 0.25 0.5 1\n"
+              "0 0.5 0.5\n假 0\n真 28 真\n真 84 真\n真 4\n12 3 真 82\n真 3 1 1\n真 假\n");
+    expectRun("ogrelib", R"ecc(
 .局部变量 图形, 设备
 .局部变量 参数, 设备参数
 .局部变量 甲, 模型
@@ -230,8 +238,9 @@ void ogrelibTests() {
 调试输出 (从文件中载入模型 (“二进制.x”, 0, 图形, , , , 乙), 乙.取顶点数 (), 乙.取面数 ())
 调试输出 (图形.置曲面表面模式 (2), 图形.置曲面表面模式 (100), 图形.置曲面表面模式 ())
 返回 (0)
-)ecc","真 真\n真 真\n真 3 1 1\n真 真 0.25 4 示例纹理.png\n真 真\n真 3 1\n真 假 真\n");
-    expectRun("ogrelib",R"ecc(
+)ecc",
+              "真 真\n真 真\n真 3 1 1\n真 真 0.25 4 示例纹理.png\n真 真\n真 3 1\n真 假 真\n");
+    expectRun("ogrelib", R"ecc(
 .局部变量 图形, 设备
 .局部变量 取得, 设备
 .局部变量 参数, 设备参数
@@ -266,6 +275,7 @@ void ogrelibTests() {
 写到文件 (“像素.psh”, 到字节集 (“ps_2_0” ＋ #换行符 ＋ “mov oC0, c256”))
 调试输出 (图形.创建像素着色器 (“像素.psh”, 片段))
 返回 (0)
-)ecc","真 真\n真 真 真\n真 真 真\n真 真 真 假\n真 真 真\n真 真\n假\n");
+)ecc",
+              "真 真\n真 真 真\n真 真 真\n真 真 真 假\n真 真 真\n真 真\n假\n");
 }
 } // namespace e::test

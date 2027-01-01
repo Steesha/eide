@@ -2,29 +2,33 @@
 
 namespace e::test {
 void xmlTests() {
-    auto lib=nativeLibrary("EXMLParser");
-    require(!lib.sourceProject.isEmpty() && lib.nativeTypes.size()==1 && lib.nativeSymbols.size()==34 &&
-            lib.members.value(1).size()==33,"XML 解析库源码和成员数量");
-    const Str file="installed/e/lib/EXMLParser.fne";
-    if(QFileInfo::exists(file)) {
-        const auto sdk=Library::fromFile(file);
-        require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor &&
-                lib.types==sdk.types && lib.typeEnglish==sdk.typeEnglish && lib.members==sdk.members &&
-                lib.commands.size()==sdk.commands.size(),"XML 解析库成员编号和类型");
-        for(int i=0;i<sdk.commands.size();++i) {
-            if(sdk.commands.at(i)=="???") {
-                require(!lib.nativeSymbols.contains(i) && lib.commands.at(i).isEmpty(),"XML 解析库保留编号");
+    auto lib = nativeLibrary("EXMLParser");
+    require(!lib.sourceProject.isEmpty() && lib.nativeTypes.size() == 1 && lib.nativeSymbols.size() == 34 &&
+                lib.members.value(1).size() == 33,
+            "XML 解析库源码和成员数量");
+    const Str file = "installed/e/lib/EXMLParser.fne";
+    if (QFileInfo::exists(file)) {
+        const auto sdk = Library::fromFile(file);
+        require(lib.guid == sdk.guid && lib.major == sdk.major && lib.minor == sdk.minor &&
+                    lib.types == sdk.types && lib.typeEnglish == sdk.typeEnglish &&
+                    lib.members == sdk.members && lib.commands.size() == sdk.commands.size(),
+                "XML 解析库成员编号和类型");
+        for (int i = 0; i < sdk.commands.size(); ++i) {
+            if (sdk.commands.at(i) == "???") {
+                require(!lib.nativeSymbols.contains(i) && lib.commands.at(i).isEmpty(),
+                        "XML 解析库保留编号");
                 continue;
             }
-            const auto a=lib.signatures.value(i),b=sdk.signatures.value(i);
-            require(lib.commands.at(i)==sdk.commands.at(i) && lib.group.at(i)==sdk.group.at(i) &&
-                    lib.implementations.value(i).line>0 && a.english==b.english && a.args==b.args &&
-                    a.result==b.result && a.defaults==b.defaults && a.abi && b.abi &&
-                    a.abi->result==b.abi->result && !((a.abi->flags^b.abi->flags)&64),
-                    "XML 解析库接口 "+Str::number(i)+" "+sdk.commands[i]);
+            const auto a = lib.signatures.value(i), b = sdk.signatures.value(i);
+            require(lib.commands.at(i) == sdk.commands.at(i) && lib.group.at(i) == sdk.group.at(i) &&
+                        lib.implementations.value(i).line > 0 && a.english == b.english &&
+                        a.args == b.args && a.result == b.result && a.defaults == b.defaults && a.abi &&
+                        b.abi && a.abi->result == b.abi->result && !((a.abi->flags ^ b.abi->flags) & 64),
+                    "XML 解析库接口 " + Str::number(i) + " " + sdk.commands[i]);
         }
     }
-    expectRun("EXMLParser",R"ecc(.局部变量 树, XML树
+    expectRun(
+        "EXMLParser", R"ecc(.局部变量 树, XML树
 .局部变量 成功, 逻辑型
 .局部变量 名称, 文本型
 .局部变量 数量, 整数型
@@ -58,7 +62,8 @@ void xmlTests() {
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>|<根 key=\"值\">|_<项>a&amp;b</项>|_<第二><![CDATA[x<y]]></第二>|</根>\n"
         "假 假 真 第二\n真 0 真 真\n假 假 真 真 真\n");
 
-    expectRun("EXMLParser",R"ecc(.局部变量 树, XML树
+    expectRun(
+        "EXMLParser", R"ecc(.局部变量 树, XML树
 .局部变量 副本, XML树
 .局部变量 成功, 逻辑型
 .局部变量 数据, 字节集
@@ -85,7 +90,8 @@ void xmlTests() {
         "<?xml version=\"1.0\" encoding=\"gb18030\"?><r k=\"v\">pre<a><i1><![CDATA[<值>]]></i1></a><b><i1><![CDATA[<值>]]></i1></b></r>\n"
         "真 真\n真 <值> 真 真\n真 <值>\n假 0 假\n假 假\n真 r\n"
         "<?xml version=\"1.0\" encoding=\"gb18030\"?>\n<r/>\n0 假 假\n真 𠀀🙂\n真 𐀀𠀀\n");
-    expectRun("EXMLParser",R"ecc(.局部变量 树, XML树
+    expectRun(
+        "EXMLParser", R"ecc(.局部变量 树, XML树
 .局部变量 副本, XML树
 .局部变量 成功, 逻辑型
 .局部变量 内容, 文本型, , "0"

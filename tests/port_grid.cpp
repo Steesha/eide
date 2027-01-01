@@ -2,12 +2,13 @@
 
 namespace e::test {
 void gridTests() {
-    auto p=Project::create("高级表格");
-    const auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{Json{{"名称","表格1"},{"类型","高级表格"},{"左边",4},{"顶边",6},{"宽度",420},{"高度",220}}};
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    auto p = Project::create("高级表格");
+    const auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{Json{
+        {"名称", "表格1"}, {"类型", "高级表格"}, {"左边", 4}, {"顶边", 6}, {"宽度", 420}, {"高度", 220}}};
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 eGrid
 .支持库 BmpOperate
 .程序集 窗口程序集1
@@ -99,10 +100,9 @@ void gridTests() {
 .子程序 _表格1_光标位置改变
 变更次数 ＝ 变更次数 ＋ 1
 )ecc";
-    expectProject(p,
-        "8 9 真 1234\n1 2 1\n1 2 4 6\n0 8\n-1 -1\n真 真 假\n产品 易语言\n真 真 真 7\n"
-        "真 真 假\n真 假 真\n14 6 20\n24 假\n真 真 假\n真 真\n真 真 真 真\n真\n"
-        "11 22\n宋体 14 5 255 0\n真 真 16 2 真\n35 85 61 157\n真 真 新行 新列 24\n"
-        "真 真 真\n真 真 真\n1 真 易语言 24\n真 真 61 真\n假 85 易语言 真\n");
+    expectProject(p, "8 9 真 1234\n1 2 1\n1 2 4 6\n0 8\n-1 -1\n真 真 假\n产品 易语言\n真 真 真 7\n"
+                     "真 真 假\n真 假 真\n14 6 20\n24 假\n真 真 假\n真 真\n真 真 真 真\n真\n"
+                     "11 22\n宋体 14 5 255 0\n真 真 16 2 真\n35 85 61 157\n真 真 新行 新列 24\n"
+                     "真 真 真\n真 真 真\n1 真 易语言 24\n真 真 61 真\n假 85 易语言 真\n");
 }
 } // namespace e::test

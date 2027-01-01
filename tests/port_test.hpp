@@ -2,12 +2,13 @@
 #include "compiler.hpp"
 
 namespace e::test {
-void expectRun(const Str &libraries,const Str &body,const Str &expected,const Bytes &input={});
-void expectNative(const Project &p,const Str &expected);
-void expectTarget(const Project &p,const Str &expected,const MacroTarget &target,const Bytes &input={});
-void checkWidgetLibrary(const Library &lib,int methods,int controls);
+void expectRun(const Str &libraries, const Str &body, const Str &expected, const Bytes &input = {});
+void expectNative(const Project &p, const Str &expected);
+void expectTarget(const Project &p, const Str &expected, const MacroTarget &target,
+                  const Bytes &input = {});
+void checkWidgetLibrary(const Library &lib, int methods, int controls);
 void supportTests();
-void expectProject(const Project &p,const Str &expected,const Bytes &input={});
+void expectProject(const Project &p, const Str &expected, const Bytes &input = {});
 void zipTests();
 void bitmapTests();
 void commobjTests();
@@ -77,4 +78,4 @@ void variantsTests();
 void xmlTests();
 void sqliteTests();
 void structuresTests();
-}
+} // namespace e::test

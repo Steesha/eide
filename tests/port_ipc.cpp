@@ -3,58 +3,65 @@
 
 namespace e::test {
 void ipcTests() {
-    auto lib=nativeLibrary("EInterProcess");
-    require(!lib.sourceProject.isEmpty() && lib.nativeTypes.size()==3 && lib.nativeSymbols.size()==20 &&
-            lib.implementations.size()==20,"进程通讯支持库的公开方法数量");
-    for(int i:{7,12}) {
-        require(lib.commands[i]=="创建" && lib.commands[i+2]==lib.commands[i] && lib.group[i]==0 &&
-                !lib.nativeSymbols.contains(i) && !lib.implementations.contains(i) &&
-                lib.group[i+2]<0 && lib.nativeSymbols.contains(i+2) && lib.implementations.contains(i+2),
+    auto lib = nativeLibrary("EInterProcess");
+    require(!lib.sourceProject.isEmpty() && lib.nativeTypes.size() == 3 && lib.nativeSymbols.size() == 20 &&
+                lib.implementations.size() == 20,
+            "进程通讯支持库的公开方法数量");
+    for (int i : {7, 12}) {
+        require(lib.commands[i] == "创建" && lib.commands[i + 2] == lib.commands[i] && lib.group[i] == 0 &&
+                    !lib.nativeSymbols.contains(i) && !lib.implementations.contains(i) &&
+                    lib.group[i + 2] < 0 && lib.nativeSymbols.contains(i + 2) &&
+                    lib.implementations.contains(i + 2),
                 "隐藏构造函数和公开创建方法同名时只显示后者");
     }
-    for(bool hidden:{false,true}) {
-        auto project=Project::read(lib.sourceProject);
-        auto slotsList=project.index.value("不可用命令").toArray();
-        auto item=slotsList.first().toObject();
-        if(hidden) {
-            item["编号"]=26;
+    for (bool hidden : {false, true}) {
+        auto project = Project::read(lib.sourceProject);
+        auto slotsList = project.index.value("不可用命令").toArray();
+        auto item = slotsList.first().toObject();
+        if (hidden) {
+            item["编号"] = 26;
             slotsList.append(item);
         } else {
-            item["隐藏"]=false;
-            slotsList[0]=item;
+            item["隐藏"] = false;
+            slotsList[0] = item;
         }
-        project.index["不可用命令"]=slotsList;
-        try {sourceInterface(project,lib.sourceProject);}
-        catch(const Error &e) {
-            require(e.message.contains("名称无效或重复 邮槽服务器.创建"),"重名方法诊断 "+e.message);
+        project.index["不可用命令"] = slotsList;
+        try {
+            sourceInterface(project, lib.sourceProject);
+        } catch (const Error &e) {
+            require(e.message.contains("名称无效或重复 邮槽服务器.创建"), "重名方法诊断 " + e.message);
             continue;
         }
         fail("只允许一个隐藏构造函数与同类型公开方法同名");
     }
-    const auto file=Str("installed/e/lib/EInterProcess.fne");
-    if(QFileInfo::exists(file)) {
-        auto sdk=Library::fromFile(file);
-        require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor &&
-                lib.types==sdk.types && lib.typeEnglish==sdk.typeEnglish &&
-                lib.commands==sdk.commands && lib.members==sdk.members,"进程通讯支持库原版类型和全部命令编号");
-        for(int i=0;i<sdk.commands.size();++i) {
-            auto original=sdk.signatures.value(i);
-            if(!original.abi || (original.abi->flags&12)) {
-                auto hidden=lib.signatures.value(i);
-                require(!lib.nativeSymbols.contains(i) && lib.group[i]==0 &&
-                        hidden.english==original.english && hidden.args==original.args,"隐式生命周期命令保留声明");
+    const auto file = Str("installed/e/lib/EInterProcess.fne");
+    if (QFileInfo::exists(file)) {
+        auto sdk = Library::fromFile(file);
+        require(lib.guid == sdk.guid && lib.major == sdk.major && lib.minor == sdk.minor &&
+                    lib.types == sdk.types && lib.typeEnglish == sdk.typeEnglish &&
+                    lib.commands == sdk.commands && lib.members == sdk.members,
+                "进程通讯支持库原版类型和全部命令编号");
+        for (int i = 0; i < sdk.commands.size(); ++i) {
+            auto original = sdk.signatures.value(i);
+            if (!original.abi || (original.abi->flags & 12)) {
+                auto hidden = lib.signatures.value(i);
+                require(!lib.nativeSymbols.contains(i) && lib.group[i] == 0 &&
+                            hidden.english == original.english && hidden.args == original.args,
+                        "隐式生命周期命令保留声明");
                 continue;
             }
-            auto port=lib.signatures.value(i);
-            auto label=Str("进程通讯支持库原版命令 %1 %2").arg(i).arg(sdk.commands[i]);
-            require(lib.nativeSymbols.contains(i) && lib.commands[i]==sdk.commands[i] && lib.group[i]==sdk.group[i] &&
-                    port.abi && port.result==original.result && port.args==original.args &&
-                    port.english==original.english && port.defaults==original.defaults,label);
-            for(auto it=sdk.members.cbegin();it!=sdk.members.cend();++it)
-                require(it->contains(i)==lib.members.value(it.key()).contains(i),label+" 所属类型");
+            auto port = lib.signatures.value(i);
+            auto label = Str("进程通讯支持库原版命令 %1 %2").arg(i).arg(sdk.commands[i]);
+            require(lib.nativeSymbols.contains(i) && lib.commands[i] == sdk.commands[i] &&
+                        lib.group[i] == sdk.group[i] && port.abi && port.result == original.result &&
+                        port.args == original.args && port.english == original.english &&
+                        port.defaults == original.defaults,
+                    label);
+            for (auto it = sdk.members.cbegin(); it != sdk.members.cend(); ++it)
+                require(it->contains(i) == lib.members.value(it.key()).contains(i), label + " 所属类型");
         }
     }
-    auto body=Str(R"ecc(
+    auto body = Str(R"ecc(
 .局部变量 名称, 文本型
 .局部变量 服务端, 整数型
 .局部变量 客户端, 整数型
@@ -100,10 +107,10 @@ void ipcTests() {
 调试输出 (接收.读数据 (0, 2, 包), 到文本 (包), 接收.解除映射 ())
 接收.关闭映射文件 ()
 返回 (0))ecc");
-    body.replace("@key@",QUuid::createUuid().toString(QUuid::WithoutBraces));
-    expectRun("EInterProcess",body,
-        "0 假\n真 真 真\n4 262144\n真 65537 真 262144\n2 真 答\n0 假\n真 真\n0\n"
-        "真 假 真\n真 真 假\n真 一 真 二\n真 假 真 423\n假 假\n真 真\n假 真 真\n真 真 197121\n"
-        "假 假 假 197121\n真 真 易\n真 假\n假 真 真\n真 易 真\n");
+    body.replace("@key@", QUuid::createUuid().toString(QUuid::WithoutBraces));
+    expectRun("EInterProcess", body,
+              "0 假\n真 真 真\n4 262144\n真 65537 真 262144\n2 真 答\n0 假\n真 真\n0\n"
+              "真 假 真\n真 真 假\n真 一 真 二\n真 假 真 423\n假 假\n真 真\n假 真 真\n真 真 197121\n"
+              "假 假 假 197121\n真 真 易\n真 假\n假 真 真\n真 易 真\n");
 }
 } // namespace e::test

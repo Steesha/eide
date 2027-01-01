@@ -5,38 +5,51 @@ namespace {
 // Byte sequences captured from the original 数据源 command for six small,
 // synthetic tables. Shared constant sections are factored out for clarity.
 QByteArrayList originalTables() {
-    const auto header=Bytes::fromHex("53445457020000000200000000000000000000003a0000003a0000004601000046010000");
-    const auto blank=Bytes::fromHex("0100000000000000000000ff280009000000000000000000");
-    const auto page=Bytes::fromHex("e6000000e6000000e6000000e60000000000640000000100000000000000000000000000");
-    const auto text=blank.left(20)+Bytes::fromHex("04000000bcd74100")+blank+blank+
-                    blank.left(20)+Bytes::fromHex("03000000d2d200");
-    auto flags=[&](Bytes words) {
+    const auto header =
+        Bytes::fromHex("53445457020000000200000000000000000000003a0000003a0000004601000046010000");
+    const auto blank = Bytes::fromHex("0100000000000000000000ff280009000000000000000000");
+    const auto page =
+        Bytes::fromHex("e6000000e6000000e6000000e60000000000640000000100000000000000000000000000");
+    const auto text = blank.left(20) + Bytes::fromHex("04000000bcd74100") + blank + blank + blank.left(20) +
+                      Bytes::fromHex("03000000d2d200");
+    auto flags = [&](Bytes words) {
         Bytes cells;
-        for(int i=0;i<words.size();i+=8) cells+=Bytes::fromHex(words.mid(i,8))+blank.mid(4);
+        for (int i = 0; i < words.size(); i += 8)
+            cells += Bytes::fromHex(words.mid(i, 8)) + blank.mid(4);
         return cells;
     };
-    const auto format=Bytes::fromHex("53445457030000000400000001000000020000003a0000006f0000003a000000"
-                                     "46010000460100002b02000046010000")+blank+
-        blank.left(16)+Bytes::fromHex("05000000417269616c03000000bcd700")+
-        flags("0178000087000000010000040100000841008000f10000000100100001000400")+
-        Bytes::fromHex("0100010000000000000000ff280009000000000003000000010003"
-                       "2100000000000000000000ff430009000000000000000000")+page;
-    const auto merged=Bytes::fromHex("53445457030000000400000000000000000000003a0000003a0000003a000000"
-                                     "46010000460100004601000046010000")+
-        flags("010030000100240001000200018000000100180001000c00010100000102000009000000010040000100c00001000001")+page;
-    const auto custom=Bytes::fromHex("53445457010000000100000000000000000000003a00000046010000")+blank+
+    const auto format = Bytes::fromHex("53445457030000000400000001000000020000003a0000006f0000003a000000"
+                                       "46010000460100002b02000046010000") +
+                        blank + blank.left(16) + Bytes::fromHex("05000000417269616c03000000bcd700") +
+                        flags("0178000087000000010000040100000841008000f10000000100100001000400") +
+                        Bytes::fromHex("0100010000000000000000ff280009000000000003000000010003"
+                                       "2100000000000000000000ff430009000000000000000000") +
+                        page;
+    const auto merged =
+        Bytes::fromHex("53445457030000000400000000000000000000003a0000003a0000003a000000"
+                       "46010000460100004601000046010000") +
+        flags(
+            "010030000100240001000200018000000100180001000c00010100000102000009000000010040000100c00001000001") +
+        page;
+    const auto custom =
+        Bytes::fromHex("53445457010000000100000000000000000000003a00000046010000") + blank +
         Bytes::fromHex("6f0000007800000081000000830000000400590000000100010000000100000008000000");
-    return {header+text+page,Bytes::fromHex("545354570200000002000000")+text,header+blank.repeated(4)+page,
-            format,merged,custom};
+    return {header + text + page,
+            Bytes::fromHex("545354570200000002000000") + text,
+            header + blank.repeated(4) + page,
+            format,
+            merged,
+            custom};
 }
 Bytes literal(const Bytes &data) {
     QByteArrayList values;
-    for(auto byte:data) values<<Bytes::number(uchar(byte));
-    return "{"+values.join(',')+"}";
+    for (auto byte : data)
+        values << Bytes::number(uchar(byte));
+    return "{" + values.join(',') + "}";
 }
 } // namespace
 void dataSourceTests() {
-    expectRun("",R"ecc(.局部变量 库, 外部数据库
+    expectRun("", R"ecc(.局部变量 库, 外部数据库
 .局部变量 结果, 整数型
 .局部变量 字节, 字节集
 调试输出 (库.打开 (“:memory:”, 假, 真), 库.取连接文本 ())
@@ -61,9 +74,11 @@ void dataSourceTests() {
 库.关闭记录集 ()
 库.关闭 ()
 返回 (0)
-)ecc","真 :memory:\n真\n真 真\n真 真 真\n真 假 假 1 甲 真\n真\n2 乙\n真 真\n1\n假 0\n");
+)ecc",
+              "真 :memory:\n真\n真 真\n真 真 真\n真 假 假 1 甲 真\n真\n2 乙\n真 真\n1\n假 0\n");
 
-    expectRun("",R"ecc(.局部变量 库, 外部数据库
+    expectRun(
+        "", R"ecc(.局部变量 库, 外部数据库
 .局部变量 结果, 整数型
 .局部变量 标志, 逻辑型
 .局部变量 日期, 日期时间型
@@ -111,25 +126,25 @@ void dataSourceTests() {
 调试输出 (取年份 (日期), 标志, 到整数 (库.读 (结果, “c”)), 取字节集长度 (载荷), 到文本 (库.读 (结果, “说明”)) ＝ “”)
 库.关闭 ()
 返回 (0)
-)ecc","假 假 假 假\n真 QSQLITE:中文;资料.sqlite\n真\n真 真\n真 真\n真 真 255 -32100 42\n"
-      "1.5 3.5 2.25 6.75 9223372036854775806\n2024 29 11 22 33 3 10\n真 blob 0 真\n"
-      "100 假 0 真\n0 0 0 假 假\n假 假 假\n真 真\n真 42 真\n真 真\n假 真 假\n1\n真 真\n100 假 0 0 真\n");
+)ecc",
+        "假 假 假 假\n真 QSQLITE:中文;资料.sqlite\n真\n真 真\n真 真\n真 真 255 -32100 42\n"
+        "1.5 3.5 2.25 6.75 9223372036854775806\n2024 29 11 22 33 3 10\n真 blob 0 真\n"
+        "100 假 0 真\n0 0 0 假 假\n假 假 假\n真 真\n真 42 真\n真 真\n假 真 假\n1\n真 真\n100 假 0 0 真\n");
 
-    auto p=Project::create("数据处理");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{
-        Json{{"名称","数据源1"},{"类型","数据源"}},
-        Json{{"名称","通用提供者1"},{"类型","通用提供者"}},
-        Json{{"名称","数据库提供者1"},{"类型","数据库提供者"}},
-        Json{{"名称","外部数据提供者1"},{"类型","外部数据提供者"}},
-        Json{{"名称","外部数据库1"},{"类型","外部数据库"}},
-        Json{{"名称","表格1"},{"类型","表格"},{"宽度",420},{"高度",240}},
-        Json{{"名称","编辑框1"},{"类型","编辑框"},{"数据源","数据源1"},{"数据列","1"}}
-    };
-    p.files[path]=dump(form);
-    auto &source=p.files[p.paths("源码").first()];
-    source=R"ecc(.版本 2
+    auto p = Project::create("数据处理");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] =
+        List{Json{{"名称", "数据源1"}, {"类型", "数据源"}},
+             Json{{"名称", "通用提供者1"}, {"类型", "通用提供者"}},
+             Json{{"名称", "数据库提供者1"}, {"类型", "数据库提供者"}},
+             Json{{"名称", "外部数据提供者1"}, {"类型", "外部数据提供者"}},
+             Json{{"名称", "外部数据库1"}, {"类型", "外部数据库"}},
+             Json{{"名称", "表格1"}, {"类型", "表格"}, {"宽度", 420}, {"高度", 240}},
+             Json{{"名称", "编辑框1"}, {"类型", "编辑框"}, {"数据源", "数据源1"}, {"数据列", "1"}}};
+    p.files[path] = dump(form);
+    auto &source = p.files[p.paths("源码").first()];
+    source = R"ecc(.版本 2
 .程序集 窗口程序集1
 .程序集变量 移动次数, 整数型
 .程序集变量 添加次数, 整数型
@@ -187,28 +202,31 @@ void dataSourceTests() {
 .参数 列数, 整数型
 修改次数 ＝ 修改次数 ＋ 1
 )ecc";
-    auto samples=originalTables();
-    source.replace("@表@",literal(samples.at(0))).replace("@块@",literal(samples.at(1)));
+    auto samples = originalTables();
+    source.replace("@表@", literal(samples.at(0))).replace("@块@", literal(samples.at(1)));
     Bytes validate;
-    for(auto &sample:samples) {
-        const bool full=sample.startsWith("SDTW");
-        validate+="原样 ＝ "+literal(sample)+"\n";
-        validate+=full?"调试输出 (数据源1.从字节集读 (原样), 数据源1.存到字节集 () ＝ 原样)\n":
-                       "调试输出 (数据源1.字节集到单元格 (1, 1, 原样, 真), 数据源1.单元格到字节集 (1, 1, 2, 2) ＝ 原样)\n";
-        validate+=".计次循环首 (取字节集长度 (原样), 步)\n";
-        validate+=full?"    .如果真 (数据源1.从字节集读 (取字节集左边 (原样, 步 － 1)))\n":
-                       "    .如果真 (数据源1.字节集到单元格 (1, 1, 取字节集左边 (原样, 步 － 1), 真))\n";
-        validate+="        误读 ＝ 误读 ＋ 1\n    .如果真结束\n.计次循环尾 ()\n";
-        validate+=full?".如果真 (数据源1.存到字节集 () ≠ 原样)\n":
-                       ".如果真 (数据源1.单元格到字节集 (1, 1, 2, 2) ≠ 原样)\n";
-        validate+="    误读 ＝ 误读 ＋ 1\n.如果真结束\n";
+    for (auto &sample : samples) {
+        const bool full = sample.startsWith("SDTW");
+        validate += "原样 ＝ " + literal(sample) + "\n";
+        validate +=
+            full
+                ? "调试输出 (数据源1.从字节集读 (原样), 数据源1.存到字节集 () ＝ 原样)\n"
+                : "调试输出 (数据源1.字节集到单元格 (1, 1, 原样, 真), 数据源1.单元格到字节集 (1, 1, 2, 2) ＝ 原样)\n";
+        validate += ".计次循环首 (取字节集长度 (原样), 步)\n";
+        validate += full
+                        ? "    .如果真 (数据源1.从字节集读 (取字节集左边 (原样, 步 － 1)))\n"
+                        : "    .如果真 (数据源1.字节集到单元格 (1, 1, 取字节集左边 (原样, 步 － 1), 真))\n";
+        validate += "        误读 ＝ 误读 ＋ 1\n    .如果真结束\n.计次循环尾 ()\n";
+        validate += full ? ".如果真 (数据源1.存到字节集 () ≠ 原样)\n"
+                         : ".如果真 (数据源1.单元格到字节集 (1, 1, 2, 2) ≠ 原样)\n";
+        validate += "    误读 ＝ 误读 ＋ 1\n.如果真结束\n";
     }
-    source.replace("@样本@",validate);
-    expectProject(p,"假 真 真 0 0\n真 58 326 1\n175 115 真 真\n假 乙 真 真\n真 4 3 乙\n"
-                    "111 555 Arial 真 真 真\n3 2 2 2 2\n4 真 真 4\n230 100 真 真 真\n真 真 1\n"+
-                    Str("真 真\n").repeated(samples.size()+1)+"0\n");
+    source.replace("@样本@", validate);
+    expectProject(p, "假 真 真 0 0\n真 58 326 1\n175 115 真 真\n假 乙 真 真\n真 4 3 乙\n"
+                     "111 555 Arial 真 真 真\n3 2 2 2 2\n4 真 真 4\n230 100 真 真 真\n真 真 1\n" +
+                         Str("真 真\n").repeated(samples.size() + 1) + "0\n");
 
-    source=R"ecc(.版本 2
+    source = R"ecc(.版本 2
 .程序集 窗口程序集1
 .子程序 __启动窗口_创建完毕
 .局部变量 列, 字段信息, , "3"
@@ -257,6 +275,8 @@ void dataSourceTests() {
 调试输出 (数据源1.取行数 (), 数据源1.取列数 (), 数据源1.取文本 (1, 1), 数据源1.取文本 (1, 2), 数据源1.取数据 (1, 3) ＝ {7,0,5})
 结束 ()
 )ecc";
-    expectProject(p,"真\n42\n甲\n乙\n2 2 甲一 真 假\n甲二\n真 3 甲二\n真 真\n真\n1 2 中文资料 真\n真 真 真 真 真\n1 3 数据 31 真\n");
+    expectProject(
+        p,
+        "真\n42\n甲\n乙\n2 2 甲一 真 假\n甲二\n真 3 甲二\n真 真\n真\n1 2 中文资料 真\n真 真 真 真 真\n1 3 数据 31 真\n");
 }
 } // namespace e::test

@@ -2,23 +2,23 @@
 
 namespace e::test {
 void jediTests() {
-    auto api=nativeLibrary("jedi");
-    require(api.widgetTypes.size()==6 && api.signatures.size()==9 &&
-            api.props[2].size()==69 && api.props[5].indexOf("被选字体名称")==22 &&
-            api.eventSignature(1,"组合手势").args==QStringList{"手势文本, 文本型"},"jedi 原版控件槽位");
-    auto p=Project::create("jedi");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{
-        Json{{"名称","手势框"},{"类型","鼠标手势框"},{"宽度",200},{"高度",120}},
-        Json{{"名称","文件输入"},{"类型","文件名编辑框"},{"顶边",130},{"宽度",240},{"高度",22}},
-        Json{{"名称","目录输入"},{"类型","目录编辑框"},{"顶边",160},{"宽度",240},{"高度",22}},
-        Json{{"名称","提示器"},{"类型","每日一贴"},{"宽度",26},{"高度",26}},
-        Json{{"名称","字体框"},{"类型","字体选择框"},{"顶边",190},{"宽度",240},{"高度",22}},
-        Json{{"名称","组合输入"},{"类型","带按钮编辑框"},{"顶边",220},{"宽度",240},{"高度",22}}
-    };
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    auto api = nativeLibrary("jedi");
+    require(api.widgetTypes.size() == 6 && api.signatures.size() == 9 && api.props[2].size() == 69 &&
+                api.props[5].indexOf("被选字体名称") == 22 &&
+                api.eventSignature(1, "组合手势").args == QStringList{"手势文本, 文本型"},
+            "jedi 原版控件槽位");
+    auto p = Project::create("jedi");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{
+        Json{{"名称", "手势框"}, {"类型", "鼠标手势框"}, {"宽度", 200}, {"高度", 120}},
+        Json{{"名称", "文件输入"}, {"类型", "文件名编辑框"}, {"顶边", 130}, {"宽度", 240}, {"高度", 22}},
+        Json{{"名称", "目录输入"}, {"类型", "目录编辑框"}, {"顶边", 160}, {"宽度", 240}, {"高度", 22}},
+        Json{{"名称", "提示器"}, {"类型", "每日一贴"}, {"宽度", 26}, {"高度", 26}},
+        Json{{"名称", "字体框"}, {"类型", "字体选择框"}, {"顶边", 190}, {"宽度", 240}, {"高度", 22}},
+        Json{{"名称", "组合输入"}, {"类型", "带按钮编辑框"}, {"顶边", 220}, {"宽度", 240}, {"高度", 22}}};
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 jedi
 .程序集 窗口程序集1
 .程序集变量 组合结果, 文本型
@@ -85,8 +85,8 @@ void jediTests() {
 .子程序 _文件输入_内容被改变
 文件变更 ＝ 文件变更 ＋ 1
 )ecc";
-    expectProject(p,"真 15 假\n真\nRD 0 假\n7913\n0\n1 7913\n真 真 21 真 假 真 假 真 0\n"
-                    "真 真 21 真 真 真 假 1\n目录 测试.txt 1 1 已按下\nok19 真\n真 未安装的测试字体 -1\n"
-                    "你知道吗？ 每日一贴 在启动时显示 关闭 (C) 下一帖 (&N)\n真 真\n真 真\n假 真\n");
+    expectProject(p, "真 15 假\n真\nRD 0 假\n7913\n0\n1 7913\n真 真 21 真 假 真 假 真 0\n"
+                     "真 真 21 真 真 真 假 1\n目录 测试.txt 1 1 已按下\nok19 真\n真 未安装的测试字体 -1\n"
+                     "你知道吗？ 每日一贴 在启动时显示 关闭 (C) 下一帖 (&N)\n真 真\n真 真\n假 真\n");
 }
 } // namespace e::test

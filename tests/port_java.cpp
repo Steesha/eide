@@ -2,26 +2,31 @@
 
 namespace e::test {
 void javaTests() {
-    auto lib=nativeLibrary("Javalib");
-    require(!lib.sourceProject.isEmpty() && lib.nativeTypes.size()==2 && lib.nativeSymbols.size()==54 &&
-            lib.unavailableCommands.size()==13 && lib.extensionCommands.size()==1,"Java 本地支持库接口");
-    auto file=Str("installed/e/lib/Javalib.fne");
-    if(QFileInfo::exists(file)) {
-        auto sdk=Library::fromFile(file);
-        require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor &&
-                lib.types==sdk.types && lib.typeEnglish==sdk.typeEnglish && lib.enums==sdk.enums &&
-                lib.enumOrder==sdk.enumOrder && lib.constantValues==sdk.constantValues &&
-                lib.constantEnglish==sdk.constantEnglish,"Java 原版类型、数组枚举与常量");
-        for(int i=0;i<sdk.commands.size();++i) {
-            auto a=lib.signatures.value(i),b=sdk.signatures.value(i);
-            bool same=lib.commands.value(i)==sdk.commands.value(i) && a.args==b.args && a.result==b.result &&
-                      a.english==b.english && a.defaults==b.defaults && a.variadic==b.variadic;
-            for(int k:{1,2}) same=same && lib.members.value(k).contains(i)==sdk.members.value(k).contains(i);
-            require(same,"Java 原版签名或命令槽不一致 "+Str::number(i)+" "+sdk.commands.value(i));
+    auto lib = nativeLibrary("Javalib");
+    require(!lib.sourceProject.isEmpty() && lib.nativeTypes.size() == 2 && lib.nativeSymbols.size() == 54 &&
+                lib.unavailableCommands.size() == 13 && lib.extensionCommands.size() == 1,
+            "Java 本地支持库接口");
+    auto file = Str("installed/e/lib/Javalib.fne");
+    if (QFileInfo::exists(file)) {
+        auto sdk = Library::fromFile(file);
+        require(lib.guid == sdk.guid && lib.major == sdk.major && lib.minor == sdk.minor &&
+                    lib.types == sdk.types && lib.typeEnglish == sdk.typeEnglish &&
+                    lib.enums == sdk.enums && lib.enumOrder == sdk.enumOrder &&
+                    lib.constantValues == sdk.constantValues && lib.constantEnglish == sdk.constantEnglish,
+                "Java 原版类型、数组枚举与常量");
+        for (int i = 0; i < sdk.commands.size(); ++i) {
+            auto a = lib.signatures.value(i), b = sdk.signatures.value(i);
+            bool same = lib.commands.value(i) == sdk.commands.value(i) && a.args == b.args &&
+                        a.result == b.result && a.english == b.english && a.defaults == b.defaults &&
+                        a.variadic == b.variadic;
+            for (int k : {1, 2})
+                same = same && lib.members.value(k).contains(i) == sdk.members.value(k).contains(i);
+            require(same, "Java 原版签名或命令槽不一致 " + Str::number(i) + " " + sdk.commands.value(i));
         }
     }
 #ifdef ECC_HAS_JNI
-    expectRun("Javalib",R"ecc(
+    expectRun(
+        "Javalib", R"ecc(
 .局部变量 机器, Java虚拟机
 .局部变量 接口, Java本地接口
 .局部变量 文字类, 整数型
@@ -64,9 +69,10 @@ void javaTests() {
 机器.销毁 ()
 调试输出 (接口.取版本 () ＝ “”)
 返回 (0)
-)ecc","真 真 假 JavaLib\n真 真\n真 真 真\n5 9\n中文ABC 真 真 假\n字符 真 真\n真 真\n真 24\n假 24 假\n"
-       "真 5 真\n真 文AB\n真 AB\n假 中文ABC\n真 假 真 0 5\n真 假 假\n真\n");
-    expectRun("Javalib",R"ecc(
+)ecc",
+        "真 真 假 JavaLib\n真 真\n真 真 真\n5 9\n中文ABC 真 真 假\n字符 真 真\n真 真\n真 24\n假 24 假\n"
+        "真 5 真\n真 文AB\n真 AB\n假 中文ABC\n真 假 真 0 5\n真 假 假\n真\n");
+    expectRun("Javalib", R"ecc(
 .局部变量 接口, Java本地接口
 .局部变量 表, 整数型
 .局部变量 值, 整数型
@@ -121,22 +127,24 @@ void javaTests() {
 调试输出 (接口.加载类 (“示例.非JDK类”), 接口.取静态方法标志符 (类型号, “parseInt”, “(I)I”), 接口.取字符串长度 (成员号), 接口.销毁局部引用 (成员号))
 接口.确认销毁JVM ()
 返回 (0)
-)ecc","2 真 真 真\n真 真 255\n真 真 -123\n真 真 4294967298\n真 真 1.25\n真 真 2.5\n"
-       "真 真 假\n真 真 9\n假 9 0 0\n真 真\n真 462\n2 真 假\n真 0 0\n真 真 52\n真 真 50\n"
-       "真 真\n真 真\n真 真 假\n真 真 真 假\n假 真 真\n真 462\n0 0 0 假\n");
+)ecc",
+              "2 真 真 真\n真 真 255\n真 真 -123\n真 真 4294967298\n真 真 1.25\n真 真 2.5\n"
+              "真 真 假\n真 真 9\n假 9 0 0\n真 真\n真 462\n2 真 假\n真 0 0\n真 真 52\n真 真 50\n"
+              "真 真\n真 真\n真 真 假\n真 真 真 假\n假 真 真\n真 462\n0 0 0 假\n");
 #else
-    expectRun("Javalib",R"ecc(
+    expectRun("Javalib", R"ecc(
 .局部变量 机器, Java虚拟机
 .局部变量 接口, Java本地接口
 .局部变量 成功, 逻辑型
 成功 ＝ 真
 调试输出 (机器.创建 (, ), 接口.取版本 () ＝ “”, 接口.创建字符串 (“文本”), 接口.取字符串文本 (1, 成功) ＝ “”, 成功)
 返回 (0)
-)ecc","假 真 0 真 假\n");
+)ecc",
+              "假 真 0 真 假\n");
 #endif
-    auto p=Project::create("本地Java",false);
-    auto &source=p.files[p.paths("源码").first()];
-    source=R"ecc(.版本 2
+    auto p = Project::create("本地Java", false);
+    auto &source = p.files[p.paths("源码").first()];
+    source = R"ecc(.版本 2
 .支持库 Javalib
 .程序集 本地
 .子程序 _启动子程序, 整数型
@@ -144,10 +152,13 @@ void javaTests() {
 调试输出 (机器.创建 (“未指定”, ), 取Java错误信息 () ≠ “”)
 返回 (0)
 )ecc";
-    expectNative(p,"假 真\n");
-    bool rejected=false;
-    try {encodeLegacy(p,{});}
-    catch(const Error &err) {rejected=err.message.contains("扩展命令");}
-    require(rejected,"Java 本地诊断命令不可写回原版");
+    expectNative(p, "假 真\n");
+    bool rejected = false;
+    try {
+        encodeLegacy(p, {});
+    } catch (const Error &err) {
+        rejected = err.message.contains("扩展命令");
+    }
+    require(rejected, "Java 本地诊断命令不可写回原版");
 }
 } // namespace e::test

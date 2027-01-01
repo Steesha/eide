@@ -3,31 +3,37 @@
 namespace e::test {
 namespace {
 void checkStructuresSdk() {
-    const auto lib=nativeLibrary("EDataStructure");
-    require(!lib.sourceProject.isEmpty() && lib.nativeTypes.size()==7 && lib.nativeSymbols.size()==97 &&
-            lib.group.count(0)==21 && lib.implementations.size()==97,"数据结构支持库 76 个公开接口及 21 个隐藏方法");
-    const auto file=Str("installed/e/lib/EDataStructure.fne");
-    if(!QFileInfo::exists(file)) return;
-    const auto sdk=Library::fromFile(file);
-    require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor && lib.types==sdk.types &&
-            lib.typeEnglish==sdk.typeEnglish && lib.members==sdk.members && lib.commands.size()==sdk.commands.size(),"数据结构支持库原版类型编号");
-    for(int i=0;i<sdk.commands.size();++i) {
-        auto original=sdk.signatures.value(i);
-        auto port=lib.signatures.value(i);
-        auto label=Str("数据结构支持库原版方法 %1 %2").arg(i).arg(sdk.commands[i]);
-        require(lib.nativeSymbols.contains(i) && lib.commands[i]==sdk.commands[i] && lib.group[i]==sdk.group[i] &&
-                lib.implementations.value(i).line>0 && port.abi && original.abi &&
-                !((port.abi->flags^original.abi->flags)&68) && port.abi->result==original.abi->result &&
-                port.result==original.result && port.args==original.args && port.english==original.english &&
-                port.defaults==original.defaults,label);
-        for(auto it=sdk.members.cbegin();it!=sdk.members.cend();++it)
-            require(it->contains(i)==lib.members.value(it.key()).contains(i),label+" 所属类型");
+    const auto lib = nativeLibrary("EDataStructure");
+    require(!lib.sourceProject.isEmpty() && lib.nativeTypes.size() == 7 && lib.nativeSymbols.size() == 97 &&
+                lib.group.count(0) == 21 && lib.implementations.size() == 97,
+            "数据结构支持库 76 个公开接口及 21 个隐藏方法");
+    const auto file = Str("installed/e/lib/EDataStructure.fne");
+    if (!QFileInfo::exists(file))
+        return;
+    const auto sdk = Library::fromFile(file);
+    require(lib.guid == sdk.guid && lib.major == sdk.major && lib.minor == sdk.minor &&
+                lib.types == sdk.types && lib.typeEnglish == sdk.typeEnglish &&
+                lib.members == sdk.members && lib.commands.size() == sdk.commands.size(),
+            "数据结构支持库原版类型编号");
+    for (int i = 0; i < sdk.commands.size(); ++i) {
+        auto original = sdk.signatures.value(i);
+        auto port = lib.signatures.value(i);
+        auto label = Str("数据结构支持库原版方法 %1 %2").arg(i).arg(sdk.commands[i]);
+        require(lib.nativeSymbols.contains(i) && lib.commands[i] == sdk.commands[i] &&
+                    lib.group[i] == sdk.group[i] && lib.implementations.value(i).line > 0 && port.abi &&
+                    original.abi && !((port.abi->flags ^ original.abi->flags) & 68) &&
+                    port.abi->result == original.abi->result && port.result == original.result &&
+                    port.args == original.args && port.english == original.english &&
+                    port.defaults == original.defaults,
+                label);
+        for (auto it = sdk.members.cbegin(); it != sdk.members.cend(); ++it)
+            require(it->contains(i) == lib.members.value(it.key()).contains(i), label + " 所属类型");
     }
 }
-}
+} // namespace
 void structuresTests() {
     checkStructuresSdk();
-    expectRun("EDataStructure",R"ecc(.局部变量 项, 节点
+    expectRun("EDataStructure", R"ecc(.局部变量 项, 节点
 .局部变量 字, 字节型
 .局部变量 短, 短整数型
 .局部变量 长, 长整数型
@@ -44,9 +50,10 @@ void structuresTests() {
 调试输出 (项.取数值 (“数”, 文), 文, 项.取数值 (“不存在”, 长), 长)
 调试输出 (项.加入属性 (“日期”, 日期), 项.取日期值 (“日期”, 结果), 结果 ＝ 日期)
 调试输出 (项.加入属性 (“数据”, {0, 255, 4}), 项.取字节集值 (“数据”, 数据), 数据 ＝ {0, 255, 4})
-返回 (0))ecc","真 真 2 真 258\n真 真 9007199254740993\n真 真 0.125\n"
-            "假 不能写入 假 9007199254740993\n真 真 真\n真 真 真\n");
-    expectRun("EDataStructure",R"ecc(
+返回 (0))ecc",
+              "真 真 2 真 258\n真 真 9007199254740993\n真 真 0.125\n"
+              "假 不能写入 假 9007199254740993\n真 真 真\n真 真 真\n");
+    expectRun("EDataStructure", R"ecc(
 .局部变量 甲, 节点
 .局部变量 乙, 节点
 .局部变量 名称, 文本型, , "0"
@@ -85,11 +92,12 @@ void structuresTests() {
 调试输出 (取数组成员数 (键组), 键表.删除键值对 (键组[1]), 键表.取键值 (键组[1], 甲), 键表.取键值 (键组[2], 甲))
 调试输出 (键表.删除所有键值对 (), 键表.取键值数 (), 副本.取键值数 ())
 返回 (0))ecc",
-        "真 假 节点中已经存在同名的属性\n真 5 Z A\n真 0 真 12\n真 1 真 真\n真 2 真 2024 29\n"
-        "真 3 真 易语言\n真 4 真 65537\n假 假 假\n真 真 5000000000 真 12\n真 假 真 4 A\n"
-        "真 真 2\n2 真 真 77\n真 真 12\n2 真 假 真\n真 0 2\n");
+              "真 假 节点中已经存在同名的属性\n真 5 Z A\n真 0 真 12\n真 1 真 真\n真 2 真 2024 29\n"
+              "真 3 真 易语言\n真 4 真 65537\n假 假 假\n真 真 5000000000 真 12\n真 假 真 4 A\n"
+              "真 真 2\n2 真 真 77\n真 真 12\n2 真 假 真\n真 0 2\n");
 
-    expectRun("EDataStructure",R"ecc(
+    expectRun(
+        "EDataStructure", R"ecc(
 .局部变量 甲, 节点
 .局部变量 乙, 节点
 .局部变量 串, 链表
@@ -132,7 +140,7 @@ void structuresTests() {
         "真 真 真 0\n真 真 假 假\n4 真 10 假\n假 真 真 4\n真 真 1 真\n真 真 2 真\n"
         "真 真 真 真 0\n真 真 真 真\n真 4 4 真\n真 真 4 2\n真 真 3 2\n真 真 3 假\n真 真 4 假\n真 真\n");
 
-    expectRun("EDataStructure",R"ecc(
+    expectRun("EDataStructure", R"ecc(
 .局部变量 甲, 节点
 .局部变量 乙, 节点
 .局部变量 排序, 二叉树
@@ -167,8 +175,8 @@ void structuresTests() {
 普通.清空 ()
 调试输出 (普通.是否为空 ())
 返回 (0))ecc",
-        "真 0 真 真 -1\n真 真 真 0\n5 4 假 假\n真 真 真 真 6\n真 真 6 3\n真 真 66\n真 真 真 5\n"
-        "真 真 真 2\n真 真 真 12 5\n真 -1 真 1\n2 真 1 真 2\n假 真 真 真\n假 4 真 2\n"
-        "真 真 1 真 真\n真 66 真 0\n真\n");
+              "真 0 真 真 -1\n真 真 真 0\n5 4 假 假\n真 真 真 真 6\n真 真 6 3\n真 真 66\n真 真 真 5\n"
+              "真 真 真 2\n真 真 真 12 5\n真 -1 真 1\n2 真 1 真 2\n假 真 真 真\n假 4 真 2\n"
+              "真 真 1 真 真\n真 66 真 0\n真\n");
 }
 } // namespace e::test

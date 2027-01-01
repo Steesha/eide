@@ -2,12 +2,13 @@
 
 namespace e::test {
 void logoTests() {
-    auto p=Project::create("易LOGO");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{Json{{"名称","画纸"},{"类型","Logo对象"},{"左边",4},{"顶边",5},{"宽度",200},{"高度",180}}};
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    auto p = Project::create("易LOGO");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{Json{
+        {"名称", "画纸"}, {"类型", "Logo对象"}, {"左边", 4}, {"顶边", 5}, {"宽度", 200}, {"高度", 180}}};
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 ELogoPanel
 .支持库 BmpOperate
 .程序集 窗口程序集1
@@ -91,9 +92,8 @@ void logoTests() {
 调试输出 (画纸.自定义对象图片组 ＝ 数据, 画纸.指定对象图片索引)
 结束 ()
 )ecc";
-    expectProject(p,
-        "0 0 0 1 0 0 16777215 1 1\n0 10 90\n5 10 90 0\n3 4 假 真\n0 1 16777215\n"
-        "2 1.5 -2.75\n315\n255\n16777215\n255 2 真\n3 255\n255 2 真\n65535\n65280 16777215\n"
-        "-80 65280 16777215\n宋体 15 真\n真 255\n真 255 假\n真 0\n");
+    expectProject(p, "0 0 0 1 0 0 16777215 1 1\n0 10 90\n5 10 90 0\n3 4 假 真\n0 1 16777215\n"
+                     "2 1.5 -2.75\n315\n255\n16777215\n255 2 真\n3 255\n255 2 真\n65535\n65280 16777215\n"
+                     "-80 65280 16777215\n宋体 15 真\n真 255\n真 255 假\n真 0\n");
 }
 } // namespace e::test

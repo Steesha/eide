@@ -2,7 +2,7 @@
 
 namespace e::test {
 void cncnvTests() {
-    expectRun("cncnv",R"ecc(
+    expectRun("cncnv", R"ecc(
 .局部变量 文, 文本型
 .局部变量 数据, 字节集
 文 ＝ 内码转换 (“衣服中国汉字ABC汉语软件”, #GBK简体到繁体)
@@ -15,7 +15,7 @@ void cncnvTests() {
 调试输出 (取文本长度 (文), 内码转换 (文, #SJIS到GBK))
 调试输出 (到字节集 (取文本左边 (文, 1) ＋ 取文本右边 (文, 7)) ＝ 到字节集 (文))
 返回 (0))ecc",
-        "衣服中國漢字ABC漢語軟件 衣服中国汉字ABC汉语软件 abc def\n"
-        "4 4 164 164 176 234\n中國 中国\n8 日本語あ\n真\n");
+              "衣服中國漢字ABC漢語軟件 衣服中国汉字ABC汉语软件 abc def\n"
+              "4 4 164 164 176 234\n中國 中国\n8 日本語あ\n真\n");
 }
 } // namespace e::test

@@ -2,25 +2,30 @@
 
 namespace e::test {
 void bitmapTests() {
-    const auto port=nativeLibrary("BmpOperate");
-    require(!port.sourceProject.isEmpty() && port.nativeSymbols.size()==32 && port.implementations.size()==32 &&
-            port.unavailableCommands.size()==3 && port.group.count(0)==3,"位图库的命令覆盖及旧句柄限制");
-    const auto path=Str("installed/e/lib/BmpOperate.fne");
-    if(QFileInfo::exists(path)) {
-        const auto sdk=Library::fromFile(path);
-        require(port.guid==sdk.guid && port.major==sdk.major && port.minor==sdk.minor && port.commands==sdk.commands &&
-                port.types==sdk.types && port.typeEnglish==sdk.typeEnglish && port.group==sdk.group && port.members==sdk.members,
+    const auto port = nativeLibrary("BmpOperate");
+    require(!port.sourceProject.isEmpty() && port.nativeSymbols.size() == 32 &&
+                port.implementations.size() == 32 && port.unavailableCommands.size() == 3 &&
+                port.group.count(0) == 3,
+            "位图库的命令覆盖及旧句柄限制");
+    const auto path = Str("installed/e/lib/BmpOperate.fne");
+    if (QFileInfo::exists(path)) {
+        const auto sdk = Library::fromFile(path);
+        require(port.guid == sdk.guid && port.major == sdk.major && port.minor == sdk.minor &&
+                    port.commands == sdk.commands && port.types == sdk.types &&
+                    port.typeEnglish == sdk.typeEnglish && port.group == sdk.group &&
+                    port.members == sdk.members,
                 "原版位图类型及非顺序方法表");
-        for(int i=0;i<sdk.commands.size();++i) {
-            auto original=sdk.signatures.value(i),current=port.signatures.value(i);
-            bool available=i!=23 && i!=26 && i!=27;
-            require(port.nativeSymbols.contains(i)==available && port.implementations.contains(i)==available &&
-                    current.result==original.result && current.english==original.english &&
-                    current.defaults==original.defaults && current.args==original.args,
-                    "原版位图方法 "+Str::number(i)+" "+sdk.commands.at(i));
+        for (int i = 0; i < sdk.commands.size(); ++i) {
+            auto original = sdk.signatures.value(i), current = port.signatures.value(i);
+            bool available = i != 23 && i != 26 && i != 27;
+            require(port.nativeSymbols.contains(i) == available &&
+                        port.implementations.contains(i) == available &&
+                        current.result == original.result && current.english == original.english &&
+                        current.defaults == original.defaults && current.args == original.args,
+                    "原版位图方法 " + Str::number(i) + " " + sdk.commands.at(i));
         }
     }
-    expectRun("BmpOperate",R"ecc(.局部变量 图, 位图
+    expectRun("BmpOperate", R"ecc(.局部变量 图, 位图
 .局部变量 列, 位图, , "2"
 .局部变量 结果, 位图
 图.创建 (2, -2, 24, 0)
@@ -32,8 +37,9 @@ void bitmapTests() {
 调试输出 (列 [1].取某点颜色 (0, 1), 列 [2].取某点颜色 (0, 1), 列 [2].取某点颜色 (1, 1))
 调试输出 (图.复制到 (0, 0, 1, 2, 图, 1, 0), 图.取某点颜色 (1, 0), 图.取某点颜色 (1, 1))
 调试输出 (结果.载入数据 (位图_转换位深度 (0, 图.取位图数据 (), 32)), 结果.取位深度 (), 结果.取某点颜色 (1, 0))
-返回 (0))ecc","真 真\n0 11 65280\n真 255 0\n真 32 255\n");
-    expectRun("BmpOperate",R"ecc(.局部变量 图, 位图
+返回 (0))ecc",
+              "真 真\n0 11 65280\n真 255 0\n真 32 255\n");
+    expectRun("BmpOperate", R"ecc(.局部变量 图, 位图
 .局部变量 副本, 位图
 .局部变量 目标, 位图
 .局部变量 字节, 字节集
@@ -63,11 +69,11 @@ void bitmapTests() {
 调试输出 (图.创建 (2, -2, 24), 图.置像素点阵 ({0,0,255,0,255,0,9,9,255,0,0,0,0,0,0,0}), 图.取高度 (), 图.取某点颜色 (0, 0), 图.取某点颜色 (0, 1))
 调试输出 (目标.载入数据 (图.取位图数据 ()), 目标.取高度 (), 目标.取像素点阵 () ＝ 图.取像素点阵 (), 目标.置像素点阵 ({1,2,3}))
 返回 (0))ecc",
-        "真 -1 真 真\n3 2 24 假 真\n真 真 真 真\n真\n真 真 1234 4321\n78 真 真 真\n-1 真 假 -1\n"
-        "2 3 255 16711680 4321\n真\n16711680 255 255\n4 4 9\n真 真\n65280 16711680 16777215 9\n"
-        "真 255 65280 65280\n假 假 真\n真 真 真\n真 真 99 真\n真 真 -2 255 16711680\n真 -2 真 假\n");
+              "真 -1 真 真\n3 2 24 假 真\n真 真 真 真\n真\n真 真 1234 4321\n78 真 真 真\n-1 真 假 -1\n"
+              "2 3 255 16711680 4321\n真\n16711680 255 255\n4 4 9\n真 真\n65280 16711680 16777215 9\n"
+              "真 255 65280 65280\n假 假 真\n真 真 真\n真 真 99 真\n真 真 -2 255 16711680\n真 -2 真 假\n");
 
-    expectRun("BmpOperate",R"ecc(.局部变量 图, 位图
+    expectRun("BmpOperate", R"ecc(.局部变量 图, 位图
 .局部变量 新图, 位图
 .局部变量 调色板, 整数型, , "0"
 .局部变量 字节, 字节集
@@ -91,23 +97,27 @@ void bitmapTests() {
 新图 ＝ 图.转换位深度 (3)
 调试输出 (新图.是否为空 (), 取字节集长度 (位图_转换位深度 (0, {1,2}, 4)))
 返回 (0))ecc",
-        "真 真\n2 0 16777215\n真 真 真 假\n真 1 16711680 255\n24 16711680 255 1\n真 假 真 真 真\n"
-        "真\n8 256 真 真\n真 真\n真 32 真\n假 真 假 假\n真 0\n");
+              "真 真\n2 0 16777215\n真 真 真 假\n真 1 16711680 255\n24 16711680 255 1\n真 假 真 真 真\n"
+              "真\n8 256 真 真\n真 真\n真 32 真\n假 真 假 假\n真 0\n");
 
     // Hand-built BMP files use 5:6:5 channel masks, RLE4 and RLE8,
     // independently of the encoder under test.
-    auto literal=[](const char *hex) {
+    auto literal = [](const char *hex) {
         QStringList bytes;
-        for (auto value:QByteArray::fromHex(hex)) bytes<<Str::number(uchar(value));
-        return "{"+bytes.join(", ")+"}";
+        for (auto value : QByteArray::fromHex(hex))
+            bytes << Str::number(uchar(value));
+        return "{" + bytes.join(", ") + "}";
     };
-    auto rgb565=literal("424d460000000000000042000000280000000200000001000000010010000300000004000000"
-                        "0000000000000000000000000000000000f80000e00700001f00000000f8e007");
-    auto rle4=literal("424d50000000000000004600000028000000030000000200000001000400020000000a000000"
-                      "00000000000000000400000000000000000000000000ff0000ff0000ff00000003120000000332100001");
-    auto rle8=literal("424d52000000000000004600000028000000030000000200000001000800010000000c000000"
-                      "00000000000000000400000000000000000000000000ff0000ff0000ff000000030100000003030201000001");
-    expectRun("BmpOperate",Str(R"ecc(.局部变量 图, 位图
+    auto rgb565 = literal("424d460000000000000042000000280000000200000001000000010010000300000004000000"
+                          "0000000000000000000000000000000000f80000e00700001f00000000f8e007");
+    auto rle4 =
+        literal("424d50000000000000004600000028000000030000000200000001000400020000000a000000"
+                "00000000000000000400000000000000000000000000ff0000ff0000ff00000003120000000332100001");
+    auto rle8 =
+        literal("424d52000000000000004600000028000000030000000200000001000800010000000c000000"
+                "00000000000000000400000000000000000000000000ff0000ff0000ff000000030100000003030201000001");
+    expectRun("BmpOperate",
+              Str(R"ecc(.局部变量 图, 位图
 .局部变量 数据, 字节集
 数据 ＝ %1
 调试输出 (图.载入数据 (数据), 图.取某点颜色 (0, 0), 图.取某点颜色 (1, 0), 图.取位图数据 () ＝ 数据)
@@ -115,6 +125,8 @@ void bitmapTests() {
 数据 ＝ %3
 调试输出 (图.载入数据 (数据), 图.取位深度 (), 图.取像素点阵 () ＝ {1,1,1,0,3,2,1,0}, 图.取某点颜色 (1, 0))
 调试输出 (图.载入数据 (取字节集左边 (数据, 76)), 取文本长度 (图.取错误信息 ()) ＞ 0)
-返回 (0))ecc").arg(rgb565,rle4,rle8),"真 255 65280 真\n真 4 真 16711680\n真 8 真 65280\n假 真\n");
+返回 (0))ecc")
+                  .arg(rgb565, rle4, rle8),
+              "真 255 65280 真\n真 4 真 16711680\n真 8 真 65280\n假 真\n");
 }
 } // namespace e::test

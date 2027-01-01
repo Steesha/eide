@@ -2,17 +2,23 @@
 
 namespace e::test {
 void accordionTests() {
-    auto lib=nativeLibrary("iext3");
-    require(lib.widgetTypes.contains(1) && lib.types.value(0)=="卷帘式菜单" &&
-            lib.events.value(1).size()==9 && lib.props.value(1).size()==41,"卷帘式菜单接口");
-    auto p=Project::create("卷帘式菜单");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{
-        Json{{"名称","菜单1"},{"类型","卷帘式菜单"},{"左边",8},{"顶边",10},{"宽度",180},{"高度",256}},
-        Json{{"名称","标签1"},{"类型","标签"},{"左边",200},{"顶边",10},{"宽度",38},{"高度",24}}};
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    auto lib = nativeLibrary("iext3");
+    require(lib.widgetTypes.contains(1) && lib.types.value(0) == "卷帘式菜单" &&
+                lib.events.value(1).size() == 9 && lib.props.value(1).size() == 41,
+            "卷帘式菜单接口");
+    auto p = Project::create("卷帘式菜单");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{
+        Json{{"名称", "菜单1"},
+             {"类型", "卷帘式菜单"},
+             {"左边", 8},
+             {"顶边", 10},
+             {"宽度", 180},
+             {"高度", 256}},
+        Json{{"名称", "标签1"}, {"类型", "标签"}, {"左边", 200}, {"顶边", 10}, {"宽度", 38}, {"高度", 24}}};
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 iext3
 .程序集 窗口程序集1
 .程序集变量 变更, 整数型
@@ -76,8 +82,8 @@ void accordionTests() {
 .参数 菜单文本, 文本型
 返回 (菜单文本 ＝ “工具”)
 )ecc";
-    expectProject(p,"-1 -1\n0 -1 33\n真\n1 1 1\n0\n5 9 12 3 4\n2 2 打开 设置\n假 真\n新建 工具\n"
-                    "1 1 8 配置 建立文件\n真 真 真 真\n0\n2 2 建立文件 工具\n真 真\n打开 1 1\n真\n"
-                    "3 假\n38 24\n假 真 1 26 255 3\n");
+    expectProject(p, "-1 -1\n0 -1 33\n真\n1 1 1\n0\n5 9 12 3 4\n2 2 打开 设置\n假 真\n新建 工具\n"
+                     "1 1 8 配置 建立文件\n真 真 真 真\n0\n2 2 建立文件 工具\n真 真\n打开 1 1\n真\n"
+                     "3 假\n38 24\n假 真 1 26 255 3\n");
 }
 } // namespace e::test

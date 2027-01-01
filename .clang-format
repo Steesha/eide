@@ -1,0 +1,17 @@
+BasedOnStyle: LLVM
+Standard: c++17
+ColumnLimit: 108
+IndentWidth: 4
+ContinuationIndentWidth: 4
+AccessModifierOffset: -4
+IndentCaseLabels: true
+PointerAlignment: Right
+AllowShortFunctionsOnASingleLine: InlineOnly
+AllowShortLambdasOnASingleLine: Inline
+BreakStringLiterals: false
+ReflowComments: Never
+# Several platform headers depend on definitions from earlier includes.
+SortIncludes: Never
+SortUsingDeclarations: Never
+LineEnding: LF
+InsertNewlineAtEOF: true

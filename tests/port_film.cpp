@@ -3,15 +3,17 @@
 
 namespace e::test {
 void filmTests() {
-    auto lib=nativeLibrary("iext2");
-    require(lib.widgetTypes.contains(2) && lib.props.value(2).size()==17 &&
-            lib.props.value(2).value(15)=="当前帧","高级影像框控件及帧属性");
-    auto p=Project::create("高级影像框");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{Json{{"名称","影像1"},{"类型","高级影像框"},{"左边",10},{"顶边",10},{"宽度",36},{"高度",36}}};
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=Str(R"ecc(.版本 2
+    auto lib = nativeLibrary("iext2");
+    require(lib.widgetTypes.contains(2) && lib.props.value(2).size() == 17 &&
+                lib.props.value(2).value(15) == "当前帧",
+            "高级影像框控件及帧属性");
+    auto p = Project::create("高级影像框");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{Json{
+        {"名称", "影像1"}, {"类型", "高级影像框"}, {"左边", 10}, {"顶边", 10}, {"宽度", 36}, {"高度", 36}}};
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = Str(R"ecc(.版本 2
 .支持库 iext2
 .程序集 窗口程序集1
 .子程序 __启动窗口_创建完毕
@@ -42,7 +44,9 @@ void filmTests() {
 影像1.影像文件名 ＝ “”
 调试输出 (影像1.全部帧数)
 结束 ()
-)ecc").arg(solidFrames()).toUtf8();
-    expectProject(p,"双色.avi 2 1 1 1 2\n255 65280 真\n2\n2\n0\n1\n0\n1 1\n2 2\n0\n");
+)ecc")
+                                           .arg(solidFrames())
+                                           .toUtf8();
+    expectProject(p, "双色.avi 2 1 1 1 2\n255 65280 真\n2\n2\n0\n1\n0\n1 1\n2 2\n0\n");
 }
 } // namespace e::test

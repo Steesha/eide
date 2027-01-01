@@ -5,123 +5,164 @@
 using namespace e::rt;
 namespace {
 struct Encoding {
-    QTextCodec *codec=nullptr;
-    bool ascii=false,ucs2=false,ignore=false;
-    int bom=0;
+    QTextCodec *codec = nullptr;
+    bool ascii = false, ucs2 = false, ignore = false;
+    int bom = 0;
     explicit Encoding(const Object *object) {
-        auto name=bytes(object).trimmed().toUpper();
-        if(name.endsWith("//IGNORE")) {ignore=true;name.chop(8);}
-        if(name.isEmpty() || name.contains('\0') || name.size()>128) return;
-        if(name=="CHAR") name="GBK";
-        if(name=="WCHAR_T" || name=="UCS-2-INTERNAL") name="UTF-16LE";
-        if(name=="UCS-4-INTERNAL") name="UTF-32LE";
-        if(name=="CP936" || name=="EUC-CN") name="GBK";
-        if(name=="CP950") name="BIG5";
-        if(name=="CP932") name="SHIFT_JIS";
-        name.replace("UTF16","UTF-16").replace("UTF32","UTF-32");
-        if(name=="UTF-16" || name=="UTF-32") {
-            bom=name=="UTF-16"?2:4;
-            name+="BE";
+        auto name = bytes(object).trimmed().toUpper();
+        if (name.endsWith("//IGNORE")) {
+            ignore = true;
+            name.chop(8);
         }
-        if(name.startsWith("UCS-2") || name.startsWith("UCS-4")) {
-            ucs2=name[4]=='2';
-            name=(ucs2?"UTF-16":"UTF-32")+(name.size()==5?QByteArray("BE"):name.mid(5));
+        if (name.isEmpty() || name.contains('\0') || name.size() > 128)
+            return;
+        if (name == "CHAR")
+            name = "GBK";
+        if (name == "WCHAR_T" || name == "UCS-2-INTERNAL")
+            name = "UTF-16LE";
+        if (name == "UCS-4-INTERNAL")
+            name = "UTF-32LE";
+        if (name == "CP936" || name == "EUC-CN")
+            name = "GBK";
+        if (name == "CP950")
+            name = "BIG5";
+        if (name == "CP932")
+            name = "SHIFT_JIS";
+        name.replace("UTF16", "UTF-16").replace("UTF32", "UTF-32");
+        if (name == "UTF-16" || name == "UTF-32") {
+            bom = name == "UTF-16" ? 2 : 4;
+            name += "BE";
         }
-        if(name=="ASCII" || name=="US-ASCII") {ascii=true;name="ISO-8859-1";}
-        codec=QTextCodec::codecForName(name);
+        if (name.startsWith("UCS-2") || name.startsWith("UCS-4")) {
+            ucs2 = name[4] == '2';
+            name = (ucs2 ? "UTF-16" : "UTF-32") + (name.size() == 5 ? QByteArray("BE") : name.mid(5));
+        }
+        if (name == "ASCII" || name == "US-ASCII") {
+            ascii = true;
+            name = "ISO-8859-1";
+        }
+        codec = QTextCodec::codecForName(name);
     }
     QByteArray prefix() const {
-        return bom==2?QByteArray::fromHex("feff"):bom==4?QByteArray::fromHex("0000feff"):QByteArray{};
+        return bom == 2   ? QByteArray::fromHex("feff")
+               : bom == 4 ? QByteArray::fromHex("0000feff")
+                          : QByteArray{};
     }
     void matchBom(QByteArray &source) {
-        auto header=prefix();
-        if(source.startsWith(header)) source.remove(0,bom);
-        else if(source.startsWith(bom==2?QByteArray::fromHex("fffe"):QByteArray::fromHex("fffe0000"))) {
-            codec=QTextCodec::codecForName(bom==2?"UTF-16LE":"UTF-32LE");
-            source.remove(0,bom);
+        auto header = prefix();
+        if (source.startsWith(header))
+            source.remove(0, bom);
+        else if (source.startsWith(bom == 2 ? QByteArray::fromHex("fffe")
+                                            : QByteArray::fromHex("fffe0000"))) {
+            codec = QTextCodec::codecForName(bom == 2 ? "UTF-16LE" : "UTF-32LE");
+            source.remove(0, bom);
         }
-        bom=0;
+        bom = 0;
     }
 };
 struct Conversion {
-    Encoding from,to;
-    Conversion(const Object *a,const Object *b):from(a),to(b){}
-    bool valid() const {return from.codec && to.codec;}
-    Object *convert(QByteArray input,bool *success) {
-        if(success) *success=false;
-        if(!valid()) return nullptr;
-        if(input.isEmpty()) {
-            if(success) *success=true;
+    Encoding from, to;
+    Conversion(const Object *a, const Object *b) : from(a), to(b) {}
+    bool valid() const { return from.codec && to.codec; }
+    Object *convert(QByteArray input, bool *success) {
+        if (success)
+            *success = false;
+        if (!valid())
+            return nullptr;
+        if (input.isEmpty()) {
+            if (success)
+                *success = true;
             return nullptr;
         }
-        if(from.bom) from.matchBom(input);
-        if(from.ascii) for(auto c:input) if(uchar(c)>=128) return nullptr;
+        if (from.bom)
+            from.matchBom(input);
+        if (from.ascii)
+            for (auto c : input)
+                if (uchar(c) >= 128)
+                    return nullptr;
         QTextCodec::ConverterState read(QTextCodec::IgnoreHeader);
-        static auto gb=QTextCodec::codecForName("GB18030");
-        auto unicode=from.codec==gb?
-            e::gb18030::decode(gb,input,&read):from.codec->toUnicode(input.constData(),input.size(),&read);
-        if(read.invalidChars || read.remainingChars) return nullptr;
-        if(from.ucs2) for(auto c:unicode) if(c.isSurrogate()) return nullptr;
-        if(to.ascii || to.ucs2 || to.ignore) {
-            QString filtered;filtered.reserve(unicode.size());
-            for(int i=0;i<unicode.size();++i) {
-                auto c=unicode.at(i);
-                int length=(c.isHighSurrogate() && i+1<unicode.size() && unicode.at(i+1).isLowSurrogate())?2:1;
-                if((to.ascii && c.unicode()>127) || (to.ucs2 && c.isSurrogate()) ||
-                   (to.ignore && !to.codec->canEncode(unicode.mid(i,length)))) {
-                    if(!to.ignore) return nullptr;
-                } else filtered.append(unicode.constData()+i,length);
-                i+=length-1;
+        static auto gb = QTextCodec::codecForName("GB18030");
+        auto unicode = from.codec == gb ? e::gb18030::decode(gb, input, &read)
+                                        : from.codec->toUnicode(input.constData(), input.size(), &read);
+        if (read.invalidChars || read.remainingChars)
+            return nullptr;
+        if (from.ucs2)
+            for (auto c : unicode)
+                if (c.isSurrogate())
+                    return nullptr;
+        if (to.ascii || to.ucs2 || to.ignore) {
+            QString filtered;
+            filtered.reserve(unicode.size());
+            for (int i = 0; i < unicode.size(); ++i) {
+                auto c = unicode.at(i);
+                int length =
+                    (c.isHighSurrogate() && i + 1 < unicode.size() && unicode.at(i + 1).isLowSurrogate())
+                        ? 2
+                        : 1;
+                if ((to.ascii && c.unicode() > 127) || (to.ucs2 && c.isSurrogate()) ||
+                    (to.ignore && !to.codec->canEncode(unicode.mid(i, length)))) {
+                    if (!to.ignore)
+                        return nullptr;
+                } else
+                    filtered.append(unicode.constData() + i, length);
+                i += length - 1;
             }
-            unicode=filtered;
+            unicode = filtered;
         }
         QTextCodec::ConverterState write(QTextCodec::IgnoreHeader);
-        auto result=to.codec->fromUnicode(unicode.constData(),unicode.size(),&write);
+        auto result = to.codec->fromUnicode(unicode.constData(), unicode.size(), &write);
         // Qt's GB18030 encoder can report one remaining character even
         // after writing plain ASCII. Accept only a lossless result.
-        if(write.invalidChars || (write.remainingChars &&
-                (to.codec!=gb || e::gb18030::decode(gb,result)!=unicode))) return nullptr;
-        if(!result.isEmpty() && to.bom) {
+        if (write.invalidChars ||
+            (write.remainingChars && (to.codec != gb || e::gb18030::decode(gb, result) != unicode)))
+            return nullptr;
+        if (!result.isEmpty() && to.bom) {
             result.prepend(to.prefix());
-            to.bom=0;
+            to.bom = 0;
         }
-        if(success) *success=true;
+        if (success)
+            *success = true;
         return new Text(std::move(result));
     }
 };
 // Easy programs pass a 32 bit integer. Never expose or truncate a host pointer.
 struct Converters {
     QMutex mutex;
-    QMap<i32,Conversion> items;
-    i32 next=0;
+    QMap<i32, Conversion> items;
+    i32 next = 0;
 };
-Converters &converters() {static Converters state;return state;}
+Converters &converters() {
+    static Converters state;
+    return state;
+}
 } // namespace
 extern "C" {
-i32 e_transcode_open(Object *from,Object *to) {
-    Conversion conversion(from,to);
-    if(!conversion.valid()) return -1;
-    auto &state=converters();
+i32 e_transcode_open(Object *from, Object *to) {
+    Conversion conversion(from, to);
+    if (!conversion.valid())
+        return -1;
+    auto &state = converters();
     QMutexLocker lock(&state.mutex);
     do {
-        state.next=state.next==std::numeric_limits<i32>::max()?1:state.next+1;
-    } while(state.items.contains(state.next));
-    state.items.insert(state.next,conversion);
+        state.next = state.next == std::numeric_limits<i32>::max() ? 1 : state.next + 1;
+    } while (state.items.contains(state.next));
+    state.items.insert(state.next, conversion);
     return state.next;
 }
-Object *e_transcode_run(i32 handle,Object *data,bool *success) {
-    auto &state=converters();
+Object *e_transcode_run(i32 handle, Object *data, bool *success) {
+    auto &state = converters();
     QMutexLocker lock(&state.mutex);
-    auto it=state.items.find(handle);
-    if(it==state.items.end()) {
-        if(success) *success=false;
+    auto it = state.items.find(handle);
+    if (it == state.items.end()) {
+        if (success)
+            *success = false;
         return nullptr;
     }
-    return it->convert(bytes(data),success);
+    return it->convert(bytes(data), success);
 }
 i32 e_transcode_close(i32 handle) {
-    auto &state=converters();
+    auto &state = converters();
     QMutexLocker lock(&state.mutex);
-    return state.items.remove(handle)!=0;
+    return state.items.remove(handle) != 0;
 }
 }

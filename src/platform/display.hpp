@@ -11,4 +11,4 @@ inline void configureDisplay() {
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
 #endif
 }
-}
+} // namespace e

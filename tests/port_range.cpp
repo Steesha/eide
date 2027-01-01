@@ -3,30 +3,76 @@
 
 namespace e::test {
 void rangeTests() {
-    auto core=Library::load({},"krnln");
-    if(QFileInfo::exists("installed/e/lib/krnln.fne")) {
-        auto sdk=Library::fromFile("installed/e/lib/krnln.fne");
-        for(int i=17;i<=20;++i)
-            require(core.props.value(i)==sdk.props.value(i) && core.propTypes.value(i)==sdk.propTypes.value(i)
-                    && core.events.value(i)==sdk.events.value(i),"滚动条、进度条或滑块条的 SDK 属性顺序");
+    auto core = Library::load({}, "krnln");
+    if (QFileInfo::exists("installed/e/lib/krnln.fne")) {
+        auto sdk = Library::fromFile("installed/e/lib/krnln.fne");
+        for (int i = 17; i <= 20; ++i)
+            require(core.props.value(i) == sdk.props.value(i) &&
+                        core.propTypes.value(i) == sdk.propTypes.value(i) &&
+                        core.events.value(i) == sdk.events.value(i),
+                    "滚动条、进度条或滑块条的 SDK 属性顺序");
     }
     // Values and private field order checked by reopening this generated
     // application in the original editor. No external resources are needed.
-    auto p=Project::create("滚动条和滑块条");
-    auto path=p.paths("窗口").first();
-    auto f=json(p.files[path]);
-    f["组件"]=List{
-        Json{{"类型","横向滚动条"},{"名称","横"},{"左边",8},{"顶边",8},{"宽度",250},{"高度",22},
-             {"最小位置",3},{"最大位置",120},{"页改变值",12},{"行改变值",2},{"位置",35},{"允许拖动跟踪",false}},
-        Json{{"类型","纵向滚动条"},{"名称","纵"},{"左边",268},{"顶边",8},{"宽度",22},{"高度",140},
-             {"最小位置",4},{"最大位置",130},{"页改变值",16},{"行改变值",3},{"位置",40},{"允许拖动跟踪",true}},
-        Json{{"类型","进度条"},{"名称","进"},{"左边",298},{"顶边",8},{"宽度",28},{"高度",140},
-             {"边框",2},{"方向",1},{"显示方式",1},{"最小位置",5},{"最大位置",140},{"位置",43}},
-        Json{{"类型","滑块条"},{"名称","滑"},{"左边",8},{"顶边",42},{"宽度",250},{"高度",60},
-             {"边框",5},{"方向",0},{"刻度类型",3},{"单位刻度值",2},{"允许选择",true},{"首选择位置",6},
-             {"选择长度",11},{"页改变值",9},{"行改变值",4},{"最小位置",2},{"最大位置",30},{"位置",18}}};
-    p.files[path]=dump(f);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    auto p = Project::create("滚动条和滑块条");
+    auto path = p.paths("窗口").first();
+    auto f = json(p.files[path]);
+    f["组件"] = List{Json{{"类型", "横向滚动条"},
+                          {"名称", "横"},
+                          {"左边", 8},
+                          {"顶边", 8},
+                          {"宽度", 250},
+                          {"高度", 22},
+                          {"最小位置", 3},
+                          {"最大位置", 120},
+                          {"页改变值", 12},
+                          {"行改变值", 2},
+                          {"位置", 35},
+                          {"允许拖动跟踪", false}},
+                     Json{{"类型", "纵向滚动条"},
+                          {"名称", "纵"},
+                          {"左边", 268},
+                          {"顶边", 8},
+                          {"宽度", 22},
+                          {"高度", 140},
+                          {"最小位置", 4},
+                          {"最大位置", 130},
+                          {"页改变值", 16},
+                          {"行改变值", 3},
+                          {"位置", 40},
+                          {"允许拖动跟踪", true}},
+                     Json{{"类型", "进度条"},
+                          {"名称", "进"},
+                          {"左边", 298},
+                          {"顶边", 8},
+                          {"宽度", 28},
+                          {"高度", 140},
+                          {"边框", 2},
+                          {"方向", 1},
+                          {"显示方式", 1},
+                          {"最小位置", 5},
+                          {"最大位置", 140},
+                          {"位置", 43}},
+                     Json{{"类型", "滑块条"},
+                          {"名称", "滑"},
+                          {"左边", 8},
+                          {"顶边", 42},
+                          {"宽度", 250},
+                          {"高度", 60},
+                          {"边框", 5},
+                          {"方向", 0},
+                          {"刻度类型", 3},
+                          {"单位刻度值", 2},
+                          {"允许选择", true},
+                          {"首选择位置", 6},
+                          {"选择长度", 11},
+                          {"页改变值", 9},
+                          {"行改变值", 4},
+                          {"最小位置", 2},
+                          {"最大位置", 30},
+                          {"位置", 18}}};
+    p.files[path] = dump(f);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .程序集 窗口程序集1
 .子程序 __启动窗口_创建完毕
 调试输出 (横.最小位置, 横.最大位置, 横.页改变值, 横.行改变值, 横.位置, 横.允许拖动跟踪)
@@ -35,18 +81,19 @@ void rangeTests() {
 调试输出 (滑.边框, 滑.方向, 滑.刻度类型, 滑.单位刻度值, 滑.允许选择, 滑.首选择位置, 滑.选择长度, 滑.页改变值, 滑.行改变值, 滑.最小位置, 滑.最大位置, 滑.位置)
 结束 ()
 )ecc";
-    expectProject(p,"3 120 12 2 35 假\n4 130 16 3 40 真\n2 1 1 5 140 43\n5 0 3 2 真 6 11 9 4 2 30 18\n");
+    expectProject(p, "3 120 12 2 35 假\n4 130 16 3 40 真\n2 1 1 5 140 43\n5 0 3 2 真 6 11 9 4 2 30 18\n");
 
-    auto controls=f["组件"].toArray();
-    for(int i=0;i<controls.size();++i) {
-        auto original=controls.at(i).toObject();
+    auto controls = f["组件"].toArray();
+    for (int i = 0; i < controls.size(); ++i) {
+        auto original = controls.at(i).toObject();
         Json plain;
-        for(auto k:{"类型","名称","左边","顶边","宽度","高度"}) plain[k]=original.value(k);
-        controls[i]=plain;
+        for (auto k : {"类型", "名称", "左边", "顶边", "宽度", "高度"})
+            plain[k] = original.value(k);
+        controls[i] = plain;
     }
-    f["组件"]=controls;
-    p.files[path]=dump(f);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    f["组件"] = controls;
+    p.files[path] = dump(f);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .程序集 窗口程序集1
 .程序集变量 次数, 整数型
 .子程序 __启动窗口_创建完毕
@@ -89,7 +136,7 @@ void rangeTests() {
 .子程序 _滑_位置被改变
 次数 ＝ 次数 ＋ 100
 )ecc";
-    expectProject(p,"1 100 10 1 1 真\n3 0 0 0 100 0\n0 0 2 1 假 1 -1 5 1 1 10 1\n5 6 7 0\n999 999 999 0\n"
-                    "1 0\n3 4\n8 2\n110 100 1 0 0 0\n假 1 1 5 1 3 0\n");
+    expectProject(p, "1 100 10 1 1 真\n3 0 0 0 100 0\n0 0 2 1 假 1 -1 5 1 1 10 1\n5 6 7 0\n999 999 999 0\n"
+                     "1 0\n3 4\n8 2\n110 100 1 0 0 0\n假 1 1 5 1 3 0\n");
 }
 } // namespace e::test

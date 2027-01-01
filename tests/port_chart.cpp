@@ -3,27 +3,53 @@
 
 namespace e::test {
 void chartTests() {
-    auto p=Project::create("数据图表");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
+    auto p = Project::create("数据图表");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
     // A version-one line chart with two design-time data points, encoded
     // independently of the runtime's reader. No installed SDK is required.
     Bytes raw;
-    QDataStream pack(&raw,QIODevice::WriteOnly);
+    QDataStream pack(&raw, QIODevice::WriteOnly);
     pack.setByteOrder(QDataStream::LittleEndian);
-    for(int n:{1,820,600,1,0,10,100,1,2,1,65280,0,0,-16777216,0,0,0,2}) pack<<qint32(n);
-    pack<<12.5<<48.25;
-    for(auto s:{"Jan","Feb","Profit","","","","","Month","USD","Plan"}) pack<<QByteArray(s);
-    Json legacy{{"通用属性",true},{"属性",List{Str::fromLatin1(raw.toHex())}}};
-    form["组件"]=List{
-        Json{{"名称","柱图"},{"类型","柱状图控件"},{"左边",0},{"顶边",0},{"宽度",300},{"高度",190}},
-        Json{{"名称","饼图"},{"类型","饼形图控件"},{"左边",300},{"顶边",0},{"宽度",280},{"高度",190}},
-        Json{{"名称","线图"},{"类型","曲线图控件"},{"左边",0},{"顶边",200},{"宽度",300},{"高度",190}},
-        Json{{"名称","旧线图"},{"类型","曲线图控件"},{"左边",340},{"顶边",200},{"宽度",280},{"高度",190},{"原格式",legacy}},
-        Json{{"名称","打印机1"},{"类型","打印机"},{"左边",308},{"顶边",200},{"宽度",32},{"高度",32}}
-    };
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    for (int n : {1, 820, 600, 1, 0, 10, 100, 1, 2, 1, 65280, 0, 0, -16777216, 0, 0, 0, 2})
+        pack << qint32(n);
+    pack << 12.5 << 48.25;
+    for (auto s : {"Jan", "Feb", "Profit", "", "", "", "", "Month", "USD", "Plan"})
+        pack << QByteArray(s);
+    Json legacy{{"通用属性", true}, {"属性", List{Str::fromLatin1(raw.toHex())}}};
+    form["组件"] = List{Json{{"名称", "柱图"},
+                             {"类型", "柱状图控件"},
+                             {"左边", 0},
+                             {"顶边", 0},
+                             {"宽度", 300},
+                             {"高度", 190}},
+                        Json{{"名称", "饼图"},
+                             {"类型", "饼形图控件"},
+                             {"左边", 300},
+                             {"顶边", 0},
+                             {"宽度", 280},
+                             {"高度", 190}},
+                        Json{{"名称", "线图"},
+                             {"类型", "曲线图控件"},
+                             {"左边", 0},
+                             {"顶边", 200},
+                             {"宽度", 300},
+                             {"高度", 190}},
+                        Json{{"名称", "旧线图"},
+                             {"类型", "曲线图控件"},
+                             {"左边", 340},
+                             {"顶边", 200},
+                             {"宽度", 280},
+                             {"高度", 190},
+                             {"原格式", legacy}},
+                        Json{{"名称", "打印机1"},
+                             {"类型", "打印机"},
+                             {"左边", 308},
+                             {"顶边", 200},
+                             {"宽度", 32},
+                             {"高度", 32}}};
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 EChartBar
 .支持库 BmpOperate
 .程序集 窗口程序集1
@@ -91,7 +117,8 @@ void chartTests() {
 饼图.打印 (打印机1, , , 300, 200)
 结束 ()
 )ecc";
-    expectProject(p,
+    expectProject(
+        p,
         "Plan Feb Profit 48.25 USD\n1 0 1 0 10 100 10\n易语言柱状图 销售金额 255 一月 真 真\n0 10\n销售金额 0 三月\n"
         "产出 65280 38.75 2 123\n一月 0\n0 10\n数据项1 16711680 10 万元 假\n50.25 150 3 真 件\n"
         "真 16777215 产量 11.5 数量 ${v} 假 255\n真 真\n宋体 15 真 18 真\n");

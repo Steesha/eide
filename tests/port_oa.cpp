@@ -2,39 +2,50 @@
 
 namespace e::test {
 void oaTests() {
-    auto api=nativeLibrary("eOALib");
-    require(api.widgetTypes.contains(1) && api.nativeTypes.size()==5 && api.nativeRecords.contains(7) &&
-            api.events.value(1).size()==16 && api.extensionCommands.contains("对象接口.插入表格"),"办公组件接口");
-    require(!api.sourceProject.isEmpty() && api.implementations.size()==206 && api.nativeSymbols.size()==206 &&
-            api.nativeWidgetCommands.size()==73 && api.recordDefinitions.contains(7) &&
-            api.extensionCommands.contains("办公组件.取错误信息"),"办公组件的源码、控件和扩展命令");
-    const Str file="installed/e/lib/eOALib.fne";
-    if(QFileInfo::exists(file)) {
-        auto sdk=Library::fromFile(file);
-        require(api.types==sdk.types && api.enums==sdk.enums && api.enumOrder==sdk.enumOrder &&
-                api.typeEnglish==sdk.typeEnglish && api.events==sdk.events,"办公组件 SDK 类型、事件与枚举");
-        auto members=sdk.members;
+    auto api = nativeLibrary("eOALib");
+    require(api.widgetTypes.contains(1) && api.nativeTypes.size() == 5 && api.nativeRecords.contains(7) &&
+                api.events.value(1).size() == 16 && api.extensionCommands.contains("对象接口.插入表格"),
+            "办公组件接口");
+    require(!api.sourceProject.isEmpty() && api.implementations.size() == 206 &&
+                api.nativeSymbols.size() == 206 && api.nativeWidgetCommands.size() == 73 &&
+                api.recordDefinitions.contains(7) && api.extensionCommands.contains("办公组件.取错误信息"),
+            "办公组件的源码、控件和扩展命令");
+    const Str file = "installed/e/lib/eOALib.fne";
+    if (QFileInfo::exists(file)) {
+        auto sdk = Library::fromFile(file);
+        require(api.types == sdk.types && api.enums == sdk.enums && api.enumOrder == sdk.enumOrder &&
+                    api.typeEnglish == sdk.typeEnglish && api.events == sdk.events,
+                "办公组件 SDK 类型、事件与枚举");
+        auto members = sdk.members;
         members[1].append(285);
         members[4].append(286);
-        require(api.members==members && api.group.mid(0,sdk.commands.size())==sdk.group &&
-                api.memberEnglish==sdk.memberEnglish,"办公组件的共享方法、原版顺序和英文名");
-        for(int type=1;type<=7;++type)
-            require(api.props.value(type)==sdk.props.value(type) && api.propTypes.value(type)==sdk.propTypes.value(type),
-                    "办公组件属性与原版一致 "+Str::number(type));
-        for(int op=0;op<sdk.commands.size();++op) {
-            auto sig=api.signatures.value(op),original=sdk.signatures.value(op);
-            require(api.commands.value(op)==sdk.commands.value(op) && sig.args==original.args &&
-                    sig.result==original.result && sig.english==original.english && sig.defaults==original.defaults,
-                    "办公组件 SDK 原型 "+Str::number(op)+" "+sdk.commands.value(op));
+        require(api.members == members && api.group.mid(0, sdk.commands.size()) == sdk.group &&
+                    api.memberEnglish == sdk.memberEnglish,
+                "办公组件的共享方法、原版顺序和英文名");
+        for (int type = 1; type <= 7; ++type)
+            require(api.props.value(type) == sdk.props.value(type) &&
+                        api.propTypes.value(type) == sdk.propTypes.value(type),
+                    "办公组件属性与原版一致 " + Str::number(type));
+        for (int op = 0; op < sdk.commands.size(); ++op) {
+            auto sig = api.signatures.value(op), original = sdk.signatures.value(op);
+            require(api.commands.value(op) == sdk.commands.value(op) && sig.args == original.args &&
+                        sig.result == original.result && sig.english == original.english &&
+                        sig.defaults == original.defaults,
+                    "办公组件 SDK 原型 " + Str::number(op) + " " + sdk.commands.value(op));
         }
     }
-    auto p=Project::create("办公组件");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{Json{{"名称","办公组件1"},{"类型","办公组件"},{"左边",0},{"顶边",0},{"宽度",450},{"高度",280}}};
-    p.files[path]=dump(form);
-    auto &source=p.files[p.paths("源码").first()];
-    source=R"ecc(.版本 2
+    auto p = Project::create("办公组件");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{Json{{"名称", "办公组件1"},
+                             {"类型", "办公组件"},
+                             {"左边", 0},
+                             {"顶边", 0},
+                             {"宽度", 450},
+                             {"高度", 280}}};
+    p.files[path] = dump(form);
+    auto &source = p.files[p.paths("源码").first()];
+    source = R"ecc(.版本 2
 .支持库 eOALib
 .程序集 窗口程序集1
 .程序集变量 打开次数, 整数型
@@ -119,12 +130,12 @@ void oaTests() {
 .子程序 _办公组件1_保存文件完毕
 保存次数 ＝ 保存次数 ＋ 1
 )ecc";
-    expectProject(p,"真 真 真 真 真\n假 1 工作表1 1\n2100 2970 真 200 200 200 200\n"
-                    "2100 2800\n150 160 170 180\n真\n150 页眉 页脚\n2 真\n"
-                    "真 甲乙丙补充 5 130\n甲乙丙 真 真\n真 甲乙丙 页眉 1 1\n真 真 工作表1\n"
-                    "550 650 1\n550 700\n真 真 Tab1\n2 2 真\nTab1 2 2 42\n12.5 真 测试\n3 3 真\n"
-                    "真 12.5\n真 真 12.5\n假 假 3\n");
-    source=R"ecc(.版本 2
+    expectProject(p, "真 真 真 真 真\n假 1 工作表1 1\n2100 2970 真 200 200 200 200\n"
+                     "2100 2800\n150 160 170 180\n真\n150 页眉 页脚\n2 真\n"
+                     "真 甲乙丙补充 5 130\n甲乙丙 真 真\n真 甲乙丙 页眉 1 1\n真 真 工作表1\n"
+                     "550 650 1\n550 700\n真 真 Tab1\n2 2 真\nTab1 2 2 42\n12.5 真 测试\n3 3 真\n"
+                     "真 12.5\n真 真 12.5\n假 假 3\n");
+    source = R"ecc(.版本 2
 .支持库 eOALib
 .程序集 窗口程序集1
 .子程序 __启动窗口_创建完毕
@@ -137,10 +148,13 @@ void oaTests() {
 调试输出 (表格.取表格单元格文本 (“Tab1”, 3, 2), 办公组件1.保存文件 (“旧文档.ewd”), 办公组件1.取错误信息 () ≠ “”)
 结束 ()
 )ecc";
-    expectNative(p,"真 6 5\n内容 假 真\n");
-    bool extension=false;
-    try {encodeLegacy(p,{});}
-    catch(const Error &err) {extension=err.message.contains("扩展命令");}
-    require(extension,"办公组件扩展命令不能用原版编号导出");
+    expectNative(p, "真 6 5\n内容 假 真\n");
+    bool extension = false;
+    try {
+        encodeLegacy(p, {});
+    } catch (const Error &err) {
+        extension = err.message.contains("扩展命令");
+    }
+    require(extension, "办公组件扩展命令不能用原版编号导出");
 }
 } // namespace e::test

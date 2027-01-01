@@ -2,32 +2,36 @@
 
 namespace e::test {
 void scriptTests() {
-    auto lib=nativeLibrary("script");
-    require(lib.widgetTypes==QSet<int>{1} && lib.members.value(1)==QVector<int>({0,1,2,3}) &&
-            lib.constantValues.value("无超时")==-1 && lib.signatures.value(3).variadic,"脚本组件命令表");
-    auto file=Str("installed/e/lib/script.fne");
-    if(QFileInfo::exists(file)) {
-        auto sdk=Library::fromFile(file);
-        require(lib.guid==sdk.guid && lib.major==sdk.major && lib.minor==sdk.minor &&
-                lib.types==sdk.types && lib.typeEnglish==sdk.typeEnglish && lib.commands==sdk.commands &&
-                lib.memberEnglish==sdk.memberEnglish && lib.props==sdk.props && lib.propTypes==sdk.propTypes &&
-                lib.constants==sdk.constants && lib.constantEnglish==sdk.constantEnglish &&
-                lib.constantValues==sdk.constantValues,"脚本组件 SDK 属性及常量");
-        for(int op:sdk.members.value(1)) {
-            auto a=lib.signatures.value(op),b=sdk.signatures.value(op);
-            require(a.args==b.args && a.result==b.result && a.english==b.english &&
-                    a.variadic==b.variadic && a.abi->flags==b.abi->flags,"脚本命令 "+sdk.commands.value(op));
+    auto lib = nativeLibrary("script");
+    require(lib.widgetTypes == QSet<int>{1} && lib.members.value(1) == QVector<int>({0, 1, 2, 3}) &&
+                lib.constantValues.value("无超时") == -1 && lib.signatures.value(3).variadic,
+            "脚本组件命令表");
+    auto file = Str("installed/e/lib/script.fne");
+    if (QFileInfo::exists(file)) {
+        auto sdk = Library::fromFile(file);
+        require(lib.guid == sdk.guid && lib.major == sdk.major && lib.minor == sdk.minor &&
+                    lib.types == sdk.types && lib.typeEnglish == sdk.typeEnglish &&
+                    lib.commands == sdk.commands && lib.memberEnglish == sdk.memberEnglish &&
+                    lib.props == sdk.props && lib.propTypes == sdk.propTypes &&
+                    lib.constants == sdk.constants && lib.constantEnglish == sdk.constantEnglish &&
+                    lib.constantValues == sdk.constantValues,
+                "脚本组件 SDK 属性及常量");
+        for (int op : sdk.members.value(1)) {
+            auto a = lib.signatures.value(op), b = sdk.signatures.value(op);
+            require(a.args == b.args && a.result == b.result && a.english == b.english &&
+                        a.variadic == b.variadic && a.abi->flags == b.abi->flags,
+                    "脚本命令 " + sdk.commands.value(op));
         }
     }
-    auto p=Project::create("脚本标量运算");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{
-        Json{{"名称","脚本组件1"},{"类型","脚本组件"},{"可视",false},{"宽度",24},{"高度",24}},
-        Json{{"名称","脚本组件2"},{"类型","脚本组件"},{"可视",false},{"宽度",24},{"高度",24}}};
-    p.files[path]=dump(form);
-    auto &source=p.files[p.paths("源码").first()];
-    source=R"ecc(.版本 2
+    auto p = Project::create("脚本标量运算");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{
+        Json{{"名称", "脚本组件1"}, {"类型", "脚本组件"}, {"可视", false}, {"宽度", 24}, {"高度", 24}},
+        Json{{"名称", "脚本组件2"}, {"类型", "脚本组件"}, {"可视", false}, {"宽度", 24}, {"高度", 24}}};
+    p.files[path] = dump(form);
+    auto &source = p.files[p.paths("源码").first()];
+    source = R"ecc(.版本 2
 .支持库 script
 .程序集 窗口程序集1
 .子程序 __启动窗口_创建完毕
@@ -62,8 +66,8 @@ void scriptTests() {
 调试输出 (脚本组件1.错误信息 ≠ “Error: , ; in line 0”)
 结束 ()
 )ecc";
-    expectProject(p,"JScript -1 -1 0 7\n真\n6\n真\n真\n3 undefined\n真\nABC2.5 0 15\n真\n12 1 33.5\n"
-                    "假\n真 3\n假 假\nError: , ; in line 0\n真 undefined\nVBScript 250 12 -1\n真\n真\n"
-                    "5 真\n15 11\n真\nABCdef 乙\n真\n3 真\n真\n");
+    expectProject(p, "JScript -1 -1 0 7\n真\n6\n真\n真\n3 undefined\n真\nABC2.5 0 15\n真\n12 1 33.5\n"
+                     "假\n真 3\n假 假\nError: , ; in line 0\n真 undefined\nVBScript 250 12 -1\n真\n真\n"
+                     "5 真\n15 11\n真\nABCdef 乙\n真\n3 真\n真\n");
 }
 } // namespace e::test

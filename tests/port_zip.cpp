@@ -7,34 +7,34 @@ namespace {
 // Independent, single-member ZIP fixture. The payload is "abc", stored or
 // encoded as a raw DEFLATE stream. Keep the compressed bytes fixed when
 // testing untrusted metadata so the production writer isn't involved.
-Bytes zipFixture(const Bytes &name,quint32 attrs=0,quint32 size=3,quint32 crc=0x352441c2,
-                 quint16 flags=0,quint16 method=0) {
-    const auto data=method?Bytes::fromHex("4b4c4a0600"):Bytes("abc");
+Bytes zipFixture(const Bytes &name, quint32 attrs = 0, quint32 size = 3, quint32 crc = 0x352441c2,
+                 quint16 flags = 0, quint16 method = 0) {
+    const auto data = method ? Bytes::fromHex("4b4c4a0600") : Bytes("abc");
     Bytes bytes;
-    QDataStream out(&bytes,QIODevice::WriteOnly);
+    QDataStream out(&bytes, QIODevice::WriteOnly);
     out.setByteOrder(QDataStream::LittleEndian);
-    auto fields=[&] {
-        out<<quint16(20)<<flags<<method<<quint32(0)<<crc<<quint32(data.size())<<size
-           <<quint16(name.size())<<quint16(0);
+    auto fields = [&] {
+        out << quint16(20) << flags << method << quint32(0) << crc << quint32(data.size()) << size
+            << quint16(name.size()) << quint16(0);
     };
-    out<<quint32(0x04034b50);
+    out << quint32(0x04034b50);
     fields();
-    out.writeRawData(name.constData(),name.size());
-    out.writeRawData(data.constData(),data.size());
-    auto start=quint32(bytes.size());
-    out<<quint32(0x02014b50)<<quint16(0x0314);
+    out.writeRawData(name.constData(), name.size());
+    out.writeRawData(data.constData(), data.size());
+    auto start = quint32(bytes.size());
+    out << quint32(0x02014b50) << quint16(0x0314);
     fields();
-    out<<quint16(0)<<quint16(0)<<quint16(0)<<attrs<<quint32(0);
-    out.writeRawData(name.constData(),name.size());
-    auto length=quint32(bytes.size())-start;
-    out<<quint32(0x06054b50)<<quint32(0)<<quint16(1)<<quint16(1)<<length<<start<<quint16(0);
+    out << quint16(0) << quint16(0) << quint16(0) << attrs << quint32(0);
+    out.writeRawData(name.constData(), name.size());
+    auto length = quint32(bytes.size()) - start;
+    out << quint32(0x06054b50) << quint32(0) << quint16(1) << quint16(1) << length << start << quint16(0);
     return bytes;
 }
-}
+} // namespace
 
 void zipTests() {
-    auto gzip=Project::create("内存 GZIP",false);
-    gzip.files[gzip.paths("源码").first()]=R"ecc(.版本 2
+    auto gzip = Project::create("内存 GZIP", false);
+    gzip.files[gzip.paths("源码").first()] = R"ecc(.版本 2
 .支持库 ePlatform
 .程序集 回归
 .子程序 _启动子程序, 整数型
@@ -71,23 +71,25 @@ void zipTests() {
 调试输出 (平台解压GZIP (错误) ＝ {})
 返回 (0)
 )ecc";
-    expectNative(gzip,"真 真\n真 真 真\n真 真\n真 真\n真 真\n真\n真\n");
+    expectNative(gzip, "真 真\n真 真 真\n真 真\n真 真\n真 真\n真\n真\n");
 
-    const auto data=nativeLibrary("dp1");
-    require(data.implementations.size()==3 && data.unavailableCommands.size()==4 && data.constantDefinitions.size()==2,
+    const auto data = nativeLibrary("dp1");
+    require(data.implementations.size() == 3 && data.unavailableCommands.size() == 4 &&
+                data.constantDefinitions.size() == 2,
             "数据处理方法和保留接口");
-    if(QFileInfo::exists("installed/e/lib/dp1.fne")) {
-        auto sdk=Library::fromFile("installed/e/lib/dp1.fne");
-        require(data.guid==sdk.guid && data.commands==sdk.commands && data.group==sdk.group &&
-                data.constants==sdk.constants && data.constantValues==sdk.constantValues,
+    if (QFileInfo::exists("installed/e/lib/dp1.fne")) {
+        auto sdk = Library::fromFile("installed/e/lib/dp1.fne");
+        require(data.guid == sdk.guid && data.commands == sdk.commands && data.group == sdk.group &&
+                    data.constants == sdk.constants && data.constantValues == sdk.constantValues,
                 "数据处理库原版方法、分组和常量");
-        for(int i=0;i<sdk.commands.size();++i) {
-            auto a=data.signatures.value(i),b=sdk.signatures.value(i);
-            require(a.english==b.english && a.args==b.args && a.result==b.result && a.defaults==b.defaults,
-                    "数据处理签名 "+data.commands[i]);
+        for (int i = 0; i < sdk.commands.size(); ++i) {
+            auto a = data.signatures.value(i), b = sdk.signatures.value(i);
+            require(a.english == b.english && a.args == b.args && a.result == b.result &&
+                        a.defaults == b.defaults,
+                    "数据处理签名 " + data.commands[i]);
         }
     }
-    expectRun("dp1",R"ecc(.局部变量 原文, 字节集
+    expectRun("dp1", R"ecc(.局部变量 原文, 字节集
 .局部变量 包, 字节集
 .局部变量 截断, 字节集
 .局部变量 长度, 整数型
@@ -121,31 +123,35 @@ void zipTests() {
 包 [1] ＝ 0
 调试输出 (解压数据 (包) ＝ {})
 返回 (0)
-)ecc","真 真\n真 真\n真 真\n真 真\n真 真 真\n真\n真\nabc\n真\n真\n真\n");
-    const auto api=nativeLibrary("eCompress");
-    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size()==5 &&
-            api.nativeTypes.value(1)=="e_zip_new" && api.nativeComponents.contains(1) &&
-            api.sourceOwners.value(4)==0 && api.events.value(1)==QStringList{"压缩进度","解压缩进度"},
+)ecc",
+              "真 真\n真 真\n真 真\n真 真\n真 真 真\n真\n真\nabc\n真\n真\n真\n");
+    const auto api = nativeLibrary("eCompress");
+    require(!api.sourceProject.isEmpty() && api.nativeSymbols.size() == 5 &&
+                api.nativeTypes.value(1) == "e_zip_new" && api.nativeComponents.contains(1) &&
+                api.sourceOwners.value(4) == 0 &&
+                api.events.value(1) == QStringList{"压缩进度", "解压缩进度"},
             "ZIP 源码库的组件、全局命令与进度事件");
-    const Str sdkPath="installed/e/lib/eCompress.fne";
-    if(QFileInfo::exists(sdkPath)) {
-        const auto sdk=Library::fromFile(sdkPath);
-        require(api.guid==sdk.guid && api.major==sdk.major && api.minor==sdk.minor &&
-                api.types==sdk.types && api.typeEnglish==sdk.typeEnglish &&
-                api.members.value(1)==sdk.members.value(1) && api.events.value(1)==sdk.events.value(1),
+    const Str sdkPath = "installed/e/lib/eCompress.fne";
+    if (QFileInfo::exists(sdkPath)) {
+        const auto sdk = Library::fromFile(sdkPath);
+        require(api.guid == sdk.guid && api.major == sdk.major && api.minor == sdk.minor &&
+                    api.types == sdk.types && api.typeEnglish == sdk.typeEnglish &&
+                    api.members.value(1) == sdk.members.value(1) &&
+                    api.events.value(1) == sdk.events.value(1),
                 "ZIP 原版类型、版本、成员顺序");
-        for(int i=0;i<5;++i) {
-            auto a=api.signatures.value(i),b=sdk.signatures.value(i);
-            require(api.commands.value(i)==sdk.commands.value(i) && a.result==b.result &&
-                    a.args==b.args && a.english==b.english && a.defaults==b.defaults &&
-                    api.implementations.value(i).line>0,"ZIP 原版命令 "+sdk.commands.value(i));
+        for (int i = 0; i < 5; ++i) {
+            auto a = api.signatures.value(i), b = sdk.signatures.value(i);
+            require(api.commands.value(i) == sdk.commands.value(i) && a.result == b.result &&
+                        a.args == b.args && a.english == b.english && a.defaults == b.defaults &&
+                        api.implementations.value(i).line > 0,
+                    "ZIP 原版命令 " + sdk.commands.value(i));
         }
-        for(const auto &name:sdk.events.value(1)) {
-            auto a=api.eventSignature(1,name),b=sdk.eventSignature(1,name);
-            require(a.result==b.result && a.args==b.args,"ZIP 原版事件 "+name);
+        for (const auto &name : sdk.events.value(1)) {
+            auto a = api.eventSignature(1, name), b = sdk.eventSignature(1, name);
+            require(a.result == b.result && a.args == b.args, "ZIP 原版事件 " + name);
         }
     }
-    expectRun("eCompress",R"ecc(.局部变量 包, ZIP压缩
+    expectRun("eCompress", R"ecc(.局部变量 包, ZIP压缩
 .局部变量 内容, 字节集
 .局部变量 数据, 字节集
 调试输出 (包.压缩 (“不存在”, “无.zip”), 包.解压 (“无.zip”, “无”), 取文本长度 (包.取进度提示 ()))
@@ -165,16 +171,16 @@ void zipTests() {
 调试输出 (包.解压 (“单独.zip”, “还原”), 读入文件 (“还原/一.bin”) ＝ 内容)
 调试输出 (写到文件 (“还原/一.bin”, {9}), 包.解压 (“单独.zip”, “还原”), 读入文件 (“还原/一.bin”) ＝ 内容)
 返回 (0))ecc",
-        "-1 -1 0\n0 -1\n1 0\n真 真 真\n1 真 真\n真 真\n1 1\n真\n1 真 真 0 真\n1 真\n真 1 真\n");
+              "-1 -1 0\n0 -1\n1 0\n真 真 真\n1 真 真\n真 真\n1 1\n真\n1 真 真 0 真\n1 真\n真 1 真\n");
 
     // 乗 is 81 5C in GB18030. Its second byte must not become a separator.
     // Switch the global encoding during a callback, then use another object.
-    auto component=Project::create("ZIP 进度与取消");
-    const auto window=component.paths("窗口").first();
-    auto form=json(component.files[window]);
-    form["组件"]=List{Json{{"名称","压缩包1"},{"类型","ZIP压缩"},{"宽度",32},{"高度",32}}};
-    component.files[window]=dump(form);
-    component.files[component.paths("源码").first()]=R"ecc(.版本 2
+    auto component = Project::create("ZIP 进度与取消");
+    const auto window = component.paths("窗口").first();
+    auto form = json(component.files[window]);
+    form["组件"] = List{Json{{"名称", "压缩包1"}, {"类型", "ZIP压缩"}, {"宽度", 32}, {"高度", 32}}};
+    component.files[window] = dump(form);
+    component.files[component.paths("源码").first()] = R"ecc(.版本 2
 .支持库 eCompress
 .程序集 窗口程序集1
 .程序集变量 允许完成, 逻辑型
@@ -222,40 +228,47 @@ void zipTests() {
 .如果真结束
 返回 (允许完成 或 进度 ＝ 0)
 )ecc";
-    expectProject(component,"0 真 0 真 真\n1 100 真\n1 真 真\n0 真 0 真 真\n1 100 真\n真 -1 真\n-1 -1 假\n");
+    expectProject(component,
+                  "0 真 0 真 真\n1 100 真\n1 真 真\n0 真 0 真 真\n1 100 真\n真 -1 真\n-1 -1 假\n");
 
     QTemporaryDir temp;
-    require(temp.isValid(),"无法创建 ZIP 测试目录");
-    int count=0;
-    auto fixture=[&](const Bytes &data) {
-        auto path=temp.filePath(Str::number(++count)+".zip");
+    require(temp.isValid(), "无法创建 ZIP 测试目录");
+    int count = 0;
+    auto fixture = [&](const Bytes &data) {
+        auto path = temp.filePath(Str::number(++count) + ".zip");
         QFile file(path);
-        require(file.open(QIODevice::WriteOnly) && file.write(data)==data.size(),"无法写入 ZIP 测试数据");
+        require(file.open(QIODevice::WriteOnly) && file.write(data) == data.size(),
+                "无法写入 ZIP 测试数据");
         return quote(path);
     };
-    auto extract=[&](const Bytes &data) {return "包.解压 ("+fixture(data)+", “结果”)";};
-    Str body=".局部变量 包, ZIP压缩\n";
-    body+="调试输出 ("+extract(zipFixture("a.txt"))+", 到文本 (读入文件 (“结果/a.txt”)))\n";
-    body+="调试输出 ("+extract(zipFixture("中文",0,3,0x352441c2,0x800,8))+", 到文本 (读入文件 (“结果/中文”)))\n";
+    auto extract = [&](const Bytes &data) {
+        return "包.解压 (" + fixture(data) + ", “结果”)";
+    };
+    Str body = ".局部变量 包, ZIP压缩\n";
+    body += "调试输出 (" + extract(zipFixture("a.txt")) + ", 到文本 (读入文件 (“结果/a.txt”)))\n";
+    body += "调试输出 (" + extract(zipFixture("中文", 0, 3, 0x352441c2, 0x800, 8)) +
+            ", 到文本 (读入文件 (“结果/中文”)))\n";
     QStringList rejected;
-    for(const auto &name:{"../escape","..\\escape","/absolute","C:/absolute","x/../../escape","a:b","NUL.txt"})
-        rejected<<extract(zipFixture(name));
-    rejected<<extract(zipFixture("link",0120777u<<16))
-            <<extract(zipFixture("huge",0,0x7fffffff,0x352441c2,0,8))
-            <<extract(zipFixture("wrong-size",0,1,0x352441c2,0,8))
-            <<extract(zipFixture("a.txt",0,3,0))
-            <<extract(zipFixture("encrypted",0,3,0x352441c2,1))
-            <<extract(zipFixture("truncated").chopped(1));
-    body+="调试输出 ("+rejected.join(", ")+")\n";
-    body+="调试输出 (文件是否存在 (“escape”), 到文本 (读入文件 (“结果/a.txt”)))\n";
-    Str expected="1 abc\n1 abc\n"+Str("0 ").repeated(rejected.size()-1)+"0\n假 abc\n";
+    for (const auto &name :
+         {"../escape", "..\\escape", "/absolute", "C:/absolute", "x/../../escape", "a:b", "NUL.txt"})
+        rejected << extract(zipFixture(name));
+    rejected << extract(zipFixture("link", 0120777u << 16))
+             << extract(zipFixture("huge", 0, 0x7fffffff, 0x352441c2, 0, 8))
+             << extract(zipFixture("wrong-size", 0, 1, 0x352441c2, 0, 8))
+             << extract(zipFixture("a.txt", 0, 3, 0))
+             << extract(zipFixture("encrypted", 0, 3, 0x352441c2, 1))
+             << extract(zipFixture("truncated").chopped(1));
+    body += "调试输出 (" + rejected.join(", ") + ")\n";
+    body += "调试输出 (文件是否存在 (“escape”), 到文本 (读入文件 (“结果/a.txt”)))\n";
+    Str expected = "1 abc\n1 abc\n" + Str("0 ").repeated(rejected.size() - 1) + "0\n假 abc\n";
 #ifndef Q_OS_WIN
-    auto target=temp.filePath("目标");
-    require(QDir().mkdir(target) && QFile::link(temp.path(),target+"/link"),"无法创建 ZIP 链接测试目录");
-    body+="调试输出 (包.解压 ("+fixture(zipFixture("link/outside"))+", "+quote(target)+"))\n";
-    expected+="0\n";
+    auto target = temp.filePath("目标");
+    require(QDir().mkdir(target) && QFile::link(temp.path(), target + "/link"),
+            "无法创建 ZIP 链接测试目录");
+    body += "调试输出 (包.解压 (" + fixture(zipFixture("link/outside")) + ", " + quote(target) + "))\n";
+    expected += "0\n";
 #endif
-    expectRun("eCompress",body+"返回 (0)",expected);
-    require(!QFileInfo::exists(temp.filePath("outside")),"解压写入了目标目录之外");
+    expectRun("eCompress", body + "返回 (0)", expected);
+    require(!QFileInfo::exists(temp.filePath("outside")), "解压写入了目标目录之外");
 }
 } // namespace e::test

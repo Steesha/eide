@@ -4,32 +4,52 @@
 
 namespace e::test {
 void iextTests() {
-    if(QFileInfo::exists("installed/e/lib/iext.fne")) {
-        auto sdk=Library::fromFile("installed/e/lib/iext.fne");
-        auto local=nativeLibrary("iext");
-        for(int i:{2,3,5}) {
-            require(sdk.props.value(i)==local.props.value(i) && sdk.propTypes.value(i)==local.propTypes.value(i) &&
-                    sdk.members.value(i)==local.members.value(i),"状态条、工具条或透明标签属性或命令顺序不符");
-            for(int id:sdk.members.value(i))
-                require(local.commands.value(id)==sdk.commands.value(id) &&
-                        local.signatures.value(id).args==sdk.signatures.value(id).args &&
-                        local.signatures.value(id).result==sdk.signatures.value(id).result,"扩展界面组件命令参数不符");
+    if (QFileInfo::exists("installed/e/lib/iext.fne")) {
+        auto sdk = Library::fromFile("installed/e/lib/iext.fne");
+        auto local = nativeLibrary("iext");
+        for (int i : {2, 3, 5}) {
+            require(sdk.props.value(i) == local.props.value(i) &&
+                        sdk.propTypes.value(i) == local.propTypes.value(i) &&
+                        sdk.members.value(i) == local.members.value(i),
+                    "状态条、工具条或透明标签属性或命令顺序不符");
+            for (int id : sdk.members.value(i))
+                require(local.commands.value(id) == sdk.commands.value(id) &&
+                            local.signatures.value(id).args == sdk.signatures.value(id).args &&
+                            local.signatures.value(id).result == sdk.signatures.value(id).result,
+                        "扩展界面组件命令参数不符");
         }
     }
-    auto app=Project::create("状态条和透明标签");
-    auto path=app.paths("窗口").first();
-    auto form=json(app.files[path]);
-    form["组件"]=List{
-        Json{{"类型","透明标签"},{"名称","透明标签1"},{"宽度",168},{"高度",28}},
-        Json{{"类型","透明标签"},{"名称","透明标签2"},{"左边",10},{"顶边",42},{"宽度",168},{"高度",28},
-             {"标题","自定义标题"},{"效果",3},{"文本颜色",255},{"横向对齐方式",2},{"纵向对齐方式",1},{"是否自动折行",true}},
-        Json{{"类型","状态条"},{"名称","状态条1"},{"宽度",168},{"高度",28}},
-        Json{{"类型","状态条"},{"名称","状态条2"},{"位置",2},{"尺寸调节器",true},{"背景颜色",65535},
-             {"左边",10},{"顶边",92},{"宽度",180},{"高度",28},{"栏目",List{
-                Json{{"文本","预置"},{"宽度",64},{"提示","提示"},{"图片",2},{"类型",1}},Json{{"文本","末项"},{"宽度",-1}}}}}
-    };
-    app.files[path]=dump(form);
-    app.files[app.paths("源码").first()]=R"ecc(.版本 2
+    auto app = Project::create("状态条和透明标签");
+    auto path = app.paths("窗口").first();
+    auto form = json(app.files[path]);
+    form["组件"] = List{
+        Json{{"类型", "透明标签"}, {"名称", "透明标签1"}, {"宽度", 168}, {"高度", 28}},
+        Json{{"类型", "透明标签"},
+             {"名称", "透明标签2"},
+             {"左边", 10},
+             {"顶边", 42},
+             {"宽度", 168},
+             {"高度", 28},
+             {"标题", "自定义标题"},
+             {"效果", 3},
+             {"文本颜色", 255},
+             {"横向对齐方式", 2},
+             {"纵向对齐方式", 1},
+             {"是否自动折行", true}},
+        Json{{"类型", "状态条"}, {"名称", "状态条1"}, {"宽度", 168}, {"高度", 28}},
+        Json{{"类型", "状态条"},
+             {"名称", "状态条2"},
+             {"位置", 2},
+             {"尺寸调节器", true},
+             {"背景颜色", 65535},
+             {"左边", 10},
+             {"顶边", 92},
+             {"宽度", 180},
+             {"高度", 28},
+             {"栏目", List{Json{{"文本", "预置"}, {"宽度", 64}, {"提示", "提示"}, {"图片", 2}, {"类型", 1}},
+                           Json{{"文本", "末项"}, {"宽度", -1}}}}}};
+    app.files[path] = dump(form);
+    app.files[app.paths("源码").first()] = R"ecc(.版本 2
 .支持库 iext
 .支持库 iext2
 .程序集 窗口程序集1
@@ -80,42 +100,51 @@ void iextTests() {
 调试输出 (状态条1.取宽度 (0), 状态条1.取栏目宽度 (0))
 结束 ()
 )ecc";
-    expectProject(app,"透明标签 0 0 0 假 1\n自定义标题 3 255 2 真 1\n新标题 2 32000 1 真 2\n"
-                      "-16777216 0 假 0\n65535 2 真 2\n预置 提示 1 2 114\n2 180 28 真 255\n"
-                      "0 1\n50 -1 -1 0 2 50 26 52 128\n36 0\n改 说明 2 3 72 108\n50 -1 0 0 0 52 128\n"
-                      "1 乙 180\n0\n2 甲 乙 -1 真\n-1 180\n");
+    expectProject(app, "透明标签 0 0 0 假 1\n自定义标题 3 255 2 真 1\n新标题 2 32000 1 真 2\n"
+                       "-16777216 0 假 0\n65535 2 真 2\n预置 提示 1 2 114\n2 180 28 真 255\n"
+                       "0 1\n50 -1 -1 0 2 50 26 52 128\n36 0\n改 说明 2 3 72 108\n50 -1 0 0 0 52 128\n"
+                       "1 乙 180\n0\n2 甲 乙 -1 真\n-1 180\n");
 
     // The last fixed field can carry extra bits. The original control reads
     // automatic wrapping only from bit zero, after vertical alignment.
-    auto prefix=wire::pack({1,2,32000,1,0,2,0});
-    auto label=Json{{"名称","透明标签1"},{"类型","透明标签"},{"标题","自定义标题"},{"宽度",168},{"高度",28},
-                    {"原格式",Json{{"通用属性",true},{"前",List{wire::bin(prefix)}},{"后",List{}}}}};
-    form["组件"]=List{label};
-    app.files[path]=dump(form);
-    app.files[app.paths("源码").first()]=".版本 2\n.支持库 iext\n.程序集 窗口程序集1\n";
-    auto raw=encodeLegacy(app,{});
-    auto restored=decodeLegacy(raw,{});
-    path=restored.paths("窗口").first();
-    form=json(restored.files[path]);
-    label=form["组件"].toArray().first().toObject();
-    require(label["纵向对齐方式"]==0 && label["是否自动折行"]==false && encodeLegacy(restored,{})==raw,
+    auto prefix = wire::pack({1, 2, 32000, 1, 0, 2, 0});
+    auto label =
+        Json{{"名称", "透明标签1"},
+             {"类型", "透明标签"},
+             {"标题", "自定义标题"},
+             {"宽度", 168},
+             {"高度", 28},
+             {"原格式", Json{{"通用属性", true}, {"前", List{wire::bin(prefix)}}, {"后", List{}}}}};
+    form["组件"] = List{label};
+    app.files[path] = dump(form);
+    app.files[app.paths("源码").first()] = ".版本 2\n.支持库 iext\n.程序集 窗口程序集1\n";
+    auto raw = encodeLegacy(app, {});
+    auto restored = decodeLegacy(raw, {});
+    path = restored.paths("窗口").first();
+    form = json(restored.files[path]);
+    label = form["组件"].toArray().first().toObject();
+    require(label["纵向对齐方式"] == 0 && label["是否自动折行"] == false &&
+                encodeLegacy(restored, {}) == raw,
             "透明标签的折行字段必须保留原位");
-    label["是否自动折行"]=true;
-    form["组件"]=List{label};
-    restored.files[path]=dump(form);
-    require(encodeLegacy(restored,{}).contains(wire::pack({1,2,32000,1,0,3,0})),
+    label["是否自动折行"] = true;
+    form["组件"] = List{label};
+    restored.files[path] = dump(form);
+    require(encodeLegacy(restored, {}).contains(wire::pack({1, 2, 32000, 1, 0, 3, 0})),
             "修改透明标签折行属性时不得清除其他标志位");
 
-    app=Project::create("工具条");
-    path=app.paths("窗口").first();
-    form=json(app.files[path]);
-    form["组件"]=List{
-        Json{{"类型","工具条"},{"名称","工具条1"},{"宽度",168},{"高度",28}},
-        Json{{"类型","工具条"},{"名称","工具条2"},{"宽度",210},{"高度",32},{"位置",2},{"起始空白",9},
-             {"工具条按钮",List{Json{{"类型",3},{"标题","下拉"},{"附加样式",32}}}}}
-    };
-    app.files[path]=dump(form);
-    app.files[app.paths("源码").first()]=R"ecc(.版本 2
+    app = Project::create("工具条");
+    path = app.paths("窗口").first();
+    form = json(app.files[path]);
+    form["组件"] = List{Json{{"类型", "工具条"}, {"名称", "工具条1"}, {"宽度", 168}, {"高度", 28}},
+                        Json{{"类型", "工具条"},
+                             {"名称", "工具条2"},
+                             {"宽度", 210},
+                             {"高度", 32},
+                             {"位置", 2},
+                             {"起始空白", 9},
+                             {"工具条按钮", List{Json{{"类型", 3}, {"标题", "下拉"}, {"附加样式", 32}}}}}};
+    app.files[path] = dump(form);
+    app.files[app.paths("源码").first()] = R"ecc(.版本 2
 .支持库 iext
 .程序集 窗口程序集1
 .子程序 __启动窗口_创建完毕
@@ -139,6 +168,7 @@ void iextTests() {
 调试输出 (工具条2.起始空白, 工具条1.取按钮数 (), 工具条1.取标题 (0), 取字节集中间 (工具条1.工具条按钮, 10, 1) ＝ {40})
 结束 ()
 )ecc";
-    expectProject(app,"-16777216 0 真 真 假 真 0 0 0\n0 1 2\n3 0 3 -1\n1 2\n新名 36\n真 提示 0 2 乙\n9 1 下拉 真\n");
+    expectProject(
+        app, "-16777216 0 真 真 假 真 0 0 0\n0 1 2\n3 0 3 -1\n1 2\n新名 36\n真 提示 0 2 乙\n9 1 下拉 真\n");
 }
 } // namespace e::test

@@ -5,17 +5,18 @@ void vectorframeTests() {
     // Self-authored SWFs. A named rectangle, nested two-frame sprite with
     // quadratic paths, four-state button, device-font input field, and
     // a 2 x 2 RGBA tile with transparent and semi-transparent pixels.
-    const auto lib=nativeLibrary("EVectorAFrame");
-    checkWidgetLibrary(lib,73,10);
-    require(lib.group.value(84)==0 && lib.group.value(85)==0 && lib.sourceOwners.value(13)==2 &&
-            lib.members.value(7).contains(13) && !lib.members.value(8).contains(13) && lib.members.value(8).contains(1),
+    const auto lib = nativeLibrary("EVectorAFrame");
+    checkWidgetLibrary(lib, 73, 10);
+    require(lib.group.value(84) == 0 && lib.group.value(85) == 0 && lib.sourceOwners.value(13) == 2 &&
+                lib.members.value(7).contains(13) && !lib.members.value(8).contains(13) &&
+                lib.members.value(8).contains(1),
             "保留共享元件的方法和声音的独立成员范围");
-    auto p=Project::create("矢量图元");
-    auto path=p.paths("窗口").first();
-    auto form=json(p.files[path]);
-    form["组件"]=List{Json{{"名称","动画"},{"类型","矢量动画框"},{"宽度",32},{"高度",32}}};
-    p.files[path]=dump(form);
-    p.files[p.paths("源码").first()]=R"ecc(.版本 2
+    auto p = Project::create("矢量图元");
+    auto path = p.paths("窗口").first();
+    auto form = json(p.files[path]);
+    form["组件"] = List{Json{{"名称", "动画"}, {"类型", "矢量动画框"}, {"宽度", 32}, {"高度", 32}}};
+    p.files[path] = dump(form);
+    p.files[p.paths("源码").first()] = R"ecc(.版本 2
 .支持库 EVectorAFrame
 .程序集 窗口程序集1
 .子程序 __启动窗口_创建完毕
@@ -90,7 +91,8 @@ void vectorframeTests() {
 调试输出 (图.取宽度 (), 图.取高度 (), 编.是否有效 ())
 结束 ()
 )ecc";
-    expectProject(p,
+    expectProject(
+        p,
         "真 真\n真 真 -1\n-1 真 1 0 -1 12 真\n1 2 9 13 8 100 真\n真 11 真 26 100\n"
         "真 假 真 真 真 60\n真 30 真 75\n假 60 真 真\n1 1 1\n50000 真 真 2 真\n真 假 1 真 假 真\n"
         "真 假 0 0\n假 2 2 24 真 1 假\n真 2 1 2\n真\n2 1 真 假\n真 真\n"
