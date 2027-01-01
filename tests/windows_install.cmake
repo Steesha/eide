@@ -23,7 +23,8 @@ endfunction()
 
 run("${CMAKE_COMMAND}" --install "${BUILD}" --config "${CONFIG}" --prefix "${kit}")
 foreach(item IN ITEMS MCP.md EasyLanguageConfig.cmake support/sqlite3/sqlite3.eproj support/runtime/rt.hpp
-                      support/runtime/gb18030.hpp)
+                      support/runtime/gb18030.hpp support/runtime/ir/builtin_text.cpp
+                      support/runtime/runtime/strings.cpp support/runtime/ir/builtins.hpp)
   if(NOT EXISTS "${kit}/${item}")
     fail("Missing installed file ${item}")
   endif()

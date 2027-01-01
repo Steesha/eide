@@ -36,7 +36,10 @@ endif()
 
 install(TARGETS eide ecc RUNTIME DESTINATION .)
 install(FILES "${easy_config}" "${mcp_help}" DESTINATION .)
-install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/support/" DESTINATION support)
+foreach(relative IN LISTS ecc_support_files)
+  get_filename_component(folder "${relative}" DIRECTORY)
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/support/${relative}" DESTINATION "support/${folder}")
+endforeach()
 
 include("${CMAKE_CURRENT_LIST_DIR}/WindowsRuntime.cmake")
 # Separate architecture kits are built and installed by ECC_HOST_ECC.

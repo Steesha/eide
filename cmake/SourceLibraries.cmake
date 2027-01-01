@@ -1,5 +1,15 @@
 # Build support libraries from their public Easy Language sources. This
 # compiler emits an object without needing a runtime archive to link it.
+function(ecc_stage_source input relative)
+    configure_file("${input}" "support/${relative}" COPYONLY)
+    foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+        configure_file("${input}" "${config}/support/${relative}" COPYONLY)
+    endforeach()
+    # Packaging must use the same set as source navigation. An incremental
+    # build directory may also contain files from older library versions.
+    set_property(TARGET ert APPEND PROPERTY ECC_SUPPORT_FILES "${relative}")
+endfunction()
+
 set(ecc_source_ports
     BmpOperate btdownload CnCalendar cncnv commobj console DeelxRegEx downlib dp1 eAPI eCalc
     eCompress EDataStructure eDB EdirectX edroptarget EInterProcess eExcel2000 eImgConverter
@@ -19,10 +29,7 @@ foreach(port IN LISTS ecc_source_ports)
     # definition navigation working. Only include projects built into ert.
     foreach(input IN ITEMS "${entry}" ${sources})
         file(RELATIVE_PATH relative "${CMAKE_CURRENT_SOURCE_DIR}/support" "${input}")
-        configure_file("${input}" "support/${relative}" COPYONLY)
-        foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
-            configure_file("${input}" "${config}/support/${relative}" COPYONLY)
-        endforeach()
+        ecc_stage_source("${input}" "${relative}")
     endforeach()
     set(obj "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/ert.support/$<CONFIG>/${port}${CMAKE_CXX_OUTPUT_EXTENSION}")
     add_custom_command(OUTPUT "${obj}"

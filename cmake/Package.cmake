@@ -36,10 +36,7 @@ foreach(source IN LISTS runtime_sources)
     if(source MATCHES "^src/((platform/|libs/|runtime/|ir/)?[^/]+[.](cpp|hpp|mm))$")
         set(relative "${CMAKE_MATCH_1}")
         list(APPEND runtime_files "${relative}")
-        configure_file("${source}" "support/runtime/${relative}" COPYONLY)
-        foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
-            configure_file("${source}" "${config}/support/runtime/${relative}" COPYONLY)
-        endforeach()
+        ecc_stage_source("${source}" "runtime/${relative}")
     endif()
 endforeach()
 list(REMOVE_DUPLICATES runtime_files)
@@ -47,6 +44,8 @@ list(JOIN runtime_files "," runtime_files)
 set_property(SOURCE src/native_source.cpp APPEND PROPERTY COMPILE_DEFINITIONS
     "ECC_RUNTIME_FILES=\"${runtime_files}\"")
 
+get_target_property(ecc_support_files ert ECC_SUPPORT_FILES)
+list(REMOVE_DUPLICATES ecc_support_files)
 if(WIN32)
   target_link_libraries(ecc PRIVATE shell32)
   target_link_libraries(eide PRIVATE shell32)
@@ -58,6 +57,13 @@ if(APPLE)
   set_target_properties(eide_app PROPERTIES OUTPUT_NAME "易语言"
       MACOSX_BUNDLE_GUI_IDENTIFIER "dev.ecc.eide"
       MACOSX_BUNDLE_BUNDLE_NAME "易语言")
+  foreach(relative IN LISTS ecc_support_files)
+    set(staged "${CMAKE_CURRENT_BINARY_DIR}/support/${relative}")
+    get_filename_component(folder "${relative}" DIRECTORY)
+    set_source_files_properties("${staged}" PROPERTIES
+        HEADER_FILE_ONLY TRUE MACOSX_PACKAGE_LOCATION "MacOS/support/${folder}")
+    target_sources(eide_app PRIVATE "${staged}")
+  endforeach()
   # Let Finder offer this application for Easy Language documents, without
   # claiming ownership of file associations set by the user.
   set(ECC_DOCUMENTS [=[
@@ -73,7 +79,5 @@ if(APPLE)
               "$<TARGET_BUNDLE_DIR:eide_app>/Contents/Info.plist"
       COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ecc> $<TARGET_FILE:ert> $<TARGET_FILE:eproject> "${easy_config}" "${easy_windows}" "${mcp_help}"
               "$<TARGET_FILE_DIR:eide_app>/"
-      COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_FILE_DIR:ecc>/support"
-              "$<TARGET_FILE_DIR:eide_app>/support"
       DEPENDS eide_app ecc ert VERBATIM)
 endif()
