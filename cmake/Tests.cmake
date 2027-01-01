@@ -52,6 +52,10 @@ add_dependencies(e_cmake_tests ecc)
 add_test(NAME cmake_project COMMAND e_cmake_tests "${CMAKE_COMMAND}" "${CMAKE_GENERATOR}"
          WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 set_tests_properties(cmake_project PROPERTIES TIMEOUT 240)
+add_executable(e_runtime_values_tests tests/runtime_values.cpp)
+target_link_libraries(e_runtime_values_tests PRIVATE ert_values eproject)
+add_test(NAME runtime_values COMMAND e_runtime_values_tests)
+
 add_executable(e_control_tests tests/controls.cpp)
 target_link_libraries(e_control_tests PRIVATE ert Qt5::Widgets)
 target_include_directories(e_control_tests PRIVATE src)

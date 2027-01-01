@@ -18,6 +18,8 @@ endforeach()
 # Ship the matching runtime source for read-only navigation. No external
 # SDK, project files or generated lookup tables are needed by the viewer.
 get_target_property(runtime_sources ert SOURCES)
+get_target_property(value_sources ert_values SOURCES)
+list(APPEND runtime_sources ${value_sources})
 # Cross-target navigation also needs the implementation of Windows-only
 # interfaces when the IDE itself is running on macOS or Linux.
 if(NOT WIN32)
@@ -26,11 +28,11 @@ endif()
 # Include the inline definitions used by runtime translation units. Only
 # these files may be followed by the IDE's native source browser.
 file(GLOB runtime_headers CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
-    "src/platform/*.hpp" "src/libs/*.hpp" "src/rt*.hpp")
+    "src/platform/*.hpp" "src/libs/*.hpp" "src/runtime/*.hpp" "src/rt*.hpp")
 list(APPEND runtime_sources ${runtime_headers} src/gb18030.hpp src/expressions.cpp src/flow.cpp)
 set(runtime_files)
 foreach(source IN LISTS runtime_sources)
-    if(source MATCHES "^src/((platform/|libs/)?[^/]+[.](cpp|hpp|mm))$")
+    if(source MATCHES "^src/((platform/|libs/|runtime/)?[^/]+[.](cpp|hpp|mm))$")
         set(relative "${CMAKE_MATCH_1}")
         list(APPEND runtime_files "${relative}")
         configure_file("${source}" "support/runtime/${relative}" COPYONLY)

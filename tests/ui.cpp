@@ -3087,7 +3087,7 @@ if(tag=="如果"||tag=="如果真"){if(tag=="嵌套"){}}
         auto namePoint = locate(lineOf("runtime(\"e_len\""), "e_len");
         QTest::mouseDClick(builtIn->textEdit()->viewport(), Qt::LeftButton, Qt::ShiftModifier, namePoint);
         flush();
-        check(w.currentFile().endsWith("runtime.cpp") &&
+        check(w.currentFile().endsWith("runtime/strings.cpp") &&
                   w.editor()->textEdit()->textCursor().block().text().contains("e_len("),
               "从 LLVM 生成代码继续查看运行库实现 " + w.hint->toPlainText());
         ctrl(Qt::Key_J);

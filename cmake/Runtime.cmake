@@ -1,4 +1,12 @@
+# Value operations compile without widgets or a display server. Keep them
+# in the same installed archive to preserve the generated program's ABI.
+add_library(ert_values OBJECT src/runtime/objects.cpp src/runtime/numbers.cpp src/runtime/strings.cpp)
+target_include_directories(ert_values PRIVATE src)
+target_link_libraries(ert_values PRIVATE Qt5::Core)
+
 add_library(ert STATIC
+    $<TARGET_OBJECTS:ert_values>
+    src/runtime/application.cpp src/runtime/controls.cpp src/runtime/properties.cpp
     src/runtime.cpp src/foreign_runtime.cpp src/libs/items.cpp src/libs/images.cpp src/libs/imageframe.cpp
     src/libs/window.cpp src/libs/filecontrols.cpp
     src/libs/files.cpp src/libs/regex.cpp src/libs/bytes.cpp src/libs/data.cpp src/libs/calendar.cpp
