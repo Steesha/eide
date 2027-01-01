@@ -42,17 +42,22 @@ def git_paths(*args):
 
 def sources(staged):
     if staged:
-        changed = set(git_paths("diff", "--cached", "--name-only", "--diff-filter=ACMRT"))
+        # Treat a rename as deletion plus addition so moving the root style
+        # out of the way cannot turn a commit into an empty format check.
+        changed = set(git_paths("diff", "--cached", "--name-only", "--no-renames"))
         # A style change affects the whole tree. Check regular files in the
         # index even if the worktree version has since been edited or removed.
-        paths = []
+        regular = set()
         for entry in git_paths("ls-files", "--stage"):
             mode, _, name = entry.partition("\t")
-            if mode.startswith("100") and (name in changed or STYLE.name in changed):
-                paths.append(name)
+            if mode.startswith("100"):
+                regular.add(name)
+        if STYLE.name not in regular:
+            sys.exit("请保留仓库根目录的 .clang-format 文件并将它加入暂存区。")
+        paths = sorted(regular if STYLE.name in changed else regular & changed)
     else:
         paths = [name for name in git_paths("ls-files", "--cached", "--others", "--exclude-standard")
-                 if not Path(name).is_symlink() and Path(name).is_file()]
+                 if Path(name).is_file() and (ROOT / name).resolve() == ROOT / name]
     return [name for name in paths if Path(name).suffix.lower() in EXTENSIONS]
 
 
@@ -68,10 +73,12 @@ def main():
     mode.add_argument("--staged", action="store_true", help="check the exact contents to be committed")
     args = parser.parse_args()
     os.chdir(ROOT)
+    if not STYLE.is_file() or STYLE.is_symlink():
+        sys.exit("仓库根目录需要一份普通文件 .clang-format。")
     files = sources(args.staged)
     if not files:
         return
-    if args.staged and (not STYLE.is_file() or STYLE.read_bytes() != index_blob(STYLE.name)):
+    if args.staged and STYLE.read_bytes() != index_blob(STYLE.name):
         sys.exit("请先确认 .clang-format 工作区与暂存区的内容一致，再检查暂存代码。")
     command = [formatter(), "--style=file:" + str(STYLE)]
     if args.fix:
