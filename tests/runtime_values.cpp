@@ -32,6 +32,26 @@ void textOffsets() {
     require(ansiBytes(copy.get()) == ansiBytes(&input).left(1), "复制截断的汉字时保留原始字节");
 }
 
+void completeCharacters() {
+    auto *codec = QTextCodec::codecForName("GB18030");
+    const auto first = QByteArray::fromHex("95328236");
+    const auto second = QByteArray::fromHex("95308532");
+    for (int n = 1; n < second.size(); ++n) {
+        const auto incomplete = first + second.left(n);
+        QTextCodec::ConverterState state;
+        e::gb18030::decode(codec, incomplete, &state);
+        require(state.remainingChars == n, "严格转换报告未完成的四字节字符");
+        Value partial(fromAnsi(incomplete), e_release);
+        require(str(partial.get()).startsWith("𠀀") && ansiBytes(partial.get()) == incomplete,
+                "读取片段时保留已解码的前缀和全部原始字节");
+    }
+    for (auto hex : {"817f", "81304130", "81308141", "fe39fe39"}) {
+        QTextCodec::ConverterState state;
+        e::gb18030::decode(codec, QByteArray::fromHex(hex), &state);
+        require(state.invalidChars, "严格转换拒绝无效的双字节或四字节字符");
+    }
+}
+
 void arithmetic() {
     Text number("  －１２3元");
     require(e_parse_long(&number) == -123, "全角符号和数字前缀");
@@ -58,6 +78,7 @@ void managedArrays() {
 int main() {
     try {
         textOffsets();
+        completeCharacters();
         arithmetic();
         managedArrays();
     } catch (const e::Error &error) {
