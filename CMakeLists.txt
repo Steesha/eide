@@ -40,7 +40,10 @@ if(ECC_HOST_ECC)
     return()
 endif()
 
-add_library(elanguage STATIC src/completion.cpp src/editor_settings.cpp src/native_source.cpp src/native_dispatch.cpp)
+add_library(elanguage STATIC
+    src/completion.cpp src/completion/symbols.cpp src/completion/context.cpp
+    src/completion/scope.cpp src/completion/query.cpp
+    src/editor_settings.cpp src/native_source.cpp src/native_dispatch.cpp)
 target_compile_definitions(elanguage PRIVATE ECC_RUNTIME_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(elanguage PUBLIC eproject)
 

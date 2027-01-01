@@ -44,7 +44,14 @@ struct Suggestions {
 class CompletionIndex {
     QVector<Symbol> sdk, forms, available;
     QHash<Str, QVector<int>> byOwner;
-    QMap<Str, QVector<Symbol>> sources;
+    struct Source {
+        QVector<Symbol> items;
+        QVector<int> unscoped, hierarchy, boundaries;
+        QHash<Str, QVector<int>> locals, members;
+        explicit Source(QVector<Symbol> symbols = {});
+    };
+    QMap<Str, Source> sources;
+    class Query;
     Json definitions;
     QMap<Str, QSet<int>> inactive;
     QMap<Str, QVector<MacroChange>> macroChanges;
@@ -65,7 +72,7 @@ public:
         return it != inactive.cend() && it->contains(line);
     }
     bool conditional(const Str &file) const { return inactive.contains(file); }
-    QVector<Symbol> fileSymbols(const Str &file) const { return sources.value(file); }
+    QVector<Symbol> fileSymbols(const Str &file) const { return sources.value(file).items; }
     QVector<Symbol> classDeclarations() const;
     void updateForms(const Project &p);
     QVector<Symbol> addModule(const Project &p, const Str &module, bool savedInterface = false);
