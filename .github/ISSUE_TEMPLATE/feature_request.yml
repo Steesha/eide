@@ -1,0 +1,22 @@
+name: 功能建议
+description: 描述使用场景、当前限制和期望的行为。
+body:
+  - type: textarea
+    id: use_case
+    attributes:
+      label: 你想完成什么任务？
+      description: 目前怎么做？具体在哪一步遇到了限制？
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: 希望怎样使用这个功能？
+      description: 举一个例子，可以是编辑器操作、易语言代码或命令行的输入和预期输出。
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: 需要考虑哪些兼容性问题？
+      description: 如果涉及已有语法、文件格式、支持库或平台，请说明期望保留的行为。

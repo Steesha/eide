@@ -1,0 +1,40 @@
+name: 报告缺陷
+description: 报告工程读写、编辑、编译或运行中可以复现的问题。
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: 版本与运行环境
+      description: 请填写 EIDE 版本或提交号、系统、处理器架构。界面问题请注明显示缩放比例。
+      placeholder: 版本或提交号，Windows 11 x64，缩放 150%
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: 编译目标或转换方向
+      placeholder: 例如 macOS arm64 编译到 Windows x64，或 .ec → .eproj → .ec
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤与最小示例
+      description: 写出操作步骤或完整命令，注明相关模块和支持库版本。可附有权分享的精简工程。
+      placeholder: |
+        1. 新建或打开……
+        2. 执行……
+        3. 观察……
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 请附首条错误、出现差异的位置或截图。粘贴输出前请去掉密钥和连接地址中的访问码。
+    validations:
+      required: true
