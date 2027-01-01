@@ -352,7 +352,7 @@ if(ECC_HOST_ECC)
 endif()
 # The same index and local editor protocol serve the headless compiler and
 # the GUI. Keep the compiler usable without a display server.
-add_library(elanguage STATIC src/completion.cpp src/native_source.cpp src/mcp_common.cpp)
+add_library(elanguage STATIC src/completion.cpp src/native_source.cpp src/native_dispatch.cpp src/mcp_common.cpp)
 target_compile_definitions(elanguage PRIVATE ECC_RUNTIME_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(elanguage PUBLIC eproject)
 add_executable(ecc src/main.cpp src/mcp_server.cpp src/mcp_tools.cpp)

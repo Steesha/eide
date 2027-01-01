@@ -1,4 +1,5 @@
 #include "native_source.hpp"
+#include "native_dispatch.hpp"
 #include "dependencies.hpp"
 #include "libs/catalog.hpp"
 #include <QCoreApplication>
@@ -106,64 +107,6 @@ struct RuntimeSources {
             anchor(path,keys.value(path)+"::"+name,line,source.mid(start,end<0?-1:end-start));
         }
     }
-    void indexBuiltins(const QFileInfo &file,const Str &source) {
-        // The core compiler handles many commands in Generator::builtin
-        // before they reach the runtime. Only match top-level guards with
-        // literal equality tests. Dynamic dispatch needs its own mapping.
-        static const QRegularExpression guard(
-            R"rx(^    if *\( *(name *== *"[^"\n]+"(?:\s*\|\|\s*name *== *"[^"\n]+")*) *\) *\{)rx",
-            QRegularExpression::MultilineOption);
-        static const QRegularExpression literal(R"rx("([^"]+)")rx");
-        auto first=source.indexOf("V Generator::builtin(");
-        if(first<0) return;
-        const auto path=QDir::cleanPath(file.absoluteFilePath());
-        auto matches=guard.globalMatch(source,first);
-        int offset=0,line=1;
-        while(matches.hasNext()) {
-            const auto match=matches.next();
-            int start=match.capturedStart();
-            line+=source.midRef(offset,start-offset).count('\n');
-            offset=start;
-            auto end=source.indexOf('\n',start);
-            auto names=literal.globalMatch(match.captured(1));
-            while(names.hasNext()) {
-                auto name=names.next().captured(1);
-                anchor(path,"krnln."+name,line,source.mid(start,end<0?-1:end-start));
-            }
-        }
-        // Text, date, math and desktop commands share lowering code. Match
-        // a constant table only if its very next statement dispatches on it.
-        static const QRegularExpression tables(
-            R"rx(^    static const (?:QMap<Str,int>|QStringList) (\w+)\{([^;]+)\};\s*(if\((?:int op=)?\1\.(?:contains|value)\(name\)\) *\{))rx",
-            QRegularExpression::MultilineOption);
-        matches=tables.globalMatch(source,first);
-        while(matches.hasNext()) {
-            const auto match=matches.next();
-            auto start=match.capturedStart(3);
-            auto names=literal.globalMatch(match.captured(2));
-            auto number=source.leftRef(start).count('\n')+1;
-            while(names.hasNext())
-                anchor(path,"krnln."+names.next().captured(1),number,match.captured(3));
-        }
-    }
-    void indexFlow(const Str &path,const Str &source) {
-        // Only accept branches in the two LLVM emitters. In particular,
-        // ignore the earlier walk that skips disabled control structures.
-        static const QRegularExpression branch(
-            R"rx(^    (?:\} else )?if\((?:tag==|x\.kind==Expr::Call && x\.args\[0\]\.empty\(\) && \(?x\.text==)([^;{}]+)\) \{)rx",
-            QRegularExpression::MultilineOption);
-        static const QRegularExpression literal(R"rx("([^"]+)")rx");
-        auto matches=branch.globalMatch(source);
-        while(matches.hasNext()) {
-            const auto match=matches.next();
-            int line=source.leftRef(match.capturedStart()).count('\n')+1;
-            auto names=literal.globalMatch(match.captured(1));
-            while(names.hasNext()) {
-                auto word=names.next().captured(1);
-                if(word!="判断开始") anchor(path,"krnln."+word,line,match.captured());
-            }
-        }
-    }
     // Qt components route many methods through one switch. Index its actual
     // branches by the original command number. Only runtime units that use
     // SDK ordinals directly belong here (e.g. drawing uses remapped numbers).
@@ -240,8 +183,12 @@ struct RuntimeSources {
             if(!input.open(QIODevice::ReadOnly)) continue;
             const auto text=Str::fromUtf8(input.readAll());
             indexHeaders(file,path,key,text);
-            if(key=="expressions.cpp") indexBuiltins(file,text);
-            if(key=="flow.cpp") indexFlow(path,text);
+            if (key == "expressions.cpp" || key == "flow.cpp") {
+                const auto lines = text.split('\n');
+                const auto branches = commandBranches(text);
+                for (const auto &branch : branches)
+                    anchor(path, "krnln." + branch.command, branch.line, lines.at(branch.line - 1));
+            }
             indexHelpers(file,text);
             indexDispatch(file,text);
             auto matches=definitionPattern().globalMatch(text);

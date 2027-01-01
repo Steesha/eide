@@ -1,6 +1,7 @@
 #include "workbench.hpp"
 #include "platform/display.hpp"
 #include "native_source.hpp"
+#include "native_dispatch.hpp"
 #include "edit_language.hpp"
 #include "argument_rows.hpp"
 #include "libs/advancedtabs.hpp"
@@ -1578,6 +1579,20 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
     }
 #include "ui_datasource.hpp"
     static void builtinNavigation() {
+        const auto compact = commandBranches(R"cpp(void Generator::controlFlow(){
+if(tag=="如果"||tag=="如果真"){if(tag=="嵌套"){}}
+})cpp");
+        const auto wrapped = commandBranches(R"cpp(void Generator::controlFlow() {
+  // if (tag == "注释") {
+  if (tag == "如果" ||
+      tag == "如果真") {
+    if (tag == "嵌套") {}
+  }
+})cpp");
+        check(compact.size() == 2 && wrapped.size() == 2 && compact.at(0).line == 2 &&
+                  wrapped.at(1).line == 3 && compact.at(0).command == wrapped.at(0).command &&
+                  wrapped.at(1).command == "如果真",
+              "原生跳转按条件和作用域定位，忽略缩进与换行");
         QHash<Str,Str> files;
         auto verify=[&](const Library &lib,int op) {
             auto target=nativeDefinition(lib,op);
@@ -2366,7 +2381,7 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         locate(lineOf("返回 (平台HTTP读取"),"平台HTTP读取");ctrl(Qt::Key_B);
         check(w.currentFile().endsWith("internet.cpp"),"互联网支持库源文件能查看平台实现");
         librarySource=w.editor()->source();
-        auto helperLine=lineOf("auto data=readHttp(");
+        auto helperLine=lineOf("readHttp(bytes(");
         locate(helperLine,"readHttp");ctrl(Qt::Key_B);
         check(w.editor()->textEdit()->textCursor().block().text().startsWith("QByteArray readHttp("),
               "从命令入口定位到当前文件内的辅助函数");
@@ -2377,7 +2392,7 @@ sr ＝ “中文 ABC.xyz 说” ＋ “12345”
         ctrl(Qt::Key_J);
         check(w.editor()->textEdit()->textCursor().blockNumber()+1==helperLine,"从辅助函数返回同文件调用位置");
         auto runtimeFile=w.currentFile();
-        auto headerLine=lineOf("http::get(manager,url)");
+        auto headerLine=lineOf("http::get(");
         locate(headerLine,"get(");ctrl(Qt::Key_B);
         check(w.currentFile().endsWith("platform/http.hpp") && w.editor()->textEdit()->isReadOnly() &&
               w.editor()->textEdit()->textCursor().block().text().contains("*get("),
