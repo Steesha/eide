@@ -128,11 +128,18 @@ QVector<CommandBranch> commandBranches(const QString &source) {
         } else if (token.text == "}") {
             if (depth-- == body)
                 body = -1;
-        } else if (body < 0 && token.text == "Generator") {
+        } else if (body < 0 && (token.text == "Generator" || token.text == "BuiltinCall")) {
             Cursor input(tokens, i + 1);
             if (!input.match({"::"}))
                 continue;
             function = input.take();
+            if (token.text == "BuiltinCall") {
+                if (!function.startsWith("lower") || !input.match({"(", ")", "const", "{"}))
+                    continue;
+                function = "builtin";
+                body = depth + 1;
+                continue;
+            }
             if (function != "builtin" && function != "line" && function != "controlFlow")
                 continue;
             if (!input.match({"("}))

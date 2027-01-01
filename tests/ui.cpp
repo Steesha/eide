@@ -2126,6 +2126,14 @@ if(tag=="如果"||tag=="如果真"){if(tag=="嵌套"){}}
                   wrapped.at(1).line == 3 && compact.at(0).command == wrapped.at(0).command &&
                   wrapped.at(1).command == "如果真",
               "原生跳转按条件和作用域定位，忽略缩进与换行");
+        const auto handlers = commandBranches(R"cpp(
+std::optional<V> BuiltinCall::lowerText() const {
+    if (name == "取文本长度") { if (name == "嵌套") {} }
+}
+V BuiltinCall::arg(int i) const { if (name == "辅助函数") {} }
+)cpp");
+        check(handlers.size() == 1 && handlers.first().command == "取文本长度",
+              "只索引内置命令处理函数的外层条件");
         QHash<Str, Str> files;
         auto verify = [&](const Library &lib, int op) {
             auto target = nativeDefinition(lib, op);
@@ -2210,7 +2218,7 @@ if(tag=="如果"||tag=="如果真"){if(tag=="嵌套"){}}
                   "变体型方法应跳到对应实现，避开同名全局命令");
         for (int op : {22,  26,  84,  97,  123, 126, 178, 184, 195, 572, 638, 639, 640, 641, 667,
                        668, 670, 671, 676, 677, 679, 680, 681, 682, 683, 684, 685, 686, 687})
-            check(verify(core, op).file.endsWith("/expressions.cpp"), "共享命令表应定位到真实的编译分支");
+            check(verify(core, op).file.contains("/ir/builtin_"), "共享命令表应定位到真实的编译分支");
         check(verify(core, 241).line == verify(core, 259).line &&
                   verify(core, 241).line == verify(core, 271).line,
               "组合框、列表框和选择列表框共用相同操作");
@@ -3080,9 +3088,12 @@ if(tag=="如果"||tag=="如果真"){if(tag=="嵌套"){}}
         ctrl(Qt::Key_B);
         auto builtIn = w.editor();
         check(builtIn != caller && builtIn->textEdit()->isReadOnly() &&
-                  w.currentFile().endsWith("expressions.cpp") &&
+                  w.currentFile().endsWith("ir/builtin_text.cpp") &&
                   builtIn->textEdit()->textCursor().block().text().contains("取文本长度"),
               "内建命令定位编译分支 " + w.hint->toPlainText());
+        check(nativeReference(w.currentFile(), "#include \"builtins.hpp\"", 12)
+                  .file.endsWith("/ir/builtins.hpp"),
+              "内置命令可以访问同目录的声明");
         librarySource = builtIn->source();
         auto namePoint = locate(lineOf("runtime(\"e_len\""), "e_len");
         QTest::mouseDClick(builtIn->textEdit()->viewport(), Qt::LeftButton, Qt::ShiftModifier, namePoint);
@@ -3090,6 +3101,11 @@ if(tag=="如果"||tag=="如果真"){if(tag=="嵌套"){}}
         check(w.currentFile().endsWith("runtime/strings.cpp") &&
                   w.editor()->textEdit()->textCursor().block().text().contains("e_len("),
               "从 LLVM 生成代码继续查看运行库实现 " + w.hint->toPlainText());
+        check(nativeReference(w.currentFile(), "#include \"runtime/internal.hpp\"", 14)
+                      .file.endsWith("/runtime/internal.hpp") &&
+                  nativeReference(w.currentFile(), "#include \"rt_array.hpp\"", 14)
+                      .file.endsWith("/rt_array.hpp"),
+              "运行库可以访问随工具链提供的公共头文件和模块头文件");
         ctrl(Qt::Key_J);
         ctrl(Qt::Key_J);
         check(w.editor() == caller && caller->currentWord() == "取文本长度", "从原生实现返回内建命令");

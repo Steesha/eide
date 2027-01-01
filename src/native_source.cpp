@@ -9,6 +9,10 @@
 
 namespace e::ide {
 namespace {
+bool compilerSource(const Str &key) {
+    return key == "expressions.cpp" || key == "flow.cpp" ||
+           (key.startsWith("ir/builtin") && key.endsWith(".cpp"));
+}
 const QRegularExpression &definitionPattern() {
     // Match a C entry point's definition, excluding prototypes, calls,
     // macros and references in the catalog. The argument list may span lines.
@@ -19,7 +23,7 @@ const QRegularExpression &definitionPattern() {
 }
 const QRegularExpression &includePattern() {
     static const QRegularExpression re(
-        R"rx(^[ \t]*#[ \t]*include[ \t]+"((?:\.\./)?(?:libs/|platform/)?[a-zA-Z_0-9]+\.hpp)")rx",
+        R"rx(^[ \t]*#[ \t]*include[ \t]+"((?:\.\./)?(?:libs/|platform/|runtime/|ir/)?[a-zA-Z_0-9]+\.hpp)")rx",
         QRegularExpression::MultilineOption);
     return re;
 }
@@ -30,15 +34,22 @@ struct RuntimeSources {
     QHash<Str, Str> keys;
     QHash<Str, QHash<Str, Str>> includes;
     QHash<Str, QSet<Str>> namespaces;
-    void indexHeaders(const QFileInfo &file, const Str &path, const Str &key, const Str &source) {
+    void indexHeaders(const QDir &root, const QSet<Str> &packaged, const Str &path, const Str &key,
+                      const Str &source) {
         keys.insert(path, key);
-        if (file.suffix() == "hpp")
+        if (key.endsWith(".hpp"))
             anchor(path, key, 1, source.section('\n', 0, 0));
+        const auto directory = QFileInfo(key).path();
         auto headers = includePattern().globalMatch(source);
         while (headers.hasNext()) {
             const auto name = headers.next().captured(1);
-            const auto target = QDir::cleanPath(file.absoluteDir().absoluteFilePath(name));
-            includes[path].insert(name, target);
+            // Follow the compiler's local-then-root search order, but only
+            // for headers explicitly included in the developer kit.
+            auto target = QDir::cleanPath(directory + "/" + name);
+            if (!packaged.contains(target))
+                target = name;
+            if (packaged.contains(target))
+                includes[path].insert(name, root.absoluteFilePath(target));
         }
         static const QRegularExpression scope(R"rx(^namespace +([A-Za-z_][A-Za-z_0-9:]*) *\{)rx",
                                               QRegularExpression::MultilineOption);
@@ -196,6 +207,7 @@ struct RuntimeSources {
         if (QFileInfo(root.path()).isSymLink())
             return;
         const auto buildFiles = Str::fromLatin1(ECC_RUNTIME_FILES).split(',', Qt::SkipEmptyParts);
+        const QSet<Str> packaged(buildFiles.cbegin(), buildFiles.cend());
         for (const auto &key : buildFiles) {
             const auto path = QDir::cleanPath(root.absoluteFilePath(key));
             const QFileInfo file(path);
@@ -206,8 +218,8 @@ struct RuntimeSources {
             if (!input.open(QIODevice::ReadOnly))
                 continue;
             const auto text = Str::fromUtf8(input.readAll());
-            indexHeaders(file, path, key, text);
-            if (key == "expressions.cpp" || key == "flow.cpp") {
+            indexHeaders(root, packaged, path, key, text);
+            if (compilerSource(key)) {
                 const auto lines = text.split('\n');
                 const auto branches = commandBranches(text);
                 for (const auto &branch : branches)
@@ -393,7 +405,7 @@ NativeDefinition nativeReference(const Str &file, const Str &text, int column) {
             continue;
         auto name = token.captured(group);
         if (name.startsWith("e_")) {
-            if (group == 1 && !file.endsWith("/expressions.cpp") && !file.endsWith("/flow.cpp"))
+            if (group == 1 && !compilerSource(sources().keys.value(file)))
                 return {};
             return sources().symbols.value(name);
         }

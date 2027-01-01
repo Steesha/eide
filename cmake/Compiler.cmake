@@ -1,6 +1,10 @@
 add_library(elinker STATIC src/linker.cpp)
 target_link_libraries(elinker PUBLIC eproject PRIVATE ecc_link_config)
+set(ecc_builtin_sources
+    src/ir/builtins.cpp src/ir/builtin_values.cpp src/ir/builtin_text.cpp
+    src/ir/builtin_io.cpp src/ir/builtin_system.cpp src/ir/builtin_desktop.cpp)
 add_library(efront STATIC
+    ${ecc_builtin_sources}
     src/ir/values.cpp src/ir/declarations.cpp src/ir/calls.cpp
     src/ir/procedures.cpp src/ir/entry.cpp src/ir/generation.cpp
     src/compiler.cpp src/expressions.cpp src/flow.cpp src/gui.cpp src/widget_commands.cpp src/records.cpp
