@@ -31,9 +31,9 @@ Library vectorframeWidgets() {
     property("动画文件名", "AnimationData", "文本型");
     property("时钟周期", "TimerCycle");
 
-    auto event = [&](const char *name, QStringList args) {
+    auto event = [&](const char *name, const QStringList &args) {
         c.events[1] << name;
-        c.eventSignatures[1][name] = {"逻辑型", args};
+        c.eventSignatures[1].insert(name, {"逻辑型", args});
     };
     QStringList mouse{"横向位置, 整数型",           "纵向位置, 整数型",     "功能键状态, 整数型",
                       "矢量组件类型, 矢量组件类型", "矢量组件索引, 整数型", "矢量组件名称, 文本型"};
