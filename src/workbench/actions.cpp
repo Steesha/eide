@@ -551,6 +551,9 @@ QAction *Workbench::toolCommands(QMenu *options, QMenu *windows, QMenu *help) {
     addCommand(windows, "关闭当前窗口", -1, QKeySequence("Ctrl+F4"),
                [this] { removePage(docs->currentIndex()); });
     bindOriginal(addCommand(help, "即时帮助", -1, {}, [this] { quickHelp(); }), {"F1", "Ctrl+/"});
+    auto mcpGuide = addCommand(help, "MCP 使用说明...", -1, {}, [this] { mcpHelp(); });
+    mcpGuide->setObjectName("mcpHelp");
+    projectActions->removeAction(mcpGuide);
     auto fontLicense = addCommand(help, "界面字体许可...", -1, {}, [this] {
         QDialog dialog(this);
         dialog.setWindowTitle("界面字体许可");

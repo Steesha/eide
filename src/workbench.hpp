@@ -9,6 +9,7 @@
 
 namespace e::ide {
 class McpBridge;
+struct Sharing;
 class Workbench : public QMainWindow {
     Project project;
     CompletionIndex symbols;
@@ -66,6 +67,10 @@ class Workbench : public QMainWindow {
     QLocalServer debugServer;
     McpBridge *mcpBridge = nullptr;
     void mcpSettings();
+    void mcpHelp();
+    Sharing activeMcp() const;
+    void configureMcp(const Sharing &share);
+    void restoreMcp();
     void stopMcp();
     void mcpSaved();
     QPointer<QLocalSocket> debugSocket;
@@ -231,7 +236,7 @@ class Workbench : public QMainWindow {
 public:
     Workbench();
     ~Workbench() override;
-    bool open(const Str &file, bool prompt = true);
+    bool open(const Str &file, bool prompt = true, bool restoreShare = true);
     void shareMcp(const Str &name, bool writable);
     void activate(const Str &file, int line = 0);
     void codeView(bool plain = false);

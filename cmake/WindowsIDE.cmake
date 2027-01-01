@@ -35,7 +35,7 @@ if(MSVC)
 endif()
 
 install(TARGETS eide ecc RUNTIME DESTINATION .)
-install(FILES "${easy_config}" DESTINATION .)
+install(FILES "${easy_config}" "${mcp_help}" DESTINATION .)
 install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/support/" DESTINATION support)
 
 include("${CMAKE_CURRENT_LIST_DIR}/WindowsRuntime.cmake")

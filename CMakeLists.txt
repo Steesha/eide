@@ -41,9 +41,10 @@ add_library(elanguage STATIC src/completion.cpp src/editor_settings.cpp src/nati
 target_compile_definitions(elanguage PRIVATE ECC_RUNTIME_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(elanguage PUBLIC eproject)
 
-add_library(emcp_common STATIC src/mcp_common.cpp)
+add_library(emcp_common STATIC src/mcp_common.cpp src/mcp/client_config.cpp)
 target_link_libraries(emcp_common PUBLIC eproject)
-add_library(emcp_server STATIC src/mcp_server.cpp src/mcp_tools.cpp)
+add_library(emcp_server STATIC src/mcp_server.cpp src/mcp_tools.cpp
+    src/mcp/protocol.cpp src/mcp/calls.cpp src/mcp/http.cpp src/mcp/http_request.cpp)
 target_link_libraries(emcp_server PUBLIC emcp_common PRIVATE efront elanguage Qt5::Network)
 
 add_executable(ecc src/main.cpp)
@@ -78,10 +79,11 @@ add_library(eclassic STATIC
     src/workbench.cpp src/workbench/actions.cpp src/workbench/project.cpp
     src/workbench/libraries.cpp src/workbench/navigation.cpp src/workbench/build.cpp
     src/dependency_dialog.cpp src/panes.cpp
-    src/settings_dialog.cpp src/mcp_ide.cpp
+    src/settings_dialog.cpp src/mcp_ide.cpp src/mcp/sharing.cpp src/mcp/dialog.cpp src/mcp_help.qrc
     src/search.cpp src/designer.cpp src/appearance_editor.cpp
     src/collection_editor.cpp
 )
+set_property(TARGET eclassic PROPERTY AUTORCC ON)
 target_sources(eclassic PRIVATE
     src/debug_ui.cpp src/cmake_ui.cpp src/macro_ui.cpp src/class_ui.cpp src/shortcuts.cpp
 )

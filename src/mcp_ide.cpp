@@ -1,5 +1,5 @@
 #include "workbench.hpp"
-#include "mcp_common.hpp"
+#include "mcp/sharing.hpp"
 
 namespace e::ide {
 namespace {
@@ -206,10 +206,13 @@ class McpBridge final : public QObject {
     }
 
 public:
-    const Str name;
+    const Sharing share;
     const bool writable;
-    McpBridge(Workbench &window, const Str &connection, bool allowWrite)
-        : QObject(&window), w(window), name(connection), writable(allowWrite) {
+    HttpChild child;
+    McpBridge(Workbench &window, const Sharing &options)
+        : QObject(&window), w(window), share(options), writable(share.writable) {
+        require(!share.http || (!writable && share.http->valid()), "本机 HTTP 仅支持只读共享");
+        const auto name = share.http ? QUuid::createUuid().toString(QUuid::Id128) : share.name;
         auto endpoint = mcp::channel(name);
         if (writable)
             baseline = diskFiles();
@@ -231,6 +234,13 @@ public:
                 receive(peer);
             }
         });
+        if (share.http)
+            child.start(*share.http, name, &w, [bridge = QPointer<McpBridge>(this), &window = w] {
+                if (bridge && window.mcpBridge == bridge) {
+                    window.stopMcp();
+                    window.showError("本机 MCP 服务意外退出，请在工具菜单重新开启共享");
+                }
+            });
     }
     void recordSave() {
         // Use the bytes that were actually saved. Re-reading here would let
@@ -252,21 +262,46 @@ public:
 void Workbench::stopMcp() {
     if (!mcpBridge)
         return;
-    delete mcpBridge;
-    mcpBridge = nullptr;
+    delete std::exchange(mcpBridge, nullptr);
     if (auto button = findChild<QToolButton *>("mcpIndicator"))
         button->hide();
     findChild<QAction *>("mcpConnection")->setText("MCP 连接...");
     statusBar()->showMessage("已停止 MCP 共享", 3000);
 }
+Sharing Workbench::activeMcp() const {
+    auto stored = Sharing::load(path);
+    if (!mcpBridge)
+        return stored.value_or(Sharing{});
+    auto share = mcpBridge->share;
+    share.remember = stored.has_value() && !share.writable;
+    return share;
+}
+void Workbench::restoreMcp() {
+    auto stored = Sharing::load(path);
+    if (stored)
+        guarded([&] { configureMcp(*stored); });
+}
 void Workbench::shareMcp(const Str &name, bool writable) {
+    Sharing share;
+    share.name = name;
+    share.writable = writable;
+    configureMcp(share);
+}
+void Workbench::configureMcp(const Sharing &share) {
     require(projectOpen, "请先打开要共享的工程");
-    if (mcpBridge && mcpBridge->name == name) {
-        if (mcpBridge->writable == writable)
+    if (mcpBridge) {
+        const auto &active = mcpBridge->share;
+        if (active.http && share.http && active.http->url() == share.http->url())
             return;
-        stopMcp();
+        if (!active.http && !share.http && active.name == share.name) {
+            if (active.writable == share.writable)
+                return;
+            stopMcp();
+        }
     }
-    auto bridge = new McpBridge(*this, name, writable);
+    auto bridge = new McpBridge(*this, share);
+    const auto name = share.http ? share.http->host() : share.name;
+    const auto writable = share.writable;
     stopMcp();
     mcpBridge = bridge;
     auto action = findChild<QAction *>("mcpConnection");
@@ -280,7 +315,7 @@ void Workbench::shareMcp(const Str &name, bool writable) {
         connect(button, &QToolButton::clicked, action, &QAction::trigger);
         statusBar()->insertPermanentWidget(0, button);
     }
-    button->setText(writable ? "MCP 可编辑" : "MCP 只读");
+    button->setText(share.http ? "MCP 本机 HTTP 只读" : writable ? "MCP 可编辑" : "MCP 只读");
     button->setToolTip("正在共享此工程    " + name + "\n单击更改权限或停止共享");
     button->show();
     statusBar()->showMessage("正在共享本工程    MCP " + name + (writable ? "    可编辑" : "    只读"),
@@ -291,113 +326,4 @@ void Workbench::mcpSaved() {
         mcpBridge->recordSave();
 }
 
-void Workbench::mcpSettings() {
-    QDialog dialog(this);
-    dialog.setObjectName("mcpSettings");
-    dialog.setWindowTitle("MCP 连接");
-    auto layout = new QVBoxLayout(&dialog);
-    auto form = new QFormLayout;
-    auto connection = new QLineEdit(mcpBridge ? mcpBridge->name : "default");
-    connection->setObjectName("mcpName");
-    connection->setMaxLength(40);
-    form->addRow("连接名称(&N)", connection);
-    layout->addLayout(form);
-    auto edit = new QCheckBox("允许客户端修改源码和保存工程(&W)");
-    edit->setObjectName("mcpWrite");
-    edit->setChecked(mcpBridge && mcpBridge->writable);
-    layout->addWidget(edit);
-    auto description = new QLabel(
-        "本机同一用户可以通过 @ide 访问当前工程、未保存的内容、选区和输出。关闭工程即停止共享。");
-    description->setWordWrap(true);
-    layout->addWidget(description);
-    auto group = new QGroupBox("客户端配置");
-    auto options = new QVBoxLayout(group);
-    auto format = new QComboBox;
-    format->addItems({"Codex (TOML)", "通用 (JSON)"});
-    auto disk = new QCheckBox("同时访问工程所在目录(&D)");
-    disk->setEnabled(!path.isEmpty());
-    auto build = new QCheckBox("允许生成编译产物(&B)");
-    build->setEnabled(false);
-    auto row = new QHBoxLayout;
-    row->addWidget(format);
-    row->addWidget(disk);
-    row->addWidget(build);
-    options->addLayout(row);
-    auto preview = new QPlainTextEdit;
-    preview->setObjectName("mcpConfig");
-    preview->setReadOnly(true);
-    preview->setMinimumHeight(8 * preview->fontMetrics().lineSpacing());
-    options->addWidget(preview);
-    auto note = new QLabel;
-    note->setWordWrap(true);
-    options->addWidget(note);
-    layout->addWidget(group);
-    auto buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    auto apply = buttons->button(QDialogButtonBox::Ok);
-    apply->setText(mcpBridge ? "应用" : "开启共享");
-    auto copy = buttons->addButton("复制配置(&C)", QDialogButtonBox::ActionRole);
-    if (mcpBridge) {
-        auto stop = buttons->addButton("停止共享(&S)", QDialogButtonBox::DestructiveRole);
-        connect(stop, &QPushButton::clicked, &dialog, [&] {
-            stopMcp();
-            dialog.reject();
-        });
-    }
-    layout->addWidget(buttons);
-    Str command = QCoreApplication::applicationDirPath() + "/ecc";
-#ifdef Q_OS_WIN
-    command += ".exe";
-#endif
-    command = QDir::toNativeSeparators(command);
-    auto update = [&] {
-        const auto name = connection->text();
-        const bool valid = connection->hasAcceptableInput();
-        apply->setEnabled(valid);
-        copy->setEnabled(valid);
-        build->setEnabled(disk->isChecked());
-        if (!valid) {
-            preview->clear();
-            note->setText("名称请用 1 到 40 个汉字、字母、数字、短横线或下划线，不能以 -- 开头。");
-            return;
-        }
-        List args{"mcp", "--ide", name};
-        if (edit->isChecked())
-            args << "--write";
-        if (disk->isChecked()) {
-            args << "--root" << QDir::toNativeSeparators(QFileInfo(path).absolutePath());
-            if (build->isChecked())
-                args << "--build";
-        }
-        if (format->currentIndex() == 0) {
-            auto quoted = QJsonDocument(List{command}).toJson(QJsonDocument::Compact);
-            preview->setPlainText(
-                "[mcp_servers.eyuyan]\ncommand = " + Str::fromUtf8(quoted.mid(1, quoted.size() - 2)) +
-                "\nargs = " + Str::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact)));
-        } else {
-            Json server{{"command", command}, {"args", args}};
-            preview->setPlainText(Str::fromUtf8(dump({{"mcpServers", Json{{"eyuyan", server}}}})));
-        }
-        note->setText(
-            disk->isChecked()
-                ? (edit->isChecked()
-                       ? "注意，磁盘工程的修改直接写入文件，停止 IDE 共享不会撤销客户端的目录权限。"
-                       : "停止 IDE 共享后，客户端仍能访问已配置的工程目录。")
-                : "把配置复制到客户端并重启连接。此配置仅访问共享的 IDE 窗口。");
-    };
-    connection->setValidator(new QRegularExpressionValidator(mcp::connectionName(), connection));
-    connect(connection, &QLineEdit::textChanged, &dialog, update);
-    connect(format, qOverload<int>(&QComboBox::currentIndexChanged), &dialog, update);
-    for (auto option : {edit, disk, build})
-        connect(option, &QCheckBox::toggled, &dialog, update);
-    connect(copy, &QPushButton::clicked, &dialog, [&] {
-        QGuiApplication::clipboard()->setText(preview->toPlainText());
-        note->setText("已复制客户端配置。");
-    });
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    update();
-    dialog.resize(540, dialog.sizeHint().height());
-    if (dialog.exec() == QDialog::Accepted)
-        shareMcp(connection->text(), edit->isChecked());
-}
 } // namespace e::ide

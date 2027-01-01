@@ -25,8 +25,8 @@ int main(int argc, char **argv) {
         } else
             e::require(!mcpWrite, "--mcp-write 需要 --mcp 连接名");
         if (!args.isEmpty()) {
-            if (preview)
-                window.open(args.first(), false);
+            if (preview || mcp >= 0)
+                window.open(args.first(), false, false);
             else
                 app.requestFile(args.first());
         }

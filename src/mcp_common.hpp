@@ -8,6 +8,14 @@ namespace e::mcp {
 constexpr int requestLimit = 4 * 1024 * 1024;
 constexpr int snapshotLimit = 128 * 1024 * 1024;
 Bytes compact(const Json &object);
+struct HttpEndpoint {
+    int port = 37821;
+    Str token;
+    bool valid() const;
+    Str host() const;
+    Str path() const;
+    Str url() const;
+};
 const QRegularExpression &connectionName();
 Str channel(const Str &name);
 Str version(const Bytes &bytes);

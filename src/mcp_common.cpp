@@ -5,6 +5,19 @@ namespace e::mcp {
 Bytes compact(const Json &object) {
     return QJsonDocument(object).toJson(QJsonDocument::Compact);
 }
+bool HttpEndpoint::valid() const {
+    static const QRegularExpression key(R"(\A[0-9a-f]{32}\z)");
+    return port >= 1024 && port <= 65535 && key.match(token).hasMatch();
+}
+Str HttpEndpoint::host() const {
+    return "127.0.0.1:" + Str::number(port);
+}
+Str HttpEndpoint::path() const {
+    return "/mcp/" + token;
+}
+Str HttpEndpoint::url() const {
+    return "http://" + host() + path();
+}
 Str version(const Bytes &bytes) {
     return Str::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
 }

@@ -4,7 +4,7 @@
 namespace e::mcp {
 struct Config {
     Str root, ide;
-    bool write = false, build = false;
+    bool write = false, build = false, http = false;
 };
 struct Tools {
     Config config;

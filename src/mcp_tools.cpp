@@ -124,10 +124,11 @@ Tools::Tools(Config c) : config(std::move(c)) {
                     "object 生成目标文件，program 链接可执行程序或独立模块测试，module 发布 Win32 .ec"}}}},
             {"kind", "output"}, Build);
     if (!config.ide.isEmpty()) {
-        add("navigate",
-            "仅 @ide，在共享窗口打开源码位置并可选中指定长度的文本。行列从 1 开始，长度按 UTF-16 计算。",
-            {{"file", file}, {"line", number()}, {"column", number()}, {"length", number(0)}}, {"line"},
-            Navigate);
+        if (!config.http)
+            add("navigate",
+                "仅 @ide，在共享窗口打开源码位置并可选中指定长度的文本。行列从 1 开始，长度按 UTF-16 计算。",
+                {{"file", file}, {"line", number()}, {"column", number()}, {"length", number(0)}}, {"line"},
+                Navigate);
         add("output", "仅 @ide，读取当前 IDE 输出面板末尾的文本。");
         if (config.write)
             add("save",

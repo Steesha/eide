@@ -184,7 +184,7 @@ bool Workbench::focusOrOpen(const Str &file) {
     }
     return open(file);
 }
-bool Workbench::open(const Str &file, bool prompt) {
+bool Workbench::open(const Str &file, bool prompt, bool restoreShare) {
     // Read the replacement first. An invalid drop must leave all open
     // documents, including their undo stacks and dirty flags, untouched.
     auto loaded = background(
@@ -198,6 +198,8 @@ bool Workbench::open(const Str &file, bool prompt) {
     if (!canClose())
         return false;
     setProject(std::move(loaded.first), QFileInfo(file).absoluteFilePath(), &loaded.second);
+    if (restoreShare)
+        restoreMcp();
     if (prompt && !dependencies.problems().isEmpty())
         manageDependencies(true);
     return true;

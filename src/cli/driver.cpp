@@ -41,7 +41,8 @@ void Driver::usage() {
         << Str("  ecc run     <工程或源码> [-D名称[=值]] [-- 运行参数...]\n");
     if (serve)
         out << Str(
-            "  ecc mcp     [--root 工作目录] [--ide 连接名] [--write] [--build]  启动标准输入输出 MCP 服务\n");
+            "  ecc mcp     [--root 工作目录] [--ide 连接名] [--write] [--build]  启动标准输入输出 MCP 服务\n"
+            "  ecc mcp config 客户端 [选项]  生成注册命令或配置，详见 ecc mcp --help\n");
 }
 
 int Driver::run(const QStringList &args) {

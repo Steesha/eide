@@ -225,8 +225,9 @@ class McpTest {
             id->clear();
             const bool invalid = !box->button(QDialogButtonBox::Ok)->isEnabled();
             id->setText(name);
+            format->setCurrentIndex(format->findData("codex"));
             const auto toml = config->toPlainText();
-            format->setCurrentIndex(1);
+            format->setCurrentIndex(format->findData("json"));
             auto servers =
                 QJsonDocument::fromJson(config->toPlainText().toUtf8()).object()["mcpServers"].toObject();
             valid = invalid && !edit->isChecked() && toml.startsWith("[mcp_servers.eyuyan]") &&

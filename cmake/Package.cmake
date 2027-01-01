@@ -1,12 +1,15 @@
 # Consumers can point EasyLanguage_DIR at the same folder as ecc.
 set(easy_config "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EasyLanguageConfig.cmake")
 configure_file("${easy_config}" EasyLanguageConfig.cmake COPYONLY)
+set(mcp_help "${CMAKE_CURRENT_SOURCE_DIR}/docs/MCP.md")
+configure_file("${mcp_help}" MCP.md COPYONLY)
 if(NOT WIN32)
   set(easy_windows "${CMAKE_CURRENT_BINARY_DIR}/EasyLanguageWindows.cmake")
   configure_file(cmake/EasyLanguageWindows.cmake.in "${easy_windows}" @ONLY)
 endif()
 foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
   configure_file("${easy_config}" "${config}/EasyLanguageConfig.cmake" COPYONLY)
+  configure_file("${mcp_help}" "${config}/MCP.md" COPYONLY)
   if(NOT WIN32)
     configure_file("${easy_windows}" "${config}/EasyLanguageWindows.cmake" COPYONLY)
   endif()
@@ -65,7 +68,7 @@ if(APPLE)
   add_custom_target(app ALL
       COMMAND /usr/bin/plutil -replace CFBundleDocumentTypes -json "${ECC_DOCUMENTS}"
               "$<TARGET_BUNDLE_DIR:eide_app>/Contents/Info.plist"
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ecc> $<TARGET_FILE:ert> $<TARGET_FILE:eproject> "${easy_config}" "${easy_windows}"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:ecc> $<TARGET_FILE:ert> $<TARGET_FILE:eproject> "${easy_config}" "${easy_windows}" "${mcp_help}"
               "$<TARGET_FILE_DIR:eide_app>/"
       COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_FILE_DIR:ecc>/support"
               "$<TARGET_FILE_DIR:eide_app>/support"
