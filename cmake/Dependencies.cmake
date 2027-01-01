@@ -15,6 +15,9 @@ if(ECC_HOST_ECC)
     if(NOT MSVC OR NOT EXISTS "${ECC_HOST_ECC}")
         message(FATAL_ERROR "Use an existing ECC_HOST_ECC with an MSVC target toolchain")
     endif()
+    # Target kits share the dynamic CRT with Qt and consuming C++ projects.
+    # The host LLVM package can require a different CRT for the compiler.
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
     if(CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64")
         set(ecc_cpu arm64)
     elseif(CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM")
