@@ -107,12 +107,17 @@ int serve(const QStringList &args) {
     if (args.contains("--help") || args.contains("-h")) {
         QTextStream out(stdout);
         out.setCodec("UTF-8");
-        out << Str("ecc mcp [--root 工作目录] [--ide 连接名] [--write] [--build]\n"
-                   "通过标准输入输出连接。默认只读当前目录。--ide 可单独或与 --root 一起使用。\n"
-                   "--write 允许编辑源码。IDE 写入另需在工具菜单授权。--build 允许在工作目录生成新产物。\n"
-                   "ecc mcp config 客户端 [--root 工作目录] [--ide 连接名] [--write] [--build]\n"
-                   "输出注册命令或配置文本，默认连接 --ide default。可选客户端  ")
-            << clients() << Qt::endl;
+        out << QStringLiteral("ecc mcp config 客户端 [--root 工作目录] [--ide 连接名] [--write] [--build]\n"
+                              "输出注册命令或配置，默认连接 --ide default。可选客户端  ")
+            << clients() << QStringLiteral(R"(
+  ecc mcp config vscode --root .     让 VS Code 按需启动服务，读取当前目录
+  ecc mcp config json --ide default  生成连接 IDE 的通用配置
+在 IDE 的“工具 → MCP 连接”开启共享，也可直接复制本机 HTTP 地址。
+
+ecc mcp [--root 工作目录] [--ide 连接名] [--write] [--build]
+通过标准输入输出连接。默认只读当前目录。--ide 可单独或与 --root 一起使用。
+--write 允许编辑源码，IDE 写入另需在窗口授权。--build 允许在 --root 目录生成新产物。
+)");
         return 0;
     }
     if (args.value(0) == "config") {

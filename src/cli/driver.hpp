@@ -17,7 +17,7 @@ private:
     Serve serve;
     bool framedMessages = false;
     void buildMessage(QTextStream &stream, const Str &message);
-    void usage();
+    void usage(Command topic = Command::Help);
     int execute(Options opt);
     int verify(const Str &path, bool disk);
     int portInventory(const Str &path, bool machine);

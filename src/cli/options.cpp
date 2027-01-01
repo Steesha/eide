@@ -10,25 +10,25 @@ bool Options::usesProjectTarget() const {
            command == Command::Inputs || command == Command::Preprocess;
 }
 
+bool Options::acceptsDefinitions() const {
+    return usesProjectTarget() || command == Command::Export || command == Command::Targets;
+}
+
+bool Options::acceptsModules() const {
+    return emitsFile() || command == Command::Check || command == Command::Inputs ||
+           command == Command::Run;
+}
+
 bool Options::exportsModule() const {
     return command == Command::Build && dest.endsWith(".ec", Qt::CaseInsensitive);
 }
 
 Options parseOptions(const QStringList &args) {
-    static const QHash<Str, Command> verbs{
-        {"new", Command::New},       {"import", Command::Import},         {"compact", Command::Compact},
-        {"export", Command::Export}, {"inspect", Command::Inspect},       {"targets", Command::Targets},
-        {"macros", Command::Macros}, {"preprocess", Command::Preprocess}, {"inputs", Command::Inputs},
-        {"cmake", Command::CMake},   {"toolchain", Command::Toolchain},   {"add", Command::Add},
-        {"source", Command::Source}, {"tokens", Command::Tokens},         {"verify", Command::Verify},
-        {"ports", Command::Ports},   {"library", Command::Library},       {"check", Command::Check},
-        {"ir", Command::IR},         {"object", Command::Object},         {"build", Command::Build},
-        {"run", Command::Run},       {"deps", Command::Targets}};
     Options opt;
     if (args.isEmpty() || args.first() == "--help" || args.first() == "-h")
         return opt;
     const auto &verb = args.first();
-    const auto cmd = verbs.value(verb, Command::Unknown);
+    const auto cmd = commandNamed(verb);
     opt.command = cmd;
     if (cmd == Command::Unknown)
         return opt;
@@ -59,8 +59,7 @@ Options parseOptions(const QStringList &args) {
     const bool emitFile = opt.emitsFile();
     const bool acceptsDest =
         emitFile || cmd == Command::Import || cmd == Command::Export || cmd == Command::Add;
-    const bool acceptsDefines =
-        opt.usesProjectTarget() || cmd == Command::Export || cmd == Command::Targets;
+    const bool acceptsDefines = opt.acceptsDefinitions();
     while (i < args.size()) {
         const auto &arg = args.at(i++);
         if (targetFlag(arg)) {
@@ -71,8 +70,7 @@ Options parseOptions(const QStringList &args) {
             opt.support = true;
         else if (arg == "--support" && acceptsDefines) {
             opt.supports << value("--support 需要支持库工程路径");
-        } else if (arg == "--module" &&
-                   (emitFile || cmd == Command::Check || cmd == Command::Inputs || cmd == Command::Run)) {
+        } else if (arg == "--module" && opt.acceptsModules()) {
             opt.modules << value("--module 需要易模块工程 .eproj 或 .ec 文件");
         } else if (cmd == Command::Run) {
             // After -- or the first program argument, never consume another compiler option.

@@ -40,9 +40,12 @@ struct Options {
 
     bool emitsFile() const;
     bool usesProjectTarget() const;
+    bool acceptsDefinitions() const;
+    bool acceptsModules() const;
     bool exportsModule() const;
     void applyTo(Project &project);
 };
 
+Command commandNamed(const Str &name);
 Options parseOptions(const QStringList &arguments);
 } // namespace e::cli

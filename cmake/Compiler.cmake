@@ -35,5 +35,6 @@ else()
   target_link_libraries(efront PRIVATE ${llvm_libs})
 endif()
 add_library(edriver STATIC
-    src/cli/options.cpp src/cli/driver.cpp src/cli/catalog.cpp src/cli/project.cpp src/cli/compile.cpp)
+    src/cli/commands.cpp src/cli/options.cpp src/cli/driver.cpp
+    src/cli/catalog.cpp src/cli/project.cpp src/cli/compile.cpp)
 target_link_libraries(edriver PUBLIC efront)

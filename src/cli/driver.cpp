@@ -13,38 +13,6 @@ void Driver::buildMessage(QTextStream &stream, const Str &message) {
     stream << Qt::endl;
 }
 
-void Driver::usage() {
-    out << Str("易语言工具链 · ECC\n") << Str("  ecc new     <工程.eproj> [--console|--module|--support]\n")
-        << Str("  ecc import  <程序.e|模块.ec> <工程.eproj> [--module]\n")
-        << Str("  ecc compact <工程.eproj>  整理分段文本并省略默认列，保留源码和资源\n")
-        << Str("  ecc export  <工程.eproj|源码.ecc|程序.e|模块.ec> <程序.e|模块.ec> [--replace-output]（仅限 .ec）\n")
-        << Str("  ecc build   <工程或源码> <模块.ec> [--target win32] [--replace-output]\n")
-        << Str("  ecc inspect <工程或源码>\n") << Str("  ecc targets <工程或源码>\n")
-        << Str("  ecc macros [--target win32|win64|linux-arm64|macos-x64...]\n")
-        << Str("  ecc preprocess <工程或源码> [--target 平台-架构] [-D名称[=值]]\n")
-        << Str("  inputs、targets、check、ir、object、build、run、export 也支持 -D名称[=值]，导出固定使用 win32。\n")
-        << Str("  ecc inputs  <工程或源码> [--target 平台-架构] [--json] [--scan]\n")
-        << Str("  ecc cmake   <工程.eproj>\n") << Str("  ecc toolchain [--target 平台-架构] --json\n")
-        << Str("  check、ir、object、build 支持 --target win32|win64|windows-arm64|linux-x64|macos-arm64 等，链接需要对应运行库。\n")
-        << Str("  ecc add     <工程.eproj> <内置库名|支持库.eproj|支持库.fne|模块.eproj|模块.ec>\n")
-        << Str("  ecc source  <工程或源码>\n") << Str("  ecc tokens  <工程或源码> [--json]\n")
-        << Str("  ecc verify  <文件或目录> [--disk]\n") << Str("  ecc ports   [支持库目录] [--json]\n")
-        << Str("  ecc library <支持库.fne|包装库.npk|源码支持库.eproj> [--types|--json]\n")
-        << Str("  ecc check   <工程或源码> [--module 模块.eproj|模块.ec] [--support 支持库.eproj]\n")
-        << Str("  ecc check   <工程或源码> --target win32 --keep-going  汇总各子程序的首处原生编译错误\n")
-        << Str("  Win32 易模块默认按 F7 检查 .ec，显式 --target win32 则检查原生 LLVM 代码。\n")
-        << Str("  ecc check   <工程或源码> --target legacy  按 Windows x86 生成并回读原版 .e 或 .ec\n")
-        << Str("  ecc ir      <工程或源码> [输出.ll] [--debug]\n")
-        << Str("  ecc object  <工程或源码> <程序.o> [--debug] [--module 模块.eproj|模块.ec] [--replace-output]\n")
-        << Str("  易模块可用 run 或 build 独立试跑。object 加 --module-test 时保留入口和临时子程序。\n")
-        << Str("  ecc build   <工程或源码> <可执行文件> [--debug]\n")
-        << Str("  ecc run     <工程或源码> [-D名称[=值]] [-- 运行参数...]\n");
-    if (serve)
-        out << Str(
-            "  ecc mcp     [--root 工作目录] [--ide 连接名] [--write] [--build]  启动标准输入输出 MCP 服务\n"
-            "  ecc mcp config 客户端 [选项]  生成注册命令或配置，详见 ecc mcp --help\n");
-}
-
 int Driver::run(const QStringList &args) {
     const auto verb = args.value(0);
     framedMessages = (verb == "check" || verb == "object" || verb == "export") &&
@@ -52,6 +20,24 @@ int Driver::run(const QStringList &args) {
     try {
         if (serve && verb == "mcp")
             return serve(args.mid(1));
+        // Only treat a help flag in the command position as a topic.
+        // In particular, "run app.eproj --help" belongs to the program.
+        if (verb == "help" && args.size() == 1) {
+            usage();
+            return 0;
+        }
+        if (args.size() == 2 && (verb == "help" || args[1] == "--help" || args[1] == "-h")) {
+            const auto &topic = verb == "help" ? args[1] : verb;
+            if (serve && topic == "mcp")
+                return serve({"--help"});
+            const auto command = commandNamed(topic);
+            if (command == Command::Unknown) {
+                buildMessage(err, "未知命令 " + topic);
+                return 2;
+            }
+            usage(command);
+            return 0;
+        }
         return execute(parseOptions(args));
     } catch (const std::exception &error) {
         buildMessage(err, Str::fromUtf8(error.what()));

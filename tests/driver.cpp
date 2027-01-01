@@ -69,8 +69,37 @@ void driver() {
     require(cli.run({"--help"}) == 0 && !output.contains("ecc mcp"), "引导工具不提供 MCP");
     Driver client(out, err, [](const QStringList &args) { return args == QStringList{"--help"} ? 17 : 1; });
     require(client.run({"mcp", "--help"}) == 17, "MCP 独立处理参数和返回码");
+    require(client.run({"help", "mcp"}) == 17, "通用帮助可进入 MCP 注册说明");
     require(client.run({"check"}) == 1 && errors.contains("输入文件"), "参数错误写入错误流");
     require(cli.run({"macro-typo"}) == 2, "未知命令返回用法错误");
+}
+
+void help() {
+    auto read = [](const QStringList &args) {
+        Str output, errors;
+        QTextStream out(&output), err(&errors);
+        Driver cli(out, err);
+        require(cli.run(args) == 0 && errors.isEmpty(), "帮助命令不应读取工程 " + args.join(" "));
+        return output;
+    };
+    const auto index = read({"--help"});
+    require(index == read({"help"}), "两种帮助入口应该显示同一份命令表");
+    for (const auto &line : index.split('\n')) {
+        if (!line.startsWith("  ecc "))
+            continue;
+        const auto name = line.simplified().section(' ', 1, 1);
+        const auto details = read({"help", name});
+        require(details.startsWith("ecc " + name + " ") && details == read({name, "--help"}),
+                "命令表的每个命令均应有独立帮助 " + name);
+    }
+    require(read({"deps", "-h"}) == read({"targets", "-h"}), "别名与主命令的用法一致");
+    const auto check = read({"check", "-h"});
+    require(check.contains("--module") && check.contains("--target win32") &&
+                check.contains("--keep-going"),
+            "检查命令说明模块和原生目标");
+    require(!read({"export", "-h"}).contains("--target"), "不提示无法用于导出的跨平台选项");
+    require(parseOptions({"run", "测试.eproj", "--help"}).arguments == QStringList{"--help"},
+            "工程之后的帮助选项属于被运行程序");
 }
 } // namespace
 
@@ -80,6 +109,7 @@ int main(int argc, char **argv) {
         targets();
         arguments();
         driver();
+        help();
         return 0;
     } catch (const std::exception &error) {
         std::fprintf(stderr, "%s\n", error.what());
