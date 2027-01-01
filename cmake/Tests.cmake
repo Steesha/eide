@@ -9,7 +9,13 @@ add_executable(e_completion_tests tests/completion.cpp)
 target_link_libraries(e_completion_tests PRIVATE elanguage)
 add_test(NAME completion COMMAND e_completion_tests)
 
-add_executable(e_tests tests/core.cpp)
+add_executable(e_tests tests/core.cpp
+    tests/core/fixtures.cpp tests/core/language.cpp tests/core/project.cpp
+    tests/core/modules.cpp tests/core/macros.cpp tests/core/foreign.cpp
+    tests/core/values.cpp tests/core/compiler.cpp tests/core/controls.cpp
+    tests/core/examples.cpp tests/core/images.cpp tests/core/libraries.cpp
+    tests/core/library_text.cpp tests/core/library_math.cpp
+    tests/core/dependencies.cpp tests/core/legacy.cpp)
 target_link_libraries(e_tests PRIVATE efront)
 add_library(e_foreign_fixture SHARED tests/foreign_fixture.cpp)
 target_compile_definitions(e_tests PRIVATE "ECC_FOREIGN_FIXTURE=\"$<TARGET_FILE:e_foreign_fixture>\"")
