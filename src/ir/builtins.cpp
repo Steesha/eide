@@ -1,14 +1,11 @@
 #include "builtins.hpp"
+#include "core/commands.hpp"
 #include <array>
 
 namespace e::ir {
 V Generator::builtin(const Expr &call, bool expectBinary) {
     Str name = call.text;
-    static const auto known = [] {
-        Library lib;
-        coreSymbols(lib);
-        return lib.commands;
-    }();
+    const auto &known = core::commandNames();
     auto args = call.args.mid(1);
     const auto &receiver = call.args[0];
     bool qualifiedCore =
@@ -47,14 +44,10 @@ V Generator::builtin(const Expr &call, bool expectBinary) {
     }
     if (auto value = BuiltinCall(*this, name, args, expectBinary).lower())
         return *value;
-    static const QStringList commands{"如果",       "如果真",     "判断",       "判断循环首", "判断循环尾",
-                                      "循环判断首", "循环判断尾", "计次循环首", "计次循环尾", "变量循环首",
-                                      "变量循环尾", "到循环尾",   "跳出循环",   "返回",       "结束",
-                                      "相乘",       "相除",       "整除",       "求余数",     "相加",
-                                      "相减",       "负"};
-    int id = commands.indexOf(name);
-    if (id >= 15)
-        return operation(operatorName(id), args);
+    constexpr int firstArithmetic = 15, lastArithmetic = 21;
+    for (int id = firstArithmetic; id <= lastArithmetic; ++id)
+        if (known.at(id) == name)
+            return operation(operatorName(id), args);
     if (auto it = nativeCommands.constFind(key(name)); it != nativeCommands.cend())
         return invokeNative(*it, args);
     if (unported.contains(key(name)))

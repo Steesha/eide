@@ -1,15 +1,15 @@
 #include "builtins.hpp"
+#include "core/commands.hpp"
 
 namespace e::ir {
 std::optional<V> BuiltinCall::lowerFiles() const {
     static const auto fileCommands = [] {
-        Library core;
-        coreSymbols(core);
+        const auto &commands = core::commandNames();
         QMap<Str, int> table;
         for (int i = 134; i <= 175; ++i)
-            table[core.commands[i]] = i;
+            table[commands.at(i)] = i;
         for (int i = 418; i <= 421; ++i)
-            table[core.commands[i]] = i;
+            table[commands.at(i)] = i;
         return table;
     }();
     const int op = fileCommands.value(name);

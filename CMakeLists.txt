@@ -13,7 +13,7 @@ add_library(eproject STATIC
     src/dependencies.cpp src/dependencies/resolution.cpp src/dependencies/lookup.cpp
     src/dependencies/usage.cpp src/dependencies/native.cpp src/dependencies/edit.cpp
     src/dependencies/legacy.cpp src/dependencies/link.cpp
-    src/library.cpp src/wrappers.cpp src/corelib.cpp src/support.cpp
+    src/library.cpp src/wrappers.cpp src/corelib.cpp src/core/commands.cpp src/support.cpp
     src/libs/pinyin.cpp src/libs/catalog.cpp src/libs/widgets.cpp src/libs/iext_rows.cpp
     src/libs/calc_catalog.cpp src/platform/catalog.cpp src/platform/regex_catalog.cpp
     src/legacy.cpp src/module_io.cpp src/module_interface.cpp src/forms.cpp

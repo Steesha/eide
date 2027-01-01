@@ -580,16 +580,14 @@ void CompletionIndex::reset(const Project &p, const QVector<Library> &libs, bool
         sdk << make(t, "数据类型");
     for (auto &t : declarations)
         sdk << make(t, "声明");
-    Library core;
-    coreSymbols(core);
     auto isCore = [](const Library &lib) {
         return lib.commands.value(52) == "赋值" && lib.commands.value(0) == "如果";
     };
-    for (const auto &lib : libs)
-        if (isCore(lib)) {
-            core = lib;
-            break;
-        }
+    const auto loaded = std::find_if(libs.cbegin(), libs.cend(), isCore);
+    Library fallback;
+    if (loaded == libs.cend())
+        coreSymbols(fallback);
+    const auto &core = loaded == libs.cend() ? fallback : *loaded;
     operators.clear();
     for (int id = 15; id <= 52; ++id)
         if (id == 52 || !operatorName(id).isEmpty())
