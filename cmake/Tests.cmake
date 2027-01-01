@@ -176,10 +176,16 @@ if(ECC_JINGYI_MODULE)
     endforeach()
   endif()
 endif()
+if(APPLE)
+  add_dependencies(e_mcp_tests app)
+  add_test(NAME mcp_bundle COMMAND e_mcp_tests --installed-kit "$<TARGET_FILE:eide_app>"
+      "${CMAKE_CURRENT_SOURCE_DIR}/examples/循环求和/循环求和.eproj")
+  set_tests_properties(mcp_bundle PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
+endif()
 if(WIN32 AND MSVC AND TARGET Qt5::QOffscreenIntegrationPlugin)
   add_test(NAME windows_install COMMAND "${CMAKE_COMMAND}"
       "-DBUILD=${CMAKE_BINARY_DIR}" "-DCONFIG=$<CONFIG>" "-DPOINTER_SIZE=${CMAKE_SIZEOF_VOID_P}"
-      "-DMCP_TEST=$<TARGET_FILE:e_mcp_tests>"
+      "-DMCP_TEST=$<TARGET_FILE:e_mcp_tests>" "-DMCP_HTTP_TEST=$<TARGET_FILE:e_mcp_http_tests>"
       "-DUI_TEST=$<TARGET_FILE:e_ui_tests>" "-DQT_TEST=$<TARGET_FILE:Qt5::Test>"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_install.cmake")
   set_tests_properties(windows_install PROPERTIES TIMEOUT 150)

@@ -315,12 +315,12 @@ void testSnapshots(Workbench &window, const Endpoint &endpoint, const Str &root)
     require(content(send(endpoint, call("check", args)))["ok"] == true, "撤销后重新检查最新快照");
 }
 
-void testWindow() {
+void testWindow(const Str &sampleFile) {
     QTemporaryDir dir;
     require(dir.isValid(), "临时工程");
     const auto project = dir.filePath(entry);
     const auto other = dir.filePath("另一个工程/" + entry);
-    auto sample = e::open("examples/循环求和/" + entry);
+    auto sample = e::open(sampleFile);
     sample.write(project);
     sample.write(other);
     struct Forget {
@@ -344,8 +344,10 @@ void testWindow() {
         dialog.findChild<QRadioButton *>("mcpHttp")->click();
         dialog.findChild<QSpinBox *>("mcpPort")->setValue(port);
         dialog.accept();
-        require(dialog.isVisible() && dialog.findChild<QLabel *>("mcpNotice")->text().contains("端口"),
-                "端口冲突时说明原因且不擅自换端口");
+        const auto notice = dialog.findChild<QLabel *>("mcpNotice")->text();
+        require(dialog.isVisible() && notice.contains("端口") && notice.contains(Str::number(port)) &&
+                    dialog.findChild<QSpinBox *>("mcpPort")->value() == port,
+                "端口冲突时说明原因且不擅自换端口，实际提示为 " + notice);
     });
     require(!Sharing::load(project), "未成功监听不保存设置");
     reserved.close();
@@ -388,7 +390,7 @@ int main(int argc, char **argv) {
     try {
         e::ide::testCommandLine();
         e::ide::testConfig();
-        e::ide::testWindow();
+        e::ide::testWindow(app.arguments().value(1, "examples/循环求和/循环求和.eproj"));
     } catch (const std::exception &error) {
         std::fprintf(stderr, "%s\n", error.what());
         return 1;

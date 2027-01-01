@@ -364,18 +364,16 @@ public:
     }
     // Exercise the installed binaries together, with no IDE in this process
     // and no assumption that its working directory contains the compiler.
-    static void installed(const Str &kit, const Str &sample) {
+    static void installed(const Str &program, const Str &sample) {
         QTemporaryDir root(QDir::tempPath() + "/工具链 MCP XXXXXX");
         require(root.isValid(), "安装测试目录");
         const auto path = root.filePath(entry);
         e::open(sample).write(path);
         const auto name = QUuid::createUuid().toString(QUuid::Id128);
         QProcess window;
-        Str app = kit + "/eide";
-#ifdef Q_OS_WIN
-        app += ".exe";
-#endif
-        window.start(app, {"--mcp", name, "--mcp-write", path});
+        const auto kit = QFileInfo(program).absolutePath();
+        require(readFile(kit + "/MCP.md").contains("eyuyan_projects"), "缺少配套的 MCP 指南");
+        window.start(program, {"--mcp", name, "--mcp-write", path});
         require(window.waitForStarted(5000), "启动已安装的 IDE");
         Client c({"--ide", name, "--root", root.path(), "--write", "--build"}, kit);
         c.initialize();

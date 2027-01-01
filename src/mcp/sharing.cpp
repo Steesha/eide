@@ -1,5 +1,6 @@
 #include "mcp/sharing.hpp"
 #include "mcp/client_config.hpp"
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QSettings>
 
@@ -65,11 +66,18 @@ void HttpChild::start(const mcp::HttpEndpoint &endpoint, const Str &ipcName, QOb
     require(process.waitForStarted(3000), "无法启动随 IDE 安装的 ecc，请检查安装目录");
     process.write(mcp::compact({{"port", endpoint.port}, {"token", endpoint.token}, {"ide", ipcName}}) +
                   '\n');
-    if (!process.canReadLine() && !process.waitForReadyRead(4000)) {
-        const auto error = Str::fromUtf8(process.readAllStandardError()).trimmed();
-        fail(error.isEmpty() ? "无法启动本机 MCP 服务，请检查端口和 ecc 版本" : error);
+    QElapsedTimer elapsed;
+    elapsed.start();
+    while (!process.canReadLine() && process.state() != QProcess::NotRunning) {
+        const auto remaining = 4000 - elapsed.elapsed();
+        if (remaining <= 0 || !process.waitForReadyRead(int(remaining)))
+            break;
     }
-    require(process.readLine().trimmed() == "ready", "本机 MCP 服务未就绪，请检查 ecc 版本");
+    const auto result = process.readLine().trimmed();
+    if (result != "ready") {
+        const auto error = QJsonDocument::fromJson(result).object().value("error").toString();
+        fail(error.isEmpty() ? "本机 MCP 服务未就绪，请检查 ecc 版本" : error);
+    }
     QObject::connect(&process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), owner, onExit,
                      Qt::QueuedConnection);
 }

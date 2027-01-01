@@ -126,9 +126,18 @@ int serve(const QStringList &args) {
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
     if (args == QStringList{"--http-bridge"}) {
-        char setup[1024];
-        require(std::fgets(setup, sizeof(setup), stdin) != nullptr, "缺少 IDE 连接参数");
-        return serveHttp(setup);
+        try {
+            char setup[1024];
+            require(std::fgets(setup, sizeof(setup), stdin) != nullptr, "缺少 IDE 连接参数");
+            return serveHttp(setup);
+        } catch (const Error &error) {
+            // Report startup failures on the same pipe as "ready". In
+            // particular, Windows can signal EOF before stderr is drained.
+            const auto reply = compact({{"error", error.message}}) + '\n';
+            std::fwrite(reply.constData(), 1, reply.size(), stdout);
+            std::fflush(stdout);
+            return 1;
+        }
     }
     return serveStdio(parse(args, false));
 }
