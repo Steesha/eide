@@ -1632,7 +1632,7 @@ Project decodeLegacy(const Bytes &data, const Str &libDir, Stats *stats, const Q
         sys.skip(16);
         p.index["类型"] = sys.u32() == 3 ? "易模块" : "程序";
     });
-    if (p.index["类型"] == "易模块" && parts.value(1).size() >= 4) {
+    if (p.isModule() && parts.value(1).size() >= 4) {
         readPart(1, [&](Reader &info) {
             auto title = info.text();
             if (!title.isEmpty())
@@ -1644,7 +1644,7 @@ Project decodeLegacy(const Bytes &data, const Str &libDir, Stats *stats, const Q
     Declarations decl;
     readPart(3, [&](Reader &r) {
         readLibraries(st, p, r, libDir, resolved);
-        readCode(st, r, mods, subs, decl, p.index["类型"] == "易模块");
+        readCode(st, r, mods, subs, decl, p.isModule());
     });
     readPart(4, [&](Reader &forms) {
         readForms(st, p, forms);

@@ -1,8 +1,8 @@
 #pragma once
 #include "syntax.hpp"
+#include "target.hpp"
 
 namespace e {
-struct MacroTarget;
 enum class DependencyKind { Library, Module, External };
 struct Dependency {
     DependencyKind kind = DependencyKind::Library;
@@ -50,8 +50,6 @@ struct Dependencies {
     static QStringList availableLibraries(const Project &p);
     static void rebase(Project &p, const Str &directory);
 };
-Str hostPlatform();
-QStringList allPlatforms();
 Str externalPlatform(const Line &line);
 QStringList libraryTargets(const Json &ref);
 // A null owner accepts the declared receiver(s). A non-null empty owner

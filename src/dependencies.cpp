@@ -7,18 +7,6 @@
 #include <functional>
 
 namespace e {
-Str hostPlatform() {
-#ifdef Q_OS_WIN
-    return "Windows";
-#elif defined(Q_OS_MACOS)
-    return "macOS";
-#else
-    return "Linux";
-#endif
-}
-QStringList allPlatforms() {
-    return {"Windows", "Linux", "macOS"};
-}
 namespace {
 Str cleanPlatform(const Str &s) {
     for (auto &target : allPlatforms())
@@ -734,7 +722,7 @@ void readModuleReferences(Project &p, const Json &layout, const Bytes &data, Sta
         p.index["模块"] = refs;
         detachModuleInterfaces(p, layout, stats);
     }
-    if (p.index["类型"] == "易模块") {
+    if (p.isModule()) {
         auto cfg = bytes(layout["程序配置"]);
         if (cfg.size() < 8)
             return;
@@ -1193,7 +1181,7 @@ static Dependencies inspectGraph(const Project &p, const MacroTarget &target, So
                     if (usesMacros(original))
                         deps.conditionalModules = true;
                     auto module = preprocess(original, target);
-                    require(module.index["类型"] == "易模块",
+                    require(module.isModule(),
                             "请引用类型为“易模块”的 .eproj 或 .ec，当前文件为 " + d.path);
                     active.insert(d.path);
                     int start = deps.items.size();
@@ -1703,7 +1691,7 @@ void Dependencies::addModule(Project &p, const Str &file, bool buildOverride) {
             require(!sameFile && !sameName, "易模块已存在 " + file);
     }
     auto module = e::open(file);
-    require(module.index["类型"] == "易模块", "文件不是易模块 " + file);
+    require(module.isModule(), "文件不是易模块 " + file);
     checkSourceCycle(p, module);
     rememberSelection(p, file);
     if (replace < 0)
@@ -1722,7 +1710,7 @@ void Dependencies::locate(Project &p, int index, const Str &file) const {
     require(QFileInfo(file).isFile(), "找不到文件 " + file);
     if (d.kind == DependencyKind::Module) {
         auto module = e::open(file);
-        require(moduleFile(file) && module.index["类型"] == "易模块", "需要易模块工程 .eproj 或 .ec");
+        require(moduleFile(file) && module.isModule(), "需要易模块工程 .eproj 或 .ec");
         checkSourceCycle(p, module);
         rememberSelection(p, file);
         if (!d.owner.isEmpty()) {

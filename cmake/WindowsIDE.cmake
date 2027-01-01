@@ -15,7 +15,7 @@ if(MSVC)
     endif()
   endif()
   if(ecc_sdk_bin)
-    set_property(SOURCE src/compiler.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    set_property(SOURCE src/linker.cpp APPEND PROPERTY COMPILE_DEFINITIONS
                  "ECC_WINDOWS_SDK_BIN=\"${ecc_sdk_bin}\"")
   endif()
   set(ecc_link_dirs)
@@ -29,7 +29,7 @@ if(MSVC)
   if(ecc_link_dirs)
     list(REMOVE_DUPLICATES ecc_link_dirs)
     list(JOIN ecc_link_dirs "|" ecc_link_dirs)
-    set_property(SOURCE src/compiler.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    set_property(SOURCE src/linker.cpp APPEND PROPERTY COMPILE_DEFINITIONS
                  "ECC_MSVC_LIB_DIRS=\"${ecc_link_dirs}\"")
   endif()
 endif()

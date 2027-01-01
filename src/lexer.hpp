@@ -1,5 +1,5 @@
 #pragma once
-#include "project.hpp"
+#include "base.hpp"
 
 namespace e {
 // Offsets into a QString and editor columns count UTF-16 code units. Byte

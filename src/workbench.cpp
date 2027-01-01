@@ -979,7 +979,7 @@ CompletionIndex Workbench::librarySymbols(const Str &file, const Str &library, c
         const auto port = nativeLibrary(library);
         sameProject = !name.isEmpty() && port.sourceModule == name && port.sourceProject == entry;
     }
-    require((isSupport(p) || p.index["类型"] == "易模块") && sameProject, "工程与命令来源不符 " + entry);
+    require((isSupport(p) || p.isModule()) && sameProject, "工程与命令来源不符 " + entry);
     auto member = QDir(p.root).relativeFilePath(file);
     require(p.editableSources().contains(member), "支持库 " + library + " 未登记此源码文件 " + file);
     if (text.isNull())
@@ -1923,7 +1923,7 @@ void Workbench::step(bool compileAndRun, bool checkOnly) {
         cmakeStart(checkOnly ? CMakeTask::Check : compileAndRun ? CMakeTask::Run : CMakeTask::Build);
         return;
     }
-    if (!compileAndRun && buildTarget.buildsLegacyModule(project)) {
+    if (!compileAndRun && buildTarget.artifactTarget(project).originalFormat) {
         if (checkOnly) {
             sync();
             auto stats =

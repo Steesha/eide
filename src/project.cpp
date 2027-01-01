@@ -1,33 +1,11 @@
 #include "project.hpp"
 #include "dependencies.hpp"
 #include <QCoreApplication>
-#include <QElapsedTimer>
 #include <QRegularExpression>
-#include <QSaveFile>
-#include <QTextCodec>
-#include <QThread>
 
 namespace e {
-BuildDirectory::~BuildDirectory() {
-#ifdef Q_OS_WIN
-    // Windows on ARM can keep the image mapped for over a second after
-    // process exit. Retry promptly on release, even during parallel builds.
-    if (isValid() && autoRemove()) {
-        QElapsedTimer timer;
-        timer.start();
-        for (int delay = 10; timer.elapsed() < 3000; delay = qMin(160, delay * 2)) {
-            if (QDir(path()).removeRecursively()) {
-                setAutoRemove(false);
-                return;
-            }
-            QThread::msleep(delay);
-        }
-    }
-#endif
-}
 namespace {
 const QStringList kinds{"源码", "窗口", "支持库", "资源"};
-constexpr qint64 maxFile = 512 * 1024 * 1024;
 const QMap<Id, Str> names{{0, ""},
                           {0x80000000, "通用型"},
                           {0x80000101, "字节型"},
@@ -42,64 +20,8 @@ const QMap<Id, Str> names{{0, ""},
                           {0x80000005, "字节集"},
                           {0x80000006, "子程序指针"}};
 
-Str member(const Str &root, const Str &file) {
-    require(!file.isEmpty() && !QDir::isAbsolutePath(file) && !file.contains('\\') && !file.contains(':') &&
-                !file.contains(QChar::Null) && QDir::cleanPath(file) == file && !file.startsWith("../") &&
-                file != ".." && file != ".",
-            "工程路径无效 " + file);
-    Str name = root;
-    for (auto &part : file.split('/')) {
-        name += "/" + part;
-        require(!QFileInfo(name).isSymLink(), "工程路径包含符号链接 " + file);
-    }
-    return name;
-}
 } // namespace
 
-Bytes readFile(const Str &path) {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly))
-        fail("无法读取 " + path + " " + f.errorString());
-    require(f.size() <= maxFile, "文件过大 " + path);
-    auto data = f.readAll();
-    require(f.error() == QFileDevice::NoError, "读取失败 " + path);
-    return data;
-}
-void saveFile(const Str &path, const Bytes &bytes) {
-    for (unsigned delay = 10;; delay *= 2) {
-        QSaveFile f(path);
-        if (!f.open(QIODevice::WriteOnly))
-            fail("写入失败 " + path + " 无法创建临时文件 " + f.errorString());
-        if (f.write(bytes) != bytes.size())
-            fail("写入失败 " + path + " " + f.errorString());
-        if (f.commit())
-            return;
-#ifdef Q_OS_WIN
-        // A background module scan can briefly hold the old file without
-        // delete sharing. Keep the atomic replacement even on retries.
-        if (f.error() == QFileDevice::RenameError && delay <= 160) {
-            QThread::msleep(delay);
-            continue;
-        }
-#endif
-        fail("写入失败 " + path + " 无法提交文件 " + f.errorString());
-    }
-}
-Str utf8(const Bytes &bytes) {
-    auto b = bytes.startsWith("\xef\xbb\xbf") ? bytes.mid(3) : bytes;
-    Str s = Str::fromUtf8(b);
-    require(!s.contains(QChar::Null) && s.toUtf8() == b, "需要有效的 UTF-8 文本");
-    return s;
-}
-Json json(const Bytes &bytes) {
-    QJsonParseError error;
-    auto doc = QJsonDocument::fromJson(utf8(bytes).toUtf8(), &error);
-    require(doc.isObject(), Str("JSON 解析失败，位置 %1  %2").arg(error.offset).arg(error.errorString()));
-    return doc.object();
-}
-Bytes dump(const Json &j) {
-    return QJsonDocument(j).toJson(QJsonDocument::Indented);
-}
 Str safeName(const Str &s) {
     Str name = s.trimmed().normalized(Str::NormalizationForm_C).left(80);
     name.replace(QRegularExpression(R"([\\/:*?"<>|\x00-\x1f])"), "_");
@@ -200,9 +122,9 @@ Project Project::read(const Str &path) {
     qint64 size = 0;
     for (auto &k : kinds) {
         for (auto &entry : p.paths(k)) {
-            auto data = readFile(member(root, entry));
+            auto data = readFile(memberPath(root, entry));
             size += data.size();
-            require(size <= maxFile, "工程过大");
+            require(size <= maxProjectBytes, "工程过大");
             p.files[entry] = data;
         }
     }
@@ -218,13 +140,13 @@ void Project::write(const Str &path, bool overwrite) const {
     require(overwrite || !info.exists(), "工程已存在 " + path);
     const auto content = projectText(index);
     for (auto it = files.cbegin(); it != files.cend(); ++it) {
-        auto target = member(root, it.key());
+        auto target = memberPath(root, it.key());
         require(target.compare(info.absoluteFilePath(), Qt::CaseInsensitive) != 0, "工程文件与成员冲突");
         require(overwrite || !QFileInfo::exists(target), "文件已存在 " + target);
     }
     require(QDir().mkpath(root), "无法创建目录 " + root);
     for (auto it = files.cbegin(); it != files.cend(); ++it) {
-        auto target = member(root, it.key());
+        auto target = memberPath(root, it.key());
         require(QDir().mkpath(QFileInfo(target).absolutePath()), "无法创建目录 " + target);
         if (overwrite && QFileInfo::exists(target) && readFile(target) == it.value())
             continue;

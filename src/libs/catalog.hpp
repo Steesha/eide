@@ -1,5 +1,5 @@
 #pragma once
-#include "project.hpp"
+#include "library.hpp"
 #include <initializer_list>
 
 namespace e::catalog {

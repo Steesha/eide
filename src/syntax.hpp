@@ -1,5 +1,6 @@
 #pragma once
 #include "lexer.hpp"
+#include "project.hpp"
 namespace e {
 // The original editor encodes a call result used as a receiver as a
 // subscript of this reserved reference. Old .ecc imports used its spelling.

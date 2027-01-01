@@ -826,7 +826,7 @@ V Generator::builtin(const Expr &call, bool expectBinary) {
                                       {"播放MP3", 431},     {"同步播放MP3", 643},  {"暂停播放MP3", 644},
                                       {"继续播放MP3", 645}, {"取MP3播放状态", 646}};
     if (int op = audio.value(name)) {
-#ifndef ECC_QT_MEDIA
+#ifndef ECC_HAS_AUDIO
         fail("此编译器构建缺少 Qt Multimedia，无法使用 " + name);
 #endif
         if (op == 196 || op >= 644) {

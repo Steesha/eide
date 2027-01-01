@@ -178,15 +178,7 @@ bool Tools::shared(const Str &path) const {
 namespace {
 Str relativePath(const Str &root, Str name, bool output = false) {
     require(!root.isEmpty(), "没有指定磁盘工作目录，请使用 @ide");
-    name = QDir::fromNativeSeparators(name);
-    require(!name.isEmpty() && !QDir::isAbsolutePath(name) && !name.contains('\\') && !name.contains(':') &&
-                QDir::cleanPath(name) == name && name != "." && name != ".." && !name.startsWith("../"),
-            "必须使用工作目录内的相对路径");
-    Str result = root;
-    for (const auto &part : name.split('/')) {
-        result = QDir(result).filePath(part);
-        require(!QFileInfo(result).isSymLink(), "不允许通过符号链接访问工作目录");
-    }
+    const auto result = memberPath(root, QDir::fromNativeSeparators(name));
     QFileInfo info(result);
     if (output)
         require(!info.exists() && info.dir().exists(), "输出文件已存在或父目录不存在");
@@ -424,8 +416,7 @@ Json compileTool(const Project &p, const Str &tool, const Json &args, const Macr
             const auto suffix = QFileInfo(output).suffix().toLower();
             const auto kind = args["kind"].toString();
             if (kind == "module") {
-                require(suffix == "ec" && target.name() == MacroTarget::legacy().name(),
-                        "原版模块要求 .ec 文件和 win32 目标");
+                require(suffix == "ec" && target.isWindowsX86(), "原版模块要求 .ec 文件和 win32 目标");
                 publish(output, encodeLegacy(p, libraryPath(p.entryPath), LegacyFormat::Module));
             } else if (kind == "object") {
                 require(!target.originalFormat && (suffix == "obj" || suffix == "o"),
@@ -567,7 +558,7 @@ Json Tools::call(const Str &name, const Json &args) {
     auto selected = args.value("target").toString(state.value("target").toString());
     if (tool == "build" && args["kind"] == "module" && !args.contains("target"))
         selected = "legacy";
-    const auto target = selected.isEmpty() ? MacroTarget::projectDefault(p) : MacroTarget::parse(selected);
+    const auto target = MacroTarget::select(p, selected);
     Json result;
     if (tool == "project") {
         const bool inIde = canWrite && shared(p.entryPath);
