@@ -10,7 +10,10 @@ include(cmake/Dependencies.cmake)
 add_library(eproject STATIC
     src/storage.cpp src/project.cpp src/project_format.cpp src/target.cpp src/gb.cpp
     src/lexer.cpp src/preprocessor.cpp src/syntax.cpp src/class_extensions.cpp
-    src/dependencies.cpp src/library.cpp src/wrappers.cpp src/corelib.cpp src/support.cpp
+    src/dependencies.cpp src/dependencies/resolution.cpp src/dependencies/lookup.cpp
+    src/dependencies/usage.cpp src/dependencies/native.cpp src/dependencies/edit.cpp
+    src/dependencies/legacy.cpp src/dependencies/link.cpp
+    src/library.cpp src/wrappers.cpp src/corelib.cpp src/support.cpp
     src/libs/pinyin.cpp src/libs/catalog.cpp src/libs/widgets.cpp src/libs/iext_rows.cpp
     src/libs/calc_catalog.cpp src/platform/catalog.cpp src/platform/regex_catalog.cpp
     src/legacy.cpp src/module_io.cpp src/module_interface.cpp src/forms.cpp
