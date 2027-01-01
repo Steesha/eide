@@ -10,16 +10,24 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
+STYLE = ROOT / ".clang-format"
 VERSION = "23.1.8"
-EXTENSIONS = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".m", ".mm"}
+EXTENSIONS = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".m", ".mm",
+              ".inl", ".ipp", ".tpp", ".ixx"}
+
+
+def candidates():
+    yield os.environ.get("CLANG_FORMAT")
+    yield "clang-format"
+    yield "clang-format-" + VERSION.split(".")[0]
+    if sys.platform == "darwin" and shutil.which("brew"):
+        prefix = subprocess.check_output(["brew", "--prefix"], text=True).strip()
+        for name in ("llvm", "llvm@" + VERSION.split(".")[0]):
+            yield f"{prefix}/opt/{name}/bin/clang-format"
 
 
 def formatter():
-    programs = [os.environ.get("CLANG_FORMAT"), "clang-format", "clang-format-23"]
-    if sys.platform == "darwin" and shutil.which("brew"):
-        prefix = subprocess.check_output(["brew", "--prefix"], text=True).strip()
-        programs.extend(f"{prefix}/opt/{name}/bin/clang-format" for name in ("llvm", "llvm@23"))
-    for program in programs:
+    for program in candidates():
         if program and shutil.which(program):
             info = subprocess.check_output([program, "--version"], text=True)
             if re.search(r"\bversion " + re.escape(VERSION) + r"\b", info):
@@ -27,16 +35,34 @@ def formatter():
     sys.exit(f"需要 clang-format {VERSION}，可运行 python3 -m pip install clang-format=={VERSION}")
 
 
+def git_paths(*args):
+    output = subprocess.check_output(["git", *args, "-z"])
+    return (os.fsdecode(entry) for entry in output.split(b"\0") if entry)
+
+
 def sources(staged):
-    command = (["diff", "--cached", "--name-only", "--diff-filter=ACMR"] if staged
-               else ["ls-files", "--cached", "--others", "--exclude-standard"])
-    paths = subprocess.check_output(["git", *command, "-z"]).split(b"\0")
-    return [path for path in map(os.fsdecode, paths) if Path(path).suffix in EXTENSIONS
-            and (staged or Path(path).is_file())]
+    if staged:
+        changed = set(git_paths("diff", "--cached", "--name-only", "--diff-filter=ACMRT"))
+        # A style change affects the whole tree. Check regular files in the
+        # index even if the worktree version has since been edited or removed.
+        paths = []
+        for entry in git_paths("ls-files", "--stage"):
+            mode, _, name = entry.partition("\t")
+            if mode.startswith("100") and (name in changed or STYLE.name in changed):
+                paths.append(name)
+    else:
+        paths = [name for name in git_paths("ls-files", "--cached", "--others", "--exclude-standard")
+                 if not Path(name).is_symlink() and Path(name).is_file()]
+    return [name for name in paths if Path(name).suffix.lower() in EXTENSIONS]
+
+
+def index_blob(path):
+    return subprocess.check_output(["git", "cat-file", "blob", ":" + path])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=VERSION)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fix", action="store_true", help="format working files in place")
     mode.add_argument("--staged", action="store_true", help="check the exact contents to be committed")
@@ -45,7 +71,9 @@ def main():
     files = sources(args.staged)
     if not files:
         return
-    command = [formatter(), "--style=file"]
+    if args.staged and (not STYLE.is_file() or STYLE.read_bytes() != index_blob(STYLE.name)):
+        sys.exit("请先确认 .clang-format 工作区与暂存区的内容一致，再检查暂存代码。")
+    command = [formatter(), "--style=file:" + str(STYLE)]
     if args.fix:
         command.append("-i")
     else:
@@ -53,7 +81,7 @@ def main():
     failed = False
     if args.staged:
         for path in files:
-            data = subprocess.check_output(["git", "show", ":" + path])
+            data = index_blob(path)
             result = subprocess.run([*command, "--assume-filename=" + path], input=data)
             if result.returncode:
                 print(f"暂存文件需要整理  {path}", file=sys.stderr)
