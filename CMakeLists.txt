@@ -37,7 +37,7 @@ if(ECC_HOST_ECC)
     return()
 endif()
 
-add_library(elanguage STATIC src/completion.cpp src/native_source.cpp src/native_dispatch.cpp)
+add_library(elanguage STATIC src/completion.cpp src/editor_settings.cpp src/native_source.cpp src/native_dispatch.cpp)
 target_compile_definitions(elanguage PRIVATE ECC_RUNTIME_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(elanguage PUBLIC eproject)
 
@@ -51,19 +51,42 @@ target_compile_definitions(ecc PRIVATE ECC_ENABLE_MCP)
 target_link_libraries(ecc PRIVATE edriver emcp_server)
 add_dependencies(ecc ert)
 
+add_library(eeditor STATIC
+    src/classic.cpp src/editor.cpp src/edit_language.cpp src/argument_rows.cpp src/edit_actions.cpp
+    src/classic_fonts.qrc
+    src/editor/rows.cpp
+    src/editor/scopes.cpp
+    src/editor/highlight.cpp
+    src/editor/layout.cpp
+    src/editor/geometry.cpp
+    src/editor/fields.cpp
+    src/editor/paint.cpp
+    src/editor/mouse.cpp
+    src/editor/input.cpp
+    src/editor/completion.cpp
+    src/editor/lines.cpp
+    src/editor/keys.cpp
+    src/editor/projection.cpp
+    src/editor/sheet.cpp
+    src/editor/markers.cpp
+    src/editor/navigation.cpp
+)
+set_property(TARGET eeditor PROPERTY AUTORCC ON)
+target_link_libraries(eeditor PUBLIC elanguage Qt5::Widgets)
+
 add_library(eclassic STATIC
-    src/workbench.cpp src/dependency_dialog.cpp src/panes.cpp src/classic.cpp src/editor.cpp
-    src/mcp_ide.cpp src/edit_language.cpp src/argument_rows.cpp src/edit_actions.cpp
-    src/editor_settings.cpp src/search.cpp src/designer.cpp src/appearance_editor.cpp
+    src/workbench.cpp src/workbench/actions.cpp src/workbench/project.cpp
+    src/workbench/libraries.cpp src/workbench/navigation.cpp src/workbench/build.cpp
+    src/dependency_dialog.cpp src/panes.cpp
+    src/settings_dialog.cpp src/mcp_ide.cpp
+    src/search.cpp src/designer.cpp src/appearance_editor.cpp
     src/collection_editor.cpp
 )
 target_sources(eclassic PRIVATE
     src/debug_ui.cpp src/cmake_ui.cpp src/macro_ui.cpp src/class_ui.cpp src/shortcuts.cpp
-    src/classic_fonts.qrc
 )
-set_property(TARGET eclassic PROPERTY AUTORCC ON)
 target_compile_definitions(eclassic PRIVATE ECC_CMAKE="${CMAKE_COMMAND}")
-target_link_libraries(eclassic PUBLIC elanguage emcp_common Qt5::Widgets Qt5::Network PRIVATE ert Qt5::PrintSupport)
+target_link_libraries(eclassic PUBLIC eeditor emcp_common Qt5::Widgets Qt5::Network PRIVATE ert Qt5::PrintSupport)
 add_executable(eide src/ide.cpp)
 target_link_libraries(eide PRIVATE eclassic)
 add_dependencies(eide ecc)

@@ -143,6 +143,18 @@ class Workbench : public QMainWindow {
     Editor *editor() const;
     Designer *designer() const;
     void createActions();
+    QAction *addCommand(QMenu *menu, const Str &label, int icon, const QKeySequence &key,
+                        std::function<void()> fn);
+    QAction *bindOriginal(QAction *action, std::initializer_list<Str> keys);
+    QAction *editorCommand(QMenu *menu, const Str &name, const Str &key, Editor::Action op);
+    QList<QList<QAction *>> fileCommands(QMenu *file);
+    QList<QList<QAction *>> editCommands(QMenu *edit);
+    void viewCommands(QMenu *view);
+    void insertCommands(QMenu *insert, QMenu *data);
+    void runCommands(QMenu *run);
+    void buildCommands(QMenu *build);
+    QAction *toolCommands(QMenu *options, QMenu *windows, QMenu *help);
+    void createToolbars(QList<QList<QAction *>> groups, QAction *about);
     void macroSettings();
     void editorSettings();
     void createPanes();

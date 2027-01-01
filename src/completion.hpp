@@ -11,6 +11,7 @@ struct EditorSettings {
     bool lineNumbers = true, flowLines = true, argumentLines = true, argumentNames = true;
     int lineGap = 4, clipboardLimit = 6;
     QStringList phrases;
+    static QStringList parsePhrases(const Str &text);
     static QStringList defaultPhrases();
     static EditorSettings load();
     void save() const;
