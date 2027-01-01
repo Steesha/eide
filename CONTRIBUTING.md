@@ -39,6 +39,12 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
+调试时可先只测相关功能。使用 Ninja 构建后，在仓库根目录运行 `build/e_tests --list` 查看核心测试组。例如，`build/e_tests project modules` 只验证工程和模块。改了自动补全或编辑器时，可以运行下面的命令。
+
+```sh
+ctest --test-dir build -C Release --output-on-failure -R "^(completion|editor_model|ui|ui_tables_hidpi)$"
+```
+
 修复缺陷时先写一个能稳定触发它的小例子。变更工程读写时同时检查保存和再打开的结果。变更编译器时覆盖诊断和运行结果。涉及多平台时，分别说明在哪些目标上完成了检查、链接和实际运行。
 
 提交说明写清用户遇到的问题、现在的行为和验证方式。复现用例应能独立运行，避免带入个人路径、私有工程、连接地址中的访问码或本机构建产物。

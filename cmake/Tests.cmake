@@ -78,7 +78,11 @@ target_link_libraries(e_editor_tests PRIVATE eeditor)
 add_test(NAME editor_model COMMAND e_editor_tests)
 set_tests_properties(editor_model PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
 
-add_executable(e_ui_tests tests/ui.cpp)
+add_executable(e_ui_tests tests/ui.cpp
+    tests/ui/designer.cpp tests/ui/language.cpp tests/ui/tables.cpp
+    tests/ui/flow.cpp tests/ui/input.cpp tests/ui/projects.cpp
+    tests/ui/navigation.cpp tests/ui/libraries.cpp tests/ui/dependencies.cpp
+    tests/ui/debugger.cpp tests/ui/cmake.cpp tests/ui/launch.cpp)
 target_link_libraries(e_ui_tests PRIVATE eclassic Qt5::Test)
 add_dependencies(e_ui_tests ecc)
 add_test(NAME ui COMMAND e_ui_tests WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
